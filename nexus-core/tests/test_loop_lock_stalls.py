@@ -401,3 +401,17 @@ def test_async_functions_do_not_publish_durably_on_the_loop():
 
         visit(tree, [])
     assert not found, f"loop-side durable bus.publish calls: {found}"
+
+
+async def test_create_session_ready_does_not_wait_on_the_loop(store, tmp_path, monkeypatch):
+    runtime, first = _turn_runtime(store, tmp_path, monkeypatch)
+    project = runtime.project(first.project_id)
+    holder = hold_in_thread(store._lock, 0.6)
+    task = asyncio.create_task(runtime.create_session_ready(project, title=None, model=None, permission=None))
+    started = time.perf_counter()
+    await asyncio.sleep(0.2)
+    assert time.perf_counter() - started < 0.45
+    assert not task.done()
+    session = await task
+    holder.join()
+    assert any(e["type"] == "session.created" for e in store.events(session.id))

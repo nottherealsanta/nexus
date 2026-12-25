@@ -1856,6 +1856,37 @@ class Runtime:
                        continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
                        connected_providers: set[str] | None = None) -> Session:
         """`start_in_worktree`: a `worktrees.start_offer` result; the session gets the worktree nudge (plan 48)."""
+        store_fields, snapshot = self._plan_new_session(
+            project, title=title, model=model, permission=permission, effort=effort, agent=agent, parent=parent,
+            parent_call_id=parent_call_id, launched_by=launched_by, disabled_tools=disabled_tools,
+            directory=directory, continued_from=continued_from, start_in_worktree=start_in_worktree,
+            connected_providers=connected_providers)
+        session = self._insert_session(self.store, project, store_fields, snapshot, start_in_worktree)
+        self.bus.publish("session.created", self.session_json(session), session_id=session.id)
+        if start_in_worktree is not None:
+            # Before the user's first message: what the model is asked to do comes first in its context.
+            stored = self.store.append_message(session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
+            self._publish_message(session.id, stored)
+        return session
+
+    @staticmethod
+    def _insert_session(store: Store, project: Project, fields: dict[str, Any], snapshot: dict[str, Any],
+                        start_in_worktree: dict[str, Any] | None) -> Session:
+        session = store.create_session(project, **fields)
+        if start_in_worktree is not None:
+            snapshot["start_in_worktree"] = {
+                key: start_in_worktree.get(key) for key in ("repository", "checkout", "branch", "head", "dirty", "changes")
+            } | {"entered": None}
+            store.set_snapshot(session.id, snapshot)
+        return session
+
+    def _plan_new_session(self, project: Project, *, title: str | None, model: str | None, permission: str | None,
+                          effort: str | None = None, agent: str | None = None, parent: Session | None = None,
+                          parent_call_id: str | None = None, launched_by: str = "user",
+                          disabled_tools: list[str] | None = None, directory: str | None = None,
+                          continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
+                          connected_providers: set[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Everything about a new session that is decided before it is written."""
         if project.id in self.closing_projects:
             raise Conflict("project is being deleted")
         if start_in_worktree is not None and not start_in_worktree.get("available"):
@@ -1912,22 +1943,10 @@ class Runtime:
             external = [r for r in fallbacks["models"] if r.partition("/")[0] in ("claude-code", "agy")]
             fallbacks["models"] = [r for r in fallbacks["models"] if r not in external]
             fallbacks["skipped"].extend(external)
-        session = self.store.create_session(project, title=title or "New session", agent=agent, model=model or "",
-                                            permission=permission or "allow", effort=effort or None, parent=parent,
-                                            parent_call_id=parent_call_id, launched_by=launched_by,
-                                            disabled_tools=disabled_tools, snapshot=snapshot,
-                                            directory=directory, continued_from=continued_from)
-        if start_in_worktree is not None:
-            snapshot["start_in_worktree"] = {
-                key: start_in_worktree.get(key) for key in ("repository", "checkout", "branch", "head", "dirty", "changes")
-            } | {"entered": None}
-            self.store.set_snapshot(session.id, snapshot)
-        self.bus.publish("session.created", self.session_json(session), session_id=session.id)
-        if start_in_worktree is not None:
-            # Before the user's first message: what the model is asked to do comes first in its context.
-            stored = self.store.append_message(session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
-            self._publish_message(session.id, stored)
-        return session
+        return {"title": title or "New session", "agent": agent, "model": model or "",
+                "permission": permission or "allow", "effort": effort or None, "parent": parent,
+                "parent_call_id": parent_call_id, "launched_by": launched_by, "disabled_tools": disabled_tools,
+                "snapshot": snapshot, "directory": directory, "continued_from": continued_from}, snapshot
 
     def _switch_notices(self, session: Session, before: set[str], after: set[str]) -> list[str]:
         """One JSON notice per skill or MCP server the user switched. Only what the session started with can be switched.
@@ -1978,7 +1997,20 @@ class Runtime:
             fields["connected_providers"] = set(await asyncio.to_thread(connected))
         if before_create is not None:
             before_create()
-        return self.create_session(project, **fields)
+        start_in_worktree = fields.get("start_in_worktree")
+        store_fields, snapshot = self._plan_new_session(project, **fields)
+
+        async def commit() -> Session:
+            session = await self._store.w.run(self._insert_session, project, store_fields, snapshot, start_in_worktree)
+            await self.bus.apublish("session.created", self.session_json(session), session_id=session.id)
+            if start_in_worktree is not None:
+                stored = await self._store.w.append_message(
+                    session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
+                await self._apublish_message(session.id, stored)
+            return session
+
+        # Once started, the session is created and announced even if the caller is cancelled.
+        return await asyncio.shield(commit())
 
     async def connect_mcp(self, project: Project, disabled: set[str] | frozenset[str]) -> None:
         """Bring the global and this project's enabled servers online in parallel.
