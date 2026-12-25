@@ -104,9 +104,6 @@ impl Runtime {
         if child.fork_info().is_some() { "fork".to_owned() } else { format!("agent {}", child.agent) }
     }
 
-    pub(crate) fn child_for_call(&self, parent_id: &str, call_id: &str) -> Result<Option<Session>, CoreError> {
-        self._child_for_call(parent_id, call_id)
-    }
 
     pub(crate) fn resume_hint(&self, parent_id: Option<&str>, child_id: &str) -> Result<String, CoreError> {
         self._resume_hint(parent_id, child_id)
@@ -118,5 +115,44 @@ impl Runtime {
 
     pub(crate) fn child_size(&self, child_id: &str) -> Result<String, CoreError> {
         self._child_size(child_id)
+    }
+
+    /// The child launched by a particular `session` tool call, if still present.
+    pub(crate) fn child_for_call(&self, parent_id: &str, call_id: &str) -> Result<Option<Session>, CoreError> {
+        self._child_for_call(parent_id, call_id)
+    }
+
+    /// The newest session in a continuation chain.
+    pub(crate) fn continuation_head(&self, session_id: &str) -> Result<Option<Session>, CoreError> {
+        let Some(mut session) = self.store.session(session_id)? else { return Ok(None); };
+        let mut seen = HashSet::from([session.id.clone()]);
+        loop {
+            let Some(newer_id) = self.store.continuation_of(&session.id)? else { return Ok(Some(session)); };
+            if !seen.insert(newer_id.clone()) { return Ok(Some(session)); }
+            let Some(newer) = self.store.session(&newer_id)? else { return Ok(Some(session)); };
+            session = newer;
+        }
+    }
+
+    /// Direct children and carried children from continued-from ancestors, as continuation heads.
+    pub(crate) fn owned_children(&self, parent_id: &str) -> Result<Vec<Session>, CoreError> {
+        self._owned_children(parent_id)
+    }
+
+    /// Resolve a child id, allowing carried children owned through a continuation chain.
+    pub(crate) fn owned_child(&self, parent_id: &str, child_id: &str) -> Result<Option<Session>, CoreError> {
+        self._owned_child(parent_id, child_id)
+    }
+
+    /// Save a durable report route for a child launched without waiting.
+    pub(crate) fn route_report(&self, child_id: &str, parent_id: &str) -> Result<(), CoreError> {
+        self.state().notify.insert(child_id.to_owned(), parent_id.to_owned());
+        self.store.set_report_pending(child_id, Some(parent_id))?;
+        Ok(())
+    }
+
+    /// Format the final result of a completed child.
+    pub(crate) fn child_report(&self, child_id: &str) -> Result<String, CoreError> {
+        self._child_report(child_id)
     }
 }
