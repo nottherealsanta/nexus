@@ -80,6 +80,9 @@ async def main() -> None:
                         await catalog.list_models(data, pid)
                         print(f"stage list_models({pid}): {(time.perf_counter() - t0) * 1000:.1f} ms")
 
+                if args.spacing:
+                    await spaced(client, rt, f"/api/project/{project.id}/worktrees", args)
+                    return
                 for url in (f"/api/project/{project.id}/worktrees", "/api/model"):
                     for _ in range(3):
                         await client.get(url)
@@ -100,11 +103,71 @@ async def main() -> None:
             await rt.shutdown()
 
 
+async def spaced(client, rt, url: str, args: argparse.Namespace) -> None:
+    """Calls `--spacing` seconds apart, then one right after a file change (with the watcher's event)."""
+    real = asyncio.create_subprocess_exec
+    git = [0]
+
+    async def counted(*argv, **kwargs):
+        git[0] += argv[0] == "git"
+        return await real(*argv, **kwargs)
+
+    asyncio.create_subprocess_exec = counted
+    published: list[str] = []
+    publish = rt.bus.publish
+
+    def record(type_, data=None, **kwargs):
+        published.append(type_)
+        return publish(type_, data, **kwargs)
+
+    rt.bus.publish = record
+
+    async def call() -> tuple[float, list]:
+        t0 = time.perf_counter()
+        response = await client.get(url)
+        response.raise_for_status()
+        return (time.perf_counter() - t0) * 1000, response.json()["worktrees"]
+
+    await call()  # the first read, not measured
+    await asyncio.sleep(args.spacing)
+    git[0] = 0
+    started, samples = time.monotonic(), []
+    for _ in range(args.n):
+        elapsed, trees = await call()
+        samples.append(elapsed)
+        await asyncio.sleep(args.spacing)
+    rate = git[0] * 60 / (time.monotonic() - started)
+    print(f"{len(trees)} worktrees, {args.n} calls {args.spacing:g} s apart: {_percentiles(samples)}")
+    print(f"git processes/min while polled, nothing changing: {rate:.0f}; git.changed published: {published.count('git.changed')}")
+    git[0] = 0
+    await asyncio.sleep(20)
+    print(f"git processes in 20 s without calls: {git[0]}")
+    before = published.count("git.changed")
+    target = Path(trees[-1]["path"])
+    (target / "bench-change").write_text("x")
+    rt.bus.publish("files.changed", {"project_id": "bench", "workspace": str(target), "source": "disk"}, durable=False)
+    elapsed, trees = await call()
+    shown = next(t["dirty"] for t in trees if t["path"] == str(target))
+    print(f"call right after a file change: {elapsed:.1f} ms, changed worktree dirty={shown}")
+    if not shown:
+        t0 = time.perf_counter()
+        while published.count("git.changed") == before and time.perf_counter() - t0 < 30:
+            await asyncio.sleep(0.01)
+        waited = (time.perf_counter() - t0) * 1000
+        elapsed, trees = await call()
+        shown = next(t["dirty"] for t in trees if t["path"] == str(target))
+        print(f"git.changed {waited:.0f} ms later; reload: {elapsed:.1f} ms, dirty={shown}")
+        await asyncio.sleep(5)
+        print(f"git.changed after the change, 5 s later: {published.count('git.changed') - before}")
+    (target / "bench-change").unlink()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument("--n", type=int, default=20)
     parser.add_argument("--delay", type=float, default=0.6)
+    parser.add_argument("--spacing", type=float, default=0.0)
     parser.add_argument("--stages", action="store_true")
     return parser.parse_args()
 

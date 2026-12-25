@@ -1,10 +1,12 @@
 """Worktree listing: metadata at once, cached concurrent statuses, fresh checks for removal."""
 import asyncio
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from nexus import worktrees
+from nexus.workspace import worktree_text
 
 
 def git(path, *args):
@@ -81,30 +83,100 @@ async def test_invalidation_makes_listing_wait_for_a_fresh_status(repo, monkeypa
     assert entry["dirty"] is True and entry["changes"] == 1
 
 
-async def test_stale_entry_refreshes_in_background(repo, monkeypatch):
-    real = worktrees._status
-    calls = 0
+async def settle():
+    while worktrees._status_inflight:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0)
 
-    async def counted(path):
-        nonlocal calls
-        calls += 1
+
+def age(path, seconds):
+    key = worktrees._key(path)
+    at, dirty, changes = worktrees._status_cache[key]
+    worktrees._status_cache[key] = (at - seconds, dirty, changes)
+
+
+def entry(data, path):
+    return next(item for item in data["worktrees"] if item["path"] == str(path))
+
+
+async def test_old_entry_is_served_at_once_and_a_change_notifies_once(repo):
+    events: list[int] = []
+    notify = ("p", lambda: events.append(1))
+    await worktrees.listing(repo, notify)
+    targets = [repo.parent / "wt-one", repo.parent / "wt-two"]
+    for target in targets:
+        (target / "new-file").write_text("dirty\n")
+        age(target, 30)
+    data = await worktrees.listing(repo, notify)
+    assert [entry(data, target)["dirty"] for target in targets] == [False, False]
+    await settle()
+    assert events == [1]  # one for both changes
+    data = await worktrees.listing(repo, notify)
+    assert [entry(data, target)["dirty"] for target in targets] == [True, True]
+
+
+@pytest.mark.parametrize("state", ["never read", "invalidated", "too old"])
+async def test_slow_status_is_waited_for_briefly_then_announced(repo, monkeypatch, state):
+    events: list[int] = []
+    notify = ("p", lambda: events.append(1))
+    target = repo.parent / "wt-one"
+    if state != "never read":
+        await worktrees.listing(repo, notify)
+    (target / "new-file").write_text("dirty\n")
+    if state == "invalidated":
+        worktrees.invalidate(target)
+    elif state == "too old":
+        age(target, worktrees.STATUS_MAX_AGE_S + 1)
+    release = asyncio.Event()
+    real = worktrees._status
+
+    async def slow(path):
+        await release.wait()
         return await real(path)
 
-    monkeypatch.setattr(worktrees, "_status", counted)
-    await worktrees.listing(repo)
-    assert calls == 5
-    target = repo.parent / "wt-two"
-    (target / "new-file").write_text("dirty\n")
-    key = worktrees._key(target)
-    at, dirty, changes = worktrees._status_cache[key]
-    worktrees._status_cache[key] = (at - worktrees.STATUS_REFRESH_S - 1, dirty, changes)
-    data = await worktrees.listing(repo)  # returns the cache at once, refreshes behind it
-    assert next(item for item in data["worktrees"] if item["path"] == str(target))["dirty"] is False
-    for _ in range(100):
-        if worktrees._status_cache[key][1] is True:
-            break
-        await asyncio.sleep(0.01)
-    assert worktrees._status_cache[key][1:] == (True, 1)
+    monkeypatch.setattr(worktrees, "_status", slow)
+    monkeypatch.setattr(worktrees, "STATUS_WAIT_S", 0.05)
+    data = await asyncio.wait_for(worktrees.listing(repo, notify), 5)
+    assert entry(data, target)["dirty"] is (None if state == "never read" else False)
+    assert events == []
+    release.set()
+    await settle()
+    assert events == [1]
+    assert entry(await worktrees.listing(repo, notify), target)["dirty"] is True
+
+
+async def test_quiet_repository_settles_to_no_events_and_no_git(repo, monkeypatch):
+    """A client that reloads on every event must stop: unchanged values announce nothing."""
+    events: list[int] = []
+    notify = ("p", lambda: events.append(1))
+    await worktrees.listing(repo, notify)
+    (repo.parent / "wt-one" / "new-file").write_text("dirty\n")
+    age(repo.parent / "wt-one", 30)
+    seen, reloads = 0, 0
+    await worktrees.listing(repo, notify)
+    await settle()
+    while len(events) > seen:
+        seen, reloads = len(events), reloads + 1
+        assert reloads < 3
+        worktrees.invalidate_event("git.changed", {"workspace": str(repo), "source": worktrees.STATUS_SOURCE})
+        await worktrees.listing(repo, notify)
+        await settle()
+    assert (len(events), reloads) == (1, 1)
+    for key in list(worktrees._status_cache):
+        age(Path(key), 10)
+    await worktrees.listing(repo, notify)  # a later poll refreshes, finds nothing new
+    await settle()
+    assert len(events) == 1
+    real = asyncio.create_subprocess_exec
+    spawned: list[tuple] = []
+
+    async def counted(*args, **kwargs):
+        spawned.append(args)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", counted)
+    await asyncio.sleep(0.3)
+    assert spawned == [] and len(events) == 1
 
 
 async def test_removal_uses_fresh_status_not_cache(repo):
@@ -113,3 +185,24 @@ async def test_removal_uses_fresh_status_not_cache(repo):
     (target / "new-file").write_text("dirty\n")  # the cache still says clean
     with pytest.raises(worktrees.WorktreeError, match="dirty"):
         await worktrees.remove(repo, str(target))
+
+
+async def test_the_models_worktree_list_reads_fresh_and_the_client_route_uses_the_cache(repo, tmp_path):
+    from nexus.server import make_runtime
+    from nexus.store import Store
+
+    rt = make_runtime(Store(tmp_path / "nexus.db"))
+    try:
+        project = rt.open_project(str(repo))
+        session = rt.create_session(project, title=None, model="codex/gpt-6", permission=None)
+        await rt.list_worktrees(session.id)
+        target = repo.parent / "wt-one"
+        (target / "new-file").write_text("dirty\n")  # no event: the cache still says clean
+        assert entry(await rt.list_worktrees(session.id), target)["dirty"] is False
+        text = await rt._worktree_tool(session.id, {"action": "list"})
+        assert entry(await rt.list_worktrees(session.id), target)["dirty"] is False  # the client's cache
+        data = await worktrees.listing(repo, fresh=True)
+        assert entry(data, target)["dirty"] is True
+        assert text == worktree_text("list", data | {"session_directory": session.directory})
+    finally:
+        await rt.shutdown()
