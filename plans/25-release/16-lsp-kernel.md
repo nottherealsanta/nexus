@@ -1,6 +1,6 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** In progress; 16.0–16.3 and the Core half of 16.4 (routes, doctor) done; the Settings rows are being built. The user approved implementation on 2026-12-23. The 16.5 harness is ready; the user runs the live trial later (2026-12-24), and LSP stays off by default until then.
+**Status:** In progress; 16.0–16.4 done. The user approved implementation on 2026-12-23. The 16.5 harness is ready; the user runs the live trial later (2026-12-24), and LSP stays off by default until then.
 **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
@@ -194,7 +194,7 @@ permissions; denied files never appear; cancelling a cell cancels the request bu
 - The `code` description mentions `lsp` even while it is off by default (decision 2), so a model may try it and get
   `unavailable`.
 
-### 16.4 Settings and doctor
+### 16.4 Settings and doctor — done 2026-12-24
 
 Under Tools, in the TUI and Rune together: a **Language servers** switch, then one row per language with an on/off
 switch, its state (`Not installed`, `Ready to start`, `Indexing`, `Running · 640 MB`, `Failed: reason`), **Copy install
@@ -202,6 +202,10 @@ command** when missing, and **Stop** when running. `nexus doctor` lists the same
 rows come from Core, so a user's own language appears too.
 
 **Done when:** manifest check, both client suites, and paired screenshots of every state.
+
+Both clients were also driven against a real Core with ty and rust-analyzer: live state changes, Stop, each switch
+ending its processes, an older Core, and doctor showing the same rows. Turning a language off or LSP off stops its
+servers. A language has one row for all its projects. The phone's Settings has no Tools section, so it shows nothing.
 
 ### 16.5 Trial, then the default
 
