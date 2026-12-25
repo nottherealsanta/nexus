@@ -24,7 +24,8 @@ const STORAGE_METRICS_DDL: &str = include_str!("storage_metrics.sql");
 /// Fresh databases get this version; additive payload storage migrates in place.
 pub const SCHEMA_VERSION: i64 = 1;
 
-const EVENT_WIRE_WHERE: &str = " where payload_state = 'full' and payload_bytes >= 0 and type in ('wire_request', 'wire_response', 'wire_event')";
+const EVENT_WIRE_WHERE: &str =
+    " where payload_state = 'full' and payload_bytes >= 0 and type in ('wire_request', 'wire_response', 'wire_event')";
 
 pub(crate) fn deferred_indexes() -> [(&'static str, String); 6] {
     [
@@ -228,8 +229,8 @@ impl Db {
             "pragma recursive_triggers = on",
             "pragma synchronous = normal", // WAL + normal: safe across crashes, fast per-event commits
             "pragma wal_autocheckpoint = 0", // the checkpointer thread does it
-            "pragma cache_size = -65536", // 64 MB writer cache: small delete batches touch many cold pages
-            "pragma temp_store = memory", // a full temp volume must not read as "unable to open database file"
+            "pragma cache_size = -65536",  // 64 MB writer cache: small delete batches touch many cold pages
+            "pragma temp_store = memory",  // a full temp volume must not read as "unable to open database file"
         ] {
             self.drain(pragma)?;
         }
@@ -284,14 +285,18 @@ impl Db {
                 "image_cursor",
             ] {
                 if !metric_columns.contains(name) {
-                    self.exec(&format!("alter table storage_metrics add column {name} integer not null default 0"), [])?;
+                    self.exec(
+                        &format!("alter table storage_metrics add column {name} integer not null default 0"),
+                        [],
+                    )?;
                 }
             }
             Ok(())
         })?;
         self.migrate_manager_columns()?;
-        self.conn
-            .execute_batch("drop trigger if exists event_body_ref_link; drop trigger if exists event_body_ref_unlink;")?;
+        self.conn.execute_batch(
+            "drop trigger if exists event_body_ref_link; drop trigger if exists event_body_ref_unlink;",
+        )?;
         self.conn.execute_batch(SCHEMA_MIGRATION)?;
         let request_columns = self.columns("turn_request")?;
         for (name, definition) in [
@@ -574,9 +579,9 @@ pub fn database_lock(path: &Path, exclusive: bool) -> Result<File> {
     let locked = if exclusive { file.try_lock() } else { file.try_lock_shared() };
     match locked {
         Ok(()) => Ok(file),
-        Err(std::fs::TryLockError::WouldBlock) => Err(Error::Store(
-            "database is in use; stop the daemon and other database users before compacting".into(),
-        )),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(Error::Store("database is in use; stop the daemon and other database users before compacting".into()))
+        }
         Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
     }
 }

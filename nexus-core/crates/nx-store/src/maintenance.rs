@@ -72,7 +72,10 @@ impl Db {
         )?;
         let Some(last) = rows.last().map(|r| r.0) else {
             if cursor == 0 {
-                self.exec("update storage_metrics set payload_cursor = (select coalesce(max(id), 0) from event) where id = 1", [])?;
+                self.exec(
+                    "update storage_metrics set payload_cursor = (select coalesce(max(id), 0) from event) where id = 1",
+                    [],
+                )?;
             }
             return Ok(json!({"rows": 0, "remaining": pending}));
         };
@@ -266,8 +269,7 @@ impl Db {
             self.exec("update log set head_high = max(head_high, ?) where id = 1", [self.conn.last_insert_rowid()])?;
             Ok(())
         })?;
-        info["event"] =
-            self.events(session_id, last, 1000, Some(&["session.compacted"]))?.pop().unwrap_or(Value::Null);
+        info["event"] = self.events(session_id, last, 1000, Some(&["session.compacted"]))?.pop().unwrap_or(Value::Null);
         Ok(Some(info))
     }
 
@@ -292,7 +294,9 @@ impl Db {
             "e.payload_state = 'full'".to_owned(),
             "e.payload_bytes >= 0".to_owned(),
             format!("e.type in {WIRE}"),
-            format!("(e.turn_id is not null and (t.id is null or (t.status in ('completed', 'failed', 'interrupted') and t.recovery != 'pending')) or (e.turn_id is null and {session_filter}))"),
+            format!(
+                "(e.turn_id is not null and (t.id is null or (t.status in ('completed', 'failed', 'interrupted') and t.recovery != 'pending')) or (e.turn_id is null and {session_filter}))"
+            ),
         ];
         for (start, end) in &pinned {
             conditions.push("not (e.id between ? and ?)".into());
@@ -473,7 +477,8 @@ impl Db {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         let Some(newest) = rows.last().map(|r| r.0) else { return pressure() };
-        let mut chosen: Option<i64> = age_seconds.and_then(|age| rows.iter().rev().find(|r| r.1 < at - age).map(|r| r.0));
+        let mut chosen: Option<i64> =
+            age_seconds.and_then(|age| rows.iter().rev().find(|r| r.1 < at - age).map(|r| r.0));
         let measured = self.metric("payload_bytes")?;
         if let Some(budget) = byte_budget.filter(|b| measured > *b) {
             let overflow = measured - budget;
@@ -502,7 +507,8 @@ impl Db {
     /// Unfinished execution and open lifecycle state protect diagnostics.
     pub fn protected_sessions(&self) -> Result<HashSet<String>> {
         // Incremental adoption: one legacy session per maintenance or startup call.
-        let legacy = "from session s left join session_diagnostics d on s.id = d.session_id where coalesce(d.migrated, 0) = 0";
+        let legacy =
+            "from session s left join session_diagnostics d on s.id = d.session_id where coalesce(d.migrated, 0) = 0";
         if let Some(id) = self.one(&format!("select s.id {legacy} limit 1"), [], |r| r.get::<_, String>(0))? {
             self.migrate_session_lifecycle(&id)?;
         }

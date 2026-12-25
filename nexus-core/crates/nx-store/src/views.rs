@@ -109,8 +109,7 @@ impl Db {
 
     /// `{"seq": n}`: messages below `n` have no turn summary; null when every message has one.
     fn floor_of(&self, session_id: &str) -> Result<Value> {
-        let first: Option<i64> =
-            self.scalar("select min(start_seq) from turn where session_id = ?", [session_id])?;
+        let first: Option<i64> = self.scalar("select min(start_seq) from turn where session_id = ?", [session_id])?;
         let mut covered = match first {
             Some(seq) => seq,
             None => self.last_message_seq(session_id)?, // no turn rows: no message has a summary
@@ -137,10 +136,8 @@ impl Db {
         limit: usize,
     ) -> Result<Value> {
         let lower: Option<i64> = match min_seq {
-            Some(seq) => self.scalar(
-                "select max(start_seq) from turn where session_id = ? and start_seq < ?",
-                (session_id, seq),
-            )?,
+            Some(seq) => self
+                .scalar("select max(start_seq) from turn where session_id = ? and start_seq < ?", (session_id, seq))?,
             None => None,
         };
         let mut rows = self.maps(
@@ -164,8 +161,7 @@ impl Db {
     pub fn open_bundle(&self, session_id: &str, limit: usize) -> Result<Value> {
         self.read_transaction(|| {
             let page = self.messages_page(session_id, None, limit)?;
-            let turns =
-                self.turns_for_messages(session_id, page["oldest_seq"].as_i64(), None, OPEN_TURNS_MAX)?;
+            let turns = self.turns_for_messages(session_id, page["oldest_seq"].as_i64(), None, OPEN_TURNS_MAX)?;
             Ok(json!({"messages": page["messages"], "messages_more": page["more"], "oldest_seq": page["oldest_seq"],
                       "turns": turns["turns"], "turns_more_before": turns["more_before"],
                       "floor": self.floor_of(session_id)?, "usage": self.session_usage(session_id)?}))

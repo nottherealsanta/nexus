@@ -120,11 +120,8 @@ impl Db {
     /// Returns the ids of the sessions that left the lists.
     pub fn unregister_project(&self, project_id: &str) -> Result<Vec<String>> {
         let ids = self.transaction(|| {
-            let ids: Vec<String> = self.rows(
-                "select id from session where project_id = ? and kind = 'user'",
-                [project_id],
-                |r| r.get(0),
-            )?;
+            let ids: Vec<String> =
+                self.rows("select id from session where project_id = ? and kind = 'user'", [project_id], |r| r.get(0))?;
             let changed = self.exec(
                 "update project set hidden = ?, updated = ?, revision = revision + 1 where id = ? and hidden = 0",
                 (REMOVED, now(), project_id),

@@ -64,12 +64,7 @@ impl Db {
         Ok(rowid)
     }
 
-    pub(crate) fn delete_search_index(
-        &self,
-        condition: &str,
-        params: &[&str],
-        limit: Option<usize>,
-    ) -> Result<usize> {
+    pub(crate) fn delete_search_index(&self, condition: &str, params: &[&str], limit: Option<usize>) -> Result<usize> {
         let mut sql = format!("select rowid from search_index_row where {condition}");
         let limit = limit.map(|l| l as i64);
         let mut args: Vec<&dyn ToSql> = params.iter().map(|p| p as &dyn ToSql).collect();
@@ -102,11 +97,10 @@ impl Db {
     /// `(session_id, after_seq, through_seq)` for a turn's own messages: those after its `start_seq` up to the
     /// next turn's.
     fn turn_message_bounds(&self, turn_id: &str) -> Result<Option<(String, i64, Option<i64>)>> {
-        let Some((session, start, started)) = self.one(
-            "select session_id, start_seq, started from turn where id = ?",
-            [turn_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, f64>(2)?)),
-        )?
+        let Some((session, start, started)) =
+            self.one("select session_id, start_seq, started from turn where id = ?", [turn_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, f64>(2)?))
+            })?
         else {
             return Ok(None);
         };
@@ -141,11 +135,9 @@ impl Db {
     /// Index the turn's last assistant text as `final_answer`. `replace` drops the turn's earlier row (recovery
     /// can restore a message after the turn closed); `once` skips a turn that already has a marker.
     pub(crate) fn index_final_answer(&self, turn_id: &str, replace: bool, once: bool) -> Result<()> {
-        let Some(marker) = self.one(
-            "select final_answer_message_id from turn where id = ?",
-            [turn_id],
-            |r| r.get::<_, Option<String>>(0),
-        )?
+        let Some(marker) = self.one("select final_answer_message_id from turn where id = ?", [turn_id], |r| {
+            r.get::<_, Option<String>>(0)
+        })?
         else {
             return Ok(());
         };
@@ -347,8 +339,7 @@ impl Db {
         kind: &str,
     ) -> Result<Vec<Map<String, Value>>> {
         static WORD: LazyLock<Option<regex::Regex>> = LazyLock::new(|| regex::Regex::new(r"[\p{L}\p{N}_]+").ok());
-        let words: Vec<&str> =
-            WORD.as_ref().map(|w| w.find_iter(q).map(|m| m.as_str()).collect()).unwrap_or_default();
+        let words: Vec<&str> = WORD.as_ref().map(|w| w.find_iter(q).map(|m| m.as_str()).collect()).unwrap_or_default();
         if words.is_empty() {
             return Ok(Vec::new());
         }

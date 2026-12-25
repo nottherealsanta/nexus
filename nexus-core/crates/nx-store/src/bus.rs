@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, Weak};
 use async_trait::async_trait;
 use futures::stream::{BoxStream, StreamExt};
 use nx_base::time::now;
-use nx_types::{CoreError, EventSink, Publish, Observer};
+use nx_types::{CoreError, EventSink, Observer, Publish};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 

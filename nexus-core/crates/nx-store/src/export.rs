@@ -44,13 +44,15 @@ fn shown(value: Option<&str>) -> String {
 
 /// Returns `(format, scope)`; the error is Python's `ExportOptions`.
 pub fn check_options(format: Option<&str>, scope: Option<&str>) -> Result<(&'static str, &'static str)> {
-    let found = FORMATS.iter().find(|f| Some(**f) == format).ok_or_else(|| {
-        Error::value(format!("format must be 'markdown' or 'json' (got {})", shown(format)))
-    })?;
+    let found = FORMATS
+        .iter()
+        .find(|f| Some(**f) == format)
+        .ok_or_else(|| Error::value(format!("format must be 'markdown' or 'json' (got {})", shown(format))))?;
     let scope = scope.filter(|s| !s.is_empty()).unwrap_or("session");
-    let scope = SCOPES.iter().find(|s| **s == scope).ok_or_else(|| {
-        Error::value(format!("scope must be 'session' or 'tree' (got {})", shown(Some(scope))))
-    })?;
+    let scope = SCOPES
+        .iter()
+        .find(|s| **s == scope)
+        .ok_or_else(|| Error::value(format!("scope must be 'session' or 'tree' (got {})", shown(Some(scope)))))?;
     Ok((found, scope))
 }
 
@@ -259,7 +261,8 @@ impl ExportView {
             .into_iter()
             .map(|row| {
                 let parts = parse(str_of(&row, "parts"))?;
-                let parts = parts.as_array().into_iter().flatten().map(|p| self.with_bytes(p)).collect::<Result<Vec<_>>>()?;
+                let parts =
+                    parts.as_array().into_iter().flatten().map(|p| self.with_bytes(p)).collect::<Result<Vec<_>>>()?;
                 Ok(json!({"id": field(&row, "id"), "session_id": field(&row, "session_id"),
                           "seq": field(&row, "seq"), "created": field(&row, "created"),
                           "role": field(&row, "role"), "parts": parts}))
@@ -275,14 +278,14 @@ impl ExportView {
             return Ok(part.clone());
         }
         let row = self.db.map("select sha, mime from artifact where id = ?", [artifact])?;
-        let Some((row, raw)) =
-            row.and_then(|row| artifacts::read_blob(str_of(&row, "sha")).ok().map(|raw| (row, raw)))
+        let Some((row, raw)) = row.and_then(|row| artifacts::read_blob(str_of(&row, "sha")).ok().map(|raw| (row, raw)))
         else {
             return Ok(part.clone());
         };
         let mime = part["mime"].as_str().filter(|m| !m.is_empty()).unwrap_or_else(|| str_of(&row, "mime"));
         let mut out = part.clone();
-        out["data_url"] = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(raw)).into();
+        out["data_url"] =
+            format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(raw)).into();
         Ok(out)
     }
 
@@ -293,7 +296,17 @@ impl ExportView {
             let rows = self.db.rows(
                 "select * from event where session_id = ? and id > ? order by id limit ?",
                 (session_id, after, EVENT_PAGE as i64),
-                |r| Ok((event_columns(r)?, r.get::<_, i64>("payload_bytes")?, r.get::<_, i64>("seq")?, r.get::<_, f64>("time")?, r.get::<_, String>("type")?, r.get::<_, Option<String>>("session_id")?, r.get::<_, String>("data")?.len())),
+                |r| {
+                    Ok((
+                        event_columns(r)?,
+                        r.get::<_, i64>("payload_bytes")?,
+                        r.get::<_, i64>("seq")?,
+                        r.get::<_, f64>("time")?,
+                        r.get::<_, String>("type")?,
+                        r.get::<_, Option<String>>("session_id")?,
+                        r.get::<_, String>("data")?.len(),
+                    ))
+                },
             )?;
             let count = rows.len();
             for (columns, bytes, seq, time, kind, session, data_len) in rows {
@@ -436,10 +449,16 @@ impl ExportView {
             out += &format!("- State: durable partial state; running at the boundary: {}\n", running.join(", "));
         }
         if b.history_truncated {
-            out += &format!("- Event retention: earlier diagnostic events expired at floor {}; the JSON event log starts after that boundary. Messages and snapshots are complete.\n", b.floor);
+            out += &format!(
+                "- Event retention: earlier diagnostic events expired at floor {}; the JSON event log starts after that boundary. Messages and snapshots are complete.\n",
+                b.floor
+            );
         }
         if b.expired_payloads > 0 {
-            out += &format!("- Wire payload retention: {} diagnostic event payload(s) expired; their event ids and types remain in the JSON log with an explicit expired marker. Messages and snapshots are complete.\n", b.expired_payloads);
+            out += &format!(
+                "- Wire payload retention: {} diagnostic event payload(s) expired; their event ids and types remain in the JSON log with an explicit expired marker. Messages and snapshots are complete.\n",
+                b.expired_payloads
+            );
         }
         out += "\nThe export is read-only. A sub agent's conversation is its own context and appears in its own section, never inside its parent's messages. Provider stream deltas live in the JSON export's event log; this transcript shows stored messages. No additional clipping is applied: existing clip notices are reproduced as stored.\n\n";
         out += "## Session tree\n\n";
@@ -501,7 +520,9 @@ impl ExportView {
         out += &match session["parent_id"].as_str() {
             None => "- Parent: none (root session)\n".into(),
             Some(parent) if in_export.contains(parent) => format!("- Parent: `{parent}` (included in this export)\n"),
-            Some(parent) => format!("- Parent: `{parent}` (not included in this session-only export; export from the root with the tree scope to include it)\n"),
+            Some(parent) => format!(
+                "- Parent: `{parent}` (not included in this session-only export; export from the root with the tree scope to include it)\n"
+            ),
         };
         out += &format!("- Launched by: {}", inline(&session["launched_by"]));
         if text("parent_call_id").is_some() {
@@ -514,7 +535,10 @@ impl ExportView {
             let listed = Some(quoted(&included)).filter(|t| !t.is_empty()).unwrap_or("none".into());
             out += &format!("- Children in this export: {listed}\n");
             if !outside.is_empty() {
-                out += &format!("- Other children not in this export: {} (their conversations are separate contexts; use the tree scope)\n", quoted(&outside));
+                out += &format!(
+                    "- Other children not in this export: {} (their conversations are separate contexts; use the tree scope)\n",
+                    quoted(&outside)
+                );
             }
         }
         out += &format!("- Archived: {}\n", if session["archived"] == true { "yes" } else { "no" });
@@ -529,11 +553,7 @@ impl ExportView {
                 py_str(&snapshot["version"]),
                 inline(&origin)
             );
-            out += &format!(
-                "- Snapshot agent: `{}` · source `{}`",
-                inline(&agent["name"]),
-                inline(&agent["source"])
-            );
+            out += &format!("- Snapshot agent: `{}` · source `{}`", inline(&agent["name"]), inline(&agent["source"]));
             if agent["fingerprint"].as_str().is_some_and(|f| !f.is_empty()) {
                 out += &format!(" · fingerprint `{}`", inline(&agent["fingerprint"]));
             }
@@ -547,7 +567,10 @@ impl ExportView {
         out += &format!("- Messages: {} · Events: {}\n", counts["messages"], counts["events"]);
         let compacted = self.compaction(id)?;
         if !compacted.is_null() {
-            out += &format!("- Events compacted: {} diagnostic events removed; messages, snapshots and turn summaries are retained.\n", compacted["removed"]);
+            out += &format!(
+                "- Events compacted: {} diagnostic events removed; messages, snapshots and turn summaries are retained.\n",
+                compacted["removed"]
+            );
         }
         out += if running {
             "- Status at the boundary: **running** — this is the durable partial state; the turn was not interrupted or waited for and later output is not included.\n"
@@ -635,10 +658,17 @@ fn snapshot_notice(origin: &Value, created: Option<f64>, present: bool) -> Strin
     }
     let when = created.filter(|c| *c != 0.0).map(|c| format!(" at {}", utc_seconds(c))).unwrap_or_default();
     match origin.as_str() {
-        Some("created") => format!("Recorded when the session was created{when}. Its frozen agent prompt is the one this session started with; later explicit changes (tools, model, directory or agent) are recorded forward in the stored messages, and an agent switch replaces this snapshot."),
-        Some("agent-switch") => format!("Rebuilt when the session's agent was switched{when}. This is the configuration after the switch, not the session's original historical prompt. Earlier requests used the earlier prompt, which is not retained in this snapshot. Historical wire_request events in the JSON export may retain those requests."),
+        Some("created") => format!(
+            "Recorded when the session was created{when}. Its frozen agent prompt is the one this session started with; later explicit changes (tools, model, directory or agent) are recorded forward in the stored messages, and an agent switch replaces this snapshot."
+        ),
+        Some("agent-switch") => format!(
+            "Rebuilt when the session's agent was switched{when}. This is the configuration after the switch, not the session's original historical prompt. Earlier requests used the earlier prompt, which is not retained in this snapshot. Historical wire_request events in the JSON export may retain those requests."
+        ),
         Some("reconstructed") => RECONSTRUCTED_NOTE.into(),
-        other => format!("Snapshot origin {}{when}. The export reports the stored snapshot as it is; it is not presented as the original historical prompt.", shown(other)),
+        other => format!(
+            "Snapshot origin {}{when}. The export reports the stored snapshot as it is; it is not presented as the original historical prompt.",
+            shown(other)
+        ),
     }
 }
 
@@ -688,7 +718,10 @@ fn markdown_part(part: &Value) -> String {
                 out += "No readable reasoning text was stored.\n\n";
             }
             if let Some(encrypted) = encrypted {
-                out += &format!("Encrypted reasoning: present ({} characters of encrypted state) and not readable. It is replayed unchanged to the same provider.\n\n", grouped(encrypted.chars().count()));
+                out += &format!(
+                    "Encrypted reasoning: present ({} characters of encrypted state) and not readable. It is replayed unchanged to the same provider.\n\n",
+                    grouped(encrypted.chars().count())
+                );
             }
             out += &(wire_line(part) + "\n\n");
         }

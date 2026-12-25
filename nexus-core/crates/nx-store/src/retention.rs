@@ -289,8 +289,7 @@ fn pass(store: &Store, settings: &Settings, extra: HashSet<String>) -> Result<Pa
     let mutations = store.db().prune_mutations(Some(at))?;
     let before = store.db().storage_inventory()?;
     let step = RECLAIM_STEP_PAGES.min(settings.reclaim_pages).max(1);
-    let mut reclaim =
-        store.db().reclaim_space(int(&before["free_bytes"]) < settings.reclaim_threshold_bytes, step)?;
+    let mut reclaim = store.db().reclaim_space(int(&before["free_bytes"]) < settings.reclaim_threshold_bytes, step)?;
     let mut pages = int(&reclaim["bounded_pages"]);
     while flag(&reclaim["performed"]) && pages + step <= settings.reclaim_pages {
         breathe(&mut breathed);
@@ -381,8 +380,12 @@ impl Retention {
         };
         if due {
             // A global, rate-limited record so a resyncing client can see why the floor moved.
-            self.bus
-                .publish_body("log.retention", summary.clone(), Publish::default(), crate::events::Body::Unprepared)?;
+            self.bus.publish_body(
+                "log.retention",
+                summary.clone(),
+                Publish::default(),
+                crate::events::Body::Unprepared,
+            )?;
             lock(&self.status).last_announce = Some(at);
         }
         Ok(summary)

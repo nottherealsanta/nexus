@@ -165,7 +165,8 @@ impl LivePartial {
             let found = self.parts.iter().position(|p| p["type"] == "tool_call" && &p["id"] == ident);
             let i = found.unwrap_or_else(|| {
                 let name = data["name"].as_str().unwrap_or_default();
-                self.parts.push(json!({"type": "tool_call", "id": ident, "name": name, "arguments": "", "done": false}));
+                self.parts
+                    .push(json!({"type": "tool_call", "id": ident, "name": name, "arguments": "", "done": false}));
                 self.parts.len() - 1
             });
             if kind == "tool_args_delta" {

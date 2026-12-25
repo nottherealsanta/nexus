@@ -45,8 +45,9 @@ fn usage_values(row: &Columns) -> Option<[i64; 4]> {
 
 /// API usage (`input`, `cached`, `output`, `reasoning`); null is unknown, never zeros.
 pub(crate) fn usage_json(row: &Columns) -> Value {
-    usage_values(row)
-        .map_or(Value::Null, |v| Value::Object(USAGE_KEYS.iter().map(|k| (*k).to_owned()).zip(v.map(Value::from)).collect()))
+    usage_values(row).map_or(Value::Null, |v| {
+        Value::Object(USAGE_KEYS.iter().map(|k| (*k).to_owned()).zip(v.map(Value::from)).collect())
+    })
 }
 
 fn columns_of(row: &Row<'_>) -> rusqlite::Result<Columns> {
@@ -67,8 +68,19 @@ fn turn_value(row: Columns) -> Result<Value> {
 fn request_value(row: Columns) -> Result<Value> {
     let get = |k| field(&row, k);
     let mut out = Map::new();
-    for key in ["id", "turn_id", "session_id", "step", "status", "started", "finished", "event_after", "message_id",
-                "stop", "response_id"] {
+    for key in [
+        "id",
+        "turn_id",
+        "session_id",
+        "step",
+        "status",
+        "started",
+        "finished",
+        "event_after",
+        "message_id",
+        "stop",
+        "response_id",
+    ] {
         out.insert(key.into(), get(key));
     }
     out.insert("error".into(), json_column(&row, "error", Value::Null)?);
@@ -203,8 +215,13 @@ impl Db {
                 "select id, seq, role, parts, created from message where session_id = ? order by seq desc limit 1",
                 [&session],
                 |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?,
-                        r.get::<_, f64>(4)?))
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, f64>(4)?,
+                    ))
                 },
             )?
             else {
@@ -331,11 +348,10 @@ impl Db {
     pub fn set_recovery_notice(&self, turn_id: &str, message: &Message) -> Result<Option<StoredMessage>> {
         let at = now();
         self.transaction(|| {
-            let row: Option<(String, Option<String>)> = self.one(
-                "select session_id, notice_id from turn where id = ?",
-                [turn_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
+            let row: Option<(String, Option<String>)> =
+                self.one("select session_id, notice_id from turn where id = ?", [turn_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
             let Some((session, None)) = row else { return Ok(None) };
             let stored = self.insert_message(&session, message, at, None, &[])?;
             self.exec("update turn set notice_id = ? where id = ?", (&stored.id, turn_id))?;
@@ -674,11 +690,19 @@ impl Db {
 
     /// Whether a turn recorded a `code` call that was not merely saved.
     pub fn turn_used_code(&self, turn_id: &str) -> Result<bool> {
-        self.exists("select 1 from turn_tool where turn_id = ? and name = 'code' and state != 'saved' limit 1", [turn_id])
+        self.exists(
+            "select 1 from turn_tool where turn_id = ? and name = 'code' and state != 'saved' limit 1",
+            [turn_id],
+        )
     }
 
     /// Execution evidence for calls in a particular saved assistant message, newest turn first.
-    pub fn latest_tool_rows(&self, session_id: &str, call_ids: &[String], message_id: &str) -> Result<Map<String, Value>> {
+    pub fn latest_tool_rows(
+        &self,
+        session_id: &str,
+        call_ids: &[String],
+        message_id: &str,
+    ) -> Result<Map<String, Value>> {
         let mut out = Map::new();
         if call_ids.is_empty() {
             return Ok(out);
@@ -791,7 +815,12 @@ impl Db {
     }
 
     /// Save a tool message and mark its results inserted, as one transaction.
-    pub fn save_tool_message(&self, session_id: &str, message: &Message, turn_id: Option<&str>) -> Result<StoredMessage> {
+    pub fn save_tool_message(
+        &self,
+        session_id: &str,
+        message: &Message,
+        turn_id: Option<&str>,
+    ) -> Result<StoredMessage> {
         let at = now();
         self.transaction(|| {
             let stored = self.insert_message(session_id, message, at, None, &[])?;

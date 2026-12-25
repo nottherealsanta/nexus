@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 
-use nx_base::json::{dumps, loads, py_dumps, PyOptions};
+use nx_base::json::{PyOptions, dumps, loads, py_dumps};
 use nx_base::time::now;
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
@@ -165,8 +165,7 @@ impl Builder {
         match item {
             Value::String(s) if s.starts_with("data:") => return self.reference(item, children),
             Value::Object(map) => {
-                let entries: Vec<Value> =
-                    map.iter().map(|(k, v)| json!([k, self.walk(v, k, children)])).collect();
+                let entries: Vec<Value> = map.iter().map(|(k, v)| json!([k, self.walk(v, k, children)])).collect();
                 return json!(["dict", entries]);
             }
             Value::Array(items) => {
@@ -343,6 +342,8 @@ fn walk(db: &Connection, node: &Value, depth: usize) -> Result<Option<Value>> {
             Value::Array(out)
         }
         "value" => value.clone(),
-        other => return Err(Error::value(format!("unknown request manifest node {}", nx_base::compat::py_repr(other)))),
+        other => {
+            return Err(Error::value(format!("unknown request manifest node {}", nx_base::compat::py_repr(other))));
+        }
     }))
 }

@@ -316,11 +316,9 @@ impl Db {
     /// The highest durable event id ever committed, even after retention removed it.
     pub fn log_head(&self) -> Result<i64> {
         Ok(self
-            .one(
-                "select max(head_high, (select coalesce(max(id), 0) from event)) from log where id = 1",
-                [],
-                |r| r.get::<_, Option<i64>>(0),
-            )?
+            .one("select max(head_high, (select coalesce(max(id), 0) from event)) from log where id = 1", [], |r| {
+                r.get::<_, Option<i64>>(0)
+            })?
             .flatten()
             .unwrap_or(0))
     }
@@ -334,7 +332,11 @@ impl Db {
         if let Some(session) = session_id
             && matches!(
                 kind,
-                "question.asked" | "question.replied" | "permission.asked" | "permission.replied" | "bash.started"
+                "question.asked"
+                    | "question.replied"
+                    | "permission.asked"
+                    | "permission.replied"
+                    | "bash.started"
                     | "bash.finished"
             )
             && let Some((category, action)) = kind.split_once('.')
@@ -350,9 +352,7 @@ impl Db {
                 )?
             };
             return Ok(rows.into_iter().flatten().any(|data| {
-                parse(&data).is_ok_and(|data| {
-                    fields.iter().all(|(k, v)| data.get(k).unwrap_or(&Value::Null) == v)
-                })
+                parse(&data).is_ok_and(|data| fields.iter().all(|(k, v)| data.get(k).unwrap_or(&Value::Null) == v))
             }));
         }
         let mut conditions = vec!["type = ?"];
@@ -507,7 +507,8 @@ impl Db {
         origin: Option<&str>,
         notices: &[Value],
     ) -> Result<StoredMessage> {
-        let seq: i64 = self.scalar("select coalesce(max(seq), 0) + 1 from message where session_id = ?", [session_id])?;
+        let seq: i64 =
+            self.scalar("select coalesce(max(seq), 0) + 1 from message where session_id = ?", [session_id])?;
         let message = self.store_images(session_id, message, at)?;
         let id = new_id("msg");
         let parts = message.to_json();
@@ -538,8 +539,7 @@ impl Db {
         let mut message = message.clone();
         for part in &mut message.parts {
             let Part::Image(image) = part else { continue };
-            let Some(data_url) = image.data_url.as_deref().filter(|d| !d.is_empty() && image.artifact.is_none())
-            else {
+            let Some(data_url) = image.data_url.as_deref().filter(|d| !d.is_empty() && image.artifact.is_none()) else {
                 continue;
             };
             let header = data_url.split(',').next().unwrap_or_default();
@@ -553,8 +553,12 @@ impl Db {
                 "insert into artifact (id, session_id, sha, mime, name, bytes, source, created) values (?, ?, ?, ?, ?, ?, 'user', ?)",
                 (&artifact, session_id, sha, &mime, name, raw.len() as i64, at),
             )?;
-            *part =
-                Part::Image(Image { data_url: None, name: image.name.clone(), artifact: Some(artifact), mime: Some(mime) });
+            *part = Part::Image(Image {
+                data_url: None,
+                name: image.name.clone(),
+                artifact: Some(artifact),
+                mime: Some(mime),
+            });
         }
         Ok(message)
     }
@@ -584,7 +588,10 @@ impl Db {
                 let before = Message::from_json(&json!({"role": "user", "parts": parse(&parts)?}))?;
                 let after = self.store_images(&session, &before, created)?;
                 if after != before {
-                    self.exec("update message set parts = ? where rowid = ?", (text(&after.to_json()["parts"]), rowid))?;
+                    self.exec(
+                        "update message set parts = ? where rowid = ?",
+                        (text(&after.to_json()["parts"]), rowid),
+                    )?;
                     rewritten += 1;
                 }
             }

@@ -152,7 +152,11 @@ fn range_cache(requests: &[&Value]) -> Value {
         with_usage += 1;
         let name = request["model"].as_str().filter(|m| !m.is_empty()).unwrap_or("unknown");
         let entry = models.entry(name).or_insert_with(|| json!({"requests": 0, "input": 0, "cached": 0}));
-        for (key, more) in [("requests", 1), ("input", usage["input"].as_i64().unwrap_or(0)), ("cached", usage["cached"].as_i64().unwrap_or(0))] {
+        for (key, more) in [
+            ("requests", 1),
+            ("input", usage["input"].as_i64().unwrap_or(0)),
+            ("cached", usage["cached"].as_i64().unwrap_or(0)),
+        ] {
             entry[key] = (entry[key].as_i64().unwrap_or(0) + more).into();
         }
         input += usage["input"].as_i64().unwrap_or(0);
@@ -386,7 +390,9 @@ fn details(records: &[Value]) -> String {
 }
 
 fn summarised(records: &[Value]) -> String {
-    let line = |r: &Value| format!("{}\n{}", r["summary"].as_str().unwrap_or_default(), r["detail"].as_str().unwrap_or_default());
+    let line = |r: &Value| {
+        format!("{}\n{}", r["summary"].as_str().unwrap_or_default(), r["detail"].as_str().unwrap_or_default())
+    };
     records.iter().map(line).collect::<Vec<_>>().join("\n\n")
 }
 
@@ -422,14 +428,19 @@ impl Inspect<'_> {
         }
         if let Some(text) = &q.q {
             // An inserted call's output is only in its tool message (matched as stored JSON text).
-            let clause = format!("(t.id like ? {ESC} or t.error like ? {ESC} or t.data like ? {ESC} or exists (select 1 from turn_tool x where x.turn_id = t.id and (x.name like ? {ESC} or x.arguments like ? {ESC} or x.output like ? {ESC} or (x.output is null and x.state = 'inserted' and exists (select 1 from message m where m.session_id = x.session_id and m.role = 'tool' and instr(m.parts, x.call_id) > 0 and m.parts like ? {ESC})))) or exists (select 1 from turn_request r where r.turn_id = t.id and r.model like ? {ESC}))");
+            let clause = format!(
+                "(t.id like ? {ESC} or t.error like ? {ESC} or t.data like ? {ESC} or exists (select 1 from turn_tool x where x.turn_id = t.id and (x.name like ? {ESC} or x.arguments like ? {ESC} or x.output like ? {ESC} or (x.output is null and x.state = 'inserted' and exists (select 1 from message m where m.session_id = x.session_id and m.role = 'tool' and instr(m.parts, x.call_id) > 0 and m.parts like ? {ESC})))) or exists (select 1 from turn_request r where r.turn_id = t.id and r.model like ? {ESC}))"
+            );
             let count = clause.matches('?').count();
             conditions.push(clause);
             params.extend(std::iter::repeat_n(Sql::from(like(text)), count));
         }
         params.push((limit as i64 + 1).into());
         let mut page = self.db.maps(
-            &format!("select t.* from turn t where {} order by t.started desc, t.id desc limit ?", conditions.join(" and ")),
+            &format!(
+                "select t.* from turn t where {} order by t.started desc, t.id desc limit ?",
+                conditions.join(" and ")
+            ),
             params_from_iter(params),
         )?;
         let mut out = PageOut { more: page.len() > limit, ..Default::default() };
@@ -460,7 +471,11 @@ impl Inspect<'_> {
             let mut attempts = self.db.attempts_for_turn(id)?;
             attempts.sort_by(|a, b| {
                 let key = |r: &Columns| (field(r, "started").as_f64().unwrap_or(0.0), field(r, "attempt").as_i64());
-                key(a).0.total_cmp(&key(b).0).then(key(a).1.cmp(&key(b).1)).then_with(|| str_of(a, "id").cmp(str_of(b, "id")))
+                key(a)
+                    .0
+                    .total_cmp(&key(b).0)
+                    .then(key(a).1.cmp(&key(b).1))
+                    .then_with(|| str_of(a, "id").cmp(str_of(b, "id")))
             });
             lanes.attempts = attempts.into_iter().map(Value::Object).collect();
         }
@@ -476,7 +491,8 @@ impl Inspect<'_> {
                                     "tools": lanes.tools, "attempts": lanes.attempts});
                 let status = turn["status"].as_str().unwrap_or_default();
                 let took = Some(duration(turn)).filter(|d| !d.is_empty()).unwrap_or("running".into());
-                let summary = format!("turn {status} · {} requests · {} tools · {took}", lanes.requests.len(), lanes.tools.len());
+                let summary =
+                    format!("turn {status} · {} requests · {} tools · {took}", lanes.requests.len(), lanes.tools.len());
                 let record = json!({"kind": "turn", "id": id, "session_id": session, "turn_id": id,
                                     "started": field(row, "started"), "status": status, "summary": summary});
                 out.records.push(self.budget.attach(record, pretty(&bundle)));
@@ -488,7 +504,9 @@ impl Inspect<'_> {
             let (turn_id, session) = (str_of(row, "id"), str_of(row, "session_id"));
             let (Some(turn), Some(lanes)) = (turns.get(turn_id), by_turn.get(turn_id)) else { continue };
             let turn_items = std::slice::from_ref(turn);
-            for (lane_kind, items) in [("turn", turn_items), ("model", &lanes.requests), ("tool", &lanes.tools), ("attempt", &lanes.attempts)] {
+            for (lane_kind, items) in
+                [("turn", turn_items), ("model", &lanes.requests), ("tool", &lanes.tools), ("attempt", &lanes.attempts)]
+            {
                 if self.query.kind.as_deref().is_some_and(|k| k != lane_kind) {
                     continue;
                 }
@@ -514,7 +532,8 @@ impl Inspect<'_> {
                             format!("{lane_kind} {step}").trim().to_owned()
                         }
                     });
-                    let reference = if lane_kind == "tool" { json!(format!("{turn_id}:{ident_text}")) } else { ident.clone() };
+                    let reference =
+                        if lane_kind == "tool" { json!(format!("{turn_id}:{ident_text}")) } else { ident.clone() };
                     let summary = lane_summary(lane_kind, &label, &state, item);
                     let mut lane = json!({
                         "id": format!("{session}:{lane_kind}:{ident_text}"), "session": names.get(session),
@@ -538,12 +557,18 @@ impl Inspect<'_> {
             let dropped = built.len() - max;
             built.drain(..dropped);
             self.omitted.push(json!({"kind": "lanes", "count": dropped, "reason": format!("lane limit {max}; oldest on this page dropped")}));
-            self.notes.push(format!("Showing {max} of {} timing lanes; narrow with kind/status/q or page older.", max + dropped));
+            self.notes.push(format!(
+                "Showing {max} of {} timing lanes; narrow with kind/status/q or page older.",
+                max + dropped
+            ));
         }
         let position: HashMap<&str, usize> = ids.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
         let place = |lane: &Value| position.get(lane["session_id"].as_str().unwrap_or_default()).copied().unwrap_or(0);
         built.sort_by(|a, b| {
-            place(&a.0).cmp(&place(&b.0)).then(start(&a.0).total_cmp(&start(&b.0))).then_with(|| a.0["kind"].as_str().cmp(&b.0["kind"].as_str()))
+            place(&a.0)
+                .cmp(&place(&b.0))
+                .then(start(&a.0).total_cmp(&start(&b.0)))
+                .then_with(|| a.0["kind"].as_str().cmp(&b.0["kind"].as_str()))
         });
         for (lane, item) in built {
             out.lanes.push(self.budget.attach(lane, pretty(&item)));
@@ -553,7 +578,11 @@ impl Inspect<'_> {
             self.notes.push("No retained execution timings. Older sessions may have messages only.".into());
         }
         if !steps {
-            out.text = if out.lanes.is_empty() { String::new() } else { "Select a timing lane for its retained execution details.".into() };
+            out.text = if out.lanes.is_empty() {
+                String::new()
+            } else {
+                "Select a timing lane for its retained execution details.".into()
+            };
         }
         Ok(out)
     }
@@ -634,7 +663,10 @@ impl Inspect<'_> {
         }
         params.push((limit as i64 + 1).into());
         let mut page = self.db.maps(
-            &format!("select *, {order} as at from wait_record where {} order by {order} desc, ident desc limit ?", conditions.join(" and ")),
+            &format!(
+                "select *, {order} as at from wait_record where {} order by {order} desc, ident desc limit ?",
+                conditions.join(" and ")
+            ),
             params_from_iter(params),
         )?;
         let mut out = PageOut { more: page.len() > limit, ..Default::default() };
@@ -661,7 +693,10 @@ impl Inspect<'_> {
             let mut values = vec![self.target.clone()];
             values.extend(calls.iter().cloned());
             for (call, turn) in self.db.rows(
-                &format!("select call_id, turn_id from turn_tool where session_id = ? and call_id in ({}) order by rowid", marks(calls.len())),
+                &format!(
+                    "select call_id, turn_id from turn_tool where session_id = ? and call_id in ({}) order by rowid",
+                    marks(calls.len())
+                ),
                 params_from_iter(values),
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )? {
@@ -719,7 +754,9 @@ impl Inspect<'_> {
         if let Some(text) = &q.q {
             conditions.push("(type like ? escape '\\' or data like ? escape '\\')".into());
             params.extend([Sql::from(like(text)), Sql::from(like(text))]);
-            self.notes.push("q matches event type and the inline payload; bodies stored out of line match by type only.".into());
+            self.notes.push(
+                "q matches event type and the inline payload; bodies stored out of line match by type only.".into(),
+            );
         }
         params.push((limit as i64 + 1).into());
         let mut rows = self.db.rows(
@@ -804,7 +841,11 @@ pub fn inspect(db: &Db, sid: &str, mut query: Query) -> Result<Value> {
     if budget.count > 0 {
         omitted.push(json!({"kind": "detail", "count": budget.count, "bytes": budget.bytes,
                             "reason": "detail text clipped (per-record or response byte limit); fetch /inspect/record for the full record"}));
-        notes.push(format!("{} detail(s) clipped, {} omitted; fetch the full record on demand.", budget.count, size_text(budget.bytes as i64)));
+        notes.push(format!(
+            "{} detail(s) clipped, {} omitted; fetch the full record on demand.",
+            budget.count,
+            size_text(budget.bytes as i64)
+        ));
     }
     if page.more {
         notes.push("More retained records are available with next_before.".into());
@@ -851,17 +892,18 @@ pub fn record(db: &Db, sid: &str, kind: &str, ident: &str) -> Result<Option<Valu
         return Err(Error::value(format!("kind must be one of {}", RECORD_KINDS.join(", "))));
     }
     let root = root_of(db, sid)?;
-    let owned = |value: Option<Value>| {
-        value.map(|v| (v["session_id"].as_str().unwrap_or_default().to_owned(), v))
-    };
+    let owned = |value: Option<Value>| value.map(|v| (v["session_id"].as_str().unwrap_or_default().to_owned(), v));
     let found: Option<(String, Value)> = match kind {
-        "message" => db.map("select * from message where id = ?", [ident])?.map(|r| {
-            let get = |k| field(&r, k);
-            let parts = parse(str_of(&r, "parts"))?;
-            let value = json!({"id": get("id"), "seq": get("seq"), "role": get("role"), "parts": parts,
+        "message" => db
+            .map("select * from message where id = ?", [ident])?
+            .map(|r| {
+                let get = |k| field(&r, k);
+                let parts = parse(str_of(&r, "parts"))?;
+                let value = json!({"id": get("id"), "seq": get("seq"), "role": get("role"), "parts": parts,
                                "created": get("created"), "origin": get("origin")});
-            Ok::<_, Error>((str_of(&r, "session_id").to_owned(), value))
-        }).transpose()?,
+                Ok::<_, Error>((str_of(&r, "session_id").to_owned(), value))
+            })
+            .transpose()?,
         "event" => {
             let id: i64 = ident.trim().parse().map_err(|_| Error::value("event id must be an integer"))?;
             owned(db.replay(id.saturating_sub(1), id, 1)?.pop())

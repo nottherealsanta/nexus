@@ -245,7 +245,10 @@ impl Db {
         let mut out = HashMap::new();
         for chunk in session_ids.chunks(500) {
             let versions: Vec<(String, i64)> = self.rows(
-                &format!("select session_id, version from session_snapshot where session_id in ({})", marks(chunk.len())),
+                &format!(
+                    "select session_id, version from session_snapshot where session_id in ({})",
+                    marks(chunk.len())
+                ),
                 params_from_iter(chunk),
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
@@ -357,8 +360,7 @@ impl Db {
     pub fn stale_root_sessions(&self, before: f64, limit: usize, exclude: &[String]) -> Result<Vec<String>> {
         // Stay below SQLite builds that cap host parameters at 999.
         let skip: Vec<&String> = exclude.iter().collect::<BTreeSet<_>>().into_iter().take(900).collect();
-        let clause =
-            if skip.is_empty() { String::new() } else { format!(" and id not in ({})", marks(skip.len())) };
+        let clause = if skip.is_empty() { String::new() } else { format!(" and id not in ({})", marks(skip.len())) };
         let mut values = vec![Sql::from(before)];
         values.extend(skip.into_iter().map(|s| Sql::from(s.clone())));
         values.push((limit as i64).into());
@@ -586,7 +588,8 @@ impl Db {
                     continue;
                 };
                 let session = &ids[index];
-                let pick = format!("delete from {table} where rowid in (select rowid from {table} where session_id = ?");
+                let pick =
+                    format!("delete from {table} where rowid in (select rowid from {table} where session_id = ?");
                 let deleted = if table == "search_index" {
                     self.delete_search_index("session_id = ?", &[session], Some(batch))?
                 } else {
