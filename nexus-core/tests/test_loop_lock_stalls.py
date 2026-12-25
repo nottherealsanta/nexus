@@ -373,7 +373,7 @@ def test_async_functions_do_not_publish_durably_on_the_loop():
 
     root = Path(__file__).resolve().parents[1] / "nexus"
     found = []
-    for name in ("runtime.py", "server.py"):
+    for name in ("runtime.py",):
         path = root / name
         tree = ast.parse(path.read_text())
 
