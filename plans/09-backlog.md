@@ -243,6 +243,13 @@ Phone items apply only to the three mobile tabs.
   `turn.recovered`, `input.delivered`), `event_for_message` (recovery), and the one-time legacy lifecycle adoption. The
   done-test is not literally met; the recovery suites with terminal sessions' events emptied have not been re-run.
 
+## 9.19 TUI flowchart edges drawn through boxes (found 2026-12-25)
+
+- [ ] In a left-to-right flowchart, an edge that skips a column drops straight down from its source and passes through
+  any box below it, so it reads as leaving that box (`route_back_lr`, called from `layout_canvas`, in
+  `nexus-tui/src/mermaid.rs`). Route around boxes, or use the raster drawing when a lane would cross one. Older than
+  0.25. Example: `P[Tailnet proxy] --> G[Gated apps]` passing through `C[Cloudflare]`.
+
 ## 9.18 Inspector hardening (old 14.1)
 
 - [ ] Add a background `job` Timing lane; jobs record turn/tool ids but live only in daemon memory.
