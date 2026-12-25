@@ -121,8 +121,21 @@ def env(tmp_path, monkeypatch):
     return rt, client, providers, workspace
 
 
-async def _idle(rt):
-    await until(lambda: not rt.turns, "every turn to finish")
+async def _idle(rt, settle=0.15):
+    # rt.turns is briefly empty between two queued turns and before a child's report wakes its parent, so it has to
+    # stay empty for a moment.
+    empty_since = None
+
+    def settled():
+        nonlocal empty_since
+        if rt.turns:
+            empty_since = None
+            return False
+        now = asyncio.get_running_loop().time()
+        empty_since = now if empty_since is None else empty_since
+        return now - empty_since >= settle
+
+    await until(settled, "every turn to finish")
 
 
 async def _texts(client, session_id):
