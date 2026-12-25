@@ -37,6 +37,7 @@ MAX_LIMIT = 500
 TIME_LIMIT = 30.0
 ACQUIRE_WAIT = 20.0
 RETRY_DELAY = 0.25
+SERVER_CANCELLED = -32802
 PUSH_DIAGNOSTICS_WAIT = 3.0
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PROJECTS = 4
@@ -432,12 +433,12 @@ class _Lookup:
         return await self.retry(lambda timeout: client.request(method, params, timeout=timeout))
 
     async def retry(self, send: Callable[[float], Awaitable[Any]]) -> Any:
-        """rust-analyzer answers "content modified" while it is still loading."""
+        """rust-analyzer answers "content modified" or "server cancelled" while it is still loading."""
         while True:
             try:
                 return await send(max(0.1, self.remaining()))
             except JsonRpcError as error:
-                if error.code != CONTENT_MODIFIED:
+                if error.code not in (CONTENT_MODIFIED, SERVER_CANCELLED):
                     raise
                 if self.remaining() <= RETRY_DELAY:
                     raise _Stop("indexing", "the language server is still updating (content modified)") from None

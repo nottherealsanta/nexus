@@ -105,7 +105,7 @@ async def test_real_rust_diagnostics_do_not_read_as_no_errors(tmp_path, monkeypa
     manager = real_manager(tmp_path)
     try:
         result = await until_ready(manager, root, action="diagnostics", path="src/lib.rs")
-        assert result["status"] == "partial" and "cargo check" in result["note"], result
+        assert result["status"] == "partial" and "cargo check" in result["note"], (result["status"], result["note"])
     finally:
         await manager.close()
 
@@ -118,6 +118,13 @@ async def test_fake_rust_diagnostics_are_partial(make, tmp_path):
     config.write_text(text + python.replace("servers.python", "servers.rust"))
     result = await ask(manager, root, action="diagnostics", path="m.rs")
     assert result["status"] == "partial" and "cargo check" in result["note"], result
+
+
+async def test_server_cancelled_is_retried(make):
+    manager, root = make(script={"textDocument/references": {
+        "error": {"code": -32802, "message": "server cancelled the request"}, "times": 1}})
+    result = await ask(manager, root, action="references", path="a.py", symbol="use")
+    assert result["status"] == "ok", result
 
 
 # --- names -------------------------------------------------------------------------------------------------------
