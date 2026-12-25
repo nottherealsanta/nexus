@@ -50,6 +50,32 @@ async def until_ready(manager, root, **args):
     return result
 
 
+# --- references and implementations ------------------------------------------------------------------------------
+
+
+async def test_python_references_include_imports_and_call_site_implementations(make):
+    manager, root = make({"b.py": "def only():\n    pass\n", "c.py": "from b import only\nonly()\n"})
+    references = await ask(manager, root, action="references", path="b.py", symbol="only")
+    assert places(references) == [("c.py", 1), ("c.py", 2)], references
+    implementations = await ask(manager, root, action="implementations", path="c.py", symbol="only", line=2)
+    assert places(implementations) == [("b.py", 1)], implementations
+
+
+@needs_ty
+async def test_real_ty_import_lines_and_call_site_implementations(tmp_path):
+    root = python_project(tmp_path / "py", {
+        "lib.py": "class Base:\n    def must(self) -> int:\n        return 1\n",
+        "use.py": "from lib import Base\n\nBase().must()\n"})
+    manager = real_manager(tmp_path)
+    try:
+        references = await ask(manager, root, action="references", path="lib.py", symbol="Base")
+        assert places(references) == [("use.py", 1), ("use.py", 3)], references
+        found = await ask(manager, root, action="implementations", path="use.py", symbol="must", line=3)
+        assert places(found) == [("lib.py", 2)], found
+    finally:
+        await manager.close()
+
+
 # --- changes on disk ---------------------------------------------------------------------------------------------
 
 

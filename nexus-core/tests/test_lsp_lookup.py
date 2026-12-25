@@ -161,7 +161,8 @@ async def test_references_implementations_and_empty_results(make):
     references = await ask(manager, root, action="references", symbol="Greeter")
     assert references["status"] == "ok" and places(references) == [("a.py", 12), ("b.py", 1)]
     implementations = await ask(manager, root, action="implementations", path="b.py", symbol="Greeter")
-    assert implementations["status"] == "ok" and implementations["items"] == []  # the declaration is dropped
+    # Not on the declaration, so the class itself is the implementation.
+    assert implementations["status"] == "ok" and places(implementations) == [("a.py", 1)]
     assert (await ask(manager, root, action="references", path="b.py", symbol="lonely"))["status"] == "ok"
     assert (await ask(manager, root, action="definition", path="b.py", symbol="lonely"))["status"] == "not_found"
 

@@ -748,7 +748,9 @@ class _Lookup:
             return await self.hover(client, path, text, offset, name, params)
         method = {"definition": "textDocument/definition", "references": "textDocument/references",
                   "implementations": "textDocument/implementation"}[action]
-        extra = {"context": {"includeDeclaration": False}} if action == "references" else {}
+        # ty leaves import lines out without the declaration, so ask for it and drop the declaration ourselves.
+        python = path.suffix.lower() in (".py", ".pyi")
+        extra = {"context": {"includeDeclaration": python}} if action == "references" else {}
         locations = _locations(await self.request(client, method, {**params, **extra}))
         if await self.outdated(client, locations, name, action):
             if self.current is not None and self.current.refresh is not None:
@@ -760,15 +762,26 @@ class _Lookup:
                 self.incomplete = "some results do not match the files on disk; try again"
         if client.server_status.get("quiescent") is False:
             self.indexing = True
+        if action == "references" and python and locations:
+            locations, _ = await self.without_declarations(client, locations, params)
         if action == "implementations" and locations and path.suffix != ".rs":
             # ty lists the declaration among its implementations; rust-analyzer does not, and there the
             # definition at a call site is itself an implementation.
-            declared = _locations(await self.request(client, "textDocument/definition", params))
-            drop = {(target, span["start"]["line"]) for target, span in declared}
-            locations = [(target, span) for target, span in locations
-                         if (target, span["start"]["line"]) not in drop]
+            others, declared = await self.without_declarations(client, locations, params)
+            here = (path, params["position"]["line"])
+            if others or here in declared:
+                locations = others
         items = [_Item(target, *_lines(span), name, action.removesuffix("s")) for target, span in locations]
         return await self.answer(items, empty="not_found" if action == "definition" else "ok")
+
+    async def without_declarations(self, client: LspClient, locations: list[tuple[Path, dict[str, Any]]],
+                                   params: dict[str, Any]) -> tuple[list[tuple[Path, dict[str, Any]]], set]:
+        declared = _locations(await self.request(client, "textDocument/definition", params))
+        targets = await self.resolved([target for target, _ in declared])
+        drop = {(target, span["start"]["line"]) for target, (_, span) in zip(targets, declared, strict=True)}
+        found = await self.resolved([target for target, _ in locations])
+        return [entry for target, entry in zip(found, locations, strict=True)
+                if (target, entry[1]["start"]["line"]) not in drop], drop
 
     async def outdated(self, client: LspClient, locations: list[tuple[Path, dict[str, Any]]], name: str,
                        action: str) -> bool:
