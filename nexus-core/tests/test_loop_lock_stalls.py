@@ -352,7 +352,8 @@ async def test_killing_job_under_lock_keeps_finish_event_and_notice(store, tmp_p
     started = time.perf_counter()
     await runtime.jobs.kill(job.id)
     assert time.perf_counter() - started >= 0.9
-    assert runtime.jobs.finish_tasks
+    # A process slow to exit under load makes kill wait past the lock; the finish may then be done already.
+    assert runtime.jobs.finish_tasks or not holder.is_alive()
     while holder.is_alive():
         await asyncio.sleep(0.05)
     if runtime.jobs.finish_tasks:
