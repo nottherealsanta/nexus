@@ -1,5 +1,6 @@
 //! A fake runtime, event sink, view source and scripted provider for the Manager's service tests.
 #![allow(dead_code)]
+#![allow(clippy::result_large_err)]
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -487,7 +488,15 @@ impl CoreApi for FakeRuntime {
             None
         };
         let user = Message::new(Role::User, vec![Part::Text(Text::new(text))]);
-        self.shared.store.db().append_message(session_id, &user, options.via.as_deref(), &[])?;
+        let stored = self.shared.store.db().append_message(session_id, &user, options.via.as_deref(), &[])?;
+        let mut added = json!({
+            "message_id": stored.id, "role": "user",
+            "parts": [{"type": "text", "text": text}],
+        });
+        if let Some(via) = options.via.as_deref() {
+            added["origin"] = json!(via);
+        }
+        let _ = self.shared.emit(session_id, "message.added", added);
         let turn = self.shared.store.db().start_turn(session_id, None, None, None, None, None)?;
         let turn_id = turn["id"].as_str().unwrap_or("trn").to_owned();
         self.state().prompts.push((session_id.to_owned(), text.to_owned()));
@@ -596,6 +605,33 @@ impl CoreApi for FakeRuntime {
         self.state().approvals.clone()
     }
     fn reply(&self, session_id: &str, approval_id: &str, allow: bool, options: ReplyOptions) -> CoreResult<()> {
+        let state = self.state();
+        let Some(entry) = state.approvals.iter().find(|a| a.id == approval_id && a.session_id == session_id) else {
+            return Err(CoreError::NotFound(format!("no pending permission {approval_id}")));
+        };
+        let grant = entry.request.get("grant").and_then(Value::as_str).map(str::to_owned);
+        let mut event = json!({
+            "id": approval_id, "session_id": session_id,
+            "outcome": if allow { "allowed" } else { "denied" }, "allow": allow,
+        });
+        if let Some(origin) = options.via.as_deref().filter(|origin| !origin.is_empty()) {
+            event["origin"] = json!(origin);
+            if let Some(heard) = options.heard.as_deref().filter(|heard| !heard.is_empty()) {
+                event["heard"] = json!(heard.chars().take(500).collect::<String>());
+            }
+        }
+        if options.scope == "session" {
+            event["scope"] = json!("session");
+            if let Some(grant) = &grant {
+                event["grant"] = json!(grant);
+            }
+        }
+        let note = options.note.trim();
+        if !note.is_empty() {
+            event["note"] = json!(note);
+        }
+        drop(state);
+        let _ = self.shared.emit(session_id, "permission.replied", event);
         let mut state = self.state();
         state.replies.push((session_id.to_owned(), approval_id.to_owned(), allow, options));
         state.approvals.retain(|a| a.id != approval_id);
@@ -611,11 +647,35 @@ impl CoreApi for FakeRuntime {
             .collect()
     }
     fn reply_question(&self, session_id: &str, question_id: &str, answers: &Value, via: Option<&str>, heard: Option<&str>) -> CoreResult<()> {
+        let state = self.state();
+        let request = state
+            .questions
+            .iter()
+            .find(|q| q.get("id").and_then(Value::as_str) == Some(question_id))
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound(format!("no pending question {question_id}")))?;
+        let questions = request.get("questions").and_then(Value::as_array).cloned().unwrap_or_default();
+        let validated = nx_types::questions::validate_answers(&questions, answers)
+            .map(Value::Array)
+            .map_err(|error| CoreError::Invalid(error.to_string()))?;
+        let mut event = json!({
+            "id": question_id, "session_id": session_id,
+            "call_id": request.get("call_id").cloned().unwrap_or(Value::Null),
+            "outcome": "answered", "answers": validated,
+        });
+        if let Some(origin) = via.filter(|origin| !origin.is_empty()) {
+            event["origin"] = json!(origin);
+            if let Some(heard) = heard.filter(|heard| !heard.is_empty()) {
+                event["heard"] = json!(heard.chars().take(500).collect::<String>());
+            }
+        }
+        drop(state);
+        let _ = self.shared.emit(session_id, "question.replied", event);
         let mut state = self.state();
         state.question_replies.push((
             session_id.to_owned(),
             question_id.to_owned(),
-            answers.clone(),
+            validated,
             via.map(str::to_owned),
             heard.map(str::to_owned),
         ));
@@ -958,7 +1018,6 @@ impl TestRig {
     }
 
     pub fn pending_question(&self, session: &Session, text: &str) -> String {
-        let id = nx_store::new_id("qst");
         let question = json!([{
             "id": "db",
             "question": text,
@@ -966,10 +1025,15 @@ impl TestRig {
             "multiple": false,
             "allow_free_text": true,
         }]);
+        self.add_question(session, question)
+    }
+
+    pub fn add_question(&self, session: &Session, questions: Value) -> String {
+        let id = nx_store::new_id("qst");
         self.runtime
             .state()
             .questions
-            .push(json!({"id": id, "session_id": session.id, "questions": question}));
+            .push(json!({"id": id, "session_id": session.id, "questions": questions}));
         id
     }
 

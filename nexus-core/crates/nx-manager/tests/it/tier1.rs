@@ -198,7 +198,7 @@ async fn answer_runs_locally_and_records_the_exchange() {
     let (session_id, request_id, answers, via, heard) = &state.question_replies[0];
     assert_eq!(session_id, &rig.auth.id);
     assert_eq!(request_id, &rig.qid);
-    assert_eq!(answers, &json!([{"question_id": "db", "selected": ["pg"]}]));
+    assert_eq!(answers, &json!([{"question_id": "db", "selected": ["pg"], "text": null}]));
     assert_eq!(via.as_deref(), Some("manager"));
     assert!(heard.as_deref().unwrap().starts_with("Tell author refactor"));
     drop(state);
