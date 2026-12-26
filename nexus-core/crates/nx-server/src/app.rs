@@ -719,6 +719,7 @@ impl App {
         }
         self.push.close().await;
         self.pwa.shutdown().await;
+        self.file_watches.close().await;
         self.providers.close().await;
         self.terminals.shutdown().await;
         self.runtime.shutdown().await;

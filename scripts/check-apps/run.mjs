@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { coreChecks, viewportCases } from "./cases.mjs";
-import { ROOT, sleep, startEnv } from "./env.mjs";
+import { APPS, ROOT, sleep, startEnv } from "./env.mjs";
 import { openApp } from "./web.mjs";
 
 const usage = "usage: nexus check-apps [--web|--phone|--tui] [--browser chromium|webkit] [--no-build] [--keep]";
@@ -39,7 +39,7 @@ function playwright() {
     return createRequire(import.meta.url)(path.resolve(named));
   }
   const main = path.dirname(execFileSync("git", ["-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim());
-  for (const root of [ROOT, main]) {
+  for (const root of [ROOT, APPS, main]) {
     try {
       const require = createRequire(path.join(root, "nexus-nsh/package.json"));
       const library = require("playwright");
@@ -70,7 +70,7 @@ const needed = [
   ...(surfaces.includes("tui") ? [["nexus-tui/target/debug/nexus-tui", "the TUI build"]] : []),
   ["nexus-core/.venv/bin/python", "Core's environment"],
 ];
-for (const [file, what] of needed) if (!fs.existsSync(path.join(ROOT, file))) fail(`${what} is missing (${file}); run without --no-build`);
+for (const [file, what] of needed) if (!fs.existsSync(path.join(file.startsWith("nexus-core") ? ROOT : APPS, file))) fail(`${what} is missing (${file}); run without --no-build`);
 
 // Browsers start before anything else so that a missing one fails at once.
 const engines = new Map();
@@ -153,7 +153,7 @@ if (surfaces.includes("tui")) {
   fs.mkdirSync(logs);
   const env = await startEnv({ keep, logs });
   const child = spawn(path.join(ROOT, "nexus-core/.venv/bin/python"),
-    [path.join(ROOT, "scripts/check-apps/tui.py"), path.join(ROOT, "nexus-tui/target/debug/nexus-tui"), env.repo, shots],
+    [path.join(ROOT, "scripts/check-apps/tui.py"), path.join(APPS, "nexus-tui/target/debug/nexus-tui"), env.repo, shots],
     { env: env.env, stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (data) => (stderr += data));

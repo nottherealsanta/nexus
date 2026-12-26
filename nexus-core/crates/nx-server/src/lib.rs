@@ -110,6 +110,16 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
         tracing::warn!("the recorder did not start: {error}");
     }
     services::install(&app.runtime).map_err(std::io::Error::other)?;
+    let (bus, stopping) = (app.runtime.bus.clone(), shutdown.child_token());
+    app.owned.spawn(async move {
+        let publish = move |kind: &str, data: serde_json::Value| {
+            if let Err(error) = nx_types::EventSink::publish(&bus, kind, data, nx_types::Publish::default()) {
+                tracing::warn!("publishing {kind} failed: {error}");
+            }
+        };
+        let every = nx_files::diskspace::dev_low_file().map(|_| 1.0);
+        nx_files::diskspace::monitor(&publish, every, None, stopping).await;
+    });
     if let Some(pool) = app.live_pool.get().cloned() {
         app.owned.spawn(background(shutdown.clone(), async move { pool.run().await }));
     }

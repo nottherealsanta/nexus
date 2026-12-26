@@ -491,7 +491,7 @@ fn token_urlsafe(bytes: usize) -> String {
 pub fn serve(port: Option<u16>, host_arg: Option<&str>) -> Result<()> {
     configure_logging();
     if nx_base::executables::find("rg").is_none() {
-        eprintln!("ripgrep (rg) missing; grep will use the slower Python fallback");
+        eprintln!("ripgrep (rg) missing; grep will use the slower built-in search");
     }
     let host = host(host_arg);
     let port = match port {

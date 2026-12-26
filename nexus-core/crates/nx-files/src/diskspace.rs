@@ -29,7 +29,16 @@ fn env_bytes(name: &str, default: u64) -> u64 {
 }
 
 pub fn warning_bytes() -> u64 {
+    if dev_low_file().is_some_and(|file| file.exists()) {
+        return 1 << 62;
+    }
     env_bytes("NEXUS_DISK_WARNING_GB", WARNING_BYTES)
+}
+
+/// In development only: while this file exists the disk reads as low, so a check can start and end the warning.
+pub fn dev_low_file() -> Option<PathBuf> {
+    let dev = std::env::var("NEXUS10_DEV").is_ok_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+    std::env::var_os("NEXUS_DEV_DISK_LOW").filter(|_| dev).map(PathBuf::from)
 }
 
 pub fn critical_bytes() -> u64 {
