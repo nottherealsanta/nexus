@@ -1091,37 +1091,57 @@ impl Runtime {
         // Runs that were `running` when the Core stopped are closed as `unclear`.
         self.checks();
         let turns = self.recover_turns()?;
-        let mut reports = Vec::new();
-        let pending = self.store.db().pending_reports()?;
-        for (child, parent) in pending {
-            let routed = self.state().notify.shift_remove(&child).is_some();
-            if !routed || self.store.db().session(&parent)?.is_none() {
-                self.store.db().set_report_pending(&child, None)?;
-                continue;
-            }
-            reports.push((child, parent));
-        }
+        self.deliver_pending_reports()?;
         self.announce_delivered_inputs()?;
         self.store.db().resolve_pending_mutations(Some(self.mutation_lifetime), None)?;
-        Ok(Recovered { turns, reports })
+        if let Some(services) = self.services() {
+            services.attention_load()?;
+        }
+        Ok(Recovered { turns, reports: Vec::new() })
     }
 
     fn announce_delivered_inputs(&self) -> Result<(), CoreError> {
         let db = self.recovery_connection()?;
-        let rows: Vec<(String, String, Option<String>, Option<String>)> = db
+        let rows: Vec<(String, String, String, String, f64, i64, String, Option<String>, Option<String>, Option<String>)> = db
             .prepare(
-                "select id, session_id, message_id, turn_id from pending_input \
-                 where state = 'delivered' and event_id is null",
+                "select id, session_id, mode, parts, created, position, state, origin, message_id, turn_id \
+                 from pending_input where state = 'delivered' and event_id is null",
             )
             .and_then(|mut statement| {
-                statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
+                statement
+                    .query_map([], |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                            r.get(7)?,
+                            r.get(8)?,
+                            r.get(9)?,
+                        ))
+                    })?
+                    .collect()
             })
             .map_err(internal)?;
-        for (id, session_id, message_id, turn_id) in rows {
+        for (id, session_id, mode, parts, created, position, state, origin, message_id, turn_id) in rows {
             let fields = json!({"id": id}).as_object().cloned().unwrap_or_default();
             let mut event_id = -1;
             if !self.store.db().has_event("input.delivered", &fields, Some(&session_id))? {
-                let mut item = self.inputs.get(&session_id, &id)?;
+                let held: bool = db
+                    .query_row("select 1 from input_hold where session_id = ?", [&session_id], |_| Ok(true))
+                    .optional()
+                    .map_err(internal)?
+                    .unwrap_or(false);
+                let mut item = json!({
+                    "id": id, "session_id": session_id, "mode": mode, "parts": serde_json::from_str::<Value>(&parts).map_err(internal)?,
+                    "created": created, "position": position, "state": state, "held": held,
+                });
+                if let Some(origin) = origin.filter(|origin| !origin.is_empty()) {
+                    item["origin"] = origin.into();
+                }
                 item["message_id"] = message_id.into();
                 item["turn_id"] = turn_id.into();
                 let event = self.bus.publish("input.delivered", item, Publish::session(session_id.as_str()))?;

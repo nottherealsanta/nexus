@@ -29,6 +29,10 @@ pub trait Services: Send + Sync {
     fn attention_finished(&self) -> Option<Vec<String>> {
         None
     }
+    /// `attention.load`: rebuild derived attention from the durable rows at startup.
+    fn attention_load(&self) -> Result<(), nx_types::CoreError> {
+        Ok(())
+    }
     /// `attention.seen`: the user has seen this root's results.
     fn attention_seen(&self, _root_id: &str) {}
     /// `automations.run_failed`: a turn of this session failed.

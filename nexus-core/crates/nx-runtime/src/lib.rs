@@ -204,15 +204,12 @@ impl Runtime {
         for task in &background {
             task.abort();
         }
-        // Dropping a waiter's reply reads as "denied" or "closed" by the turn that waits on it.
-        {
-            let mut state = self.state();
-            state.approvals.clear();
-            state.questions.clear();
-        }
         for session_id in turns {
-            self.stop_turn(&session_id).await;
+            if let Err(error) = self.interrupt(&session_id, Some("the daemon is shutting down")).await {
+                tracing::warn!("interrupting {session_id} for shutdown failed: {error}");
+            }
         }
+        self.close_questions(None, "the daemon is shutting down");
         self.turns_settled().await;
         for task in background {
             // Aborted above; the result only says so.
@@ -230,10 +227,35 @@ impl Runtime {
         }
         self.jobs.shutdown().await;
         self.kernels.shutdown().await;
-        let projects = std::mem::take(&mut self.state().project_mcps);
-        for manager in projects.into_values() {
-            manager.close().await;
-        }
+        Runtime::checks(self).stop().await;
+        let mcp = self.mcp_manager.get().cloned();
+        let browser = self.browser_service.get().cloned();
+        let lsp = self.lsp_manager.get().cloned();
+        let projects: Vec<_> = std::mem::take(&mut self.state().project_mcps).into_values().collect();
+        let firecrawl = nx_tools::firecrawl::server();
+        tokio::join!(
+            async {
+                if let Some(mcp) = mcp {
+                    mcp.close().await;
+                }
+            },
+            async {
+                if let Some(browser) = browser {
+                    browser.close().await;
+                }
+            },
+            firecrawl.close(),
+            async {
+                if let Some(lsp) = lsp {
+                    lsp.close().await;
+                }
+            },
+            async {
+                for manager in projects {
+                    manager.close().await;
+                }
+            },
+        );
         nx_tools::skills::install::release_all();
     }
 }
