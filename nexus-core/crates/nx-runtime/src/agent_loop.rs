@@ -9,6 +9,7 @@
 //! happened is the caller's bookkeeping.
 
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -35,7 +36,8 @@ const CONCURRENT_TOOLS: [&str; 2] = ["session", "fork"];
 pub const STEP_BUDGET_NOTICE: &str = "[Nexus notice: step budget] About 80% of this turn's step budget has been used. Finish the current task and verify the result with the remaining steps. If work remains, explain what is done and what still needs attention.";
 pub const TOOL_BUDGET_NOTICE: &str = "[Nexus notice: tool budget] About 80% of this turn's tool-call budget has been used (calls inside code cells count). Finish the most important checks, then write your report with what remains unverified.";
 pub const STEP_LIMIT_NOTICE: &str = "[Nexus notice: step limit] The maximum number of steps allowed for this turn has been reached. Tools are disabled until the next user message. Respond with text only; do not call any tool. Say that the step limit was reached, summarize what has been done so far, list any remaining tasks, and recommend what to do next.";
-pub const STEP_LIMIT_REFUSAL: &str = "tools are disabled: the step limit for this turn was reached; reply with text only";
+pub const STEP_LIMIT_REFUSAL: &str =
+    "tools are disabled: the step limit for this turn was reached; reply with text only";
 
 /// A notice added to the context. `text` is exactly what the model receives; `metadata` is client-facing
 /// and never sent to the provider. Plain notices have none.
@@ -260,10 +262,7 @@ fn budget_error(budget: &Budget, max_tool_calls: Option<usize>) -> Option<String
     {
         return Some(format!("the {max}-call tool budget is exhausted"));
     }
-    budget
-        .deadline
-        .is_some_and(|d| Instant::now() >= d)
-        .then(|| "the tool time budget is exhausted".to_owned())
+    budget.deadline.is_some_and(|d| Instant::now() >= d).then(|| "the tool time budget is exhausted".to_owned())
 }
 
 /// Hook events of one tool call, delivered as they happen.
@@ -436,7 +435,12 @@ impl Toolbox {
             Err(refusal) => return error_result(call, refusal.0),
         }
         let ctx = ctx.unwrap_or_else(|| self.context(&call.id));
-        match tool.run(args, ctx).await {
+        // A panic is that call's result, not the end of the turn.
+        let outcome = AssertUnwindSafe(tool.run(args, ctx)).catch_unwind().await.unwrap_or_else(|panic| {
+            let text = crate::turn::panic_text(&*panic);
+            Err(ToolError::new(format!("internal error: the {} tool panicked: {text}", call.name)))
+        });
+        match outcome {
             Ok(output) => ToolResult {
                 call_id: call.id.clone(),
                 output: output.text,
@@ -596,8 +600,7 @@ impl Agent {
     pub fn request(&self, host: &dyn Host) -> Request {
         // Forks keep the request prefix stable for providers that bind replay to tool schemas.
         // Tool execution still enforces the budget, including for nested calls.
-        let keep = self.retain_tools_on_budget
-            || budget_error(&lock(&self.budget), self.max_tool_calls).is_none();
+        let keep = self.retain_tools_on_budget || budget_error(&lock(&self.budget), self.max_tool_calls).is_none();
         Request {
             model: self.model.clone(),
             instructions: self.instructions.clone(),
@@ -973,8 +976,7 @@ impl Agent {
                 continue;
             }
             let remaining = policy.max_elapsed - started.elapsed().as_secs_f64();
-            let delay =
-                if retryable { policy.delay(failed, error.retry_after, Some(remaining), None) } else { None };
+            let delay = if retryable { policy.delay(failed, error.retry_after, Some(remaining), None) } else { None };
             let exhausted = |attempt_id: String| LoopEvent::RetryExhausted {
                 attempts: failed,
                 attempt_id,

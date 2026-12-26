@@ -1,0 +1,1349 @@
+[
+ {
+  "name": "text",
+  "requests": [
+   {
+    "text": "hello"
+   }
+  ],
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "hello",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "hello",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "completed",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "tool",
+  "requests": [
+   {
+    "call": {
+     "id": "c1",
+     "name": "read",
+     "arguments": "{\"path\": \"a.txt\"}"
+    }
+   },
+   {
+    "text": "done"
+   }
+  ],
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "read",
+       "arguments": "{\"path\": \"a.txt\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "parts": [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "[version b6a98d]\n     1\talpha",
+       "is_error": false,
+       "media": [],
+       "raw": null,
+       "diff": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "done",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "read",
+       "arguments": "{\"path\": \"a.txt\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "tool_start"
+    ],
+    [
+     "tool_end"
+    ],
+    [
+     "message.added",
+     "tool",
+     [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "[version b6a98d]\n     1\talpha",
+       "is_error": false,
+       "media": [],
+       "raw": null,
+       "diff": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "done",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "completed",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "allowed",
+  "requests": [
+   {
+    "call": {
+     "id": "c1",
+     "name": "bash",
+     "arguments": "{\"command\": \"echo hi\"}"
+    }
+   },
+   {
+    "text": "done"
+   }
+  ],
+  "reply": true,
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "bash",
+       "arguments": "{\"command\": \"echo hi\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "parts": [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "[exit code 0]\nhi\n",
+       "is_error": false,
+       "media": [],
+       "raw": {
+        "shell": {
+         "status": "done",
+         "exit_code": 0,
+         "signal": null,
+         "warning": "",
+         "job_id": null
+        }
+       },
+       "diff": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "done",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "bash",
+       "arguments": "{\"command\": \"echo hi\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "tool_start"
+    ],
+    [
+     "permission.asked"
+    ],
+    [
+     "permission.replied",
+     true
+    ],
+    [
+     "tool_end"
+    ],
+    [
+     "message.added",
+     "tool",
+     [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "[exit code 0]\nhi\n",
+       "is_error": false,
+       "media": [],
+       "raw": {
+        "shell": {
+         "status": "done",
+         "exit_code": 0,
+         "signal": null,
+         "warning": "",
+         "job_id": null
+        }
+       },
+       "diff": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "done",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "completed",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "denied",
+  "requests": [
+   {
+    "call": {
+     "id": "c1",
+     "name": "bash",
+     "arguments": "{\"command\": \"echo hi\"}"
+    }
+   },
+   {
+    "text": "ok"
+   }
+  ],
+  "reply": false,
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "bash",
+       "arguments": "{\"command\": \"echo hi\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "parts": [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "the user declined this tool call",
+       "is_error": true,
+       "media": [],
+       "raw": null,
+       "diff": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "ok",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "bash",
+       "arguments": "{\"command\": \"echo hi\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "tool_start"
+    ],
+    [
+     "permission.asked"
+    ],
+    [
+     "permission.replied",
+     false
+    ],
+    [
+     "tool_end"
+    ],
+    [
+     "message.added",
+     "tool",
+     [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "the user declined this tool call",
+       "is_error": true,
+       "media": [],
+       "raw": null,
+       "diff": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "ok",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "completed",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "interrupted",
+  "requests": [
+   {
+    "text": "par",
+    "hang": true
+   }
+  ],
+  "interrupt": true,
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "par",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "par",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "session.error",
+     "interrupted",
+     "interrupted by the user"
+    ],
+    [
+     "turn.summary",
+     "interrupted"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "interrupted",
+     "interrupted"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "retry",
+  "requests": [
+   {
+    "error": 503
+   },
+   {
+    "text": "ok"
+   }
+  ],
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "ok",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "retry_scheduled"
+    ],
+    [
+     "retry_started"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "ok",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "completed",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "failed",
+  "requests": [
+   {
+    "error": 400
+   }
+  ],
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "session.error",
+     "provider",
+     "boom"
+    ],
+    [
+     "turn.summary",
+     "failed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "failed",
+     "provider"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "steer",
+  "requests": [
+   {
+    "call": {
+     "id": "c1",
+     "name": "read",
+     "arguments": "{\"path\": \"a.txt\"}"
+    },
+    "gate": true
+   },
+   {
+    "text": "done"
+   }
+  ],
+  "add": "steer",
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "read",
+       "arguments": "{\"path\": \"a.txt\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "parts": [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "[version b6a98d]\n     1\talpha",
+       "is_error": false,
+       "media": [],
+       "raw": null,
+       "diff": null
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "also",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "done",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "input.added",
+     "steer",
+     "pending"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "tool_call",
+       "id": "c1",
+       "name": "read",
+       "arguments": "{\"path\": \"a.txt\"}",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "tool_start"
+    ],
+    [
+     "tool_end"
+    ],
+    [
+     "message.added",
+     "tool",
+     [
+      {
+       "type": "tool_result",
+       "call_id": "c1",
+       "output": "[version b6a98d]\n     1\talpha",
+       "is_error": false,
+       "media": [],
+       "raw": null,
+       "diff": null
+      }
+     ]
+    ],
+    [
+     "input.delivered",
+     "steer",
+     "delivered"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "also",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "done",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "completed",
+     null
+    ]
+   ]
+  }
+ },
+ {
+  "name": "queue",
+  "requests": [
+   {
+    "text": "one",
+    "gate": true
+   },
+   {
+    "text": "two"
+   }
+  ],
+  "add": "queue",
+  "expected": {
+   "messages": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "one",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "parts": [
+      {
+       "type": "text",
+       "text": "also",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      {
+       "type": "text",
+       "text": "two",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    }
+   ],
+   "events": [
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "go",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "input.added",
+     "queue",
+     "pending"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "one",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "input.delivered",
+     "queue",
+     "delivered"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      {
+       "type": "text",
+       "text": "also",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      {
+       "type": "text",
+       "text": "two",
+       "origin": null,
+       "raw": null
+      }
+     ]
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ],
+   "turns": [
+    [
+     "completed",
+     null
+    ],
+    [
+     "completed",
+     null
+    ]
+   ]
+  }
+ }
+]

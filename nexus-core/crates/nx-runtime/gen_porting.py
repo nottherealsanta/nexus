@@ -47,6 +47,47 @@ PORTED = {
 }
 
 
+# Projects, sessions, models, tools, snapshots and workspace (runtime.py 619-2287 and the session operations).
+SECTIONS = {
+    "turn.rs": "_publish_message=publish_message _apublish_message=apublish_message",
+    "policy.rs": "_forward_notice=forward_notice _notify=notify_session",
+    "idempotency.rs": "mutation_lock replay_mutation record_mutation begin_external_mutation finish_external_mutation discard_mutation",
+    "projects.rs": "open_project project project_mcp project_mcp_by_path project_mcp_summary project_mcp_row restart_project_mcp update_project rename_project move_project remove_project _delete_sessions_batched=delete_rows_batched _complete_delete=delete_project delete_project",
+    "sessions.rs": "_worker_ref=worker_ref _guard_worker_model=guard_worker_model _save_worker=save_worker sessions_json session_json=session_json_with _worktree_request=worktree_request _resolved=session_json_with _session_busy=busy_in session_busy _spent_tokens=tokens_spent _switches=switches session fork_message _draft_compose=draft_compose parent_of in_tree tree _depth=depth _plan_session=plan create_session _insert_session=insert_session _plan_new_session=plan_new_session _switch_notices=switch_notices create_session_ready connect_mcp _tool_notice=tool_notice _agent_notice=agent_notice update_session activate_workspace_tools delete_session _publish_tombstones=publish_tombstones archive_session _fire_session_end=fire_session_end archive_stale_sessions archive_stale_sessions_async _root=plan",
+    "models.rs": "agents resolve_model resolve_effort subagent_models",
+    "preferences.rs": "_agent_model_key=agent_model_key _agent_effort_key=agent_effort_key remembered_model _model_effort_key=model_effort_key remembered_effort remember_effort model_effort remember_model remember_agent remembered_agent",
+    "registry.rs": "_registry=registry_specs granted_tool_names builtin_names extensions skills=skill_set switchable mcp_servers _mcp_connection=mcp_scope _mcp_scope=mcp_scope _mcp_targets=mcp_targets _mcp_collision=mcp_collision enabled_tool_names enabled_names effective_tool_names is_child _session_spec=session_definition _fork_definition=fork_definition _message_definition=message_definition _list_definition=list_definition _inspect_definition=inspect_definition _escalate_definition=escalate_definition _definition=definition default_disabled check_tool_names",
+    "snapshots.rs": "_skills_at_start=skills_at_start _mcp_at_start=mcp_at_start _build_snapshot=build_snapshot snapshot_for starting_for snapshot_json _sync_tool_definitions=sync_tool_definitions _extras=extras",
+    "workspace.rs": "shell _check_removing_worktree=check_removing_worktree _move_instructions=move_instructions _describe_directory_change=describe_directory_change change_directory _apply_pending_directory=apply_pending_directory _apply_directory_change=apply_directory_change _worktree_notify=worktree_notify list_worktrees list_project_worktrees git_live_sessions create_worktree worktree_removal_blocker delete_worktree review_worktree integrate_worktree _worktree_tool=worktree_tool",
+}
+for _file, _names in SECTIONS.items():
+    for _name in _names.split():
+        _python, _, _rust = _name.partition("=")
+        PORTED["runtime"][f"Runtime.{_python}"] = (_file, _rust or _python, "")
+
+
+# Running a turn (runtime.py 3843-4362 and 5231-6377). A third element is a note: the port is partial.
+TURNS = {
+    "assembly.rs": "_root=root _refresh_call=refresh_call _model_ref=model_ref",
+    "policy.rs": "_start_job=start_job _job_finished=job_finished _deliver_job_notice=deliver_job_notice _job_session=job_session _job_root=job_root _job_notice=job_notice _cache_warming_enabled=cache_warming_enabled _cache_warmer=cache_dispatch _stop_cache_warmer=stop_cache_warmer _cache_waiting=cache_waiting _cache_dispatch=cache_dispatch _run_cache_refresh=run_cache_refresh _btw_budget=btw_budget",
+    "prompt.rs": "prompt interrupt_prompt interrupt_input _start_input=start_input release_input _resume_marker=resume_marker _clear_resume_state=clear_resume_state _resume_marked_session=resume_marked_session _continuation_link=continuation_link _begin_continuation=begin_continuation _resume_interrupted_descendants=resume_interrupted_descendants continue_session turn_summaries turn_summaries_async=turn_summaries _overlay_live=complete_turns open_session older_history open_session_async=open_session older_history_async=older_history mark_seen _begin_turn=begin_turn",
+    "turn.rs": "publish_turn_summary _flush_disk_full_prompt=flush_disk_full_prompt _fail=fail _pending_approval_calls=pending_approval_calls _close_dangling_calls=close_dangling_calls interrupt _cancel=stop_turn",
+}
+for _file, _names in TURNS.items():
+    for _name in _names.split():
+        _python, _, _rust = _name.partition("=")
+        PORTED["runtime"][f"Runtime.{_python}"] = (_file, _rust or _python, "")
+PORTED["runtime"] |= {
+    "Runtime._agent": ("assembly.rs", "agent",
+                       "partial: browser, session, fork, message, automation and workspace tools, skills, MCP, LSP kernel "
+                       "function are error tools or absent; no external workers or Manager"),
+    "Runtime._hook_runner": ("assembly.rs", "agent", ""),
+    "Runtime._run": ("turn.rs", "run_turn",
+                     "partial: no auto handoff, child report delivery, retitle or turn-start timing"),
+    "Runtime._close_dangling_calls": ("turn.rs", "close_dangling_calls", "partial: no sub-agent wording"),
+}
+
+
 def python_functions(path: Path):
     """(qualified name, lines) of module functions and methods; nested functions belong to their parent."""
     def walk(body, prefix):

@@ -1,1 +1,481 @@
-//! Turn policy and cache warming.
+//! Turn policy: background shell jobs and their notices, checks around commands, fork budgets and
+//! prompt-cache warming.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use futures::FutureExt;
+use nx_tools::bash::{self, Archive, CommandCheck, PendingCheck};
+use nx_tools::bash_jobs::{Job, NOTICE_CHARS, Start};
+use nx_types::{
+    Event, EventSink, Message, Provider, Publish, Request, Role, Session, Tool, ToolContext, ToolError, ToolOutput,
+    ToolSpec, clip,
+};
+use serde_json::{Map, Value, json};
+
+use crate::InboxItem;
+use crate::Runtime;
+use crate::agent_loop::Notice;
+use crate::assembly::config_value;
+use crate::checks::{Checks, Facts, Pending};
+use crate::turn::text_part;
+
+struct RunCheck {
+    checks: Arc<Checks>,
+    session: Session,
+    root: String,
+}
+
+struct RunningCheck(Pending);
+
+#[async_trait]
+impl CommandCheck for RunCheck {
+    async fn begin(
+        &self,
+        command: &str,
+        cwd: &Path,
+        call_id: Option<&str>,
+    ) -> Result<Option<Box<dyn PendingCheck>>, ToolError> {
+        let cwd = cwd.to_string_lossy();
+        let pending = self.checks.begin(&self.session, &self.root, command, &cwd, call_id).await;
+        Ok(pending.map(|p| Box::new(RunningCheck(p)) as Box<dyn PendingCheck>))
+    }
+}
+
+#[async_trait]
+impl PendingCheck for RunningCheck {
+    fn abort(self: Box<Self>) {
+        // Dropping an unfinished record writes it as killed.
+    }
+
+    async fn finish(
+        self: Box<Self>,
+        code: i32,
+        timed_out: bool,
+        hidden: &str,
+        pipestatus: &str,
+    ) -> Result<(), ToolError> {
+        let facts = Facts { timed_out, killed: false, hidden: hidden.into(), pipestatus: pipestatus.into() };
+        self.0.finish(Some(i64::from(code)), facts).await;
+        Ok(())
+    }
+}
+
+/// A tool bound to the runtime without keeping it alive.
+fn runtime_tool<F, Fut>(spec: ToolSpec, runtime: std::sync::Weak<Runtime>, run: F) -> Arc<dyn Tool>
+where
+    F: Fn(Arc<Runtime>, Value, ToolContext) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<ToolOutput, ToolError>> + Send + 'static,
+{
+    let run = Box::new(move |args, ctx| match runtime.upgrade() {
+        Some(runtime) => run(runtime, args, ctx).boxed(),
+        None => async { Err(ToolError::new("the daemon is shutting down")) }.boxed(),
+    });
+    Arc::new(nx_types::FnTool { spec, run })
+}
+
+fn job_id(args: &Value) -> Result<String, ToolError> {
+    args["job_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| ToolError::new("job_id must be a non-empty string"))
+}
+
+fn job_notice(job: &Job) -> String {
+    let done = job.snapshot();
+    let mut head = format!(
+        "→ Background Shell Done: {}\njob {} · {}",
+        clip(&nx_base::compat::py_repr(&job.command), 500),
+        job.id,
+        done.status
+    );
+    if let Some(code) = done.exit_code {
+        head.push_str(&format!(" · exit code {code}{}", done.hidden));
+    }
+    if done.dropped > 0 {
+        head.push_str(&format!(" · {} chars dropped", done.dropped));
+    }
+    let skip = done.output.chars().count().saturating_sub(NOTICE_CHARS);
+    let mut output: String = done.output.chars().skip(skip).collect();
+    if skip > 0 {
+        output = format!("[… earlier output omitted …]\n{output}");
+    }
+    let output = if output.is_empty() { "(no output)" } else { &output };
+    format!("{head}\n{output}\nUse bash_output(job_id=\"{}\") for the retained output.", job.id)
+}
+
+impl Runtime {
+    // -- shell jobs and checks ---------------------------------------------------------------------------------
+
+    pub(crate) fn bash_tool(
+        &self,
+        spec: ToolSpec,
+        session: &Session,
+        root: &str,
+        settings: Arc<dyn nx_tools::Settings>,
+        keeps_output: bool,
+        has_code: bool,
+    ) -> Arc<dyn Tool> {
+        let (session, root) = (session.clone(), root.to_owned());
+        runtime_tool(spec, self.weak(), move |runtime, args, mut ctx| {
+            let (session, root, settings) = (session.clone(), root.clone(), settings.clone());
+            async move {
+                let background = match args.get("background") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or_else(|| ToolError::new("background must be a boolean"))?,
+                };
+                if background {
+                    if args["capture"].as_bool().unwrap_or(false) {
+                        return Err(ToolError::new("use capture=True on foreground bash or bash_output"));
+                    }
+                    return runtime.start_job(&session, &root, args, ctx).await;
+                }
+                if has_code && ctx.store_output.is_none() {
+                    let (runtime, id) = (runtime.weak(), session.id.clone());
+                    ctx.store_output = Some(Arc::new(move |key: String, text: String| {
+                        let (runtime, id) = (runtime.clone(), id.clone());
+                        async move {
+                            Ok(match runtime.upgrade() {
+                                Some(runtime) => runtime.kernels.store_output(&id, &key, &text, Some(&id)).await,
+                                None => None,
+                            })
+                        }
+                        .boxed()
+                    }));
+                }
+                let checks = runtime.checks();
+                checks.ready(&root).await;
+                let archive = keeps_output.then(|| Archive {
+                    jobs: runtime.jobs.clone(),
+                    session_id: session.id.clone(),
+                    root: root.clone(),
+                });
+                let check = Arc::new(RunCheck { checks, session, root });
+                bash::run(args, ctx, settings.as_ref(), archive, Some(check)).await
+            }
+        })
+    }
+
+    pub(crate) fn bash_output_tool(&self, spec: ToolSpec, session: &Session, root: &str) -> Arc<dyn Tool> {
+        let incremental = !spec.parameters["properties"]["wait"].is_null();
+        let (session_id, root) = (session.id.clone(), root.to_owned());
+        runtime_tool(spec, self.weak(), move |runtime, args, ctx| {
+            let (session_id, root) = (session_id.clone(), root.clone());
+            async move {
+                let id = job_id(&args)?;
+                let job = runtime.jobs.get(&id, Some(&runtime.job_root(&id, &root)))?;
+                let reader = incremental.then_some(session_id.as_str());
+                let steering =
+                    runtime.inputs.has_pending(&session_id, Some("steer")).map_err(|e| ToolError(e.to_string()))?;
+                bash::read_job(&job, args, &ctx, reader, steering).await
+            }
+        })
+    }
+
+    pub(crate) fn bash_kill_tool(&self, spec: ToolSpec, root: &str) -> Arc<dyn Tool> {
+        let root = root.to_owned();
+        runtime_tool(spec, self.weak(), move |runtime, args, _| {
+            let root = root.clone();
+            async move {
+                let id = job_id(&args)?;
+                let root = runtime.job_root(&id, &root);
+                let job = runtime.jobs.kill(&id, Some(&root), false).await?;
+                Ok(bash::killed(&job))
+            }
+        })
+    }
+
+    async fn start_job(
+        self: &Arc<Self>,
+        session: &Session,
+        root: &str,
+        args: Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let command = args["command"]
+            .as_str()
+            .filter(|c| !nx_base::compat::py_strip(c).is_empty())
+            .ok_or_else(|| ToolError::new("command must be a non-empty string"))?;
+        let timeout = bash::timeout_value(bash::seconds(&args, "timeout")?, false)?;
+        let source = match &ctx.call_id {
+            Some(call_id) => self.store.db().running_tool_turn(&session.id, call_id),
+            None => Ok(None),
+        }
+        .map_err(|e| ToolError(e.to_string()))?;
+        let checks = self.checks();
+        checks.ready(root).await;
+        let directory = ctx.workspace.to_string_lossy().into_owned();
+        let pending = checks.begin(session, root, command, &directory, ctx.call_id.as_deref()).await;
+        let start = Start {
+            session_id: session.id.clone(),
+            root: root.to_owned(),
+            command: command.to_owned(),
+            directory: ctx.workspace.clone(),
+            env: nx_tools::Settings::cargo_env(&crate::assembly::ConfigSettings, &ctx.workspace),
+            timeout,
+            tool_call_id: source.as_ref().and_then(|_| ctx.call_id.clone()),
+            turn_id: source,
+        };
+        let weak = self.weak();
+        let started = self.jobs.start(
+            start,
+            Arc::new(move |job: Arc<Job>| {
+                let weak = weak.clone();
+                async move {
+                    if let Some(runtime) = weak.upgrade() {
+                        runtime.job_finished(job).await;
+                    }
+                }
+                .boxed()
+            }),
+        );
+        let job = match started {
+            Ok(job) => job,
+            Err(error) => {
+                if let Some(pending) = pending {
+                    pending.discard();
+                }
+                return Err(error);
+            }
+        };
+        let announced = self.bus.apublish("bash.started", job.json(false), Publish::session(&session.id)).await;
+        announced.map_err(|e| ToolError(e.to_string()))?;
+        if let Some(pending) = pending {
+            checks.job_started(&job.id, pending);
+            if job.finished().is_some() {
+                self.finish_job_check(&job).await;
+            }
+        }
+        Ok(ToolOutput::from(bash::started(&job)))
+    }
+
+    async fn finish_job_check(&self, job: &Job) {
+        let done = job.snapshot();
+        let facts = Facts {
+            timed_out: done.status == "timed_out",
+            killed: done.status == "killed" || done.error.as_ref().is_some_and(|e| !e.is_empty()),
+            hidden: done.hidden.clone(),
+            pipestatus: job.pipestatus(),
+        };
+        self.checks().job_finished(&job.id, done.exit_code.map(i64::from), facts).await;
+    }
+
+    async fn job_finished(self: &Arc<Self>, job: Arc<Job>) {
+        self.finish_job_check(&job).await;
+        let mut data = job.json(false);
+        data["output"] = clip(&job.output(), 30_000).into();
+        if let Err(error) = self.bus.apublish("bash.finished", data, Publish::session(&job.session_id)).await {
+            tracing::warn!("publishing bash.finished failed: {error}");
+        }
+        if let Err(error) = self.deliver_job_notice(job) {
+            tracing::warn!("delivering a job notice failed: {error}");
+        }
+    }
+
+    /// Tell the session that continues this job's work, never the one that handed it off.
+    fn deliver_job_notice(&self, job: Arc<Job>) -> nx_types::CoreResult<()> {
+        let Some(target) = self.job_session(&job)? else { return Ok(()) };
+        if self.state().handoffs.contains(&target) && !self.has_turn(&target) {
+            self.state().deferred_jobs.entry(target).or_default().push(job); // nothing can start until it settles
+            return Ok(());
+        }
+        self.notify_session(&target, &job_notice(&job), Vec::new(), !job.user_stopped())
+    }
+
+    /// Its session, or the continuation of a handoff made after the job started.
+    fn job_session(&self, job: &Job) -> nx_types::CoreResult<Option<String>> {
+        let db = self.store.db();
+        let mut session = db.session(&job.session_id)?;
+        let mut seen = std::collections::HashSet::new();
+        while let Some(current) = &session {
+            if !seen.insert(current.id.clone()) {
+                break;
+            }
+            let newer = match db.continuation_of(&current.id)? {
+                Some(id) => db.session(&id)?,
+                None => None,
+            };
+            match newer {
+                Some(newer) if newer.created >= job.started => session = Some(newer),
+                _ => break,
+            }
+        }
+        Ok(session.map(|s| s.id))
+    }
+
+    /// The tree a job is filed under: this one, or one this root continues after a handoff.
+    fn job_root(&self, job_id: &str, root_id: &str) -> String {
+        let Ok(job) = self.jobs.get(job_id, None) else { return root_id.to_owned() };
+        let mut current = Some(root_id.to_owned());
+        let mut seen = std::collections::HashSet::new();
+        while let Some(id) = current.filter(|id| seen.insert(id.clone())) {
+            if job.root == id {
+                return id;
+            }
+            current = self.store.db().session(&id).ok().flatten().and_then(|s| s.continued_from);
+        }
+        root_id.to_owned()
+    }
+
+    // -- notices -----------------------------------------------------------------------------------------------
+
+    /// Deliver an automatic notice without waking an archived session. Busy: before the next model call.
+    /// Idle: start a turn. Archived, or `wake` false while idle: save it as context only.
+    pub(crate) fn notify_session(
+        &self,
+        session_id: &str,
+        text: &str,
+        notices: Vec<Map<String, Value>>,
+        wake: bool,
+    ) -> nx_types::CoreResult<()> {
+        let Some(session) = self.store.db().session(session_id)? else { return Ok(()) };
+        if session.archived != 0 || (!wake && !self.has_turn(session_id)) {
+            let message = Message { role: Role::User, parts: vec![text_part(text)] };
+            let metadata: Vec<Value> = notices.into_iter().map(Value::Object).collect();
+            let stored = self.store.db().append_message(session_id, &message, None, &metadata)?;
+            self.publish_message(session_id, &stored)?;
+        } else if self.has_turn(session_id) {
+            let item = match notices.into_iter().next() {
+                Some(metadata) => {
+                    InboxItem::Notice(Box::new(Notice { text: text.to_owned(), metadata: Some(metadata) }))
+                }
+                None => InboxItem::Text(text.to_owned()),
+            };
+            self.state().inboxes.entry(session_id.to_owned()).or_default().push(item);
+        } else {
+            self.prompt_notice(session_id, text, notices)?;
+        }
+        Ok(())
+    }
+
+    /// Add forward context now when idle, or before the next request when a turn is running.
+    pub(crate) fn forward_notice(&self, session_id: &str, text: &str) -> nx_types::CoreResult<()> {
+        if self.has_turn(session_id) {
+            self.state().inboxes.entry(session_id.to_owned()).or_default().push(InboxItem::Text(text.to_owned()));
+            return Ok(());
+        }
+        let message = Message { role: Role::User, parts: vec![text_part(text)] };
+        let stored = self.store.db().append_message(session_id, &message, None, &[])?;
+        self.publish_message(session_id, &stored)
+    }
+
+    pub(crate) fn btw_budget(&self, session_id: &str, calls: usize) -> nx_types::CoreResult<()> {
+        let Some(session) = self.store.db().session(session_id)? else { return Ok(()) };
+        if session.kind != "btw" {
+            return Ok(());
+        }
+        let mut info = session.fork_info().unwrap_or_else(|| json!({}));
+        info["calls"] = calls.into();
+        self.store.db().set_fork_info(session_id, &info)?;
+        self.publish_session(session_id, "btw.budget", json!({"calls": calls}));
+        Ok(())
+    }
+
+    // -- prompt-cache warming ----------------------------------------------------------------------------------
+
+    fn cache_warming_enabled() -> bool {
+        config_value("sessions", "keep_cache_warm").as_bool().unwrap_or(true)
+    }
+
+    pub(crate) async fn stop_cache_warmer(&self, session_id: &str) {
+        let warmer = self.state().warmers.get(session_id).cloned();
+        if let Some(warmer) = warmer {
+            warmer.stop().await;
+        }
+    }
+
+    /// Warm only while the turn is blocked in a tool, or it ended with children that will notify it.
+    pub(crate) async fn cache_waiting(&self, session_id: &str) {
+        let (warmer, blocked, notifying) = {
+            let state = self.state();
+            (
+                state.warmers.get(session_id).cloned(),
+                state.cache_blocked.get(session_id).copied().unwrap_or(false),
+                state.notify.values().any(|parent| parent == session_id),
+            )
+        };
+        let Some(warmer) = warmer else { return }; // nothing armed for this session (yet)
+        if !Runtime::cache_warming_enabled() {
+            warmer.stop().await;
+            return;
+        }
+        warmer.waiting(blocked || (!self.has_turn(session_id) && notifying)).await;
+    }
+
+    /// A real main-loop request is starting: cancel any refresh and re-arm from it.
+    pub(crate) async fn cache_dispatch(
+        &self,
+        session_id: &str,
+        provider: &Arc<dyn Provider>,
+        request: &Request,
+        model_ref: &str,
+    ) {
+        self.state().cache_blocked.insert(session_id.to_owned(), false);
+        let prepared = Runtime::cache_warming_enabled().then(|| provider.cache_refresh(request)).flatten();
+        let Some((refresh_request, retention)) = prepared else {
+            self.stop_cache_warmer(session_id).await;
+            return;
+        };
+        let warmer = self.state().warmers.entry(session_id.to_owned()).or_default().clone();
+        let (weak, session_id, model_ref) = (self.weak(), session_id.to_owned(), model_ref.to_owned());
+        let provider = provider.clone();
+        let refresh: nx_llm::cache_warmer::Refresh = Arc::new(move || {
+            let (weak, session_id, model_ref) = (weak.clone(), session_id.clone(), model_ref.clone());
+            let (provider, request) = (provider.clone(), refresh_request.clone());
+            async move {
+                match weak.upgrade() {
+                    Some(runtime) if Runtime::cache_warming_enabled() => {
+                        runtime.run_cache_refresh(&session_id, &provider, request, model_ref).await
+                    }
+                    _ => false,
+                }
+            }
+            .boxed()
+        });
+        warmer.waiting(false).await;
+        warmer.arm(&retention, warmer.now(), refresh).await;
+    }
+
+    /// Send one zero-output refresh; it is diagnostic-only and never enters the turn.
+    async fn run_cache_refresh(
+        &self,
+        session_id: &str,
+        provider: &Arc<dyn Provider>,
+        request: Request,
+        model_ref: String,
+    ) -> bool {
+        use futures::StreamExt;
+        let mut stream = provider.stream(request);
+        let mut usage = None;
+        while let Some(item) = stream.next().await {
+            let event = match item {
+                Ok(event) => event,
+                Err(error) => {
+                    tracing::warn!("cache refresh failed: {error}");
+                    return false;
+                }
+            };
+            match event {
+                Event::WireRequest { .. } | Event::WireResponse { .. } | Event::WireEvent { .. } => {
+                    let mut data = event.to_json();
+                    data["cache_refresh"] = true.into();
+                    let kind = data["type"].as_str().unwrap_or_default().to_owned();
+                    if let Err(error) = self.bus.apersist(&kind, data, Publish::session(session_id)).await {
+                        tracing::warn!("recording a cache refresh failed: {error}");
+                    }
+                }
+                Event::Usage(found) => usage = Some(found),
+                _ => {}
+            }
+        }
+        let Some(usage) = usage else { return false };
+        let session_id = session_id.to_owned();
+        let done = self.store.w(move |db| db.record_cache_refresh_usage(&session_id, &model_ref, &usage)).await;
+        if let Err(error) = done {
+            tracing::warn!("recording cache refresh usage failed: {error}");
+        }
+        usage.cached_input_tokens > 0
+    }
+}

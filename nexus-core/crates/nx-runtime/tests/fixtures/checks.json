@@ -1,0 +1,6728 @@
+{
+ "runs": [
+  [
+   0,
+   false,
+   false,
+   "",
+   ""
+  ],
+  [
+   1,
+   false,
+   false,
+   "",
+   ""
+  ],
+  [
+   2,
+   false,
+   false,
+   "",
+   ""
+  ],
+  [
+   null,
+   false,
+   false,
+   "",
+   ""
+  ],
+  [
+   0,
+   true,
+   false,
+   "",
+   ""
+  ],
+  [
+   0,
+   false,
+   true,
+   "",
+   ""
+  ],
+  [
+   127,
+   false,
+   false,
+   "",
+   ""
+  ],
+  [
+   130,
+   false,
+   false,
+   "",
+   ""
+  ],
+  [
+   -9,
+   false,
+   false,
+   "",
+   ""
+  ],
+  [
+   0,
+   false,
+   false,
+   " \u00b7 hidden",
+   ""
+  ],
+  [
+   0,
+   false,
+   false,
+   "",
+   "0 0"
+  ],
+  [
+   0,
+   false,
+   false,
+   "",
+   "1 0"
+  ],
+  [
+   1,
+   false,
+   false,
+   "",
+   "1 0"
+  ],
+  [
+   0,
+   false,
+   false,
+   "",
+   "141 0"
+  ]
+ ],
+ "cases": [
+  {
+   "command": "pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "pytest -q tests/test_a.py",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [
+       "tests/test_a.py"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "pytest --collect-only",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "py.test .",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "python -m pytest -x -n 4",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "python3.12 -u -m unittest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "unittest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "python -c 'print(1)'",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "uv run pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "uv run --directory /tmp pytest -q",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/tmp",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "poetry run mypy src",
+   "found": {
+    "checks": [
+     [
+      "types",
+      "mypy",
+      "/",
+      0,
+      [
+       "src"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "npx tsc --noEmit",
+   "found": {
+    "checks": [
+     [
+      "types",
+      "tsc",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "tsc -p .",
+   "found": {
+    "checks": [
+     [
+      "types",
+      "tsc",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "tsc -p web",
+   "found": {
+    "checks": [
+     [
+      "types",
+      "tsc",
+      "/",
+      0,
+      [
+       "-p web"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "tsc --watch",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "vitest run",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "vitest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "vitest list",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "jest a.test.js",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "jest",
+      "/",
+      0,
+      [
+       "a.test.js"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "ty check",
+   "found": {
+    "checks": [
+     [
+      "types",
+      "ty",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "ty server",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "ruff check .",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "ruff",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "ruff format --check",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "ruff format",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "ruff format",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "eslint . --fix",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "eslint",
+      "/",
+      0,
+      [
+       "--fix"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo test",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "cargo test",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo test -p nx-store",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "cargo test",
+      "/",
+      0,
+      [
+       "-p",
+       "nx-store"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo +nightly clippy --all-targets -- -D warnings",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "cargo clippy",
+      "/",
+      0,
+      [],
+      [
+       "--all-targets",
+       "-D warnings"
+      ],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo nextest run",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "cargo test",
+      "/",
+      0,
+      [
+       "nextest",
+       "run"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo fmt --check",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "cargo fmt",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo fmt",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "cargo test --no-run",
+   "found": {
+    "checks": [
+     [
+      "build",
+      "cargo build",
+      "/",
+      0,
+      [
+       "--no-run",
+       "test"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo check --manifest-path sub/Cargo.toml",
+   "found": {
+    "checks": [
+     [
+      "types",
+      "cargo check",
+      "/sub",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo --manifest-path=x build --features a",
+   "found": {
+    "checks": [
+     [
+      "build",
+      "cargo build",
+      "/",
+      0,
+      [],
+      [
+       "--features a"
+      ],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "npm test",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "npm test",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "npm t",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "npm test",
+      "/",
+      0,
+      [
+       "t"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "npm run lint:fix",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "npm lint:fix",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "pnpm --filter web typecheck",
+   "found": {
+    "checks": [
+     [
+      "types",
+      "pnpm typecheck",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "yarn --cwd /tmp build",
+   "found": {
+    "checks": [
+     [
+      "build",
+      "yarn build",
+      "/tmp",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "bun test",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "bun test",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "bun build",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "bun run build",
+   "found": {
+    "checks": [
+     [
+      "build",
+      "bun build",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "go test ./...",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "go test",
+      "/",
+      0,
+      [],
+      [
+       "./..."
+      ],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "go vet ./pkg",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "go vet",
+      "/",
+      0,
+      [
+       "./pkg"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "swift build",
+   "found": {
+    "checks": [
+     [
+      "build",
+      "swift build",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "make test",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "make test",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "make -C /tmp check-all",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "make check-all",
+      "/tmp",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "make -n test",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "just lint",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "just lint",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "make deploy",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "nexus check",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "nexus check",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "node --test",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "node --test",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "node e2e.mjs",
+   "found": {
+    "checks": [
+     [
+      "custom",
+      "e2e",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "node e2e.mjs one",
+   "found": {
+    "checks": [
+     [
+      "custom",
+      "e2e",
+      "/",
+      0,
+      [
+       "one"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "./ci.sh --all",
+   "found": {
+    "checks": [
+     [
+      "custom",
+      "ci",
+      "/",
+      0,
+      [],
+      [],
+      null
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "env FOO=1 pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "FOO=1 timeout -k 5 10m cargo test",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "cargo test",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "rustup run stable cargo build",
+   "found": {
+    "checks": [
+     [
+      "build",
+      "cargo build",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "command -v pytest",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  },
+  {
+   "command": "! pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": true,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "the status is negated with `!`"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "the status is negated with `!`"
+    ],
+    [
+     "unclear",
+     "the status is negated with `!`"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "the status is negated with `!`"
+    ]
+   ]
+  },
+  {
+   "command": "time nice -n 5 pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "if pytest; then echo ok; fi",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": true,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ]
+   ]
+  },
+  {
+   "command": "pytest || true",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "a later `||` can hide its status"
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "a later `||` can hide its status"
+    ],
+    [
+     "unclear",
+     "a later `||` can hide its status"
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "a later `||` can hide its status"
+    ]
+   ]
+  },
+  {
+   "command": "false || pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": [
+    [
+     "unclear",
+     "an earlier `||` may have skipped the check"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "an earlier `||` may have skipped the check"
+    ],
+    [
+     "unclear",
+     "an earlier `||` may have skipped the check"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "an earlier `||` may have skipped the check"
+    ]
+   ]
+  },
+  {
+   "command": "pytest; echo done",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ],
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ]
+   ]
+  },
+  {
+   "command": "pytest &",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "it was started in the background"
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "it was started in the background"
+    ],
+    [
+     "unclear",
+     "it was started in the background"
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "it was started in the background"
+    ]
+   ]
+  },
+  {
+   "command": "pytest | tail -5",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "pytest | head",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "pytest | grep -q ok",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     1
+    ]
+   },
+   "judged": [
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "set -o pipefail; pytest | tail",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "set -o pipefail && pytest | tail && echo x",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "pytest | tail && ruff check",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ],
+     [
+      "lint",
+      "ruff",
+      "/",
+      2,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "it ran in an earlier pipeline whose status is not seen"
+    ],
+    [
+     "failed",
+     "one of pytest, ruff failed"
+    ],
+    [
+     "failed",
+     "one of pytest, ruff failed"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "it ran in an earlier pipeline whose status is not seen"
+    ],
+    [
+     "unclear",
+     "it ran in an earlier pipeline whose status is not seen"
+    ],
+    [
+     "failed",
+     "one of pytest, ruff failed"
+    ],
+    [
+     "unclear",
+     "it ran in an earlier pipeline whose status is not seen"
+    ]
+   ]
+  },
+  {
+   "command": "ruff check && pytest",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "ruff",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ],
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     "one of ruff, pytest failed"
+    ],
+    [
+     "failed",
+     "one of ruff, pytest failed"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     "one of ruff, pytest failed"
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "ruff check; pytest",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "ruff",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ],
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ],
+    [
+     "failed",
+     "one of ruff, pytest failed"
+    ],
+    [
+     "failed",
+     "one of ruff, pytest failed"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ],
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ],
+    [
+     "failed",
+     "one of ruff, pytest failed"
+    ],
+    [
+     "unclear",
+     "a later `;` can hide its status"
+    ]
+   ]
+  },
+  {
+   "command": "cd /tmp && pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/tmp",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cd /nope && pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/nope",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": true,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "a `cd` target is missing, so the check may not have run"
+    ],
+    [
+     "unclear",
+     "a `cd` target is missing, so the check may not have run"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "a `cd` target is missing, so the check may not have run"
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "(cd /tmp && pytest) && pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/tmp",
+      1,
+      [],
+      [],
+      "all"
+     ],
+     [
+      "test",
+      "pytest",
+      "/",
+      2,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     "one of pytest, pytest failed"
+    ],
+    [
+     "failed",
+     "one of pytest, pytest failed"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     "one of pytest, pytest failed"
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cd $HOME && pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      null,
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "set +e\npytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": true,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ]
+   ]
+  },
+  {
+   "command": "f() { pytest; }",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": true,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": [
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ]
+   ]
+  },
+  {
+   "command": "echo 'pytest'",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": []
+  },
+  {
+   "command": "echo \"unterminated pytest",
+   "found": {
+    "checks": [],
+    "odd": true,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": []
+  },
+  {
+   "command": "pytest 2>&1 | tee log.txt",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "pytest > out.txt 2>&1",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cat <<EOF\npytest\nEOF\nruff check",
+   "found": {
+    "checks": [
+     [
+      "lint",
+      "ruff",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo test \\\n  -p x",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "cargo test",
+      "/",
+      0,
+      [
+       "-p",
+       "x"
+      ],
+      [],
+      "part"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "pytest # ruff check",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "echo $(pytest)",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": []
+  },
+  {
+   "command": "echo `pytest`",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": []
+  },
+  {
+   "command": "case x in a) pytest;; esac",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": true,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": [
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ]
+   ]
+  },
+  {
+   "command": "git status && pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "pytest && git push",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     1
+    ]
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "cargo build 2>/dev/null | grep error",
+   "found": {
+    "checks": [
+     [
+      "build",
+      "cargo build",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     1
+    ]
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "a && pytest | cat",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "pytest | sed -n 1p",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     1
+    ]
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "pytest | sed 5q",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      0,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     1
+    ]
+   },
+   "judged": [
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "its output was cut off by the next command in the pipe"
+    ]
+   ]
+  },
+  {
+   "command": "trap 'x' EXIT; pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": true,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": [
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "exit code 2 may come from another command"
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ],
+    [
+     "unclear",
+     "exit code 1 may come from another command"
+    ],
+    [
+     "unclear",
+     "shell control flow can hide the check's status"
+    ]
+   ]
+  },
+  {
+   "command": "source .venv/bin/activate && pytest",
+   "found": {
+    "checks": [
+     [
+      "test",
+      "pytest",
+      "/",
+      1,
+      [],
+      [],
+      "all"
+     ]
+    ],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": [
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "unclear",
+     "no exit code"
+    ],
+    [
+     "unclear",
+     "timed out"
+    ],
+    [
+     "unclear",
+     "killed"
+    ],
+    [
+     "unclear",
+     "exit code 127: timed out or could not be run"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "killed by a signal"
+    ],
+    [
+     "unclear",
+     "hidden"
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ],
+    [
+     "failed",
+     null
+    ],
+    [
+     "passed",
+     null
+    ]
+   ]
+  },
+  {
+   "command": "",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": []
+   },
+   "judged": []
+  },
+  {
+   "command": "ls",
+   "found": {
+    "checks": [],
+    "odd": false,
+    "missing": false,
+    "negated": false,
+    "others": [
+     0
+    ]
+   },
+   "judged": []
+  }
+ ]
+}

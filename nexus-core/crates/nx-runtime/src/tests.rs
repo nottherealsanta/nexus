@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use futures::StreamExt;
 use nx_types::{
-    CancellationToken, Event, FnTool, Message, Part, Phase, Provider, ProviderError, Request, Role, Stop, Text,
-    Tool, ToolCall, ToolError, ToolSpec,
+    CancellationToken, Event, FnTool, Message, Part, Phase, Provider, ProviderError, Request, Role, Stop, Text, Tool,
+    ToolCall, ToolError, ToolSpec,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -98,7 +98,8 @@ fn text(value: &str) -> Script {
 }
 
 fn call() -> Script {
-    let call = ToolCall { id: "c1".into(), name: "echo".into(), arguments: r#"{"say":"hi"}"#.into(), ..Default::default() };
+    let call =
+        ToolCall { id: "c1".into(), name: "echo".into(), arguments: r#"{"say":"hi"}"#.into(), ..Default::default() };
     (vec![Ok(Event::PartDone(Part::ToolCall(call))), done(Stop::ToolCalls)], false)
 }
 
@@ -107,9 +108,7 @@ fn agent(provider: Arc<Scripted>) -> Agent {
     agent.retry_policy.base_delay = 0.0;
     let echo = FnTool {
         spec: ToolSpec { name: "echo".into(), description: "Echo.".into(), parameters: json!({"type": "object"}) },
-        run: Box::new(|args, _| {
-            Box::pin(async move { Ok(args["say"].as_str().unwrap_or_default().into()) })
-        }),
+        run: Box::new(|args, _| Box::pin(async move { Ok(args["say"].as_str().unwrap_or_default().into()) })),
     };
     agent.tools.insert("echo".into(), Arc::new(echo) as Arc<dyn Tool>);
     agent
@@ -130,8 +129,18 @@ async fn text_and_tool_turns_keep_order_and_prefix() {
     run(&mut agent(provider.clone()), &host).await.unwrap();
     assert_eq!(
         log(&host),
-        ["message:User", "step:1", "message:Assistant", "start:c1", "end:c1:hi", "message:Tool", "step:2",
-         "delta", "message:Assistant", "turn_end:end_turn:2"]
+        [
+            "message:User",
+            "step:1",
+            "message:Assistant",
+            "start:c1",
+            "end:c1:hi",
+            "message:Tool",
+            "step:2",
+            "delta",
+            "message:Assistant",
+            "turn_end:end_turn:2"
+        ]
     );
     let requests = provider.1.lock().unwrap();
     assert_eq!(requests[0].tools, requests[1].tools);
@@ -180,6 +189,19 @@ async fn a_steer_is_delivered_before_the_next_step() {
     host.steers.lock().unwrap().push(("inp".into(), user("also")));
     run(&mut agent(Scripted::new([text("ok")])), &host).await.unwrap();
     assert_eq!(log(&host)[..3], ["message:User", "message:User", "step:1"]);
+}
+
+#[tokio::test]
+async fn a_panicking_tool_gives_an_error_result() {
+    let mut agent = agent(Scripted::new([call(), text("done")]));
+    let boom = FnTool {
+        spec: ToolSpec { name: "echo".into(), description: "Echo.".into(), parameters: json!({"type": "object"}) },
+        run: Box::new(|_, _| Box::pin(async { panic!("boom") })),
+    };
+    agent.tools.insert("echo".into(), Arc::new(boom) as Arc<dyn Tool>);
+    let host = Arc::new(Recorder::default());
+    run(&mut agent, &host).await.unwrap();
+    assert!(log(&host).contains(&"end:c1:internal error: the echo tool panicked: boom".to_owned()), "{:?}", log(&host));
 }
 
 #[tokio::test]

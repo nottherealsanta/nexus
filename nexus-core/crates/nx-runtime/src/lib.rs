@@ -55,7 +55,7 @@ pub struct Runtime {
     pub inputs: Inputs,
     pub(crate) state: Mutex<State>,
     pub kernels: nx_tools::kernels::Kernels,
-    pub jobs: nx_tools::bash_jobs::Jobs,
+    pub jobs: Arc<nx_tools::bash_jobs::Jobs>,
     /// Serializes Nexus file mutations for this daemon.
     pub file_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes worktree create/delete so they cannot conflict.
@@ -67,15 +67,20 @@ pub struct Runtime {
     pub mutation_lifetime: f64,
     /// The Manager, automations, scheduled sends and attention; set once after construction.
     services: OnceLock<Arc<dyn Services>>,
+    providers: OnceLock<assembly::Providers>,
     /// Titles and automatic handoffs make their own model requests; tests with scripted providers turn
     /// this off.
     pub background_requests: AtomicBool,
     /// Built on first use by their sections.
     pub(crate) checks: OnceLock<Arc<dyn std::any::Any + Send + Sync>>,
     pub(crate) mcp_manager: OnceLock<Arc<nx_mcp::McpManager>>,
+    #[allow(dead_code, reason = "not wired to a turn yet")]
     pub(crate) mcp_logins_cell: OnceLock<Arc<nx_mcp::oauth::Logins>>,
     pub(crate) browser_service: OnceLock<Arc<nx_browser::service::BrowserService>>,
+    #[allow(dead_code, reason = "not wired to a turn yet")]
     pub(crate) lsp_manager: OnceLock<Arc<nx_lsp::LspManager>>,
+    /// Every turn task, until the end of its bookkeeping (its `state.turns` entry goes earlier).
+    turn_tasks: tokio_util::task::TaskTracker,
 }
 
 #[async_trait::async_trait]
@@ -98,7 +103,7 @@ impl Runtime {
     /// `bus` must have been built on `store`, so every event is durable before a subscriber sees it.
     pub fn new(store: Store, bus: Bus) -> nx_store::Result<Arc<Self>> {
         use nx_llm::retry::Retry;
-        let settings = retention::Settings::default();
+        let settings = retention::Settings::from_env();
         let inputs = Inputs::new(store.clone())?;
         let mutation_lifetime = settings.mutation_lifetime;
         let wire_bytes = settings.wire_bytes;
@@ -123,7 +128,7 @@ impl Runtime {
                 kernels: nx_tools::kernels::Kernels::new(Some(Arc::new(move |sid: &str| {
                     active.upgrade().is_some_and(|runtime| runtime.has_turn(sid))
                 }))),
-                jobs: nx_tools::bash_jobs::Jobs::new(),
+                jobs: Arc::new(nx_tools::bash_jobs::Jobs::new()),
                 store,
                 bus,
                 inputs,
@@ -135,12 +140,14 @@ impl Runtime {
                 retention,
                 mutation_lifetime,
                 services: OnceLock::new(),
+                providers: OnceLock::new(),
                 background_requests: AtomicBool::new(true),
                 checks: OnceLock::new(),
                 mcp_manager: OnceLock::new(),
                 mcp_logins_cell: OnceLock::new(),
                 browser_service: OnceLock::new(),
                 lsp_manager: OnceLock::new(),
+                turn_tasks: Default::default(),
             }
         }))
     }
@@ -164,6 +171,10 @@ impl Runtime {
 
     pub fn set_services(&self, services: Arc<dyn Services>) {
         let _ = self.services.set(services);
+    }
+
+    pub(crate) fn services(&self) -> Option<&Arc<dyn Services>> {
+        self.services.get()
     }
 
     /// Called once the event loop runs.
@@ -198,6 +209,7 @@ impl Runtime {
         for session_id in turns {
             self.stop_turn(&session_id).await;
         }
+        self.turns_settled().await;
         for task in background {
             // Aborted above; the result only says so.
             let _ = task.await;
@@ -224,3 +236,5 @@ impl Runtime {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turn_parity;
