@@ -175,6 +175,19 @@
       "id": 1,
       "cursor": "<log:1>:1"
      }
+    },
+    {
+     "id": "<log:1>:2",
+     "event": "skills.changed",
+     "data": {
+      "seq": 2,
+      "time": "<time>",
+      "type": "skills.changed",
+      "session_id": null,
+      "data": {},
+      "id": 2,
+      "cursor": "<log:1>:2"
+     }
     }
    ]
   }
@@ -864,6 +877,21 @@
      "turn_id": null,
      "expires": "<expires>",
      "turn_link_checked": 0
+    },
+    {
+     "id": 2,
+     "session_id": null,
+     "seq": 2,
+     "time": "<time>",
+     "type": "skills.changed",
+     "data": "{}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
     }
    ],
    "log": [
@@ -872,7 +900,7 @@
      "generation": "<log:1>",
      "created": "<time>",
      "floor": 0,
-     "head_high": 1
+     "head_high": 2
     }
    ],
    "project": [
@@ -900,7 +928,7 @@
    "storage_metrics": [
     {
      "id": 1,
-     "event_count": 1,
+     "event_count": 2,
      "payload_bytes": "<bytes>",
      "expired_bytes": 0,
      "wire_bytes": 0,

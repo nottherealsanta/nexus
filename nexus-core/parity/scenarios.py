@@ -50,6 +50,12 @@ def project(c: Ctx) -> str:
     return c.post("/api/project", {"path": str(c.work), "name": "work"})["id"]
 
 
+def skills_noticed(c: Ctx, count: int) -> None:
+    """Wait for the `count`th `skills.changed`: the watcher's arrives on its own clock."""
+    c.wait("the changed skills to be noticed", lambda: sum(e.get("event") == "skills.changed" for e in c.main.items) >= count)
+    c.main.quiet()
+
+
 def pending(c: Ctx, path: str) -> list:
     return c.wait(path, lambda: c.raw("GET", path).json())
 
@@ -568,6 +574,7 @@ def skills(c: Ctx) -> None:
     folder.mkdir(parents=True)
     (folder / "SKILL.md").write_text("---\nname: greet\ndescription: How to greet.\n---\nSay hello politely.\n")
     pid = project(c)
+    skills_noticed(c, 1)
     sid = c.session()
     c.get(f"/api/skill?project={pid}")
     c.get(f"/api/skill/greet?project={pid}")
@@ -579,6 +586,7 @@ def skills(c: Ctx) -> None:
     preview = c.post("/api/skill/preview", {"source": str(source), "scope": "global"})
     c.ids.append(("fetch", preview["fetch_id"]))
     c.post("/api/skill/install", {"source": str(source), "fetch_id": preview.get("fetch_id"), "skills": ["wave"], "scope": "global"})
+    skills_noticed(c, 3)  # the install's own, then the watcher's
     c.get("/api/skill")
     c.transcript(sid)
 
@@ -724,7 +732,9 @@ def context(c: Ctx) -> None:
         for query in queries or ("?summary=1", "?summary=1&breakdown=true"):
             c.get(f"/api/session/{sid}/context{query}")
 
-    c.post("/api/draft/context", {"project": project(c), "model": MESSAGES})
+    pid = project(c)
+    skills_noticed(c, 1)
+    c.post("/api/draft/context", {"project": pid, "model": MESSAGES})
     for model in (RESPONSES, MESSAGES, CHAT):
         sid = c.session(model)
         look(sid)
@@ -905,6 +915,7 @@ def open_on_machine(c: Ctx) -> None:
     folder.mkdir(parents=True)
     (folder / "SKILL.md").write_text("---\nname: greet\ndescription: How to greet.\n---\nSay hello.\n")
     pid = project(c)
+    skills_noticed(c, 1)
     c.post(f"/api/skill/greet/reveal?project={pid}", headers=PROXIED)
     c.post(f"/api/skill/nope/reveal?project={pid}")
     c.post("/api/project/pick", {"directory": 1})

@@ -442,9 +442,22 @@
     },
     {
      "id": "<log:1>:2",
-     "event": "session.created",
+     "event": "skills.changed",
      "data": {
       "seq": 2,
+      "time": "<time>",
+      "type": "skills.changed",
+      "session_id": null,
+      "data": {},
+      "id": 2,
+      "cursor": "<log:1>:2"
+     }
+    },
+    {
+     "id": "<log:1>:3",
+     "event": "session.created",
+     "data": {
+      "seq": 3,
       "time": "<time>",
       "type": "session.created",
       "session_id": "<ses:1>",
@@ -623,15 +636,15 @@
        "run_started_at": null,
        "attention": null
       },
-      "id": 2,
-      "cursor": "<log:1>:2"
+      "id": 3,
+      "cursor": "<log:1>:3"
      }
     },
     {
-     "id": "<log:1>:3",
+     "id": "<log:1>:4",
      "event": "session.updated",
      "data": {
-      "seq": 3,
+      "seq": 4,
       "time": "<time>",
       "type": "session.updated",
       "session_id": "<ses:1>",
@@ -810,15 +823,15 @@
        "run_started_at": null,
        "attention": null
       },
-      "id": 3,
-      "cursor": "<log:1>:3"
+      "id": 4,
+      "cursor": "<log:1>:4"
      }
     },
     {
-     "id": "<log:1>:4",
+     "id": "<log:1>:5",
      "event": "session.status",
      "data": {
-      "seq": 4,
+      "seq": 5,
       "time": "<time>",
       "type": "session.status",
       "session_id": "<ses:1>",
@@ -827,15 +840,15 @@
        "turn_id": "<trn:1>",
        "origin": "prompt"
       },
-      "id": 4,
-      "cursor": "<log:1>:4"
+      "id": 5,
+      "cursor": "<log:1>:5"
      }
     },
     {
-     "id": "<log:1>:5",
+     "id": "<log:1>:6",
      "event": "session.updated",
      "data": {
-      "seq": 5,
+      "seq": 6,
       "time": "<time>",
       "type": "session.updated",
       "session_id": "<ses:1>",
@@ -1014,15 +1027,15 @@
        "run_started_at": "<time>",
        "attention": null
       },
-      "id": 5,
-      "cursor": "<log:1>:5"
+      "id": 6,
+      "cursor": "<log:1>:6"
      }
     },
     {
-     "id": "<log:1>:6",
+     "id": "<log:1>:7",
      "event": "message.added",
      "data": {
-      "seq": 6,
+      "seq": 7,
       "time": "<time>",
       "type": "message.added",
       "session_id": "<ses:1>",
@@ -1041,15 +1054,15 @@
         }
        ]
       },
-      "id": 6,
-      "cursor": "<log:1>:6"
+      "id": 7,
+      "cursor": "<log:1>:7"
      }
     },
     {
-     "id": "<log:1>:7",
+     "id": "<log:1>:8",
      "event": "step_start",
      "data": {
-      "seq": 7,
+      "seq": 8,
       "time": "<time>",
       "type": "step_start",
       "session_id": "<ses:1>",
@@ -1057,15 +1070,15 @@
        "type": "step_start",
        "step": 1
       },
-      "id": 7,
-      "cursor": "<log:1>:7"
+      "id": 8,
+      "cursor": "<log:1>:8"
      }
     },
     {
-     "id": "<log:1>:8",
+     "id": "<log:1>:9",
      "event": "wire_request",
      "data": {
-      "seq": 8,
+      "seq": 9,
       "time": "<time>",
       "type": "wire_request",
       "session_id": "<ses:1>",
@@ -2108,15 +2121,15 @@
         "prompt_cache_key": "<ses:1>"
        }
       },
-      "id": 8,
-      "cursor": "<log:1>:8"
+      "id": 9,
+      "cursor": "<log:1>:9"
      }
     },
     {
-     "id": "<log:1>:9",
+     "id": "<log:1>:10",
      "event": "wire_response",
      "data": {
-      "seq": 9,
+      "seq": 10,
       "time": "<time>",
       "type": "wire_response",
       "session_id": "<ses:1>",
@@ -2128,15 +2141,15 @@
         "connection": "close"
        }
       },
-      "id": 9,
-      "cursor": "<log:1>:9"
+      "id": 10,
+      "cursor": "<log:1>:10"
      }
     },
     {
-     "id": "<log:1>:10",
+     "id": "<log:1>:11",
      "event": "wire_event",
      "data": {
-      "seq": 10,
+      "seq": 11,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -2150,15 +2163,15 @@
         }
        }
       },
-      "id": 10,
-      "cursor": "<log:1>:10"
+      "id": 11,
+      "cursor": "<log:1>:11"
      }
     },
     {
-     "id": "<log:1>:11",
+     "id": "<log:1>:12",
      "event": "wire_event",
      "data": {
-      "seq": 11,
+      "seq": 12,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -2177,14 +2190,14 @@
         }
        }
       },
-      "id": 11,
-      "cursor": "<log:1>:11"
+      "id": 12,
+      "cursor": "<log:1>:12"
      }
     },
     {
      "event": "tool_call_started",
      "data": {
-      "seq": 12,
+      "seq": 13,
       "time": "<time>",
       "type": "tool_call_started",
       "session_id": "<ses:1>",
@@ -2200,10 +2213,10 @@
      }
     },
     {
-     "id": "<log:1>:12",
+     "id": "<log:1>:13",
      "event": "wire_event",
      "data": {
-      "seq": 13,
+      "seq": 14,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -2217,14 +2230,14 @@
         "delta": "{\"name\": \"greet\"}"
        }
       },
-      "id": 12,
-      "cursor": "<log:1>:12"
+      "id": 13,
+      "cursor": "<log:1>:13"
      }
     },
     {
      "event": "tool_args_delta",
      "data": {
-      "seq": 14,
+      "seq": 15,
       "time": "<time>",
       "type": "tool_args_delta",
       "session_id": "<ses:1>",
@@ -2240,10 +2253,10 @@
      }
     },
     {
-     "id": "<log:1>:13",
+     "id": "<log:1>:14",
      "event": "wire_event",
      "data": {
-      "seq": 15,
+      "seq": 16,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -2262,15 +2275,15 @@
         }
        }
       },
-      "id": 13,
-      "cursor": "<log:1>:13"
+      "id": 14,
+      "cursor": "<log:1>:14"
      }
     },
     {
-     "id": "<log:1>:14",
+     "id": "<log:1>:15",
      "event": "part_done",
      "data": {
-      "seq": 16,
+      "seq": 17,
       "time": "<time>",
       "type": "part_done",
       "session_id": "<ses:1>",
@@ -2294,15 +2307,15 @@
        "seq": 3,
        "part_index": 0
       },
-      "id": 14,
-      "cursor": "<log:1>:14"
+      "id": 15,
+      "cursor": "<log:1>:15"
      }
     },
     {
-     "id": "<log:1>:15",
+     "id": "<log:1>:16",
      "event": "wire_event",
      "data": {
-      "seq": 17,
+      "seq": 18,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -2337,15 +2350,15 @@
         }
        }
       },
-      "id": 15,
-      "cursor": "<log:1>:15"
+      "id": 16,
+      "cursor": "<log:1>:16"
      }
     },
     {
-     "id": "<log:1>:16",
+     "id": "<log:1>:17",
      "event": "usage",
      "data": {
-      "seq": 18,
+      "seq": 19,
       "time": "<time>",
       "type": "usage",
       "session_id": "<ses:1>",
@@ -2356,15 +2369,15 @@
        "output_tokens": 20,
        "reasoning_tokens": 0
       },
-      "id": 16,
-      "cursor": "<log:1>:16"
+      "id": 17,
+      "cursor": "<log:1>:17"
      }
     },
     {
-     "id": "<log:1>:17",
+     "id": "<log:1>:18",
      "event": "done",
      "data": {
-      "seq": 19,
+      "seq": 20,
       "time": "<time>",
       "type": "done",
       "session_id": "<ses:1>",
@@ -2374,14 +2387,14 @@
        "response_id": "resp-1",
        "detail": null
       },
-      "id": 17,
-      "cursor": "<log:1>:17"
+      "id": 18,
+      "cursor": "<log:1>:18"
      }
     },
     {
      "event": "request_speed",
      "data": {
-      "seq": 20,
+      "seq": 21,
       "time": "<time>",
       "type": "request_speed",
       "session_id": "<ses:1>",
@@ -2395,10 +2408,10 @@
      }
     },
     {
-     "id": "<log:1>:18",
+     "id": "<log:1>:19",
      "event": "message.added",
      "data": {
-      "seq": 21,
+      "seq": 22,
       "time": "<time>",
       "type": "message.added",
       "session_id": "<ses:1>",
@@ -2425,15 +2438,15 @@
         }
        ]
       },
-      "id": 18,
-      "cursor": "<log:1>:18"
+      "id": 19,
+      "cursor": "<log:1>:19"
      }
     },
     {
-     "id": "<log:1>:19",
+     "id": "<log:1>:20",
      "event": "tool_start",
      "data": {
-      "seq": 22,
+      "seq": 23,
       "time": "<time>",
       "type": "tool_start",
       "session_id": "<ses:1>",
@@ -2457,15 +2470,15 @@
         "name": "greet"
        }
       },
-      "id": 19,
-      "cursor": "<log:1>:19"
+      "id": 20,
+      "cursor": "<log:1>:20"
      }
     },
     {
-     "id": "<log:1>:20",
+     "id": "<log:1>:21",
      "event": "tool_end",
      "data": {
-      "seq": 23,
+      "seq": 24,
       "time": "<time>",
       "type": "tool_end",
       "session_id": "<ses:1>",
@@ -2495,15 +2508,15 @@
         "diff": null
        }
       },
-      "id": 20,
-      "cursor": "<log:1>:20"
+      "id": 21,
+      "cursor": "<log:1>:21"
      }
     },
     {
-     "id": "<log:1>:21",
+     "id": "<log:1>:22",
      "event": "message.added",
      "data": {
-      "seq": 24,
+      "seq": 25,
       "time": "<time>",
       "type": "message.added",
       "session_id": "<ses:1>",
@@ -2525,15 +2538,15 @@
         }
        ]
       },
-      "id": 21,
-      "cursor": "<log:1>:21"
+      "id": 22,
+      "cursor": "<log:1>:22"
      }
     },
     {
-     "id": "<log:1>:22",
+     "id": "<log:1>:23",
      "event": "step_start",
      "data": {
-      "seq": 25,
+      "seq": 26,
       "time": "<time>",
       "type": "step_start",
       "session_id": "<ses:1>",
@@ -2541,15 +2554,15 @@
        "type": "step_start",
        "step": 2
       },
-      "id": 22,
-      "cursor": "<log:1>:22"
+      "id": 23,
+      "cursor": "<log:1>:23"
      }
     },
     {
-     "id": "<log:1>:23",
+     "id": "<log:1>:24",
      "event": "wire_request",
      "data": {
-      "seq": 26,
+      "seq": 27,
       "time": "<time>",
       "type": "wire_request",
       "session_id": "<ses:1>",
@@ -3604,15 +3617,15 @@
         "prompt_cache_key": "<ses:1>"
        }
       },
-      "id": 23,
-      "cursor": "<log:1>:23"
+      "id": 24,
+      "cursor": "<log:1>:24"
      }
     },
     {
-     "id": "<log:1>:24",
+     "id": "<log:1>:25",
      "event": "wire_response",
      "data": {
-      "seq": 27,
+      "seq": 28,
       "time": "<time>",
       "type": "wire_response",
       "session_id": "<ses:1>",
@@ -3622,28 +3635,6 @@
        "headers": {
         "content-type": "text/event-stream",
         "connection": "close"
-       }
-      },
-      "id": 24,
-      "cursor": "<log:1>:24"
-     }
-    },
-    {
-     "id": "<log:1>:25",
-     "event": "wire_event",
-     "data": {
-      "seq": 28,
-      "time": "<time>",
-      "type": "wire_event",
-      "session_id": "<ses:1>",
-      "data": {
-       "type": "wire_event",
-       "name": "response.created",
-       "data": {
-        "type": "response.created",
-        "response": {
-         "id": "resp-2"
-        }
        }
       },
       "id": 25,
@@ -3660,15 +3651,11 @@
       "session_id": "<ses:1>",
       "data": {
        "type": "wire_event",
-       "name": "response.output_item.added",
+       "name": "response.created",
        "data": {
-        "type": "response.output_item.added",
-        "output_index": 0,
-        "item": {
-         "type": "message",
-         "id": "item-2",
-         "role": "assistant",
-         "content": []
+        "type": "response.created",
+        "response": {
+         "id": "resp-2"
         }
        }
       },
@@ -3686,6 +3673,32 @@
       "session_id": "<ses:1>",
       "data": {
        "type": "wire_event",
+       "name": "response.output_item.added",
+       "data": {
+        "type": "response.output_item.added",
+        "output_index": 0,
+        "item": {
+         "type": "message",
+         "id": "item-2",
+         "role": "assistant",
+         "content": []
+        }
+       }
+      },
+      "id": 27,
+      "cursor": "<log:1>:27"
+     }
+    },
+    {
+     "id": "<log:1>:28",
+     "event": "wire_event",
+     "data": {
+      "seq": 31,
+      "time": "<time>",
+      "type": "wire_event",
+      "session_id": "<ses:1>",
+      "data": {
+       "type": "wire_event",
        "name": "response.output_text.delta",
        "data": {
         "type": "response.output_text.delta",
@@ -3694,14 +3707,14 @@
         "delta": "do"
        }
       },
-      "id": 27,
-      "cursor": "<log:1>:27"
+      "id": 28,
+      "cursor": "<log:1>:28"
      }
     },
     {
      "event": "text_delta",
      "data": {
-      "seq": 31,
+      "seq": 32,
       "time": "<time>",
       "type": "text_delta",
       "session_id": "<ses:1>",
@@ -3716,10 +3729,10 @@
      }
     },
     {
-     "id": "<log:1>:28",
+     "id": "<log:1>:29",
      "event": "wire_event",
      "data": {
-      "seq": 32,
+      "seq": 33,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -3733,14 +3746,14 @@
         "delta": "ne"
        }
       },
-      "id": 28,
-      "cursor": "<log:1>:28"
+      "id": 29,
+      "cursor": "<log:1>:29"
      }
     },
     {
      "event": "text_delta",
      "data": {
-      "seq": 33,
+      "seq": 34,
       "time": "<time>",
       "type": "text_delta",
       "session_id": "<ses:1>",
@@ -3755,10 +3768,10 @@
      }
     },
     {
-     "id": "<log:1>:29",
+     "id": "<log:1>:30",
      "event": "wire_event",
      "data": {
-      "seq": 34,
+      "seq": 35,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -3781,15 +3794,15 @@
         }
        }
       },
-      "id": 29,
-      "cursor": "<log:1>:29"
+      "id": 30,
+      "cursor": "<log:1>:30"
      }
     },
     {
-     "id": "<log:1>:30",
+     "id": "<log:1>:31",
      "event": "part_done",
      "data": {
-      "seq": 35,
+      "seq": 36,
       "time": "<time>",
       "type": "part_done",
       "session_id": "<ses:1>",
@@ -3815,15 +3828,15 @@
        "seq": 3,
        "part_index": 0
       },
-      "id": 30,
-      "cursor": "<log:1>:30"
+      "id": 31,
+      "cursor": "<log:1>:31"
      }
     },
     {
-     "id": "<log:1>:31",
+     "id": "<log:1>:32",
      "event": "wire_event",
      "data": {
-      "seq": 36,
+      "seq": 37,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -3862,15 +3875,15 @@
         }
        }
       },
-      "id": 31,
-      "cursor": "<log:1>:31"
+      "id": 32,
+      "cursor": "<log:1>:32"
      }
     },
     {
-     "id": "<log:1>:32",
+     "id": "<log:1>:33",
      "event": "usage",
      "data": {
-      "seq": 37,
+      "seq": 38,
       "time": "<time>",
       "type": "usage",
       "session_id": "<ses:1>",
@@ -3881,15 +3894,15 @@
        "output_tokens": 20,
        "reasoning_tokens": 0
       },
-      "id": 32,
-      "cursor": "<log:1>:32"
+      "id": 33,
+      "cursor": "<log:1>:33"
      }
     },
     {
-     "id": "<log:1>:33",
+     "id": "<log:1>:34",
      "event": "done",
      "data": {
-      "seq": 38,
+      "seq": 39,
       "time": "<time>",
       "type": "done",
       "session_id": "<ses:1>",
@@ -3899,14 +3912,14 @@
        "response_id": "resp-2",
        "detail": null
       },
-      "id": 33,
-      "cursor": "<log:1>:33"
+      "id": 34,
+      "cursor": "<log:1>:34"
      }
     },
     {
      "event": "request_speed",
      "data": {
-      "seq": 39,
+      "seq": 40,
       "time": "<time>",
       "type": "request_speed",
       "session_id": "<ses:1>",
@@ -3920,10 +3933,10 @@
      }
     },
     {
-     "id": "<log:1>:34",
+     "id": "<log:1>:35",
      "event": "message.added",
      "data": {
-      "seq": 40,
+      "seq": 41,
       "time": "<time>",
       "type": "message.added",
       "session_id": "<ses:1>",
@@ -3952,15 +3965,15 @@
         }
        ]
       },
-      "id": 34,
-      "cursor": "<log:1>:34"
+      "id": 35,
+      "cursor": "<log:1>:35"
      }
     },
     {
-     "id": "<log:1>:35",
+     "id": "<log:1>:36",
      "event": "turn_end",
      "data": {
-      "seq": 41,
+      "seq": 42,
       "time": "<time>",
       "type": "turn_end",
       "session_id": "<ses:1>",
@@ -3969,15 +3982,15 @@
        "stop": "end_turn",
        "steps": 2
       },
-      "id": 35,
-      "cursor": "<log:1>:35"
+      "id": 36,
+      "cursor": "<log:1>:36"
      }
     },
     {
-     "id": "<log:1>:36",
+     "id": "<log:1>:37",
      "event": "turn.summary",
      "data": {
-      "seq": 42,
+      "seq": 43,
       "time": "<time>",
       "type": "turn.summary",
       "session_id": "<ses:1>",
@@ -4092,15 +4105,15 @@
         "checks": []
        }
       },
-      "id": 36,
-      "cursor": "<log:1>:36"
+      "id": 37,
+      "cursor": "<log:1>:37"
      }
     },
     {
-     "id": "<log:1>:37",
+     "id": "<log:1>:38",
      "event": "session.status",
      "data": {
-      "seq": 43,
+      "seq": 44,
       "time": "<time>",
       "type": "session.status",
       "session_id": "<ses:1>",
@@ -4109,21 +4122,34 @@
        "turn_id": "<trn:1>",
        "origin": "prompt"
       },
-      "id": 37,
-      "cursor": "<log:1>:37"
+      "id": 38,
+      "cursor": "<log:1>:38"
      }
     },
     {
-     "id": "<log:1>:38",
+     "id": "<log:1>:39",
      "event": "skills.changed",
      "data": {
-      "seq": 44,
+      "seq": 45,
       "time": "<time>",
       "type": "skills.changed",
       "session_id": null,
       "data": {},
-      "id": 38,
-      "cursor": "<log:1>:38"
+      "id": 39,
+      "cursor": "<log:1>:39"
+     }
+    },
+    {
+     "id": "<log:1>:40",
+     "event": "skills.changed",
+     "data": {
+      "seq": 46,
+      "time": "<time>",
+      "type": "skills.changed",
+      "session_id": null,
+      "data": {},
+      "id": 40,
+      "cursor": "<log:1>:40"
      }
     }
    ]
@@ -5309,8 +5335,23 @@
     },
     {
      "id": 2,
-     "session_id": "<ses:1>",
+     "session_id": null,
      "seq": 2,
+     "time": "<time>",
+     "type": "skills.changed",
+     "data": "{}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 3,
+     "session_id": "<ses:1>",
+     "seq": 3,
      "time": "<time>",
      "type": "session.created",
      "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"New session\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"l
@@ -5339,9 +5380,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 3,
+     "id": 4,
      "session_id": "<ses:1>",
-     "seq": 3,
+     "seq": 4,
      "time": "<time>",
      "type": "session.updated",
      "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"use the skill\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\
@@ -5370,9 +5411,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 4,
+     "id": 5,
      "session_id": "<ses:1>",
-     "seq": 4,
+     "seq": 5,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"busy\",\"turn_id\":\"<trn:1>\",\"origin\":\"prompt\"}",
@@ -5385,9 +5426,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 5,
+     "id": 6,
      "session_id": "<ses:1>",
-     "seq": 5,
+     "seq": 6,
      "time": "<time>",
      "type": "session.updated",
      "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"use the skill\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\
@@ -5416,9 +5457,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 6,
+     "id": 7,
      "session_id": "<ses:1>",
-     "seq": 6,
+     "seq": 7,
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:1>\",\"session_id\":\"<ses:1>\",\"seq\":1,\"created\":<epoch>,\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"use the skill\",\"origin\":null,\"raw\":null}]}",
@@ -5431,9 +5472,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 7,
+     "id": 8,
      "session_id": "<ses:1>",
-     "seq": 7,
+     "seq": 8,
      "time": "<time>",
      "type": "step_start",
      "data": "{\"type\":\"step_start\",\"step\":1}",
@@ -5446,9 +5487,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 8,
+     "id": 9,
      "session_id": "<ses:1>",
-     "seq": 8,
+     "seq": 9,
      "time": "<time>",
      "type": "wire_request",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:1>\"}",
@@ -5461,9 +5502,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 9,
+     "id": 10,
      "session_id": "<ses:1>",
-     "seq": 9,
+     "seq": 10,
      "time": "<time>",
      "type": "wire_response",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:2>\"}",
@@ -5476,9 +5517,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 10,
+     "id": 11,
      "session_id": "<ses:1>",
-     "seq": 10,
+     "seq": 11,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:3>\"}",
@@ -5491,9 +5532,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 11,
+     "id": 12,
      "session_id": "<ses:1>",
-     "seq": 11,
+     "seq": 12,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:4>\"}",
@@ -5506,9 +5547,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 12,
+     "id": 13,
      "session_id": "<ses:1>",
-     "seq": 13,
+     "seq": 14,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:5>\"}",
@@ -5521,9 +5562,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 13,
+     "id": 14,
      "session_id": "<ses:1>",
-     "seq": 15,
+     "seq": 16,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:6>\"}",
@@ -5536,9 +5577,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 14,
+     "id": 15,
      "session_id": "<ses:1>",
-     "seq": 16,
+     "seq": 17,
      "time": "<time>",
      "type": "part_done",
      "data": "{\"type\":\"part_done\",\"part\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"skill\",\"arguments\":\"{\\\"name\\\": \\\"greet\\\"}\",\"origin\":\"openai\",\"raw\":{\"type\":\"
@@ -5552,9 +5593,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 15,
+     "id": 16,
      "session_id": "<ses:1>",
-     "seq": 17,
+     "seq": 18,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:7>\"}",
@@ -5567,9 +5608,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 16,
+     "id": 17,
      "session_id": "<ses:1>",
-     "seq": 18,
+     "seq": 19,
      "time": "<time>",
      "type": "usage",
      "data": "{\"type\":\"usage\",\"input_tokens\":100,\"cached_input_tokens\":40,\"output_tokens\":20,\"reasoning_tokens\":0}",
@@ -5582,9 +5623,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 17,
+     "id": 18,
      "session_id": "<ses:1>",
-     "seq": 19,
+     "seq": 20,
      "time": "<time>",
      "type": "done",
      "data": "{\"type\":\"done\",\"stop\":\"tool_calls\",\"response_id\":\"resp-1\",\"detail\":null}",
@@ -5597,9 +5638,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 18,
+     "id": 19,
      "session_id": "<ses:1>",
-     "seq": 21,
+     "seq": 22,
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:2>\",\"session_id\":\"<ses:1>\",\"seq\":2,\"created\":<epoch>,\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"skill\",\"arguments\
@@ -5614,9 +5655,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 19,
+     "id": 20,
      "session_id": "<ses:1>",
-     "seq": 22,
+     "seq": 23,
      "time": "<time>",
      "type": "tool_start",
      "data": "{\"type\":\"tool_start\",\"call\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"skill\",\"arguments\":\"{\\\"name\\\": \\\"greet\\\"}\",\"origin\":\"openai\",\"raw\":{\"type\":\
@@ -5630,9 +5671,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 20,
+     "id": 21,
      "session_id": "<ses:1>",
-     "seq": 23,
+     "seq": 24,
      "time": "<time>",
      "type": "tool_end",
      "data": "{\"type\":\"tool_end\",\"call\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"skill\",\"arguments\":\"{\\\"name\\\": \\\"greet\\\"}\",\"origin\":\"openai\",\"raw\":{\"type\":\"f
@@ -5648,9 +5689,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 21,
+     "id": 22,
      "session_id": "<ses:1>",
-     "seq": 24,
+     "seq": 25,
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:3>\",\"session_id\":\"<ses:1>\",\"seq\":3,\"created\":<epoch>,\"role\":\"tool\",\"parts\":[{\"type\":\"tool_result\",\"call_id\":\"call-1-0\",\"output\":\"<skill name=\\\"
@@ -5664,9 +5705,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 22,
+     "id": 23,
      "session_id": "<ses:1>",
-     "seq": 25,
+     "seq": 26,
      "time": "<time>",
      "type": "step_start",
      "data": "{\"type\":\"step_start\",\"step\":2}",
@@ -5679,9 +5720,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 23,
+     "id": 24,
      "session_id": "<ses:1>",
-     "seq": 26,
+     "seq": 27,
      "time": "<time>",
      "type": "wire_request",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:8>\"}",
@@ -5694,9 +5735,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 24,
+     "id": 25,
      "session_id": "<ses:1>",
-     "seq": 27,
+     "seq": 28,
      "time": "<time>",
      "type": "wire_response",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:2>\"}",
@@ -5709,9 +5750,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 25,
+     "id": 26,
      "session_id": "<ses:1>",
-     "seq": 28,
+     "seq": 29,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:9>\"}",
@@ -5724,9 +5765,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 26,
+     "id": 27,
      "session_id": "<ses:1>",
-     "seq": 29,
+     "seq": 30,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:10>\"}",
@@ -5739,9 +5780,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 27,
+     "id": 28,
      "session_id": "<ses:1>",
-     "seq": 30,
+     "seq": 31,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:11>\"}",
@@ -5754,9 +5795,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 28,
+     "id": 29,
      "session_id": "<ses:1>",
-     "seq": 32,
+     "seq": 33,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:12>\"}",
@@ -5769,9 +5810,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 29,
+     "id": 30,
      "session_id": "<ses:1>",
-     "seq": 34,
+     "seq": 35,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:13>\"}",
@@ -5784,9 +5825,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 30,
+     "id": 31,
      "session_id": "<ses:1>",
-     "seq": 35,
+     "seq": 36,
      "time": "<time>",
      "type": "part_done",
      "data": "{\"type\":\"part_done\",\"part\":{\"type\":\"text\",\"text\":\"done\",\"origin\":\"openai\",\"raw\":{\"type\":\"message\",\"id\":\"item-2\",\"role\":\"assistant\",\"content\":[{\"type\":
@@ -5800,9 +5841,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 31,
+     "id": 32,
      "session_id": "<ses:1>",
-     "seq": 36,
+     "seq": 37,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:14>\"}",
@@ -5815,9 +5856,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 32,
+     "id": 33,
      "session_id": "<ses:1>",
-     "seq": 37,
+     "seq": 38,
      "time": "<time>",
      "type": "usage",
      "data": "{\"type\":\"usage\",\"input_tokens\":100,\"cached_input_tokens\":40,\"output_tokens\":20,\"reasoning_tokens\":0}",
@@ -5830,9 +5871,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 33,
+     "id": 34,
      "session_id": "<ses:1>",
-     "seq": 38,
+     "seq": 39,
      "time": "<time>",
      "type": "done",
      "data": "{\"type\":\"done\",\"stop\":\"end_turn\",\"response_id\":\"resp-2\",\"detail\":null}",
@@ -5845,9 +5886,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 34,
+     "id": 35,
      "session_id": "<ses:1>",
-     "seq": 40,
+     "seq": 41,
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:4>\",\"session_id\":\"<ses:1>\",\"seq\":4,\"created\":<epoch>,\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"done\",\"origin\":\"openai\",\"raw\":{\"type\
@@ -5861,9 +5902,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 35,
+     "id": 36,
      "session_id": "<ses:1>",
-     "seq": 41,
+     "seq": 42,
      "time": "<time>",
      "type": "turn_end",
      "data": "{\"type\":\"turn_end\",\"stop\":\"end_turn\",\"steps\":2}",
@@ -5876,9 +5917,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 36,
+     "id": 37,
      "session_id": "<ses:1>",
-     "seq": 42,
+     "seq": 43,
      "time": "<time>",
      "type": "turn.summary",
      "data": "{\"id\":\"<trn:1>\",\"status\":\"completed\",\"started\":<epoch>,\"finished\":<epoch>,\"start_seq\":0,\"steps\":2,\"stop\":\"end_turn\",\"ended\":{\"stop\":\"end_turn\",\"steps\":2},\"er
@@ -5899,9 +5940,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 37,
+     "id": 38,
      "session_id": "<ses:1>",
-     "seq": 43,
+     "seq": 44,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"idle\",\"turn_id\":\"<trn:1>\",\"origin\":\"prompt\"}",
@@ -5914,9 +5955,24 @@
      "turn_link_checked": 0
     },
     {
-     "id": 38,
+     "id": 39,
      "session_id": null,
-     "seq": 44,
+     "seq": 45,
+     "time": "<time>",
+     "type": "skills.changed",
+     "data": "{}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 40,
+     "session_id": null,
+     "seq": 46,
      "time": "<time>",
      "type": "skills.changed",
      "data": "{}",
@@ -6861,7 +6917,7 @@
      "generation": "<log:1>",
      "created": "<time>",
      "floor": 0,
-     "head_high": 38
+     "head_high": 40
     }
    ],
    "message": [
@@ -6872,7 +6928,7 @@
      "role": "user",
      "parts": "[{\"type\": \"text\", \"text\": \"use the skill\", \"origin\": null, \"raw\": null}]",
      "created": "<time>",
-     "event_id": 6,
+     "event_id": 7,
      "delivery": null,
      "origin": null,
      "notices": null
@@ -6885,7 +6941,7 @@
      "parts": "[{\"type\": \"tool_call\", \"id\": \"call-1-0\", \"name\": \"skill\", \"arguments\": \"{\\\"name\\\": \\\"greet\\\"}\", \"origin\": \"openai\", \"raw\": {\"type\": \"function_call\", \"
     ⏎ id\": \"fc-1-0\", \"call_id\": \"call-1-0\", \"name\": \"skill\", \"arguments\": \"{\\\"name\\\": \\\"greet\\\"}\"}}]",
      "created": "<time>",
-     "event_id": 18,
+     "event_id": 19,
      "delivery": null,
      "origin": null,
      "notices": null
@@ -6898,7 +6954,7 @@
      "parts": "[{\"type\": \"tool_result\", \"call_id\": \"call-1-0\", \"output\": \"<skill name=\\\"greet\\\" scope=\\\"project\\\" directory=\\\"<TMP>/work/.agents/skills/greet\\\">\\n
     ⏎ Say hello politely.\\n</skill>\", \"is_error\": false, \"media\": [], \"raw\": null, \"diff\": null}]",
      "created": "<time>",
-     "event_id": 21,
+     "event_id": 22,
      "delivery": null,
      "origin": null,
      "notices": null
@@ -6911,7 +6967,7 @@
      "parts": "[{\"type\": \"text\", \"text\": \"done\", \"origin\": \"openai\", \"raw\": {\"type\": \"message\", \"id\": \"item-2\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\",
     ⏎  \"text\": \"done\"}]}}]",
      "created": "<time>",
-     "event_id": 34,
+     "event_id": 35,
      "delivery": null,
      "origin": null,
      "notices": null
@@ -7378,7 +7434,7 @@
    "storage_metrics": [
     {
      "id": 1,
-     "event_count": 38,
+     "event_count": 40,
      "payload_bytes": "<bytes>",
      "expired_bytes": 0,
      "wire_bytes": "<bytes>",
@@ -7458,7 +7514,7 @@
      "status": "completed",
      "started": "<time>",
      "finished": "<time>",
-     "event_after": 6,
+     "event_after": 7,
      "message_id": "<msg:2>",
      "stop": "tool_calls",
      "response_id": "resp-1",
@@ -7487,7 +7543,7 @@
      "status": "completed",
      "started": "<time>",
      "finished": "<time>",
-     "event_after": 21,
+     "event_after": 22,
      "message_id": "<msg:4>",
      "stop": "end_turn",
      "response_id": "resp-2",
