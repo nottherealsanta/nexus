@@ -161,9 +161,14 @@ impl Runtime {
             }
         }
         let guard = TurnTaskGuard { runtime: self.clone(), session_id: session_id.to_owned(), done };
+        let held = self.state().held_starts.remove(session_id);
         let body = run(self.clone(), cancel);
         self.turn_tasks.spawn(async move {
             let _guard = guard;
+            if let Some(mut held) = held {
+                // Nothing is ever sent: this ends when the holder drops its sender.
+                let _ = held.changed().await;
+            }
             body.await;
         });
         true

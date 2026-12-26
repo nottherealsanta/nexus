@@ -148,6 +148,11 @@ pub trait CoreApi: Send + Sync {
     fn is_running(&self, session_id: &str) -> bool;
     /// Wait for the session's current turn task, however it ends.
     async fn wait_turn(&self, session_id: &str);
+    /// Keep the body of this session's next turn from starting until the returned value is dropped. Python's
+    /// turn task cannot run before its caller yields; here the caller says what it publishes first.
+    fn hold_turn(&self, _session_id: &str) -> Box<dyn Send> {
+        Box::new(())
+    }
     fn publish_message(&self, session_id: &str, stored: &StoredMessage) -> CoreResult<()>;
     fn publish_turn_summary_sync(&self, session_id: &str, turn_id: &str, recovery: Option<&str>) -> CoreResult<()>;
     fn render_media(&self, message: Message, model: &str) -> CoreResult<Message>;
