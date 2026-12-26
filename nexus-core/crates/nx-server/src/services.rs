@@ -122,6 +122,39 @@ impl Services for ServerServices {
         self.manager.after_turn(session_id);
     }
 
+    fn manager_preview_mark(&self, session_id: &str) -> Option<f64> {
+        self.manager.with_state(|state| {
+            let call = state.call.as_ref().filter(|call| call.active)?;
+            state.turn.as_ref().filter(|turn| turn.episode_id.as_deref() == Some(session_id))?;
+            Some(call.preview_at)
+        })
+    }
+
+    async fn manager_message_added(&self, session_id: &str, text: &str, before: Option<f64>) {
+        let Some(before) = before else { return };
+        let clean = nx_manager::redact::redact(text);
+        let chars = clean.chars().count();
+        let expected: String = if chars > 12_000 { clean.chars().skip(chars - 12_000).collect() } else { clean };
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let pending = self.manager.with_state(|state| {
+                let call = state.call.as_ref().filter(|call| call.active)?;
+                state.turn.as_ref().filter(|turn| turn.episode_id.as_deref() == Some(session_id))?;
+                let processed = call.preview_at != before
+                    && call.preview.as_ref().is_some_and(|preview| {
+                        expected.is_empty()
+                            || preview.get("text").and_then(Value::as_str) == Some(expected.as_str())
+                    });
+                (!processed).then_some(())
+            });
+            if pending.is_none() || tokio::time::Instant::now() >= deadline {
+                return;
+            }
+            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    }
+
     fn validate_automation(
         &self,
         scope: &str,

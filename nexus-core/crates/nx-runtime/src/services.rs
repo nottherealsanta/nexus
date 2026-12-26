@@ -47,6 +47,13 @@ pub trait Services: Send + Sync {
     fn run_failed(&self, _session_id: &str, _error: &serde_json::Value) {}
     /// `manager.after_turn`: a turn of this session completed.
     fn after_turn(&self, _session_id: &str) {}
+    /// The Manager call's current `preview_at`, captured before publishing an assistant message.
+    fn manager_preview_mark(&self, _session_id: &str) -> Option<f64> {
+        None
+    }
+    /// Wait until the Manager's speech pump has handled an assistant `message.added`: its
+    /// `manager.state`, `manager.speech` and `manager.preview` keep their place before later turn events.
+    async fn manager_message_added(&self, _session_id: &str, _text: &str, _before: Option<f64>) {}
     /// `automations.validate`: why a definition cannot work.
     fn validate_automation(
         &self,

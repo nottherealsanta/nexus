@@ -314,7 +314,20 @@ impl TurnRun {
         notices: Vec<Map<String, Value>>,
     ) -> Result<(), LoopError> {
         let (session_id, turn_id) = (self.session_id.clone(), self.turn_id.clone());
+        let hook_session = session_id.clone();
         let is_user = message.role == Role::User;
+        let assistant_text = (message.role == Role::Assistant).then(|| {
+            message
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    Part::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect::<String>()
+        });
+        let services = self.runtime.services().cloned();
+        let preview_mark = services.as_ref().and_then(|services| services.manager_preview_mark(&session_id));
         let stored = match message.role {
             Role::Assistant => {
                 let request = {
@@ -355,6 +368,9 @@ impl TurnRun {
             }
         };
         self.runtime.apublish_message(&self.session_id, &stored).await.map_err(host_error)?;
+        if let (Some(services), Some(text)) = (services, assistant_text) {
+            services.manager_message_added(&hook_session, &text, preview_mark).await;
+        }
         if is_user {
             self.vision_lookup().await;
         }
