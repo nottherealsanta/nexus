@@ -1,11 +1,6 @@
 //! `nx_types::CoreApi` on the runtime.
 //!
-//! Every method reaches the same `Runtime` code the server uses. Three methods wait on another builder's port
-//! and return a clear error naming the gap instead of guessing:
-//!
-//! - `mcp_search` / `mcp_call` need `mcp_skills.rs` (`Runtime::mcp_search` / `mcp_call`).
-//! - `browser_call` needs the browser service to be attached; when it is, the call runs without artifact media
-//!   saving or the soft user yield (`_media_saver`, `_yield_to_user` are not ported yet).
+//! Every method reaches the same `Runtime` code the server uses.
 
 use std::collections::BTreeMap;
 
@@ -15,7 +10,7 @@ use nx_types::{
     Approval, BeforeCreate, CoreApi, CoreError, CoreResult, EventSink, McpApi, Message, NewSession, PromptOptions,
     Project, ReplyOptions, RetryPolicy, Session, StoredMessage, ToolCall, ToolOutput,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::Runtime;
 
@@ -58,32 +53,6 @@ fn prompt_args(text: String, options: PromptOptions) -> crate::prompt::Prompt {
         notices,
         notice: options.notice,
     }
-}
-
-fn used_browser(messages: &[StoredMessage], which: &str) -> bool {
-    let mut calls: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for stored in messages {
-        for part in &stored.message.parts {
-            match part {
-                nx_types::Part::ToolCall(call)
-                    if nx_browser::tools::BROWSER_TOOLS.contains(&call.name.as_str()) =>
-                {
-                    let args = nx_base::json::loads(&call.arguments).unwrap_or(Value::Null);
-                    let chosen = args
-                        .get(nx_browser::tools::BROWSER_ARG)
-                        .and_then(Value::as_str)
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or(nx_browser::tools::NEXUS);
-                    if chosen == which {
-                        calls.insert(&call.id);
-                    }
-                }
-                nx_types::Part::ToolResult(result) if calls.contains(result.call_id.as_str()) => return true,
-                _ => {}
-            }
-        }
-    }
-    false
 }
 
 #[async_trait]
@@ -300,16 +269,12 @@ impl CoreApi for Runtime {
             .collect())
     }
 
-    async fn mcp_search(&self, _session_id: &str, _args: &Value) -> CoreResult<ToolOutput> {
-        Err(CoreError::Internal(
-            "mcp_search is not wired yet: Runtime::mcp_search is still being ported in mcp_skills.rs".into(),
-        ))
+    async fn mcp_search(&self, session_id: &str, args: &Value) -> CoreResult<ToolOutput> {
+        Runtime::mcp_search(self, session_id, args).await
     }
 
-    async fn mcp_call(&self, _session_id: &str, _args: &Value) -> CoreResult<ToolOutput> {
-        Err(CoreError::Internal(
-            "mcp_call is not wired yet: Runtime::mcp_call is still being ported in mcp_skills.rs".into(),
-        ))
+    async fn mcp_call(&self, session_id: &str, args: &Value) -> CoreResult<ToolOutput> {
+        Runtime::mcp_call(self, session_id, args).await
     }
 
     async fn browser_call(
@@ -317,53 +282,9 @@ impl CoreApi for Runtime {
         session_id: &str,
         tool: &str,
         args: Value,
-        _call_id: Option<&str>,
+        call_id: Option<&str>,
     ) -> CoreResult<ToolOutput> {
-        use nx_browser::tools as browser;
-        let Some(service) = self.browser_service.get().cloned() else {
-            return Err(CoreError::Internal(
-                "browser_call is not wired yet: the Runtime's browser service has not been attached".into(),
-            ));
-        };
-        let before: Vec<String> = service.uses(session_id).into_iter().map(str::to_owned).collect();
-        let messages = self.store.peek(|db| db.messages(session_id)).unwrap_or_default();
-        let (result, notice) = service
-            .call(session_id, tool, args, |which| used_browser(&messages, which))
-            .await
-            .map_err(|error| match error {
-                browser::BrowserError::Timeout => CoreError::Tool(browser::error_summary(tool, "timed out")),
-                browser::BrowserError::Unavailable(message) => {
-                    let fenced = nx_mcp::bridge::fence_from(
-                        &browser::scrub(&message),
-                        browser::SERVER,
-                        "tool-error",
-                        2000,
-                        browser::FENCE_SOURCE,
-                    );
-                    CoreError::Tool(format!(
-                        "{fenced}\nThe next browser call starts browser-use again, with no tabs or variables."
-                    ))
-                }
-                other => CoreError::Tool(other.to_string()),
-            })?;
-        let after: Vec<String> = service.uses(session_id).into_iter().map(str::to_owned).collect();
-        if after != before {
-            self.publish_browser(session_id);
-        }
-        let payload = json!({"is_error": result.is_error, "content": result.content});
-        let (text, is_error) =
-            nx_mcp::bridge::convert_result(&payload, browser::SERVER, None, browser::FENCE_SOURCE);
-        let mut text = browser::scrub(&text);
-        if is_error {
-            text = format!("{}\n{text}", browser::error_summary(tool, &text));
-        }
-        if let Some(notice) = notice.filter(|notice| !notice.is_empty()) {
-            text = format!("{notice}\n{text}");
-        }
-        if is_error {
-            return Err(CoreError::Tool(text));
-        }
-        Ok(ToolOutput::from(text))
+        Runtime::browser_call(self, session_id, tool, args, call_id).await
     }
 }
 
