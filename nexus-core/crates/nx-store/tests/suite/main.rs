@@ -1,5 +1,6 @@
 mod bus;
 mod common;
+mod differential;
 mod eventlog;
 mod export;
 mod interop;

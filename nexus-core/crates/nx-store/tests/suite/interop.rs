@@ -12,8 +12,13 @@ use serde_json::{Value, json};
 use crate::common::home;
 
 fn python(args: &[&str], out: &Path) -> Value {
+    python_script("interop.py", args, out)
+}
+
+/// Run a script of this directory with real Python; `out` is its last argument and its result.
+pub fn python_script(name: &str, args: &[&str], out: &Path) -> Value {
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/suite/interop.py");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/suite").join(name);
     let status = Command::new("uv")
         .args(["run", "--quiet", "--project"])
         .arg(&core)
@@ -62,6 +67,10 @@ fn assert_same(rust: &Value, python: &Value) {
         // Compared as text: key order is part of the contract.
         assert_eq!(canonical(&rust[name]).to_string(), canonical(expected).to_string(), "{name}");
     }
+}
+
+pub fn assert_json(rust: &Value, python: &Value, what: &str) {
+    assert_eq!(canonical(rust).to_string(), canonical(python).to_string(), "{what}");
 }
 
 #[test]
