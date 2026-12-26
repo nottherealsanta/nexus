@@ -1,21 +1,24 @@
 # 0.26 Rust Core: status
 
-**2026-12-26, evening: complete on the branch and ready to try. Not merged.** It has not talked to a real provider yet.
+**2026-12-27: re-verified on the branch, with live calls to Claude and Copilot. Not merged.** Codex has not been tried.
 
 ## What is proven
 
 | Check | Result |
 | --- | --- |
-| Rust tests | 973 pass, in a fresh worktree too (two had passed only in the folder they were written in) |
-| Parity scenarios, compared byte for byte with the Python Core | 37 of 37, provider requests included; the browser, context and LSP inside a session since 2026-12-26 |
-| Routes | All 282 and both WebSockets |
+| Rust tests | 976 pass, three runs in a row |
+| Parity scenarios, compared with the Python Core after normalizing ids, times and measured values | 49 of 49, five runs in a row, provider requests included |
+| Routes | All 284 are registered (two are WebSockets). Scenarios reach 281, many only by a refusal or wrong-state answer; the other three download models or a browser |
 | The built clients (`nexus check-apps`) | 49 of 49: Rune web 30, Rune phone layout 13 (in Chrome), TUI 6 |
+| Live: Claude Sonnet 5.6; Copilot Luna, Sonnet 5.5 and Gemini 4 | Streaming, tools, later turns with cache reads and signed thinking, usage pages |
+| Live, on Claude | Image, interrupt, steer, sub agents, handoff, `ask`, fork, permissions, `code`, LSP, worktree, Nexus's own browser, an automation, the Manager by text, SIGTERM and SIGKILL then continue, one session on Rust, Python and Rust again |
+| A 36-minute run with a real model | 12 turns; memory settled at about 330 MB, open files flat |
 | A copy of the user's 2.4 GB database | Opens; 603 of 610 answers equal, the others are times and log positions each Core writes at startup |
 | Real language servers | `ty`, rust-analyzer, Pyright, TypeScript and clangd: every lookup equal to Python, also after an edit, a killed server and shutdown |
 | Manager safety | All 14 red-team, 26 authority and 4 consent cases, without a change to the ported code |
 | Going back and forth | Four switches between the two Cores on one home: each reads what the other wrote, all answers equal, the database intact |
 | Installer | Its test passes; a real install took over from a running Python daemon on the same home |
-| Linux | Type-checks and lints for x86-64; **never run** |
+| Linux | On arm64 Debian 13: serves turns, stops and restarts cleanly; 973 of 976 tests and 46 of 49 scenarios (below). x86-64 only type-checks |
 
 ## Speed, on that database (`parity/bench.py`, 60 sessions, release build)
 
@@ -64,12 +67,37 @@ NEXUS_CORE=python scripts/nexus restart     # back to the Python Core: same home
 
 `nexus voice init` was run for the Python Core. The launcher installs the same runtime into the sidecar when it syncs.
 
+## What re-testing found (2026-12-26 and 27)
+
+Fixed, all in Rust only:
+
+- `nexus models | head -1` panicked when the reader left.
+- An external worker's turn could fail as "unanswered permission" after the permission was approved.
+- An interrupted worker turn could record the worker's reply to the cancel (no test of its own).
+- Manager cards, tool events and messages could overtake the preview before them.
+- An automation's first message could come before `automation.fired`.
+
+The other intermittent failures were faults in tests, scenarios or the harness; each was traced to its cause.
+
+Open, not caused by the port:
+
+- An unknown model with an effort set answers "unsupported effort", not "model not found". Both Cores.
+- `web_search` says "no matching results" when the search engines refused the request. Both Cores.
+- `nexus check` needs numpy for the Python voice tests and installs it only for a home where voice is set up.
+
+Linux differences that repeat every time:
+
+- Three tests assume macOS's Git, bash wording and last float digit of a search score.
+- `hooks`, `events_resume` and `recording_recovery` differ from a Linux recording of Python by one event or cursor.
+  Rust gives the macOS answer. Timing is the likely cause, not proven.
+
 ## Not verified
 
-- Any real provider: sign-in, token refresh, streaming, rate limits, usage pages.
+- Codex: everything, sign-in and token refresh included. A device sign-in that nobody approves times out cleanly.
+- OpenCode and OpenDesign turns: both accounts refused for billing. Real rate limits. Sign-in with any provider.
 - Real voice: models, microphone, GPT-Live, the cascade server. A network that blocks direct WebRTC connections.
-- A real browser (Nexus's own engine, and through the extension; the parity scenario replaces browser-use); a real external worker (Antigravity, Claude Code).
-- The phone layout in WebKit; a real iPhone; Linux at run time; the release workflow.
+- The browser through the extension; a real external worker (Antigravity, Claude Code).
+- The phone layout in WebKit; a real iPhone; x86-64 Linux at run time; the release workflow.
 - A long run: days of uptime, database maintenance over time.
 
 ## Left

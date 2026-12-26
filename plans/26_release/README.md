@@ -1,7 +1,7 @@
 # Release 0.26: the Core in Rust
 
-**State:** complete enough to try, on branch `26/rust-core` (worktree `~/repos/wt/26-rust-core`). Not merged to `main`. It has not
-talked to a real provider; [status.md](status.md) lists what is not verified.
+**State:** complete enough to try, on branch `26/rust-core` (worktree `~/repos/wt/26-rust-core`). Not merged to `main`. Live calls
+to Claude and Copilot pass; [status.md](status.md) lists what is not verified.
 
 **Request (user, 2026-12-25):** rewrite the Core completely in Rust, in a branch; everything must work; watch disk
 space, compile time and test time; some parts, such as the kernel, may stay Python.
