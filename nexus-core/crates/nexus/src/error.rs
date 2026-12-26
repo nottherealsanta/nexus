@@ -14,8 +14,6 @@ pub enum Error {
     Exit(i32, String),
     /// argparse's own exit: help/version on stdout, or usage + error on stderr.
     ArgExit { code: i32, stdout: String, stderr: String },
-    /// Ctrl-C.
-    Interrupted,
 }
 
 impl Error {
@@ -29,7 +27,6 @@ impl fmt::Display for Error {
         match self {
             Error::Expected(m) | Error::Plain(m) | Error::Exit(_, m) => f.write_str(m),
             Error::ArgExit { code, .. } => write!(f, "exit {code}"),
-            Error::Interrupted => f.write_str("interrupted"),
         }
     }
 }

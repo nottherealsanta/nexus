@@ -319,6 +319,8 @@ impl Connection {
             tokio::select! {
                 () = client.closed() => return Err("MCPError: Connection closed".into()),
                 () = tokio::time::sleep(HEALTH_INTERVAL) => {}
+                // Python relists only on the timer; a server that says its list changed is relisted at once.
+                () = client.tools_changed() => {}
             }
             let tools = tokio::time::timeout(HEALTH_TIMEOUT, self.list(client))
                 .await
@@ -406,8 +408,10 @@ impl Connection {
         // call to the transport so a stale connection never executes it.
         self.check()?;
         let params = json!({"name": tool, "arguments": arguments});
+        let schema = locked(&self.inner).tools.iter().find(|t| t["name"] == tool).map(|t| t["inputSchema"].clone());
+        let headers = schema.map(|s| crate::transport::param_headers(&s, &params["arguments"])).unwrap_or_default();
         let result = client
-            .request("tools/call", params, self.config.call_timeout)
+            .request_with("tools/call", params, self.config.call_timeout, headers)
             .await
             .and_then(|result| self.validate_result(tool, result));
         result.map_err(|error| {

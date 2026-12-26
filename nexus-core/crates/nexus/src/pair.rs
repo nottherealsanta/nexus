@@ -18,11 +18,10 @@ fn tailscale_ip() -> Option<String> {
         .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
     for token in text.split_whitespace() {
-        if let Ok(ip) = token.parse::<IpAddr>() {
-            if is_cgnat(ip) {
+        if let Ok(ip) = token.parse::<IpAddr>()
+            && is_cgnat(ip) {
                 return Some(token.to_string());
             }
-        }
     }
     None
 }

@@ -113,7 +113,7 @@ pub fn info(id: &str) -> Option<&'static ProviderInfo> {
     table().iter().find(|p| p.id == id)
 }
 
-const COPILOT_RESPONSES: ResponsesQuirks = ResponsesQuirks {
+pub const COPILOT_RESPONSES: ResponsesQuirks = ResponsesQuirks {
     encrypted_reasoning: true,
     replay_raw: true,
     prompt_cache_key: true,

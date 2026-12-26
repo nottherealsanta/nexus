@@ -287,3 +287,41 @@ pub async fn search_files(
         .await
         .map_err(|e| FileError::value(e.to_string()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = sys::realpath(temp.path());
+        std::fs::write(root.join(name), "x").unwrap();
+        (temp, root)
+    }
+
+    #[tokio::test]
+    async fn builds_are_shared_bounded_and_refreshed_after_the_ttl() {
+        let (_t, root) = folder("new.txt");
+        let all = tokio::join!(index_for(root.clone()), index_for(root.clone()), index_for(root.clone()));
+        let first = all.0.unwrap();
+        assert!(Arc::ptr_eq(&first, &all.1.unwrap()) && Arc::ptr_eq(&first, &all.2.unwrap()));
+        assert!(Arc::ptr_eq(&first, &index_for(root.clone()).await.unwrap()));
+
+        // An index past the TTL is served as it is while one refresh runs.
+        let mut old = Index::new(vec![("old.txt".into(), false)]);
+        old.built = Instant::now().checked_sub(GIT_LIST_TTL).unwrap();
+        state().indexes.insert(root.clone(), Arc::new(old));
+        assert_eq!(search_files(&root, "txt", 5, false).await.unwrap(), ["old.txt"]);
+        let running = state().building.get(&root).cloned();
+        if let Some(mut running) = running {
+            running.wait_for(Option::is_some).await.unwrap();
+        }
+        assert_eq!(search_files(&root, "txt", 5, false).await.unwrap(), ["new.txt"]);
+
+        let others: Vec<_> = (0..MAX_INDEXES + 2).map(|_| folder("f")).collect();
+        for (_, other) in &others {
+            index_for(other.clone()).await.unwrap();
+        }
+        assert_eq!(state().indexes.len(), MAX_INDEXES);
+    }
+}

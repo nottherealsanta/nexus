@@ -1,5 +1,5 @@
 //! The same calls on two copies of one repository, answered by Python and by Rust, must match byte for byte.
-//! Needs `nexus-core/.venv` (or `NX_PYTHON`); reports and passes without it.
+//! Needs `nexus-core/.venv` (or `NX_PYTHON`) and fails without it; `NX_SKIP_DIFFERENTIAL=1` skips.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -102,10 +102,22 @@ async fn rust(root: &Path, op: &str, a: &[Value]) -> Result<Value, (String, Opti
     }
 }
 
+/// The interpreter to compare with; `None` only when skipping was asked for.
 fn python() -> Option<PathBuf> {
+    if std::env::var_os("NX_SKIP_DIFFERENTIAL").is_some_and(|v| v == "1") {
+        // Written past the test harness's capture, so the skip is always visible.
+        let _ = writeln!(std::io::stderr(), "SKIPPED differential comparison: NX_SKIP_DIFFERENTIAL=1");
+        return None;
+    }
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let path = std::env::var_os("NX_PYTHON").map_or_else(|| core.join(".venv/bin/python"), PathBuf::from);
-    path.exists().then_some(path)
+    assert!(
+        path.exists(),
+        "no Python Core to compare with at {}: run `uv sync` in nexus-core, or set NX_PYTHON to an interpreter \
+         with its dependencies, or set NX_SKIP_DIFFERENTIAL=1 to skip",
+        path.display()
+    );
+    Some(path)
 }
 
 fn ask_python(python: &Path, root: &Path, calls: &Value) -> Vec<Value> {
@@ -176,10 +188,7 @@ fn rev(root: &Path, name: &str) -> String {
 
 #[tokio::test]
 async fn reads_searches_and_history_match_python() {
-    let Some(python) = python() else {
-        eprintln!("skipped: no Python Core to compare with");
-        return;
-    };
+    let Some(python) = python() else { return };
     // Commit ids are fixed by the dates, names and contents above.
     let (_t, probe) = repo(SETUP);
     let (head, first) = (rev(&probe, "HEAD"), rev(&probe, "HEAD~1"));

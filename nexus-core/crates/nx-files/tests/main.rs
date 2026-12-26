@@ -1,11 +1,15 @@
 //! Behavior ported from the Python file and Git tests, and a comparison with the Python Core itself.
 
+#[path = "cases/contract.rs"]
+mod contract;
 #[path = "cases/differential.rs"]
 mod differential;
 #[path = "cases/files.rs"]
 mod files;
 #[path = "cases/git.rs"]
 mod git;
+#[path = "cases/security.rs"]
+mod security;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

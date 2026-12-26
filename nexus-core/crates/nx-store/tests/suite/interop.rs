@@ -103,6 +103,54 @@ fn a_python_database_is_read_appended_to_and_read_back() {
     assert_same(&written, &read["views"]);
 }
 
+fn column(path: &Path, sql: &str) -> Vec<String> {
+    let db = rusqlite::Connection::open(path).unwrap();
+    let mut statement = db.prepare(sql).unwrap();
+    statement.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn equal_values_hash_and_encode_as_in_python() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("nexus.db");
+    let out = dir.path().join("out.json");
+    let made = python(&["numbers", database.to_str().unwrap(), dir.path().to_str().unwrap()], &out);
+    let session = made["session"].as_str().unwrap();
+
+    let events = "select data from event order by id";
+    let parts = "select parts from message order by seq";
+    let nodes = "select sha from event_body order by sha";
+    let (python_events, python_parts, python_nodes) =
+        (column(&database, events), column(&database, parts), column(&database, nodes));
+
+    // Built here from Rust floats, not from Python's text.
+    let small = json!([1e-6, 1.5e-7, 1e16, -0.0, 1.0, 1e22, 1e300, 5e-324, 0.1, 1_u64 << 63, i64::MIN, u64::MAX]);
+    let mut big: Value =
+        serde_json::from_str("[18446744073709551616,-9223372036854775809,1267650600228229401496703205376]").unwrap();
+    big.as_array_mut().unwrap().extend([json!(1e-6), json!(1e16)]);
+
+    let store = Store::open(&database).unwrap();
+    let bus = Bus::new(Some(store.clone()), 100);
+    for values in [small, big] {
+        let items: Vec<Value> = (0..40).map(|_| json!({"role": "user", "content": values})).collect();
+        for (kind, data) in [
+            ("wire_request", json!({"temperature": values, "messages": items})),
+            ("wire_response", json!({"usage": values})),
+            ("note", json!({"values": values})),
+        ] {
+            bus.publish(kind, data, Publish::session(session)).unwrap();
+        }
+        let text = Text { text: "n".into(), raw: Some(json!({"values": values})), ..Text::default() };
+        store.db().append_message(session, &Message::new(Role::User, vec![Part::Text(text)]), None, &[]).unwrap();
+    }
+    store.close();
+
+    // Every event and message text is Python's, and every payload and manifest hash was already there.
+    assert_eq!(column(&database, events), [python_events.clone(), python_events].concat());
+    assert_eq!(column(&database, parts), [python_parts.clone(), python_parts].concat());
+    assert_eq!(column(&database, nodes), python_nodes);
+}
+
 #[test]
 fn a_fresh_database_has_the_python_schema() {
     let dir = tempfile::tempdir().unwrap();

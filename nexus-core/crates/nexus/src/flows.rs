@@ -301,10 +301,6 @@ fn session_str<'a>(session: &'a Value, key: &str) -> &'a str {
     session.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-fn non_empty(v: &Option<String>) -> Option<&str> {
-    v.as_deref().filter(|s| !s.is_empty())
-}
-
 pub async fn open_session(client: &Client, args: &OpenArgs) -> std::result::Result<Value, Error> {
     let mut session;
     if let Some(sid) = args.session.clone().filter(|s| !s.is_empty()) {
@@ -351,22 +347,20 @@ pub async fn open_session(client: &Client, args: &OpenArgs) -> std::result::Resu
         };
     }
     let sid = session_str(&session, "id").to_string();
-    if let Some(agent) = &args.agent {
-        if session.get("agent").and_then(Value::as_str) != Some(agent.as_str()) {
+    if let Some(agent) = &args.agent
+        && session.get("agent").and_then(Value::as_str) != Some(agent.as_str()) {
             session = client
                 .post(&format!("/api/session/{sid}/agent"), &json!({"agent": agent}))
                 .await
                 .map_err(display_err)?;
         }
-    }
-    if let Some(model) = &args.model {
-        if session.get("model").and_then(Value::as_str) != Some(model.as_str()) {
+    if let Some(model) = &args.model
+        && session.get("model").and_then(Value::as_str) != Some(model.as_str()) {
             session = client
                 .post(&format!("/api/session/{sid}/model"), &json!({"model": model}))
                 .await
                 .map_err(display_err)?;
         }
-    }
     if let Some(effort) = &args.effort {
         let wanted = if effort.is_empty() { None } else { Some(effort.as_str()) };
         let current = session.get("effort").and_then(Value::as_str).filter(|s| !s.is_empty());
@@ -533,11 +527,10 @@ pub async fn stream_turn<'a>(
                     let mut descendants: HashSet<String> = HashSet::new();
                     for row in &sessions {
                         let id = row.get("id").and_then(Value::as_str).unwrap_or("");
-                        if let Some(parent) = row.get("parent_id").and_then(Value::as_str) {
-                            if members.contains(parent) && !id.is_empty() {
+                        if let Some(parent) = row.get("parent_id").and_then(Value::as_str)
+                            && members.contains(parent) && !id.is_empty() {
                                 descendants.insert(id.to_string());
                             }
-                        }
                     }
                     descendants = descendants.difference(&members).cloned().collect();
                     if descendants.is_empty() {
@@ -751,4 +744,28 @@ pub async fn continue_turn(client: &Client, session_id: &str, renderer: &Arc<Ren
         })
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn option_tokens_accepts_numbers_and_ids() {
+        let question = json!({"options": [{"id": "alpha"}, {"id": "beta"}, {"id": "gamma"}]});
+        assert_eq!(option_tokens("1, 3", &question), Some(vec!["alpha".into(), "gamma".into()]));
+        assert_eq!(option_tokens("beta alpha beta", &question), Some(vec!["beta".into(), "alpha".into()]));
+        assert_eq!(option_tokens("nope", &question), None);
+        assert_eq!(option_tokens("", &question), Some(Vec::new()));
+    }
+
+    #[test]
+    fn resolve_path_makes_absolute_and_expands_user() {
+        let resolved = resolve_path(".");
+        assert!(resolved.starts_with('/'));
+        let home = resolve_path("~");
+        let expected = std::fs::canonicalize(nx_base::paths::user_home())
+            .unwrap_or_else(|_| nx_base::paths::user_home());
+        assert_eq!(home, expected.display().to_string());
+    }
 }

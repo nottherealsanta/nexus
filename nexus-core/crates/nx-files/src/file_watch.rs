@@ -298,3 +298,37 @@ impl Drop for FileWatches {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ignored_paths_git_metadata_and_large_batches() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = sys::realpath(temp.path());
+        let (ok, _) = files::git(&root, &["init", "-q"]).await.unwrap();
+        assert!(ok);
+        std::fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+        let events: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let seen = events.clone();
+        let inner = Inner {
+            publish: Arc::new(move |kind: &str, data| seen.lock().unwrap().push((kind.into(), data))),
+            clock: Arc::new(Instant::now),
+            state: Mutex::default(),
+        };
+        let key: Key = ("p".into(), root.clone());
+        let batch = async |paths: Vec<PathBuf>| {
+            inner.changes(&key, paths.into_iter().collect()).await;
+            std::mem::take(&mut *events.lock().unwrap())
+        };
+        let kinds = |events: &[(String, Value)]| events.iter().map(|e| e.0.clone()).collect::<Vec<_>>();
+        assert!(batch(vec![root.join("a.log")]).await.is_empty());
+        assert_eq!(kinds(&batch(vec![root.join(".git/index")]).await), ["git.changed"]);
+        assert_eq!(kinds(&batch(vec![root.parent().unwrap().join("common")]).await), ["git.changed"]);
+        let many = batch((0..MAX_PATHS + 44).map(|n| root.join(format!("f{n:04}"))).collect()).await;
+        assert_eq!(kinds(&many), ["files.changed", "git.changed"]);
+        assert_eq!(many[0].1["paths"].as_array().unwrap().len(), MAX_PATHS);
+        assert_eq!(many[0].1["omitted"], 44);
+    }
+}

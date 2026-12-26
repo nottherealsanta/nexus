@@ -85,14 +85,13 @@ fn running(path: &Path) -> Option<i64> {
 
 fn check_running(p: &Plan) -> Result<()> {
     for path in [&p.aside, &p.adopt] {
-        if let Some(path) = path {
-            if let Some(pid) = running(path) {
+        if let Some(path) = path
+            && let Some(pid) = running(path) {
                 return Err(Error::expected(format!(
                     "a daemon (pid {pid}) is running from {}; stop it first",
                     path.display()
                 )));
             }
-        }
     }
     Ok(())
 }
@@ -133,11 +132,10 @@ pub fn migrate(confirm: impl FnOnce(&Plan) -> Result<bool>) -> Result<Plan> {
         Ok(())
     })();
     if let Err(exc) = applied {
-        if let (Some(aside), Some(aside_to)) = (&p.aside, &p.aside_to) {
-            if !aside.exists() {
+        if let (Some(aside), Some(aside_to)) = (&p.aside, &p.aside_to)
+            && !aside.exists() {
                 let _ = std::fs::rename(aside_to, aside);
             }
-        }
         return Err(Error::expected(format!("could not move {}: {exc}", source.display())));
     }
     Ok(p)
@@ -157,4 +155,212 @@ fn mark(directory: &Path, p: &Plan) -> std::io::Result<()> {
     let mut text = nx_base::json::dumps(&Value::Object(record));
     text.push(b'\n');
     std::fs::write(directory.join(nx_base::paths::MARKER), text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{lock, Scratch};
+    use std::os::unix::fs::PermissionsExt;
+
+    fn old_nexus(user: &Path) -> PathBuf {
+        let path = user.join(".nexus");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("nexus.db"), "old nexus database").unwrap();
+        path
+    }
+
+    fn prerelease(user: &Path) -> PathBuf {
+        let path = user.join(".nexus10");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(path.join("auth.json"), "{\"codex\": {}}").unwrap();
+        std::fs::write(path.join("nexus.db"), "0.10 database").unwrap();
+        path
+    }
+
+    #[test]
+    fn a_fresh_machine_gets_a_marked_private_home() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&[]);
+        scratch.unset("NEXUS10_HOME");
+        let home = nx_base::paths::home().unwrap();
+        assert_eq!(home, scratch.user_home().join(".nexus"));
+        assert!(home.join(nx_base::paths::MARKER).is_file());
+        let mode = std::fs::metadata(&home).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        assert_eq!(nx_base::paths::home().unwrap(), home);
+    }
+
+    #[test]
+    fn old_nexus_is_never_used_before_migrating() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&[]);
+        scratch.unset("NEXUS10_HOME");
+        old_nexus(&scratch.user_home());
+        let error = nx_base::paths::home().unwrap_err().to_string();
+        assert!(error.contains("nexus migrate"), "{error}");
+        assert!(!scratch.user_home().join(".nexus").join(nx_base::paths::MARKER).exists());
+    }
+
+    #[test]
+    fn a_prerelease_home_is_not_silently_abandoned() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&[]);
+        scratch.unset("NEXUS10_HOME");
+        prerelease(&scratch.user_home());
+        let error = nx_base::paths::home().unwrap_err().to_string();
+        assert!(error.contains("pre-release"), "{error}");
+        assert!(!scratch.user_home().join(".nexus").exists());
+    }
+
+    #[test]
+    fn migrating_moves_old_nexus_aside_and_the_prerelease_home_in() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        let old = old_nexus(&scratch.user_home());
+        let pre = prerelease(&scratch.user_home());
+        let mut asked = Vec::new();
+        let plan = migrate(|p| {
+            asked.push(p.clone());
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(asked, vec![plan.clone()]);
+        assert!(plan.needed());
+        let aside_to = plan.aside_to.clone().unwrap();
+        assert!(aside_to.file_name().unwrap().to_string_lossy().starts_with(".nexus.old-"));
+        assert_eq!(std::fs::read_to_string(aside_to.join("nexus.db")).unwrap(), "old nexus database");
+        assert_eq!(std::fs::read_to_string(old.join("nexus.db")).unwrap(), "0.10 database");
+        assert!(old.join("auth.json").exists());
+        assert!(!pre.exists());
+        let record: Value = nx_base::json::loads(&std::fs::read_to_string(old.join(nx_base::paths::MARKER)).unwrap()).unwrap();
+        assert_eq!(record["from"].as_str().unwrap(), pre.display().to_string());
+        assert_eq!(record["old_nexus"].as_str().unwrap(), aside_to.display().to_string());
+        assert!(!aside_to.join(nx_base::paths::MARKER).exists());
+    }
+
+    #[test]
+    fn migrating_with_only_old_nexus_leaves_a_fresh_home() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        old_nexus(&scratch.user_home());
+        let plan = migrate(|_| Ok(true)).unwrap();
+        let aside_to = plan.aside_to.unwrap();
+        assert!(aside_to.join("nexus.db").exists());
+        let target = scratch.user_home().join(".nexus");
+        let names: Vec<String> = std::fs::read_dir(&target)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec![nx_base::paths::MARKER.to_string()]);
+        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+
+    #[test]
+    fn migrating_with_only_a_prerelease_home_moves_it_in() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        prerelease(&scratch.user_home());
+        let plan = migrate(|_| Ok(true)).unwrap();
+        assert!(plan.aside_to.is_none());
+        assert_eq!(
+            std::fs::read_to_string(scratch.user_home().join(".nexus/nexus.db")).unwrap(),
+            "0.10 database"
+        );
+    }
+
+    #[test]
+    fn declining_changes_nothing() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        let old = old_nexus(&scratch.user_home());
+        let pre = prerelease(&scratch.user_home());
+        let error = migrate(|_| Ok(false)).unwrap_err().to_string();
+        assert!(error.contains("nothing was changed"), "{error}");
+        assert!(old.join("nexus.db").exists() && pre.join("nexus.db").exists());
+        assert!(!old.join(nx_base::paths::MARKER).exists() && !pre.join(nx_base::paths::MARKER).exists());
+    }
+
+    #[test]
+    fn a_migrated_home_needs_nothing_and_never_asks() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        prerelease(&scratch.user_home());
+        migrate(|_| Ok(true)).unwrap();
+        let plan = migrate(|_| panic!("asked twice")).unwrap();
+        assert!(!plan.needed());
+    }
+
+    #[test]
+    fn the_aside_name_never_overwrites_an_earlier_one() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        old_nexus(&scratch.user_home());
+        let first = plan(Some(1_000_000.0));
+        std::fs::create_dir_all(first.aside_to.as_ref().unwrap()).unwrap();
+        let second = plan(Some(1_000_000.0));
+        assert_ne!(second.aside_to, first.aside_to);
+        assert!(second.aside_to.unwrap().to_string_lossy().ends_with("-2"));
+    }
+
+    #[test]
+    fn a_running_daemon_blocks_migration() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        old_nexus(&scratch.user_home());
+        prerelease(&scratch.user_home());
+        std::fs::write(
+            scratch.user_home().join(".nexus10/daemon.json"),
+            format!("{{\"pid\": {}}}", std::process::id()),
+        )
+        .unwrap();
+        let error = migrate(|_| panic!("asked while a daemon runs")).unwrap_err().to_string();
+        assert!(error.contains("daemon"), "{error}");
+        assert!(scratch.user_home().join(".nexus10/nexus.db").exists());
+    }
+
+    #[test]
+    fn a_stale_daemon_file_does_not_block() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        prerelease(&scratch.user_home());
+        let mut stale = std::process::Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
+        stale.wait().unwrap();
+        std::fs::write(
+            scratch.user_home().join(".nexus10/daemon.json"),
+            format!("{{\"pid\": {}}}", stale.id()),
+        )
+        .unwrap();
+        migrate(|_| Ok(true)).unwrap();
+        assert!(scratch.user_home().join(".nexus").join(nx_base::paths::MARKER).exists());
+    }
+
+    #[test]
+    fn a_symlinked_prerelease_home_is_refused() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        let target = scratch.user_home().join("elsewhere");
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, scratch.user_home().join(".nexus10")).unwrap();
+        let error = migrate(|_| Ok(true)).unwrap_err().to_string();
+        assert!(error.contains("symlink"), "{error}");
+        assert!(!scratch.user_home().join(".nexus").exists());
+    }
+
+    #[test]
+    fn a_failed_move_puts_old_nexus_back() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        let old = old_nexus(&scratch.user_home());
+        let pre = prerelease(&scratch.user_home());
+        // The marker cannot be written into a read-only pre-release home, so the move fails after `aside`.
+        std::fs::set_permissions(&pre, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let result = migrate(|_| Ok(true));
+        std::fs::set_permissions(&pre, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("could not move"), "{error}");
+        assert!(old.join("nexus.db").exists());
+        assert!(pre.join("nexus.db").exists());
+    }
 }

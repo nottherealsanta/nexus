@@ -15,6 +15,7 @@ nx-tools.workspace = true
 nx-files.workspace = true
 nx-browser.workspace = true
 nx-workers.workspace = true
+nx-voice.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
@@ -25,3 +26,6 @@ base64.workspace = true
 sha2.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

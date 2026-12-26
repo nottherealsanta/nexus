@@ -33,6 +33,7 @@ pub const DEFAULT_HOST: &str = "0.0.0.0";
 pub const START_TIMEOUT_S: f64 = 15.0;
 pub const STOP_TIMEOUT_S: f64 = 10.0;
 pub const KILL_TIMEOUT_S: f64 = 2.0;
+#[allow(dead_code)]
 pub const LOG_FORMAT: &str = "%(asctime)s %(levelname)s %(name)s: %(message)s";
 
 /// The daemon process's one logging setup: warnings and errors go to stderr (daemon.log) with a timestamp.
@@ -296,8 +297,7 @@ pub fn http_get(url: &str, headers: &[(String, String)], timeout: Duration) -> s
 fn decode_chunked(body: &str) -> String {
     let mut out = String::new();
     let mut rest = body;
-    loop {
-        let Some((size_line, after)) = rest.split_once("\r\n") else { break };
+    while let Some((size_line, after)) = rest.split_once("\r\n") {
         let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
         if size == 0 {
             break;
@@ -361,8 +361,8 @@ pub fn start_with(timeout_s: f64) -> Result<Value> {
         if let Some(found) = discover() {
             return Ok(found);
         }
-        if let Some(process) = child.as_mut() {
-            if let Ok(Some(status)) = process.try_wait() {
+        if let Some(process) = child.as_mut()
+            && let Ok(Some(status)) = process.try_wait() {
                 if let Some(found) = discover() {
                     return Ok(found);
                 }
@@ -372,7 +372,6 @@ pub fn start_with(timeout_s: f64) -> Result<Value> {
                     log_path()?.display()
                 )));
             }
-        }
         std::thread::sleep(Duration::from_secs_f64(delay));
         delay = (delay * 1.5).min(0.1);
     }
@@ -404,11 +403,10 @@ fn wait_gone(pid: i64, timeout: f64) -> bool {
 pub fn stop() -> bool {
     let Some(pid) = registered_pid() else {
         // A file that names no live daemon is litter; never let it block the next start.
-        if info_path().is_ok_and(|p| p.exists()) {
-            if let Ok(path) = info_path() {
+        if info_path().is_ok_and(|p| p.exists())
+            && let Ok(path) = info_path() {
                 let _ = std::fs::remove_file(path);
             }
-        }
         return false;
     };
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
@@ -417,15 +415,15 @@ pub fn stop() -> bool {
         unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
         wait_gone(pid, KILL_TIMEOUT_S);
     }
-    if read_info().as_ref().and_then(info_pid) == Some(pid) {
-        if let Ok(path) = info_path() {
+    if read_info().as_ref().and_then(info_pid) == Some(pid)
+        && let Ok(path) = info_path() {
             let _ = std::fs::remove_file(path);
         }
-    }
     true
 }
 
 /// Stop the registered daemon (if any) and start the code on disk.
+#[allow(dead_code)]
 pub fn restart() -> Result<Value> {
     stop();
     // The old process may have unlinked `daemon.json` just before closing its
@@ -439,9 +437,11 @@ pub fn restart() -> Result<Value> {
     start()
 }
 
+#[allow(dead_code)]
 static RESTART_SPAWNED: AtomicBool = AtomicBool::new(false);
 
 /// Start a detached `nexus daemon restart` for this home, from the running binary.
+#[allow(dead_code)]
 pub fn spawn_restart() {
     if RESTART_SPAWNED.swap(true, Ordering::SeqCst) {
         return;
@@ -474,11 +474,10 @@ pub fn spawn_restart() {
 fn token_urlsafe(bytes: usize) -> String {
     use base64::Engine;
     let mut raw = vec![0u8; bytes];
-    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
-        if file.read_exact(&mut raw).is_ok() {
+    if let Ok(mut file) = std::fs::File::open("/dev/urandom")
+        && file.read_exact(&mut raw).is_ok() {
             return base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
         }
-    }
     nx_base::ids::token_hex(bytes)
 }
 
@@ -513,11 +512,10 @@ pub fn serve(port: Option<u16>, host_arg: Option<&str>) -> Result<()> {
         let _ = std::io::stdout().flush();
     }
     let result = run_server(listener, token, url);
-    if read_info().as_ref().and_then(info_pid) == Some(std::process::id() as i64) {
-        if let Ok(path) = info_path() {
+    if read_info().as_ref().and_then(info_pid) == Some(std::process::id() as i64)
+        && let Ok(path) = info_path() {
             let _ = std::fs::remove_file(path);
         }
-    }
     result
 }
 
@@ -529,4 +527,156 @@ fn run_server(listener: TcpListener, token: String, url: String) -> Result<()> {
          until it does"
             .into(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{lock, Scratch};
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn listener(port: u16) -> TcpListener {
+        TcpListener::bind(("0.0.0.0", port)).unwrap()
+    }
+
+    fn free_port() -> u16 {
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.local_addr().unwrap().port()
+    }
+
+    #[test]
+    fn the_bind_address_comes_from_the_flag_then_the_environment() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&[]);
+        assert_eq!(host(None), "0.0.0.0");
+        assert_eq!(host(Some("127.0.0.1")), "127.0.0.1");
+        assert_eq!(host(Some("0.0.0.0")), "0.0.0.0");
+        scratch.set_str("NEXUS_HOST", "100.64.0.5");
+        assert_eq!(host(None), "100.64.0.5");
+        assert_eq!(host(Some("192.168.1.20")), "192.168.1.20");
+        scratch.set_str("NEXUS_HOST", "127.0.0.1");
+        assert_eq!(host(None), "127.0.0.1");
+        assert_eq!(host(Some("0.0.0.0")), "0.0.0.0");
+        assert!(is_loopback("127.0.0.1") && is_loopback("::1") && is_loopback("localhost"));
+        assert!(!is_loopback("0.0.0.0") && !is_loopback("100.64.0.5"));
+    }
+
+    #[test]
+    fn an_unreadable_file_is_not_a_daemon() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&[]);
+        std::fs::create_dir_all(scratch.home()).unwrap();
+        std::fs::set_permissions(scratch.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(info_path().unwrap(), "{not json").unwrap();
+        assert!(discover().is_none());
+        assert!(registered_pid().is_none());
+        let _ = &mut scratch;
+    }
+
+    #[test]
+    fn stop_does_not_block_the_next_start_on_a_stale_file() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        std::fs::create_dir_all(scratch.home()).unwrap();
+        std::fs::set_permissions(scratch.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let info = json!({"url": "http://127.0.0.1:1", "pid": 999_999_999_i64, "token": "t"});
+        write_info(&info).unwrap();
+        assert!(!stop());
+        assert!(!info_path().unwrap().exists());
+    }
+
+    #[test]
+    fn stop_kills_the_registered_pid_even_when_it_does_not_answer() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        std::fs::create_dir_all(scratch.home()).unwrap();
+        std::fs::set_permissions(scratch.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let child = Command::new("python3")
+            .args(["-c", "import time; time.sleep(60)", "nexus", "serve"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i64;
+        let info = json!({"url": "http://127.0.0.1:1", "pid": pid, "token": "t"});
+        write_info(&info).unwrap();
+        assert!(registered_pid().is_some());
+        assert!(stop());
+        // The child must be gone within the grace window.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut exited = false;
+        let mut child = child;
+        while Instant::now() < deadline {
+            if child.try_wait().unwrap().is_some() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !exited {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert!(exited, "the registered daemon was not stopped");
+        assert!(!info_path().unwrap().exists());
+    }
+
+    #[test]
+    fn a_daemon_that_cannot_bind_leaves_the_running_daemons_file_alone() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&["NEXUS_PORT"]);
+        std::fs::create_dir_all(scratch.home()).unwrap();
+        std::fs::set_permissions(scratch.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let port = free_port();
+        scratch.set_str("NEXUS_PORT", &port.to_string());
+        let holder = listener(port);
+        let running = json!({"url": format!("http://127.0.0.1:{port}"), "pid": std::process::id(), "token": "kept"});
+        write_info(&running).unwrap();
+        let error = serve(Some(port), Some("0.0.0.0")).unwrap_err().to_string();
+        assert!(error.contains(&port.to_string()), "{error}");
+        assert_eq!(read_info().unwrap(), running);
+        drop(holder);
+    }
+
+    #[test]
+    fn start_names_an_unregistered_process_holding_the_port() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&["NEXUS_PORT"]);
+        std::fs::create_dir_all(scratch.home()).unwrap();
+        std::fs::set_permissions(scratch.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let port = free_port();
+        scratch.set_str("NEXUS_PORT", &port.to_string());
+        let holder = listener(port);
+        let error = start().unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("{}:{port} is already in use", host(None))),
+            "{error}"
+        );
+        drop(holder);
+    }
+
+    #[test]
+    fn start_waits_for_a_registered_daemon_that_is_still_starting() {
+        let _guard = lock();
+        let mut scratch = Scratch::new(&["NEXUS_PORT"]);
+        std::fs::create_dir_all(scratch.home()).unwrap();
+        std::fs::set_permissions(scratch.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let port = free_port();
+        scratch.set_str("NEXUS_PORT", &port.to_string());
+        let mut child = Command::new("python3")
+            .args(["-c", "import time; time.sleep(60)", "nexus", "serve"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let info = json!({"url": "http://127.0.0.1:1", "pid": child.id() as i64, "token": "t"});
+        write_info(&info).unwrap();
+        let error = start_with(0.3).unwrap_err().to_string();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(error.contains("did not start"), "{error}");
+    }
 }

@@ -133,6 +133,10 @@ fn expanded(path: &Path) -> PathBuf {
 pub async fn registered(project: &Path, target: &Path) -> Result<PathBuf> {
     let entries = worktrees::raw_entries(project).await?;
     let candidate = expanded(target);
+    // Git's list is read lossily, so a replaced name could match a literal sibling of the registered checkout.
+    if sys::replaced(target) || sys::replaced(&candidate) {
+        return fail(sys::REPLACED);
+    }
     let found = entries
         .iter()
         .any(|e| sys::realpath(worktrees::entry_path(e)) == candidate && !e.contains_key("bare"));
@@ -166,6 +170,15 @@ pub(crate) fn repo_path(value: &Value) -> Result<&str> {
         return fail("path must be inside the worktree and outside .git");
     }
     Ok(value)
+}
+
+/// `repo_path` for a change: a name the client may have seen replaced is refused.
+pub(crate) fn changed_path(value: &Value) -> Result<&str> {
+    let name = repo_path(value)?;
+    if sys::replaced(name) {
+        return fail(sys::REPLACED);
+    }
+    Ok(name)
 }
 
 pub(crate) async fn operation(root: &Path) -> Result<Option<&'static str>> {
@@ -320,7 +333,7 @@ pub async fn status(project: &Path, target: &Path) -> Result<Value> {
 
 fn repo_paths<'a>(paths: &'a Value, usage: &str) -> Result<Vec<&'a str>> {
     match paths.as_array() {
-        Some(list) if !list.is_empty() && list.len() <= 1000 => list.iter().map(repo_path).collect(),
+        Some(list) if !list.is_empty() && list.len() <= 1000 => list.iter().map(changed_path).collect(),
         _ => fail(usage),
     }
 }
@@ -364,6 +377,9 @@ async fn push_args(project: &Path, root: &Path, value: &str) -> Result<Vec<Strin
 fn branch_name(value: &str) -> Result<&str> {
     if value.is_empty() || value.starts_with('-') || value.contains('\n') || value.contains("@{") {
         return fail("a branch name is required");
+    }
+    if sys::replaced(value) {
+        return fail(sys::REPLACED);
     }
     Ok(value)
 }
@@ -436,7 +452,7 @@ fn has_markers(data: &[u8]) -> bool {
 /// Stage the chosen resolution for one conflicted literal path.
 pub async fn resolve(project: &Path, target: &Path, path: &Value, keep: &Value) -> Result<Value> {
     let root = registered(project, target).await?;
-    let name = repo_path(path)?;
+    let name = changed_path(path)?;
     let keep = match keep.as_str() {
         Some(keep @ ("working" | "ours" | "theirs" | "delete")) => keep,
         _ => return fail("keep must be working, ours, theirs or delete"),
@@ -489,6 +505,9 @@ async fn checkout_remote(root: &Path, branch: &Value) -> Result<Vec<String>> {
     else {
         return fail("a remote branch name is required");
     };
+    if sys::replaced(branch) {
+        return fail(sys::REPLACED);
+    }
     let full = format!("refs/remotes/{branch}");
     let (ok, _) = git_ok(&[NO_LOCKS, "show-ref", "--verify", "--quiet", &full], root).await?;
     let mut remote = ok.then(|| branch.to_string());

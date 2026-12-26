@@ -1,9 +1,15 @@
 //! External workers (CLI-owned agent loops) and Core-owned terminals.
 
 mod access;
+pub mod acp;
+pub mod antigravity;
+pub mod base;
 mod labels;
+pub mod records;
+pub mod registry;
 mod screen;
 mod terminals;
+pub mod transcript;
 
 pub use access::{MAX_BODY, access_denial, input_request, parse_body, request_text};
 pub use labels::{AGY_LABEL, CLAUDE_LABEL, LEGACY_LABEL, display_label, display_worker, label};

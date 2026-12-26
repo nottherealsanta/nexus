@@ -12,6 +12,8 @@ mod flows;
 mod migrate;
 mod pair;
 mod render;
+#[cfg(test)]
+mod test_support;
 mod update;
 
 fn main() {

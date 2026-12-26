@@ -5,7 +5,7 @@
 use std::ffi::CString;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// `shutil.which(name)`: only `$PATH` entries (empty means the current directory), executable files.
 pub fn which(name: &str) -> Option<PathBuf> {
@@ -53,14 +53,13 @@ pub fn prepare_launch(flags: &[String]) -> Result<(PathBuf, Vec<String>), String
         let dir = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| ".".into());
         unsafe { std::env::set_var("NEXUS_TUI_LAUNCH_DIR", dir) };
     }
-    if std::env::var_os("NEXUS_TUI_CORE_CMD").is_none() {
-        if let Some(me) = which("nexus") {
+    if std::env::var_os("NEXUS_TUI_CORE_CMD").is_none()
+        && let Some(me) = which("nexus") {
             let text = me.display().to_string();
             if !text.contains(' ') {
                 unsafe { std::env::set_var("NEXUS_TUI_CORE_CMD", text) };
             }
         }
-    }
     let mut argv = vec![tui.display().to_string()];
     argv.extend(flags.iter().cloned());
     Ok((tui, argv))
@@ -95,8 +94,4 @@ pub fn launch_tui(flags: &[String]) -> i32 {
     let error = std::io::Error::last_os_error();
     eprintln!("nexus: could not start {}: {error}", tui.display());
     1
-}
-
-pub fn is_tui_path(path: &Path) -> bool {
-    tui_path().as_deref() == Some(path)
 }

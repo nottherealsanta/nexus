@@ -2,22 +2,37 @@
 
 use std::collections::HashMap;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use base64::Engine;
 use reqwest::{Response, StatusCode, Url};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
 use crate::oauth::{Auth, LoginError};
 
-pub const PROTOCOL_VERSION: &str = "2025-11-25";
+/// `mcp_types.version`: what `initialize` may agree on, and the stateless revision `server/discover` offers.
+pub const HANDSHAKE_VERSIONS: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", LATEST_HANDSHAKE_VERSION];
+pub const LATEST_HANDSHAKE_VERSION: &str = "2025-11-25";
+pub const MODERN_VERSION: &str = "2026-07-28";
+const VERSION_HEADER: &str = "mcp-protocol-version";
+const DISCOVER_TIMEOUT: f64 = 10.0;
+const RECONNECTION_DELAY: Duration = Duration::from_secs(1);
+const MAX_RECONNECTION_ATTEMPTS: u32 = 2;
+const CONNECTION_CLOSED: i64 = -32000;
+const REQUEST_TIMEOUT: i64 = -32001;
+const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INTERNAL_ERROR: i64 = -32603;
 /// One message larger than this ends the connection instead of filling memory.
 const MAX_MESSAGE: usize = 32 * 1024 * 1024;
 const TERMINATION_TIMEOUT: Duration = Duration::from_secs(2);
@@ -30,7 +45,18 @@ pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) fn http_client(connect_timeout: f64) -> Result<reqwest::Client, LoginError> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs_f64(connect_timeout))
-        .redirect(reqwest::redirect::Policy::none())
+        // The SDK follows a redirect only when it keeps the method and stays on the origin.
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let from = attempt.previous().last();
+            let keeps = matches!(attempt.status().as_u16(), 307 | 308) && attempt.previous().len() < 10;
+            let within = from.is_some_and(|from| {
+                let to = attempt.url();
+                from.origin() == to.origin()
+                    || (from.scheme() == "http" && to.scheme() == "https" && from.host_str() == to.host_str()
+                        && from.port().is_none() && to.port().is_none())
+            });
+            if keeps && within { attempt.follow() } else { attempt.stop() }
+        }))
         .build()
         .map_err(|e| LoginError(e.to_string()))
 }
@@ -39,17 +65,29 @@ pub(crate) fn http_client(connect_timeout: f64) -> Result<reqwest::Client, Login
 struct Router {
     pending: Mutex<HashMap<i64, oneshot::Sender<Value>>>,
     closed: CancellationToken,
+    changed: Notify,
 }
 
 impl Router {
-    /// Deliver a response; returns the reply owed for a request from the server.
+    /// Deliver a message; returns the reply owed for a request from the server. Progress,
+    /// cancellation and log notifications need nothing: Nexus asks for no progress and answers a
+    /// server's request at once.
     fn route(&self, message: Value) -> Option<Value> {
+        let method = message["method"].as_str();
+        if method == Some("notifications/tools/list_changed") {
+            self.changed.notify_one();
+        }
         let id = message.get("id").filter(|v| !v.is_null())?;
-        if let Some(method) = message["method"].as_str() {
-            return Some(match method {
-                "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
-                _ => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}}),
-            });
+        if let Some(method) = method {
+            // Nexus offers servers no sampling, elicitation or roots; the SDK's words for that.
+            let refusal = match method {
+                "ping" => return Some(json!({"jsonrpc": "2.0", "id": id, "result": {}})),
+                "sampling/createMessage" => (INVALID_REQUEST, "Sampling not supported"),
+                "elicitation/create" => (INVALID_REQUEST, "Elicitation not supported"),
+                "roots/list" => (INVALID_REQUEST, "List roots not supported"),
+                _ => (METHOD_NOT_FOUND, "Method not found"),
+            };
+            return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": refusal.0, "message": refusal.1}}));
         }
         if let Some(sender) = id.as_i64().and_then(|id| locked(&self.pending).remove(&id)) {
             let _ = sender.send(message);
@@ -62,7 +100,6 @@ impl Router {
         locked(&self.pending).clear();
     }
 }
-
 struct Stdin(tokio::sync::Mutex<Option<ChildStdin>>);
 
 impl Stdin {
@@ -94,12 +131,40 @@ impl Drop for Group {
     }
 }
 
+/// The status handling of the Python SDK's transport: every refusal of a request is an MCP error.
+struct Failure {
+    /// The JSON-RPC code; `None` when the request never reached a server that could judge it.
+    code: Option<i64>,
+    data: Value,
+    text: String,
+}
+
+impl Failure {
+    fn rpc(code: i64, message: &str) -> Self {
+        Self { code: Some(code), data: Value::Null, text: format!("MCPError: {message}") }
+    }
+
+    fn closed() -> Self {
+        Self::rpc(CONNECTION_CLOSED, "Connection closed")
+    }
+
+    fn error(error: &Value) -> Self {
+        Self {
+            code: Some(error["code"].as_i64().unwrap_or(INTERNAL_ERROR)),
+            data: error["data"].clone(),
+            text: format!("MCPError: {}", error["message"].as_str().unwrap_or("unknown error")),
+        }
+    }
+}
+
 struct Http {
     client: reqwest::Client,
     url: Url,
     headers: reqwest::header::HeaderMap,
     auth: Option<Arc<Auth>>,
     session: Mutex<Option<String>>,
+    /// The negotiated protocol version, sent with every request after negotiation.
+    version: Mutex<Option<String>>,
     /// The `WWW-Authenticate` of the last 401.
     challenge: Mutex<Option<String>>,
 }
@@ -113,38 +178,194 @@ impl Http {
             request = request.bearer_auth(token);
         }
         if let Some(session) = locked(&self.session).clone() {
-            request = request.header("mcp-session-id", session).header("mcp-protocol-version", PROTOCOL_VERSION);
+            request = request.header("mcp-session-id", session);
         }
         request
     }
 
-    async fn send(&self, url: &Url, message: &Value) -> Result<Response, String> {
-        let response = self
+    async fn post(&self, url: &Url, message: &Value, headers: &[(String, String)]) -> Result<Response, Failure> {
+        let mut request = self
             .request(reqwest::Method::POST, url)
             .await
             .header("accept", "application/json, text/event-stream")
-            .header("content-type", "application/json")
+            .header("content-type", "application/json");
+        if !headers.iter().any(|(name, _)| name == VERSION_HEADER)
+            && let Some(version) = locked(&self.version).clone()
+        {
+            request = request.header(VERSION_HEADER, version);
+        }
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let response = request
             .body(nx_base::json::dumps(message))
             .send()
             .await
-            .map_err(transport_error)?;
-        self.check(response)
+            .map_err(|e| Failure { code: None, data: Value::Null, text: transport_error(e) })?;
+        self.check(response).await
     }
 
-    fn check(&self, response: Response) -> Result<Response, String> {
+    /// The server's event stream, opened with a GET (resuming after `last_event_id`).
+    async fn events(&self, url: &Url, last_event_id: Option<&str>) -> Result<Response, Failure> {
+        let mut request = self.request(reqwest::Method::GET, url).await.header("accept", "text/event-stream");
+        if let Some(version) = locked(&self.version).clone() {
+            request = request.header(VERSION_HEADER, version);
+        }
+        if let Some(id) = last_event_id {
+            request = request.header("last-event-id", id);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| Failure { code: None, data: Value::Null, text: transport_error(e) })?;
+        self.check(response).await
+    }
+
+    async fn check(&self, response: Response) -> Result<Response, Failure> {
         let status = response.status();
         if status == StatusCode::UNAUTHORIZED {
             let header = response.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).unwrap_or("");
             *locked(&self.challenge) = Some(header.to_string());
         }
-        if status == StatusCode::NOT_FOUND && locked(&self.session).is_some() {
-            return Err("MCPError: Session terminated (connection closed)".into());
+        if status.is_success() {
+            return Ok(response);
         }
-        if !status.is_success() {
-            return Err(format!("HTTPStatusError: the server answered {}", status.as_u16()));
+        if status.is_redirection() {
+            return Err(Failure::rpc(INVALID_REQUEST, "the redirect was not followed"));
         }
-        Ok(response)
+        let json = content_type(&response).starts_with("application/json");
+        if json
+            && let Ok(bytes) = response.bytes().await
+            && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+            && body["error"].is_object()
+        {
+            return Err(Failure::error(&body["error"]));
+        }
+        Err(match status {
+            StatusCode::NOT_FOUND if locked(&self.session).is_some() => {
+                Failure::rpc(INVALID_REQUEST, "Session terminated (connection closed)")
+            }
+            StatusCode::NOT_FOUND => Failure::rpc(METHOD_NOT_FOUND, "Not Found"),
+            _ => Failure::rpc(
+                INTERNAL_ERROR,
+                &format!("Server returned an error response (HTTP {})", status.as_u16()),
+            ),
+        })
     }
+
+    /// One request over streamable HTTP, resuming a response stream that ended early.
+    async fn exchange(
+        &self,
+        router: &Router,
+        id: i64,
+        message: &Value,
+        headers: &[(String, String)],
+    ) -> Result<Value, Failure> {
+        let response = self.post(&self.url, message, headers).await?;
+        if response.status() == StatusCode::ACCEPTED {
+            return Err(Failure::rpc(INVALID_REQUEST, "server answered a request with 202 Accepted"));
+        }
+        if message["method"] == "initialize"
+            && let Some(session) = response.headers().get("mcp-session-id").and_then(|v| v.to_str().ok())
+        {
+            *locked(&self.session) = Some(session.to_string());
+        }
+        let kind = content_type(&response);
+        if kind.starts_with("application/json") {
+            let mut response = response;
+            let mut raw = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|_| Failure::closed())? {
+                raw.extend_from_slice(&chunk);
+                if raw.len() > MAX_MESSAGE {
+                    return Err(Failure::rpc(INTERNAL_ERROR, "the response is too large"));
+                }
+            }
+            return serde_json::from_slice(&raw)
+                .map_err(|e| Failure::rpc(PARSE_ERROR, &format!("Failed to parse JSON response: {e}")));
+        }
+        if !kind.starts_with("text/event-stream") {
+            return Err(Failure::rpc(INVALID_REQUEST, &format!("Unexpected content type: {kind}")));
+        }
+        let mut events = Events::new(response);
+        let mut attempts = 0;
+        loop {
+            while let Some((event, data)) = events.next().await {
+                if event != "message" {
+                    continue;
+                }
+                let Ok(message) = serde_json::from_str::<Value>(&data) else { continue };
+                if message.get("method").is_none() && message["id"].as_i64() == Some(id) {
+                    return Ok(message);
+                }
+                if let Some(reply) = router.route(message) {
+                    let _ = self.post(&self.url, &reply, &[]).await;
+                }
+            }
+            if events.too_large {
+                return Err(Failure::rpc(INTERNAL_ERROR, "SSE stream failed: an event is too large"));
+            }
+            let Some(last) = events.last_id.clone() else {
+                return Err(Failure::rpc(CONNECTION_CLOSED, "SSE stream ended without a response"));
+            };
+            let retry = events.retry;
+            loop {
+                if attempts >= MAX_RECONNECTION_ATTEMPTS {
+                    return Err(Failure::rpc(
+                        CONNECTION_CLOSED,
+                        "SSE stream ended and reconnection attempts were exhausted",
+                    ));
+                }
+                tokio::time::sleep(retry.unwrap_or(RECONNECTION_DELAY)).await;
+                match self.events(&self.url, Some(&last)).await {
+                    Ok(response) => {
+                        events.resume(response);
+                        attempts = 0;
+                        break;
+                    }
+                    Err(_) => attempts += 1,
+                }
+            }
+        }
+    }
+
+    /// The standalone GET stream that carries what the server sends outside any request.
+    async fn listen(self: Arc<Self>, router: Arc<Router>) {
+        let mut events: Option<Events> = None;
+        let mut last = None;
+        let mut retry = None;
+        let mut attempts = 0;
+        while attempts < MAX_RECONNECTION_ATTEMPTS {
+            match self.events(&self.url, last.as_deref()).await {
+                Ok(response) => {
+                    let stream = match &mut events {
+                        Some(stream) => {
+                            stream.resume(response);
+                            stream
+                        }
+                        None => events.insert(Events::new(response)),
+                    };
+                    while let Some((event, data)) = stream.next().await {
+                        if event == "message"
+                            && let Ok(message) = serde_json::from_str::<Value>(&data)
+                            && let Some(reply) = router.route(message)
+                        {
+                            let _ = self.post(&self.url, &reply, &[]).await;
+                        }
+                    }
+                    (last, retry) = (stream.last_id.clone(), stream.retry);
+                    attempts = if stream.failed { attempts + 1 } else { 0 };
+                }
+                Err(_) => attempts += 1,
+            }
+            if attempts < MAX_RECONNECTION_ATTEMPTS {
+                tokio::time::sleep(retry.unwrap_or(RECONNECTION_DELAY)).await;
+            }
+        }
+    }
+}
+
+fn content_type(response: &Response) -> String {
+    response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase()
 }
 
 fn transport_error(error: reqwest::Error) -> String {
@@ -156,17 +377,40 @@ fn transport_error(error: reqwest::Error) -> String {
     format!("{kind}: connection failed: {text}")
 }
 
-/// Server-sent events of a response: `(event, data)`.
+/// Server-sent events of a response: `(event, data)`, remembering the resumption fields.
 struct Events {
     response: Response,
     buffer: Vec<u8>,
     event: String,
     data: String,
+    last_id: Option<String>,
+    retry: Option<Duration>,
+    /// The stream broke (rather than ending).
+    failed: bool,
+    too_large: bool,
 }
 
 impl Events {
     fn new(response: Response) -> Self {
-        Self { response, buffer: Vec::new(), event: String::new(), data: String::new() }
+        Self {
+            response,
+            buffer: Vec::new(),
+            event: String::new(),
+            data: String::new(),
+            last_id: None,
+            retry: None,
+            failed: false,
+            too_large: false,
+        }
+    }
+
+    /// Continue on a new response, keeping the last event id and retry delay.
+    fn resume(&mut self, response: Response) {
+        self.response = response;
+        self.buffer.clear();
+        self.event.clear();
+        self.data.clear();
+        self.failed = false;
     }
 
     async fn next(&mut self) -> Option<(String, String)> {
@@ -180,7 +424,9 @@ impl Events {
                     if !self.data.is_empty() {
                         let mut data = std::mem::take(&mut self.data);
                         data.pop();
-                        return Some((if event.is_empty() { "message".into() } else { event }, data));
+                        if !data.is_empty() {
+                            return Some((if event.is_empty() { "message".into() } else { event }, data));
+                        }
                     }
                     continue;
                 }
@@ -192,12 +438,21 @@ impl Events {
                         self.data.push_str(value);
                         self.data.push('\n');
                     }
+                    "id" if !value.contains('\0') => self.last_id = Some(value.to_string()).filter(|v| !v.is_empty()),
+                    "retry" => self.retry = value.parse().ok().map(Duration::from_millis).or(self.retry),
                     _ => {}
                 }
             }
-            let chunk = self.response.chunk().await.ok()??;
-            self.buffer.extend_from_slice(&chunk);
+            match self.response.chunk().await {
+                Ok(Some(chunk)) => self.buffer.extend_from_slice(&chunk),
+                Ok(None) => return None,
+                Err(_) => {
+                    self.failed = true;
+                    return None;
+                }
+            }
             if self.buffer.len() + self.data.len() > MAX_MESSAGE {
+                self.too_large = true;
                 return None;
             }
         }
@@ -206,7 +461,7 @@ impl Events {
 
 enum Wire {
     Stdio { stdin: Arc<Stdin>, child: tokio::sync::Mutex<Child>, group: Group },
-    Http(Box<Http>),
+    Http(Arc<Http>),
     Sse { http: Arc<Http>, endpoint: Url },
 }
 
@@ -215,8 +470,65 @@ pub(crate) struct Client {
     router: Arc<Router>,
     next: AtomicI64,
     reader: Mutex<Option<JoinHandle<()>>>,
+    /// Set once the server answered `server/discover`: the stateless 2026 protocol.
+    modern: AtomicBool,
 }
 
+fn client_info() -> Value {
+    json!({"name": "mcp", "version": env!("CARGO_PKG_VERSION")})
+}
+
+/// The per-request `_meta` of the stateless protocol.
+fn envelope(params: &mut Value, version: &str) {
+    params["_meta"]["io.modelcontextprotocol/protocolVersion"] = version.into();
+    params["_meta"]["io.modelcontextprotocol/clientInfo"] = client_info();
+    params["_meta"]["io.modelcontextprotocol/clientCapabilities"] = json!({});
+}
+
+fn modern_headers(method: &str, params: &Value) -> Vec<(String, String)> {
+    let mut headers = vec![
+        (VERSION_HEADER.to_string(), MODERN_VERSION.to_string()),
+        ("mcp-method".to_string(), method.to_string()),
+    ];
+    let key = match method {
+        "tools/call" | "prompts/get" => Some("name"),
+        "resources/read" => Some("uri"),
+        _ => None,
+    };
+    if let Some(name) = key.and_then(|k| params[k].as_str()) {
+        headers.push(("mcp-name".to_string(), header_value(name)));
+    }
+    headers
+}
+
+/// A value that survives an HTTP header, base64-wrapped when it would not.
+fn header_value(value: &str) -> String {
+    let sentinel = value.starts_with("=?base64?") && value.ends_with("?=");
+    if value.bytes().all(|b| (0x20..=0x7e).contains(&b)) && value == value.trim() && !sentinel {
+        value.to_string()
+    } else {
+        format!("=?base64?{}?=", base64::engine::general_purpose::STANDARD.encode(value))
+    }
+}
+
+/// `Mcp-Param-*` headers: the arguments a tool's schema marks with `x-mcp-header`.
+pub(crate) fn param_headers(schema: &Value, arguments: &Value) -> Vec<(String, String)> {
+    let mut headers = Vec::new();
+    for (name, property) in schema["properties"].as_object().into_iter().flatten() {
+        let argument = &arguments[name.as_str()];
+        if let Some(token) = property["x-mcp-header"].as_str() {
+            let text = match argument {
+                Value::String(text) => text.clone(),
+                Value::Bool(_) | Value::Number(_) => argument.to_string(),
+                _ => continue,
+            };
+            headers.push((format!("mcp-param-{token}"), header_value(&text)));
+        } else {
+            headers.extend(param_headers(property, argument));
+        }
+    }
+    headers
+}
 fn headers(config: &ServerConfig) -> Result<reqwest::header::HeaderMap, String> {
     let mut map = reqwest::header::HeaderMap::new();
     for (name, value) in &config.headers {
@@ -293,15 +605,15 @@ impl Client {
                 headers: headers(config)?,
                 auth,
                 session: Mutex::new(None),
+                version: Mutex::new(None),
                 challenge: Mutex::new(None),
             };
             if config.transport == "sse" {
                 let http = Arc::new(http);
                 let timeout = Duration::from_secs_f64(config.connect_timeout);
                 let (events, endpoint) = tokio::time::timeout(timeout, async {
-                    let request = http.request(reqwest::Method::GET, &http.url).await;
-                    let response = request.header("accept", "text/event-stream").send().await;
-                    let mut events = Events::new(http.check(response.map_err(transport_error)?)?);
+                    let response = http.events(&http.url, None).await.map_err(|f| f.text)?;
+                    let mut events = Events::new(response);
                     loop {
                         let (event, data) = events.next().await.ok_or("MCPError: Connection closed")?;
                         if event == "endpoint" {
@@ -319,10 +631,10 @@ impl Client {
                 reader = Some(tokio::spawn(read_events(events, router.clone(), http.clone(), endpoint.clone())));
                 Wire::Sse { http, endpoint }
             } else {
-                Wire::Http(Box::new(http))
+                Wire::Http(Arc::new(http))
             }
         };
-        Ok(Self { wire, router, next: AtomicI64::new(0), reader: Mutex::new(reader) })
+        Ok(Self { wire, router, next: AtomicI64::new(0), reader: Mutex::new(reader), modern: AtomicBool::new(false) })
     }
 
     /// Resolves when the server went away.
@@ -341,88 +653,176 @@ impl Client {
     async fn send(&self, message: &Value) -> Result<(), String> {
         match &self.wire {
             Wire::Stdio { stdin, .. } => stdin.send(message).await,
-            Wire::Http(http) => http.send(&http.url, message).await.map(drop),
-            Wire::Sse { http, endpoint } => http.send(endpoint, message).await.map(drop),
+            Wire::Http(http) => http.post(&http.url, message, &[]).await.map(drop).map_err(|f| f.text),
+            Wire::Sse { http, endpoint } => http.post(endpoint, message, &[]).await.map(drop).map_err(|f| f.text),
         }
     }
 
-    async fn exchange(&self, id: i64, message: &Value) -> Result<Value, String> {
+    async fn exchange(&self, id: i64, message: &Value, headers: &[(String, String)]) -> Result<Value, Failure> {
         if let Wire::Http(http) = &self.wire {
-            let response = http.send(&http.url, message).await?;
-            if let Some(session) = response.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()) {
-                *locked(&http.session) = Some(session.to_string());
-            }
-            let kind = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
-            if kind.starts_with("text/event-stream") {
-                let mut events = Events::new(response);
-                while let Some((_, data)) = events.next().await {
-                    let Ok(message) = serde_json::from_str::<Value>(&data) else { continue };
-                    if message["id"].as_i64() == Some(id) && message.get("method").is_none() {
-                        return Ok(message);
-                    }
-                    if let Some(reply) = self.router.route(message) {
-                        http.send(&http.url, &reply).await?;
-                    }
-                }
-                return Err("MCPError: Connection closed".into());
-            }
-            let mut events = response;
-            let mut raw = Vec::new();
-            while let Some(chunk) = events.chunk().await.map_err(transport_error)? {
-                raw.extend_from_slice(&chunk);
-                if raw.len() > MAX_MESSAGE {
-                    return Err("MCPError: the response is too large".into());
-                }
-            }
-            return serde_json::from_slice(&raw).map_err(|e| format!("MCPError: invalid response: {e}"));
+            return http.exchange(&self.router, id, message, headers).await;
         }
         let (sender, receiver) = oneshot::channel();
         locked(&self.router.pending).insert(id, sender);
         if self.router.closed.is_cancelled() {
-            return Err("MCPError: Connection closed".into());
+            return Err(Failure::closed());
         }
-        self.send(message).await.map_err(|e| format!("MCPError: {e}"))?;
-        receiver.await.map_err(|_| "MCPError: Connection closed".into())
+        match &self.wire {
+            Wire::Sse { http, endpoint } => drop(http.post(endpoint, message, headers).await?),
+            _ => self.send(message).await.map_err(|_| Failure::closed())?,
+        }
+        receiver.await.map_err(|_| Failure::closed())
     }
 
-    /// One request; the error is `Kind: message` as the Python client reports it.
-    pub(crate) async fn request(&self, method: &str, params: Value, timeout: f64) -> Result<Value, String> {
+    /// One JSON-RPC round trip with its timeout and cancellation notice.
+    async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: f64,
+        headers: &[(String, String)],
+    ) -> Result<Value, Failure> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut message = json!({"jsonrpc": "2.0", "id": id, "method": method});
         if !params.is_null() {
             message["params"] = params;
         }
-        let answer = tokio::time::timeout(Duration::from_secs_f64(timeout), self.exchange(id, &message)).await;
+        let answer =
+            tokio::time::timeout(Duration::from_secs_f64(timeout), self.exchange(id, &message, headers)).await;
         locked(&self.router.pending).remove(&id);
         let Ok(answer) = answer else {
-            let cancel = json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}});
-            let _ = tokio::time::timeout(Duration::from_secs(1), self.send(&cancel)).await;
-            return Err(format!("MCPError: Timed out while waiting for a response to {method} after {timeout} seconds"));
+            // The stateless HTTP protocol cancels by closing the request, which dropping it did.
+            let by_stream = self.modern.load(Ordering::Relaxed) && matches!(self.wire, Wire::Http(_));
+            if !by_stream && !matches!(method, "initialize" | "server/discover") {
+                let cancel = json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                    "params": {"requestId": id, "reason": "request timed out"}});
+                let _ = tokio::time::timeout(Duration::from_secs(1), self.send(&cancel)).await;
+            }
+            return Err(Failure::rpc(
+                REQUEST_TIMEOUT,
+                &format!("Timed out while waiting for a response to {method} after {timeout} seconds"),
+            ));
         };
         let mut answer = answer?;
         if let Some(error) = answer.get("error").filter(|e| !e.is_null()) {
-            return Err(format!("MCPError: {}", error["message"].as_str().unwrap_or("unknown error")));
+            return Err(Failure::error(error));
         }
         match answer.get_mut("result") {
             Some(result) => Ok(result.take()),
-            None => Err("MCPError: invalid response".into()),
+            None => Err(Failure::rpc(INTERNAL_ERROR, "invalid response")),
         }
     }
 
-    /// The handshake; returns the server's `InitializeResult`.
-    pub(crate) async fn initialize(&self, timeout: f64) -> Result<Value, String> {
-        let params = json!({
-            "protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-            "clientInfo": {"name": "mcp", "version": env!("CARGO_PKG_VERSION")},
-        });
-        let result = self.request("initialize", params, timeout).await?;
-        let initialized = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-        tokio::time::timeout(Duration::from_secs_f64(timeout), self.send(&initialized))
-            .await
-            .map_err(|_| "MCPError: Timed out".to_string())??;
+    /// One request; the error is `Kind: message` as the Python client reports it.
+    pub(crate) async fn request(&self, method: &str, params: Value, timeout: f64) -> Result<Value, String> {
+        self.request_with(method, params, timeout, Vec::new()).await
+    }
+
+    /// [`Client::request`] with the `Mcp-Param-*` headers of a tool call (stateless protocol only).
+    pub(crate) async fn request_with(
+        &self,
+        method: &str,
+        mut params: Value,
+        timeout: f64,
+        param_headers: Vec<(String, String)>,
+    ) -> Result<Value, String> {
+        let mut headers = Vec::new();
+        let modern = self.modern.load(Ordering::Relaxed);
+        if modern {
+            if params.is_null() {
+                params = json!({});
+            }
+            envelope(&mut params, MODERN_VERSION);
+            headers = modern_headers(method, &params);
+            headers.extend(param_headers);
+        }
+        let result = self.call(method, params, timeout, &headers).await.map_err(|f| f.text)?;
+        if result["resultType"] == "input_required" {
+            return Err("MCPError: the server asked for input, which Nexus does not give to MCP servers".into());
+        }
         Ok(result)
     }
 
+    /// Negotiate as the Python SDK's default `mode="auto"` does: probe `server/discover`, and fall
+    /// back to the `initialize` handshake unless the server proves it speaks the stateless protocol.
+    /// Returns the server's `DiscoverResult` or `InitializeResult`.
+    pub(crate) async fn initialize(&self, timeout: f64) -> Result<Value, String> {
+        let modern_named = |data: &Value| {
+            data["supported"].as_array().is_some_and(|v| v.iter().any(|v| v == MODERN_VERSION))
+        };
+        for attempt in 0..2 {
+            let mut params = json!({});
+            envelope(&mut params, MODERN_VERSION);
+            let headers = modern_headers("server/discover", &params);
+            match self.call("server/discover", params, DISCOVER_TIMEOUT, &headers).await {
+                Ok(result) => {
+                    let versions = result["supportedVersions"].as_array();
+                    if !versions.is_some_and(|v| v.iter().any(|v| v == MODERN_VERSION)) {
+                        return self.handshake(timeout).await.map_err(|f| f.text);
+                    }
+                    self.modern.store(true, Ordering::Relaxed);
+                    if let Wire::Http(http) = &self.wire {
+                        *locked(&http.version) = Some(MODERN_VERSION.into());
+                    }
+                    return Ok(result);
+                }
+                Err(Failure { code: None, text, .. }) => return Err(text),
+                Err(failure) => {
+                    if failure.code == Some(UNSUPPORTED_PROTOCOL_VERSION)
+                        && let Some(supported) = failure.data["supported"].as_array()
+                    {
+                        if attempt == 0 && modern_named(&failure.data) {
+                            continue;
+                        }
+                        if !supported.iter().any(|v| v.as_str().is_some_and(|v| HANDSHAKE_VERSIONS.contains(&v))) {
+                            return Err(failure.text);
+                        }
+                    }
+                    match self.handshake(timeout).await {
+                        Ok(result) => return Ok(result),
+                        Err(f) if f.code == Some(UNSUPPORTED_PROTOCOL_VERSION) && attempt == 0 && modern_named(&f.data) => {}
+                        Err(f) => return Err(f.text),
+                    }
+                }
+            }
+        }
+        Err("MCPError: no protocol version could be agreed".into())
+    }
+
+    async fn handshake(&self, timeout: f64) -> Result<Value, Failure> {
+        let params = json!({
+            "protocolVersion": LATEST_HANDSHAKE_VERSION, "capabilities": {},
+            "clientInfo": client_info(),
+        });
+        let result = self.call("initialize", params, timeout, &[]).await?;
+        let version = result["protocolVersion"].as_str().unwrap_or("");
+        if !HANDSHAKE_VERSIONS.contains(&version) {
+            return Err(Failure {
+                code: None,
+                data: Value::Null,
+                text: format!("RuntimeError: Unsupported protocol version from the server: {version}"),
+            });
+        }
+        if let Wire::Http(http) = &self.wire {
+            *locked(&http.version) = Some(version.to_string());
+        }
+        let initialized = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+        tokio::time::timeout(Duration::from_secs_f64(timeout), self.send(&initialized))
+            .await
+            .map_err(|_| Failure::rpc(REQUEST_TIMEOUT, "Timed out"))?
+            .map_err(|text| Failure { code: None, data: Value::Null, text })?;
+        if let Wire::Http(http) = &self.wire
+            && locked(&http.session).is_some()
+        {
+            *locked(&self.reader) = Some(tokio::spawn(http.clone().listen(self.router.clone())));
+        }
+        Ok(result)
+    }
+
+    /// Resolves after the server announced that its tool list changed.
+    pub(crate) async fn tools_changed(&self) {
+        self.router.changed.notified().await;
+    }
     /// Close the transport: a child gets its stdin closed, then SIGTERM, then SIGKILL.
     pub(crate) async fn close(&self) {
         match &self.wire {
@@ -473,7 +873,7 @@ async fn read_events(mut events: Events, router: Arc<Router>, http: Arc<Http>, e
         }
         let Ok(message) = serde_json::from_str::<Value>(&data) else { continue };
         if let Some(reply) = router.route(message)
-            && http.send(&endpoint, &reply).await.is_err()
+            && http.post(&endpoint, &reply, &[]).await.is_err()
         {
             break;
         }

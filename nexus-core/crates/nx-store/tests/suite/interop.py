@@ -62,6 +62,25 @@ def create(store, root):
     return {"session": session.id, "turn": turn["id"], "project": project.id}
 
 
+# Where the two encoders differ: exponents, signed zero, the 64-bit edges and beyond them.
+NUMBERS = [1e-6, 1.5e-7, 1e16, -0.0, 1.0, 1e22, 1e300, 5e-324, 0.1, 2**63, -(2**63), 2**64 - 1]
+BIG = [2**64, -(2**63) - 1, 2**100, 1e-6, 1e16]
+
+
+def numbers(store, root):
+    project, _ = store.project_for_path(root)
+    session = store.create_session(project, title="numbers", agent="build")
+    seq = 0
+    for values in (NUMBERS, BIG):
+        items = [{"role": "user", "content": values} for _ in range(40)]
+        for kind, data in (("wire_request", {"temperature": values, "messages": items}),
+                           ("wire_response", {"usage": values}), ("note", {"values": values})):
+            seq += 1
+            store.append_event({"session_id": session.id, "seq": seq, "time": 1.0, "type": kind, "data": data})
+        store.append_message(session.id, Message("user", (Text("n", raw={"values": values}),)))
+    return {"session": session.id}
+
+
 def schema(path):
     db = sqlite3.connect(path)
     rows = db.execute("select type, name, tbl_name, sql from sqlite_master order by type, name").fetchall()
@@ -78,6 +97,9 @@ def main():
         root, out = rest
         ids = create(store, root)
         result = {"ids": ids, "views": views(store, ids)}
+    elif command == "numbers":
+        root, out = rest
+        result = numbers(store, root)
     elif command == "read":
         ids, out = rest
         result = {"views": views(store, json.loads(ids))}

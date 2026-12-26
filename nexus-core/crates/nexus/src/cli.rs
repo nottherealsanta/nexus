@@ -135,10 +135,6 @@ fn pretty(value: &Value) -> String {
     nx_base::json::py_dumps(value, &nx_base::json::PyOptions::default().indented(2))
 }
 
-fn compact(value: &Value) -> String {
-    nx_base::json::py_dumps(value, &nx_base::json::PyOptions::default())
-}
-
 fn open_url(url: &str) -> bool {
     let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     std::process::Command::new(program)
@@ -759,7 +755,6 @@ pub fn main(argv: Vec<String>) -> i32 {
             print_exit(code, &stdout, &stderr);
             code
         }
-        Err(Error::Interrupted) => 130,
     }
 }
 
@@ -908,7 +903,7 @@ fn cmd_config(args: &Matches) -> Result<i32> {
 fn cmd_db(args: &Matches) -> Result<i32> {
     let home = nx_base::paths::home()?;
     let path = match args.str("path").filter(|s| !s.is_empty()) {
-        Some(p) => PathBuf::from(nx_base::paths::expand_user(p)),
+        Some(p) => nx_base::paths::expand_user(p),
         None => home.join("nexus.db"),
     };
     let apply = args.flag("apply");
@@ -1015,11 +1010,10 @@ fn cmd_workers(args: &Matches) -> Result<i32> {
                 Some(false) => " not stopped (identity changed)".into(),
             }
         );
-        if stopped == Some(true) {
-            if let Some(sid) = record.get("session_id").and_then(Value::as_str) {
+        if stopped == Some(true)
+            && let Some(sid) = record.get("session_id").and_then(Value::as_str) {
                 records.clear(sid);
             }
-        }
     }
     if found.is_empty() {
         println!("no external worker processes are running outside Nexus");
@@ -1153,11 +1147,10 @@ async fn cmd_models(args: &Matches) -> Result<i32> {
     let live: std::collections::HashSet<String> = nx_llm::hub::connected(&[])?.into_iter().collect();
     let filter = args.str("provider").filter(|s| !s.is_empty());
     for pid in provider_ids() {
-        if let Some(filter) = filter {
-            if pid != filter {
+        if let Some(filter) = filter
+            && pid != filter {
                 continue;
             }
-        }
         let base = nx_llm::accounts::base_of(&pid)?;
         let Some(info) = nx_llm::providers::table().iter().find(|p| p.id == base) else { continue };
         let label = nx_llm::accounts::label_of(&pid)?;
@@ -1256,8 +1249,41 @@ fn cmd_bench(args: &Matches, sub_parser: &Parser) -> Result<i32> {
     ))
 }
 
-async fn cmd_voice(_args: &Matches) -> Result<i32> {
-    Err(Error::expected("nx-voice unavailable"))
+async fn cmd_voice(args: &Matches) -> Result<i32> {
+    let home = nx_base::paths::home()?;
+    let config = nx_config::ConfigFile::user()?.read()?;
+    let stt_repo = config
+        .pointer("/values/voice/stt_model")
+        .and_then(Value::as_str)
+        .unwrap_or(nx_config::config::default_stt_model())
+        .to_string();
+    let tts_repo = config
+        .pointer("/values/speech/tts_model")
+        .and_then(Value::as_str)
+        .unwrap_or(nx_voice::status::TTS_REPO)
+        .to_string();
+    let endpoint = config
+        .pointer("/values/speech/endpoint")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let interpreter = nx_base::sidecar::sidecar_python().unwrap_or_else(|_| PathBuf::from("python3"));
+    if args.str("action") == Some("init") {
+        return Ok(nx_voice::install::init(interpreter, home, stt_repo, tts_repo, endpoint).await);
+    }
+    let found = nx_voice::status::status(&interpreter, &stt_repo, &tts_repo);
+    if let Some(entries) = found.as_object() {
+        for (name, entry) in entries {
+            let error = entry.get("error").and_then(Value::as_str).filter(|e| !e.is_empty());
+            println!(
+                "{name}: {} ({}){}",
+                field(entry, "state"),
+                field(entry, "repo"),
+                error.map(|e| format!(" - {e}")).unwrap_or_default()
+            );
+        }
+    }
+    Ok(0)
 }
 
 async fn cmd_firecrawl(args: &Matches) -> Result<i32> {
@@ -1343,17 +1369,6 @@ fn browser_settings(config: &Value) -> nx_browser::discovery::BrowserSettings {
         user_browser_path: text("user_browser_path", ""),
         user_browser_profile: text("user_browser_profile", "default"),
     }
-}
-
-fn service_line(found: &Value) -> Option<String> {
-    let row = found.get("services")?.as_array()?.first()?.clone();
-    let detail = field(&row, "detail");
-    Some(format!(
-        "search: {} at {}{}",
-        field(&row, "state"),
-        field(&row, "url"),
-        if !detail.is_empty() { format!(" - {detail}") } else { String::new() }
-    ))
 }
 
 async fn cmd_search(args: &Matches) -> Result<i32> {
@@ -1574,6 +1589,7 @@ async fn cmd_project(args: &Matches) -> Result<i32> {
     Ok(0)
 }
 
+#[cfg(test)]
 fn mcp_headers(items: &[String]) -> Result<HashMap<String, String>> {
     let mut headers = HashMap::new();
     for item in items {
@@ -1782,15 +1798,14 @@ async fn cmd_mcp(args: &Matches) -> Result<i32> {
                 .map_err(flows::display_err)?;
             let mut opened = false;
             for _ in 0..600 {
-                if let Some(uri) = state.get("verification_uri").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                    if !opened {
+                if let Some(uri) = state.get("verification_uri").and_then(Value::as_str).filter(|s| !s.is_empty())
+                    && !opened {
                         opened = true;
                         println!("Open this link to sign in to {name}:\n  {uri}");
                         if !args.flag("no_open") {
                             open_url(uri);
                         }
                     }
-                }
                 if field(&state, "status") != "pending" {
                     break;
                 }
@@ -1856,11 +1871,10 @@ async fn export_session(client: &Client, args: &Matches) -> Result<()> {
                 target.display()
             )));
         }
-        if let Some(parent) = target.parent() {
-            if !parent.is_dir() {
+        if let Some(parent) = target.parent()
+            && !parent.is_dir() {
                 return Err(Error::expected(format!("directory does not exist: {}", parent.display())));
             }
-        }
     }
     let mut temp: Option<PathBuf> = None;
     let mut written: u64 = 0;
@@ -1941,11 +1955,10 @@ async fn export_session(client: &Client, args: &Matches) -> Result<()> {
         Ok(())
     }
     .await;
-    if result.is_err() {
-        if let Some(temp_path) = &temp {
+    if result.is_err()
+        && let Some(temp_path) = &temp {
             let _ = std::fs::remove_file(temp_path);
         }
-    }
     result
 }
 
@@ -2692,5 +2705,72 @@ async fn cmd_chat(args: &Matches, chat: bool) -> Result<i32> {
             }
             Err(other) => return Err(other),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_and_price_formatting_matches_python() {
+        assert_eq!(tokens_text(Some(1_000_000)), "1M");
+        assert_eq!(tokens_text(Some(128_000)), "128k");
+        assert_eq!(tokens_text(Some(200_000)), "200k");
+        assert_eq!(tokens_text(None), "?");
+        assert_eq!(price_text(Some(3.0)), "$3");
+        assert_eq!(price_text(Some(0.25)), "$0.25");
+        assert_eq!(price_text(Some(15.0)), "$15");
+        assert_eq!(price_text(None), "?");
+        assert_eq!(py_g(1_000_000.0, 3), "1e+06");
+    }
+
+    #[test]
+    fn render_card_prints_plain_lines() {
+        let card = json!({"type": "sessions", "title": "Sessions",
+            "rows": [{"n": 1, "handle": "s1", "title": "First", "project": "p", "state": "idle", "why": "fresh"}],
+            "more": 2});
+        assert_eq!(
+            render_card(&card),
+            vec![
+                "[sessions card - Sessions]",
+                "  1. s1 - First [p, idle] (fresh)",
+                "  +2 more"
+            ]
+        );
+        let board = json!({"type": "board", "columns": {"in_progress": [], "done": [{"n": 2, "handle": "s2",
+            "title": "T", "project": "p", "state": "s"}]}, "more": {"in_progress": 0, "done": 1}});
+        assert_eq!(
+            render_card(&board),
+            vec!["[board card]", " in progress: none", " done: 1 (+1 more)", "  2. s2 - T [p, s]"]
+        );
+        let approval = json!({"type": "approval", "handle": "m", "summary": "run bash", "clipped": true,
+            "detail": "line one\nline two"});
+        assert_eq!(
+            render_card(&approval),
+            vec!["[approval card]", "  m wants to run bash (clipped)", "    line one", "    line two"]
+        );
+    }
+
+    #[test]
+    fn mcp_headers_parse_both_forms() {
+        let headers = mcp_headers_ordered(&["Authorization: Bearer x".into(), "X-Key=${env:K}".into()]).unwrap();
+        assert_eq!(
+            headers,
+            vec![("Authorization".into(), "Bearer x".into()), ("X-Key".into(), "${env:K}".into())]
+        );
+        let error = mcp_headers_ordered(&["nope".into()]).unwrap_err().to_string();
+        assert!(error.contains("must look like 'Name: value'"), "{error}");
+        let map = mcp_headers(&["A=1".into()]).unwrap();
+        assert_eq!(map.get("A").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn the_help_lists_the_same_commands() {
+        let help = build_parser().format_help();
+        assert!(help.contains("    tui                 open the terminal client"));
+        assert!(help.contains("    session (sessions)  sessions of the current project"));
+        assert!(!help.contains("    chat"));
+        assert!(help.contains("{tui,web,config,login,logout,status,migrate,models,doctor,perf,bench,workers,update,serve,voice,firecrawl,browser,search,pair,daemon,project,mcp,agents,agent,session,sessions,manager,workspace,chat,run,db} ..."));
     }
 }

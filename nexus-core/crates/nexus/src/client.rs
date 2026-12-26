@@ -22,9 +22,13 @@ pub struct ApiError {
     pub message: String,
     pub resync: bool,
     pub code: Option<String>,
+    #[allow(dead_code)]
     pub generation: Option<String>,
+    #[allow(dead_code)]
     pub head: Option<i64>,
+    #[allow(dead_code)]
     pub head_cursor: Option<String>,
+    #[allow(dead_code)]
     pub floor: Option<i64>,
 }
 
@@ -53,7 +57,7 @@ impl std::error::Error for ApiError {}
 
 #[derive(Debug, Clone)]
 pub enum CallError {
-    Api(ApiError),
+    Api(Box<ApiError>),
     /// A transport failure (`httpx.TransportError`).
     Transport(String),
     /// Anything else Python raises as a ValueError from decoding (`response.json()`).
@@ -70,27 +74,6 @@ impl std::fmt::Display for CallError {
 }
 
 impl std::error::Error for CallError {}
-
-impl CallError {
-    pub fn status(&self) -> Option<u16> {
-        match self {
-            CallError::Api(e) => Some(e.status),
-            _ => None,
-        }
-    }
-    pub fn is_resync(&self) -> bool {
-        match self {
-            CallError::Api(e) => e.resync,
-            _ => false,
-        }
-    }
-    pub fn api(&self) -> Option<&ApiError> {
-        match self {
-            CallError::Api(e) => Some(e),
-            _ => None,
-        }
-    }
-}
 
 fn json_error(status: u16, body: &str) -> ApiError {
     match nx_base::json::loads(body) {
@@ -195,10 +178,7 @@ impl Client {
         if !self.local_discovery {
             return false;
         }
-        let found = match tokio::task::spawn_blocking(crate::daemon::discover).await {
-            Ok(found) => found,
-            Err(_) => None,
-        };
+        let found = tokio::task::spawn_blocking(crate::daemon::discover).await.unwrap_or_default();
         let Some(found) = found else { return false };
         let token = found.get("token").and_then(Value::as_str).unwrap_or("").to_string();
         let url = found.get("url").and_then(Value::as_str).unwrap_or("").trim_end_matches('/').to_string();
@@ -209,8 +189,6 @@ impl Client {
         self.token = token;
         true
     }
-
-    pub async fn close(&self) {}
 
     fn request(
         &self,
@@ -275,7 +253,7 @@ impl Client {
         let bytes = response.bytes().await.map_err(|e| CallError::Transport(format_transport(&e)))?;
         if status >= 400 {
             let text = String::from_utf8_lossy(&bytes).into_owned();
-            return Err(CallError::Api(json_error(status, &text)));
+            return Err(CallError::Api(Box::new(json_error(status, &text))));
         }
         if bytes.is_empty() {
             return Ok(Value::Null);
@@ -334,7 +312,7 @@ impl Client {
                 Ok(Value::Object(data)) => data.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or(body),
                 _ => body,
             };
-            return Err(CallError::Api(ApiError::new(status, message)));
+            return Err(CallError::Api(Box::new(ApiError::new(status, message))));
         }
         Ok(response)
     }
@@ -361,7 +339,7 @@ impl Client {
         let status = response.status().as_u16();
         if status >= 400 {
             let body = response.text().await.unwrap_or_default();
-            return Err(CallError::Api(json_error(status, &body)));
+            return Err(CallError::Api(Box::new(json_error(status, &body))));
         }
         Ok(EventStream::new(response))
     }
@@ -488,6 +466,7 @@ impl Watch {
         }
     }
 
+    #[cfg(test)]
     pub fn with_backoff(mut self, backoff: Vec<f64>) -> Self {
         self.backoff = backoff;
         self
@@ -624,10 +603,10 @@ impl Watch {
                     self.stream = None;
                     // The server ended the stream without an error frame: reconnect, but do not spin forever.
                     if self.failures >= self.backoff.len() {
-                        return Err(CallError::Api(ApiError::new(
+                        return Err(CallError::Api(Box::new(ApiError::new(
                             0,
                             "the event stream ended repeatedly; resync required",
-                        )));
+                        ))));
                     }
                     self.failures += 1;
                     self.backoff_sleep().await;
@@ -666,15 +645,14 @@ impl Watch {
                 exc.resync = true;
                 exc.code = Some("bus.overflow".into());
                 self.stream = None;
-                self.handle_error(CallError::Api(exc)).await?;
+                self.handle_error(CallError::Api(Box::new(exc))).await?;
                 continue;
             }
             let event_id = event.get("id").filter(|v| !v.is_null()).and_then(as_i64);
-            if let (Some(event_id), Some(last_id)) = (event_id, self.last_id) {
-                if event_id <= last_id {
+            if let (Some(event_id), Some(last_id)) = (event_id, self.last_id)
+                && event_id <= last_id {
                     continue;
                 }
-            }
             if let Some(event_id) = event_id {
                 self.last_id = Some(event_id);
             }
@@ -694,5 +672,100 @@ fn as_i64(value: &Value) -> Option<i64> {
 fn set_key(value: &mut Value, key: &str, new: Value) {
     if let Value::Object(map) = value {
         map.insert(key.to_string(), new);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_encoding_matches_urlencode() {
+        assert_eq!(
+            encode_query(&[("project".into(), "p 1".into()), ("archived".into(), "exclude".into())]),
+            "project=p+1&archived=exclude"
+        );
+    }
+
+    #[test]
+    fn stream_errors_detect_resync() {
+        let error = json_error(409, "{\"error\": \"cursor gone\", \"resync\": true, \"code\": \"cursor_generation\", \"generation\": \"g\", \"head\": 7, \"head_cursor\": \"g:7\", \"floor\": 2}");
+        assert!(error.resync);
+        assert_eq!(error.status, 409);
+        assert_eq!(error.message, "cursor gone");
+        assert_eq!(error.code.as_deref(), Some("cursor_generation"));
+        assert_eq!(error.head, Some(7));
+        assert_eq!(error.head_cursor.as_deref(), Some("g:7"));
+        assert_eq!(error.floor, Some(2));
+        let plain = json_error(500, "oops");
+        assert!(!plain.resync);
+        assert_eq!(plain.message, "oops");
+        let code_only = json_error(400, "{\"code\": \"history_unavailable\"}");
+        assert!(code_only.resync);
+    }
+
+    #[test]
+    fn events_get_their_type_from_the_sse_name() {
+        let event = make_event("session.status", "{\"status\": \"busy\"}");
+        assert_eq!(event["type"], "session.status");
+        assert_eq!(event["status"], "busy");
+        let typed = make_event("message", "{\"type\": \"message.added\", \"id\": 1}");
+        assert_eq!(typed["type"], "message.added");
+    }
+
+    #[tokio::test]
+    async fn watch_yields_connected_then_dedupes_and_resyncs() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut requests: Vec<(String, String)> = Vec::new();
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let path = text.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("").to_string();
+                let last_id = text
+                    .lines()
+                    .find_map(|l| l.to_lowercase().strip_prefix("last-event-id:").map(|v| v.trim().to_string()))
+                    .unwrap_or_default();
+                requests.push((path.clone(), last_id.clone()));
+                if path.starts_with("/api/event") {
+                    if last_id.is_empty() {
+                        let body = "event: server.connected\ndata: {\"type\": \"server.connected\", \"head\": 0, \"head_cursor\": \"g:0\"}\n\nevent: message.added\ndata: {\"id\": 1, \"cursor\": \"g:1\", \"type\": \"message.added\"}\n\nevent: message.added\ndata: {\"id\": 2, \"cursor\": \"g:2\", \"type\": \"message.added\"}\n\n";
+                        let response = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                        let _ = socket.write_all(response.as_bytes()).await;
+                        let _ = socket.shutdown().await;
+                        continue;
+                    }
+                    let body = "{\"error\": \"cursor ahead\", \"resync\": true, \"code\": \"cursor_ahead\"}";
+                    let response = format!("HTTP/1.1 409 Conflict\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                    let _ = socket.write_all(response.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                    continue;
+                }
+                if path.starts_with("/api/snapshot") {
+                    let body = "{\"watermark\": {\"head\": 5, \"head_cursor\": \"g:5\"}, \"sessions\": []}";
+                    let response = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                    let _ = socket.write_all(response.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                }
+            }
+        });
+        let client = Client::new(&format!("http://127.0.0.1:{port}"), "");
+        let mut watch = Watch::new(client, Some("s1"), None).with_backoff(vec![0.0]);
+        let connected = watch.next().await.unwrap();
+        assert_eq!(connected["type"], "server.connected");
+        let first = watch.next().await.unwrap();
+        assert_eq!(first["id"], 1);
+        let second = watch.next().await.unwrap();
+        assert_eq!(second["id"], 2);
+        // The stream ended; after its backoff the watch reconnects with the last cursor, gets a resync
+        // error, fetches a snapshot and yields client.resync.
+        let next = watch.next().await.unwrap();
+        assert_eq!(next["type"], "client.resync");
+        assert_eq!(next["data"]["reason"], "cursor_ahead");
+        assert_eq!(next["data"]["snapshot"]["watermark"]["head"], 5);
+        server.abort();
     }
 }

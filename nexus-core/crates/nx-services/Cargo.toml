@@ -15,6 +15,23 @@ nx-files.workspace = true
 nx-mcp.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
+base64.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+hmac = "0.12"
+indexmap = "2"
+libc.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+ring = "0.17"
+rusqlite.workspace = true
+qrcode = { version = "0.14", default-features = false }
+p256 = { version = "0.14", features = ["ecdsa", "pem", "pkcs8", "ecdh"] }
+sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+yaml-rust2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

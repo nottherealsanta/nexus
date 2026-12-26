@@ -55,17 +55,13 @@ pub fn source_fingerprint() -> String {
         .unwrap_or(0);
     let signature = sha256_hex(format!("{}:{mtime}:{}", exe.display(), meta.len()).as_bytes());
     let cache = fingerprint_cache();
-    if let Some(cache) = &cache {
-        if let Ok(text) = std::fs::read_to_string(cache) {
-            if let Ok(Value::Object(saved)) = nx_base::json::loads(&text) {
-                if saved.get("signature").and_then(Value::as_str) == Some(signature.as_str()) {
-                    if let Some(found) = saved.get("fingerprint").and_then(Value::as_str) {
+    if let Some(cache) = &cache
+        && let Ok(text) = std::fs::read_to_string(cache)
+            && let Ok(Value::Object(saved)) = nx_base::json::loads(&text)
+                && saved.get("signature").and_then(Value::as_str) == Some(signature.as_str())
+                    && let Some(found) = saved.get("fingerprint").and_then(Value::as_str) {
                         return found.to_string();
                     }
-                }
-            }
-        }
-    }
     let mut digest = Vec::new();
     if let Ok(mut file) = std::fs::File::open(&exe) {
         let mut buffer = [0u8; 65536];
@@ -78,9 +74,9 @@ pub fn source_fingerprint() -> String {
     }
     let fingerprint = sha256_hex(&digest);
     let fingerprint = fingerprint.chars().take(16).collect::<String>();
-    if let Some(cache) = &cache {
-        if let Some(parent) = cache.parent() {
-            if parent.parent().is_some_and(Path::is_dir) {
+    if let Some(cache) = &cache
+        && let Some(parent) = cache.parent()
+            && parent.parent().is_some_and(Path::is_dir) {
                 use std::os::unix::fs::DirBuilderExt;
                 let _ = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(parent);
                 let temp = cache.with_file_name(format!(
@@ -95,8 +91,6 @@ pub fn source_fingerprint() -> String {
                     let _ = std::fs::rename(&temp, cache);
                 }
             }
-        }
-    }
     fingerprint
 }
 
@@ -124,10 +118,15 @@ fn get(found: &Value, path: &str) -> Result<Value, String> {
 }
 
 pub fn check_daemon(found: Option<&Value>) -> Row {
+    check_daemon_with(found, get)
+}
+
+/// `check_daemon` with the HTTP fetch supplied (tests replace it).
+pub fn check_daemon_with(found: Option<&Value>, fetch: impl FnOnce(&Value, &str) -> Result<Value, String>) -> Row {
     let Some(found) = found else {
         return row("daemon", "warn", "not running (`nexus daemon start`)");
     };
-    let info = match get(found, "/api/info") {
+    let info = match fetch(found, "/api/info") {
         Ok(info) => info,
         Err(exc) => {
             return row("daemon", "fail", format!("{} answered badly: {exc}", found.get("url").and_then(Value::as_str).unwrap_or("")));
@@ -356,7 +355,7 @@ pub fn check_browser() -> Row {
     }
     let chrome = match needed.get("chrome").filter(|c| !c.is_null()) {
         Some(chrome) => format!(
-            "your Chrome ({}) {} , remote debugging must be on",
+            "your Chrome ({}) {}, remote debugging must be on",
             chrome.get("path").and_then(Value::as_str).unwrap_or(""),
             if always { "always allowed" } else { "per session" }
         ),
@@ -447,11 +446,10 @@ pub fn check_lsp(found: Option<&Value>) -> Vec<Row> {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        if roots.is_empty() {
-            if let Some(root) = server.get("root").and_then(Value::as_str) {
+        if roots.is_empty()
+            && let Some(root) = server.get("root").and_then(Value::as_str) {
                 roots.push(root.to_string());
             }
-        }
         if !roots.is_empty() {
             facts.push(roots.join(", "));
         }
@@ -461,11 +459,10 @@ pub fn check_lsp(found: Option<&Value>) -> Vec<Row> {
         if let Some(reason) = server.get("reason").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             facts.push(reason.to_string());
         }
-        if state == "not_installed" {
-            if let Some(command) = server.get("install_command").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if state == "not_installed"
+            && let Some(command) = server.get("install_command").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                 facts.push(format!("install: {command}"));
             }
-        }
         let level = if state == "failed" { "fail" } else if state == "not_installed" { "warn" } else { "ok" };
         let language = server.get("language").and_then(Value::as_str).unwrap_or("");
         rows.push(row(&format!("lsp {language}"), level, facts.join("; ")));
@@ -474,7 +471,51 @@ pub fn check_lsp(found: Option<&Value>) -> Vec<Row> {
 }
 
 pub fn check_voice() -> Vec<Row> {
-    vec![row("voice", "fail", "nx-voice unavailable")]
+    let config = match nx_config::ConfigFile::user().and_then(|c| c.read()) {
+        Ok(v) => v,
+        Err(exc) => return vec![row("voice", "fail", exc.to_string())],
+    };
+    let stt_repo = config
+        .pointer("/values/voice/stt_model")
+        .and_then(Value::as_str)
+        .unwrap_or(nx_config::config::default_stt_model())
+        .to_string();
+    let tts_repo = config
+        .pointer("/values/speech/tts_model")
+        .and_then(Value::as_str)
+        .unwrap_or("gradium/phonon-40m-en")
+        .to_string();
+    let interpreter = nx_base::sidecar::sidecar_python().unwrap_or_else(|_| PathBuf::from("python3"));
+    let found = nx_voice::status::status(&interpreter, &stt_repo, &tts_repo);
+    let mut rows = Vec::new();
+    if let Some(entries) = found.as_object() {
+        for (name, entry) in entries {
+            let state = entry.get("state").and_then(Value::as_str).unwrap_or("");
+            let level = if state == "ready" { "ok" } else if state == "error" { "fail" } else { "warn" };
+            let detail = format!(
+                "{state} ({}){}",
+                entry.get("repo").and_then(Value::as_str).unwrap_or(""),
+                entry
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .filter(|e| !e.is_empty())
+                    .map(|e| format!(": {e}"))
+                    .unwrap_or_default()
+            );
+            rows.push(row(&format!("voice {name}"), level, detail));
+            let cache_ok = state == "ready" || state == "runtime_missing";
+            rows.push(row(
+                &format!("hf cache {name}"),
+                if cache_ok { "ok" } else { "warn" },
+                format!(
+                    "{}{}",
+                    entry.get("cache_path").and_then(Value::as_str).unwrap_or(""),
+                    if cache_ok { String::new() } else { format!(" ({state})") }
+                ),
+            ));
+        }
+    }
+    rows
 }
 
 pub fn check_rg() -> Row {
@@ -721,28 +762,8 @@ fn release_report(current: &str, latest: Option<&str>, url: Option<&str>, state:
     Value::Object(out)
 }
 
-/// Compare with the latest GitHub release and return the report plus the release itself.
-pub async fn check_release(current: &str) -> (Value, Option<Value>) {
-    let client = match reqwest::Client::builder().timeout(Duration::from_secs(10)).build() {
-        Ok(client) => client,
-        Err(error) => {
-            return (
-                release_report(current, None, None, "unknown", format!("could not reach GitHub: {error}")),
-                None,
-            );
-        }
-    };
-    let response = client.get(RELEASES_URL).header("accept", "application/vnd.github+json").send().await;
-    let response = match response {
-        Ok(r) => r,
-        Err(exc) => {
-            return (
-                release_report(current, None, None, "unknown", format!("could not reach GitHub: {exc}")),
-                None,
-            );
-        }
-    };
-    let status = response.status().as_u16();
+/// The report for a GitHub answer: `status` is the HTTP status, `body` the text for a 200.
+pub fn release_outcome(current: &str, status: u16, body: Result<&str, String>) -> (Value, Option<Value>) {
     if status == 404 {
         return (release_report(current, None, None, "none", "no release has been published yet".into()), None);
     }
@@ -752,7 +773,7 @@ pub async fn check_release(current: &str) -> (Value, Option<Value>) {
             None,
         );
     }
-    let text = match response.text().await {
+    let text = match body {
         Ok(text) => text,
         Err(exc) => {
             return (
@@ -761,7 +782,7 @@ pub async fn check_release(current: &str) -> (Value, Option<Value>) {
             );
         }
     };
-    let release = match nx_base::json::loads(&text) {
+    let release = match nx_base::json::loads(text) {
         Ok(value) => value,
         Err(exc) => {
             return (
@@ -794,9 +815,108 @@ pub async fn check_release(current: &str) -> (Value, Option<Value>) {
     (report, Some(release))
 }
 
+/// Compare with the latest GitHub release and return the report plus the release itself.
+pub async fn check_release(current: &str) -> (Value, Option<Value>) {
+    let client = match reqwest::Client::builder().timeout(Duration::from_secs(10)).build() {
+        Ok(client) => client,
+        Err(error) => {
+            return (
+                release_report(current, None, None, "unknown", format!("could not reach GitHub: {error}")),
+                None,
+            );
+        }
+    };
+    let response = client.get(RELEASES_URL).header("accept", "application/vnd.github+json").send().await;
+    let response = match response {
+        Ok(r) => r,
+        Err(exc) => {
+            return (
+                release_report(current, None, None, "unknown", format!("could not reach GitHub: {exc}")),
+                None,
+            );
+        }
+    };
+    let status = response.status().as_u16();
+    if status != 200 {
+        return release_outcome(current, status, Ok(""));
+    }
+    let body = match response.text().await {
+        Ok(text) => Ok(text),
+        Err(error) => Err(error.to_string()),
+    };
+    match &body {
+        Ok(text) => release_outcome(current, status, Ok(text.as_str())),
+        Err(error) => release_outcome(current, status, Err(error.clone())),
+    }
+}
+
 /// Compare with the latest GitHub release. Reports only; never installs.
 pub async fn update_check(current: &str) -> Value {
     check_release(current).await.0
 }
 
-pub fn _unused(_: &Path) {}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{lock, Scratch};
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn dev_version_sorts_before_its_release() {
+        assert!(version_key("0.10.0.dev0") < version_key("0.10.0"));
+        assert!(version_key("0.10.0") < version_key("v0.10.1"));
+        assert!(version_key("v0.10.1") < version_key("0.11.0"));
+    }
+
+    #[test]
+    fn update_check_reports_each_outcome() {
+        assert_eq!(release_outcome("0.10.0.dev0", 404, Ok("")).0["state"], "none");
+        assert_eq!(release_outcome("0.10.0.dev0", 500, Ok("")).0["state"], "unknown");
+        assert_eq!(
+            release_outcome("0.10.0.dev0", 200, Ok("{\"tag_name\": \"v0.10.0\", \"html_url\": \"u\"}")).0["state"],
+            "available"
+        );
+        assert_eq!(
+            release_outcome("0.10.0.dev0", 200, Ok("{\"tag_name\": \"v0.9.0\"}")).0["state"],
+            "current"
+        );
+        assert_eq!(release_outcome("0.10.0", 200, Err("offline".into())).0["state"], "unknown");
+    }
+
+    #[test]
+    fn check_release_gives_the_updater_the_exact_tag() {
+        let body = "{\"tag_name\": \"v0.10.0\", \"html_url\": \"u\", \"assets\": [{\"name\": \"install.sh\"}]}";
+        let (report, release) = release_outcome("0.9.0", 200, Ok(body));
+        assert_eq!(report["state"], "available");
+        assert_eq!(report["latest"], "0.10.0");
+        let release = release.unwrap();
+        assert_eq!(release["tag_name"], "v0.10.0");
+        assert_eq!(release["assets"][0]["name"], "install.sh");
+    }
+
+    #[test]
+    fn daemon_row_flags_other_code() {
+        let found = json!({"url": "http://x", "token": "t"});
+        let stale = check_daemon_with(Some(&found), |_, _| Ok(json!({"pid": 1, "version": "v", "code": "stale"})));
+        assert_eq!(stale["status"], "fail");
+        let disk = source_fingerprint();
+        let good = check_daemon_with(Some(&found), |_, _| Ok(json!({"pid": 1, "version": "v", "code": disk})));
+        assert_eq!(good["status"], "ok");
+        assert_eq!(check_daemon(None)["status"], "warn");
+    }
+
+    #[test]
+    fn config_errors_fail_the_row() {
+        let _guard = lock();
+        let scratch = Scratch::new(&[]);
+        std::fs::create_dir_all(scratch.home()).unwrap();
+        std::fs::set_permissions(scratch.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(scratch.home().join("config.toml"), "[ui]\nbogus = 1\n").unwrap();
+        let row = check_config();
+        assert_eq!(row["status"], "fail");
+        assert!(row["detail"].as_str().unwrap().contains("bogus"), "{:?}", row["detail"]);
+    }
+}

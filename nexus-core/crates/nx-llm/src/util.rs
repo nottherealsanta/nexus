@@ -3,6 +3,34 @@
 use nx_base::compat::py_repr;
 use serde_json::{Map, Value};
 
+/// Parse as Python's `json.loads` would, so that writing the value again gives Python's bytes: it keeps
+/// no number spelling (`1.50` is written `1.5`, `1E5` `100000.0`).
+pub(crate) fn py_loads(text: &str) -> serde_json::Result<Value> {
+    let mut value = nx_base::json::loads(text)?;
+    python_numbers(&mut value);
+    Ok(value)
+}
+
+fn python_numbers(value: &mut Value) {
+    match value {
+        Value::Number(number) => {
+            let text = number.to_string();
+            let written = if text.contains(['.', 'e', 'E']) {
+                text.parse().ok().map(nx_base::json::py_float_repr)
+            } else {
+                (text == "-0").then(|| "0".to_string())
+            };
+            // `inf` does not parse: a number too large for a float keeps its text.
+            if let Some(Ok(plain)) = written.map(|w| w.parse()) {
+                *number = plain;
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(python_numbers),
+        Value::Object(map) => map.values_mut().for_each(python_numbers),
+        _ => {}
+    }
+}
+
 pub(crate) fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,

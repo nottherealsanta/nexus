@@ -334,6 +334,9 @@ fn replace(parent: &OwnedFd, leaf: &OsStr, data: &[u8], mode: u32, open_error: i
 
 /// Replace a text file only if it is still at `expected_revision` (`"new"` means it must not exist yet).
 pub fn write_file(root: &Path, name: &str, content: &str, expected_revision: &str) -> Result<Value> {
+    if sys::replaced(root) || sys::replaced(name) {
+        return Err(FileError::value(sys::REPLACED));
+    }
     let all: Vec<&str> = name.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
     if all.is_empty() && !name.starts_with('/') {
         return Err(FileError::value("path must name a file"));
@@ -364,9 +367,13 @@ pub fn write_file(root: &Path, name: &str, content: &str, expected_revision: &st
 
 /// Count descendants without following symlinks, within a bounded budget.
 pub fn count_entries(root: &Path, name: &str) -> Result<u64> {
+    count_within(root, name, Duration::from_secs(3))
+}
+
+pub(crate) fn count_within(root: &Path, name: &str, budget: Duration) -> Result<u64> {
     let mut pending = vec![open_beneath(root, name, true)?];
     let mut total = 0;
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + budget;
     while let Some(directory) = pending.pop() {
         for entry in sys::scandir(&directory).map_err(plain)? {
             total += 1;
@@ -580,6 +587,9 @@ pub fn mutate_path_with(
     if !["create_file", "create_dir", "rename", "delete", "duplicate", "trash"].contains(&action) {
         return Err(FileError::value("unknown file action"));
     }
+    if sys::replaced(root) || sys::replaced(name) || destination.is_some_and(sys::replaced) {
+        return Err(FileError::value(sys::REPLACED));
+    }
     let (src, leaf) = parent(name)?;
     let leaf_os = OsStr::new(&leaf);
     let mut new_name = None;
@@ -599,7 +609,10 @@ pub fn mutate_path_with(
                 match action {
                     "delete" if info.is_dir() => remove_tree(&src, leaf_os)?,
                     "delete" => sys::unlink_at(&src, leaf_os, false)?,
-                    "trash" => trash_checked(Path::new(&resolved_target(root, name)), trash)?,
+                    "trash" => {
+                        let target = parts(name).unwrap_or_default();
+                        trash_checked(&target.iter().fold(sys::realpath(root), |path, part| path.join(part)), trash)?;
+                    }
                     "duplicate" => new_name = Some(duplicate_entry(&src, leaf_os)?),
                     _ => {
                         let destination = destination.ok_or_else(|| refuse("rename requires a destination"))?;
@@ -845,6 +858,9 @@ pub fn write_any(path: &str, content: &str, expected_revision: &str) -> Result<V
     if expected_revision.is_empty() {
         return Err(FileError::fs("content and revision are required", "invalid_request"));
     }
+    if sys::replaced(path) {
+        return Err(FileError::fs(sys::REPLACED, "invalid_path"));
+    }
     let data = content.as_bytes();
     if data.len() > MAX_FILE_BYTES {
         return Err(FileError::fs(format!("file exceeds {MAX_FILE_BYTES} bytes"), "too_large"));
@@ -975,6 +991,9 @@ pub fn mutate_any_with(
 ) -> Result<Value> {
     if !["create_file", "create_dir", "rename", "duplicate", "trash"].contains(&action) {
         return Err(FileError::fs("unknown file action", "unknown_action"));
+    }
+    if sys::replaced(path) || destination.is_some_and(sys::replaced) {
+        return Err(FileError::fs(sys::REPLACED, "invalid_path"));
     }
     let done = |path: &Path, to: Option<String>| json!({"action": action, "path": text(path), "to": to});
     let outcome: Op<Value> = (|| {

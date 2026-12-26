@@ -13,6 +13,40 @@ pub const DIRECTORY: i32 = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW
 pub const READ: i32 = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
 pub const CREATE: i32 = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW;
 
+pub const REPLACED: &str = "the path contains a replacement character (U+FFFD), so it may stand for a name that is not \
+                            UTF-8 and reach a different file; change it in a terminal";
+
+/// Whether a path cannot be trusted to name what the client saw: names that are not UTF-8 are shown with U+FFFD,
+/// which another file may literally contain. Every change by name refuses such a path.
+pub(crate) fn replaced(path: impl AsRef<OsStr>) -> bool {
+    path.as_ref().to_string_lossy().contains('\u{FFFD}')
+}
+
+/// Lets a test change the filesystem between a check and the open that relies on it.
+#[cfg(test)]
+pub(crate) mod hook {
+    use std::cell::RefCell;
+    use std::ffi::OsStr;
+
+    type Hook = Box<dyn FnMut(&OsStr)>;
+
+    thread_local! {
+        static OPEN: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    pub fn set(hook: Option<Hook>) {
+        OPEN.with(|slot| *slot.borrow_mut() = hook);
+    }
+
+    pub fn before_open(name: &OsStr) {
+        OPEN.with(|slot| {
+            if let Some(hook) = slot.borrow_mut().as_mut() {
+                hook(name);
+            }
+        });
+    }
+}
+
 pub fn cstr(name: impl AsRef<OsStr>) -> io::Result<CString> {
     CString::new(name.as_ref().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "embedded null byte"))
@@ -35,6 +69,8 @@ pub fn open(path: impl AsRef<Path>, flags: i32) -> io::Result<OwnedFd> {
 }
 
 pub fn openat(dir: &OwnedFd, name: impl AsRef<OsStr>, flags: i32, mode: u32) -> io::Result<OwnedFd> {
+    #[cfg(test)]
+    hook::before_open(name.as_ref());
     let name = cstr(name)?;
     // SAFETY: a valid descriptor and NUL-terminated name; `mode` is passed as the variadic int.
     owned(unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC, mode as libc::c_uint) })

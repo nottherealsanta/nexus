@@ -378,7 +378,7 @@ impl ResponsesProvider {
                 Err(SseError::Network(e)) => return Err(network(&e)),
                 Err(SseError::TooLarge(m)) => return Err(ProviderError::new(m)),
             };
-            let data = serde_json::from_str(&text).unwrap_or(Value::String(text));
+            let data = crate::util::py_loads(&text).unwrap_or(Value::String(text));
             sink.put(Event::WireEvent { name: event.clone(), data: data.clone() }).await;
             for event in events_for(&event, &data, &mut state, &name)? {
                 finished |= matches!(event, Event::Done { .. });

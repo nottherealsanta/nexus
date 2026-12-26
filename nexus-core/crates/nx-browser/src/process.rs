@@ -177,6 +177,8 @@ pub struct Options {
     /// How often the idle check runs.
     pub interval: Duration,
     pub clock: Clock,
+    /// How long a tab preview may take.
+    pub shot_timeout: Duration,
 }
 
 impl Default for Options {
@@ -190,6 +192,7 @@ impl Default for Options {
             phone_idle_seconds: PHONE_IDLE_SECONDS,
             interval: Duration::from_secs(30),
             clock: Arc::new(move || start.elapsed().as_secs_f64()),
+            shot_timeout: SHOT_TIMEOUT,
         }
     }
 }
@@ -1547,7 +1550,8 @@ impl BrowserProcess {
         let unavailable = |m: &str| BrowserError::TabUnavailable(m.into());
         self.owner(tab_id)?;
         let conn = self.running().ok_or_else(|| unavailable("the browser is not running"))?;
-        let result = self.internal(&conn, &shot_tab(tab_id), SHOT_TIMEOUT).await?;
+        let timeout = self.options().shot_timeout;
+        let result = self.internal(&conn, &shot_tab(tab_id), timeout).await?;
         let text = output(&result);
         let line = marked(&text, SHOT_MARK).ok_or_else(|| unavailable("the tab could not be captured"))?;
         let (kind, path) = line.split_once(' ').unwrap_or((line, ""));

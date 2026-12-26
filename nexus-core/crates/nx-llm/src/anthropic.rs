@@ -278,7 +278,7 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
                 }
                 Part::ToolCall(c) => {
                     let text = if c.arguments.is_empty() { "{}" } else { &c.arguments };
-                    let arguments: Value = serde_json::from_str(text)
+                    let arguments: Value = crate::util::py_loads(text)
                         .map_err(|e| ProviderError::new(format!("claude: tool input is not valid JSON: {e}")))?;
                     if !arguments.is_object() {
                         return fail("claude: tool input must be an object".into());
@@ -724,7 +724,7 @@ impl MessagesState {
                             let input = block.get("input").filter(|i| truthy(i)).cloned().unwrap_or_else(|| json!({}));
                             arguments = py_dumps(&input, &PyOptions::default());
                         }
-                        let value: Value = serde_json::from_str(&arguments).map_err(|_| self.malformed())?;
+                        let value: Value = crate::util::py_loads(&arguments).map_err(|_| self.malformed())?;
                         if !value.is_object() {
                             return self.fail("tool input must be an object");
                         }
@@ -882,7 +882,7 @@ impl AnthropicProvider {
                 Err(SseError::Network(e)) => return Err(network(&e, state.response_id.is_some())),
                 Err(SseError::TooLarge(m)) => return Err(ProviderError::new(m)),
             };
-            let data: Value = serde_json::from_str(&text).map_err(|_| state.malformed())?;
+            let data: Value = crate::util::py_loads(&text).map_err(|_| state.malformed())?;
             sink.put(Event::WireEvent { name: event, data: data.clone() }).await;
             for event in state.consume(&data)? {
                 sink.put(event).await;

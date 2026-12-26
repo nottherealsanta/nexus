@@ -11,7 +11,12 @@
 //! final `bus.overflow` event carrying its last enqueued id; it is never silently skipped.
 //!
 //! Lock order: the store's connection, then the bus. Delivery therefore never waits for the database.
+//!
+//! Observers run on the bus's own thread, in delivery order, with no store or bus lock held: a commit may be on
+//! the store's writer thread, where an observer that published or wrote would wait for itself.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
@@ -28,6 +33,7 @@ use crate::payloads;
 use crate::threads::Store;
 
 pub const QUEUE_MAX: usize = 10_000;
+const OBSERVER_THREAD: &str = "bus-observers";
 
 struct Subscriber {
     key: u64,
@@ -48,6 +54,29 @@ struct Inner {
     store: Option<Store>,
     state: Mutex<State>,
     observers: Mutex<Vec<Observer>>,
+    /// The observer thread's queue, started with the first observer; the thread ends when the bus is dropped.
+    observed: Mutex<Option<Sender<Observed>>>,
+}
+
+enum Observed {
+    Event(Vec<Observer>, Value),
+    Flush(Sender<()>),
+}
+
+fn run_observers(queue: Receiver<Observed>) {
+    for item in queue {
+        match item {
+            Observed::Event(observers, event) => {
+                let kind = event["type"].as_str().unwrap_or_default();
+                for observer in observers {
+                    if catch_unwind(AssertUnwindSafe(|| observer(kind, &event["data"]))).is_err() {
+                        tracing::error!("a bus observer panicked on {kind}");
+                    }
+                }
+            }
+            Observed::Flush(done) => drop(done.send(())),
+        }
+    }
 }
 
 /// Clones share one bus.
@@ -101,7 +130,8 @@ fn prepare(store: &Store, kind: &str, data: &Value) -> Result<Body> {
 impl Bus {
     /// A bus over `store`'s event log; without one nothing is stored.
     pub fn new(store: Option<Store>, queue_max: usize) -> Self {
-        Self(Arc::new(Inner { queue_max, store, state: Mutex::default(), observers: Mutex::default() }))
+        let (state, observers, observed) = Default::default();
+        Self(Arc::new(Inner { queue_max, store, state, observers, observed }))
     }
 
     pub fn subscriber_count(&self) -> usize {
@@ -143,8 +173,11 @@ impl Bus {
 
     fn deliver(&self, state: &mut State, event: &Value) {
         let observers = lock(&self.0.observers).clone();
-        for observer in observers {
-            observer(event["type"].as_str().unwrap_or_default(), &event["data"]);
+        if !observers.is_empty()
+            && let Some(queue) = lock(&self.0.observed).as_ref()
+            && queue.send(Observed::Event(observers, event.clone())).is_err()
+        {
+            tracing::error!("the bus observer thread is gone");
         }
         let max = self.0.queue_max;
         state.subscribers.retain_mut(|subscriber| {
@@ -171,6 +204,16 @@ impl Bus {
     /// `publish` with an already prepared wire body.
     pub fn publish_body(&self, kind: &str, data: Value, to: Publish, body: Body) -> Result<Value> {
         self.emit(kind, data, to, body, true)
+    }
+
+    /// Wait until observers have seen everything delivered so far. Returns at once when called by an observer.
+    pub fn flush_observers(&self) {
+        let (done, wait) = channel();
+        let sent = lock(&self.0.observed).as_ref().is_some_and(|queue| queue.send(Observed::Flush(done)).is_ok());
+        if sent && std::thread::current().name() != Some(OBSERVER_THREAD) {
+            // An error means the thread ended, so there is nothing left to wait for.
+            let _ = wait.recv();
+        }
     }
 
     /// Commit one durable event without delivering it live: diagnostics a live client must not treat as part of
@@ -244,6 +287,14 @@ impl EventSink for Bus {
     }
 
     fn observe(&self, observer: Observer) {
+        let mut observed = lock(&self.0.observed);
+        if observed.is_none() {
+            let (sender, queue) = channel();
+            match std::thread::Builder::new().name(OBSERVER_THREAD.into()).spawn(move || run_observers(queue)) {
+                Ok(_) => *observed = Some(sender),
+                Err(error) => tracing::error!("cannot start the bus observer thread: {error}"),
+            }
+        }
         lock(&self.0.observers).push(observer);
     }
 }

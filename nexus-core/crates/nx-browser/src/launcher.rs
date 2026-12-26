@@ -57,10 +57,15 @@ fn env_set(name: &str) -> bool {
 }
 
 pub fn has_display() -> bool {
-    match install::platform_name() {
-        "darwin" => !env_set("SSH_CONNECTION"),
+    has_display_for(install::platform_name(), env_set)
+}
+
+/// The display rule for a platform, with `set` saying whether an environment variable is non-empty.
+pub fn has_display_for(platform: &str, set: impl Fn(&str) -> bool) -> bool {
+    match platform {
+        "darwin" => !set("SSH_CONNECTION"),
         "win32" => true,
-        _ => env_set("DISPLAY") || env_set("WAYLAND_DISPLAY"),
+        _ => set("DISPLAY") || set("WAYLAND_DISPLAY"),
     }
 }
 
@@ -236,11 +241,19 @@ pub fn selected_engine(configured: &str) -> &'static str {
 
 /// Find the selected engine, or name an explicit engine that is not installed. Blocking.
 pub fn resolve_engine(dirs: &Dirs, configured: &str) -> Result<Located, LaunchError> {
+    resolve_engine_with(configured, |engine| locate(dirs, engine))
+}
+
+/// The selection rule of [`resolve_engine`], with `find` saying which engines are installed.
+pub fn resolve_engine_with(
+    configured: &str,
+    mut find: impl FnMut(&'static str) -> Result<Option<Located>, LaunchError>,
+) -> Result<Located, LaunchError> {
     let selection = selected_engine(configured);
     let order: Vec<&'static str> =
         if selection == engines::AUTO { engines::AUTO_ORDER.to_vec() } else { vec![selection] };
     for engine in order {
-        if let Some(found) = locate(dirs, engine)? {
+        if let Some(found) = find(engine)? {
             return Ok(found);
         }
     }
@@ -587,12 +600,16 @@ pub async fn supports_browser_window(binary: &Path) -> bool {
 /// Where `nexus-rune` may be: `NEXUS_RUNE_BIN`, the install prefix, then a checkout build.
 pub fn rune_candidates() -> Vec<PathBuf> {
     let value = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-    if let Some(path) = value(RUNE_BIN_ENV) {
-        return vec![nx_base::paths::expand_user(&path)];
-    }
-    let base =
-        value("PREFIX").map_or_else(|| nx_base::paths::user_home().join(".local"), |p| nx_base::paths::expand_user(&p));
     let root = Path::new(ASSETS_DIR).join("../..");
+    rune_candidates_in(value(RUNE_BIN_ENV).as_deref(), value("PREFIX").as_deref(), &root)
+}
+
+/// [`rune_candidates`] for a given override, prefix and checkout root.
+pub fn rune_candidates_in(explicit: Option<&str>, prefix: Option<&str>, root: &Path) -> Vec<PathBuf> {
+    if let Some(path) = explicit {
+        return vec![nx_base::paths::expand_user(path)];
+    }
+    let base = prefix.map_or_else(|| nx_base::paths::user_home().join(".local"), nx_base::paths::expand_user);
     vec![
         base.join("bin/nexus-rune"),
         root.join("nexus-rune/target/release/nexus-rune"),
@@ -621,7 +638,9 @@ struct Window {
 pub struct BrowserWindow {
     state: Arc<Mutex<Window>>,
     /// Where to look for `nexus-rune` instead of [`rune_candidates`] (tests).
-    pub candidates: Option<Vec<PathBuf>>,
+    pub candidates: OnceLock<Vec<PathBuf>>,
+    /// Whether there is a display, instead of [`has_display`] (tests).
+    pub display: OnceLock<bool>,
 }
 
 impl BrowserWindow {
@@ -643,10 +662,10 @@ impl BrowserWindow {
             self.set_closed_by_user(false);
             return Ok(true);
         }
-        if !has_display() {
+        if !self.display.get().copied().unwrap_or_else(has_display) {
             return Ok(false);
         }
-        let candidates = self.candidates.clone().unwrap_or_else(rune_candidates);
+        let candidates = self.candidates.get().cloned().unwrap_or_else(rune_candidates);
         let Some(binary) = find_rune_binary(&candidates).await else {
             tracing::debug!("a nexus-rune with --browser-window was not found; skipping browser window launch");
             return Ok(false);

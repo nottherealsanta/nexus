@@ -334,7 +334,7 @@ impl ChatProvider {
                 ended = true;
                 break;
             }
-            let data = serde_json::from_str(&text).unwrap_or(Value::String(text));
+            let data = crate::util::py_loads(&text).unwrap_or(Value::String(text));
             sink.put(Event::WireEvent { name: event, data: data.clone() }).await;
             for event in events_for_chunk(&data, &mut state, &name)? {
                 sink.put(event).await;

@@ -297,7 +297,12 @@ impl Dirs {
 
     /// Copy the packaged extension to the Nexus home, refreshing it when its contents change. Blocking.
     pub fn ensure_extension(&self) -> Option<PathBuf> {
-        let copy = ensure_copy(&Path::new(ASSETS_DIR).join("browser_extension"), &self.extension_dir());
+        self.ensure_extension_from(&Path::new(ASSETS_DIR).join("browser_extension"))
+    }
+
+    /// [`Self::ensure_extension`] from another packaged folder. Blocking.
+    pub fn ensure_extension_from(&self, source: &Path) -> Option<PathBuf> {
+        let copy = ensure_copy(source, &self.extension_dir());
         if let Some(copy) = &copy {
             stamp_version(copy);
         }
@@ -485,6 +490,11 @@ fn extract_zip(archive: &Path, destination: &Path) -> Result<(), InstallError> {
             }
             let _ = fs::remove_file(&target);
             std::os::unix::fs::symlink(&link, &target)?;
+            // A link through earlier links can leave the root although its text does not.
+            if target.canonicalize().is_ok_and(|real| !real.starts_with(&root)) {
+                fs::remove_file(&target)?;
+                return Err(escape_error(&name));
+            }
         } else {
             io::copy(&mut entry, &mut File::create(&target)?)?;
             if mode != 0 {
@@ -659,16 +669,17 @@ impl Installer {
             return Ok(());
         }
         let temporary = self.dirs.chromium_root().join(format!(".install-{}", token_hex(6)));
-        {
+        // The guard removes the temporary folder however this future ends; it is made where the folder is, so
+        // that a future dropped while that runs still drops it.
+        let guard = {
             let (destination, temporary) = (destination.clone(), temporary.clone());
             blocking(move || {
                 let _ = fs::remove_dir_all(&destination);
-                Ok(fs::create_dir_all(&temporary)?)
+                fs::create_dir_all(&temporary)?;
+                Ok(Temporary(temporary))
             })
-            .await?;
-        }
-        // Removes the temporary folder however this future ends.
-        let guard = Temporary(temporary.clone());
+            .await?
+        };
         let total = self.fetch(build, &temporary, publish).await?;
         blocking(move || {
             let _guard = guard;
@@ -835,8 +846,14 @@ pub async fn install_engine(
     });
     let Some(expected) = expected else { return Ok(None) };
     let temporary = dirs.engine_root.join(format!(".install-{}", token_hex(6)));
-    tokio::fs::create_dir_all(&temporary).await?;
-    let guard = Temporary(temporary.clone());
+    let guard = {
+        let temporary = temporary.clone();
+        blocking(move || {
+            fs::create_dir_all(&temporary)?;
+            Ok(Temporary(temporary))
+        })
+        .await?
+    };
     let archive = temporary.join(&asset);
     fetch_to(&format!("{base}/{asset}"), &archive, publish).await?;
     let destination = dirs.engine_dir(version);
@@ -887,12 +904,34 @@ fn print_progress(name: &str, received: u64, total: Option<u64>) {
     let _ = io::stdout().flush(); // progress only
 }
 
+/// Where [`init`] downloads from; tests point it at local files and servers.
+#[derive(Clone, Debug)]
+pub struct Sources {
+    pub engine_base: String,
+    pub base_url: String,
+    pub api_url: String,
+    pub version: String,
+    pub build: Option<Build>,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            engine_base: engine_base(),
+            base_url: BASE.into(),
+            api_url: OBJECT_API.into(),
+            version: VERSION.into(),
+            build: None,
+        }
+    }
+}
+
 /// `2` means no asset exists for this platform.
-async fn init_engine(dirs: &Dirs) -> i32 {
+async fn init_engine(dirs: &Dirs, sources: &Sources) -> i32 {
     let progress: ByteProgress = Arc::new(|received, total| {
         print_progress(&format!("Nexus Browser Engine {ENGINE_VERSION}"), received, total);
     });
-    match install_engine(dirs, &engine_base(), ENGINE_VERSION, Some(&progress)).await {
+    match install_engine(dirs, &sources.engine_base, ENGINE_VERSION, Some(&progress)).await {
         Ok(Some(found)) => {
             println!();
             println!("Nexus Browser Engine {ENGINE_VERSION} installed at {}.", found.display());
@@ -910,10 +949,11 @@ async fn init_engine(dirs: &Dirs) -> i32 {
     }
 }
 
-async fn init_chrome_for_testing(dirs: &Dirs) -> i32 {
-    let progress: Progress = Arc::new(|data| match data["state"].as_str() {
+async fn init_chrome_for_testing(dirs: &Dirs, sources: &Sources) -> i32 {
+    let version = sources.version.clone();
+    let progress: Progress = Arc::new(move |data| match data["state"].as_str() {
         Some("downloading") => print_progress(
-            &format!("Nexus Browser {VERSION}"),
+            &format!("Nexus Browser {version}"),
             data["bytes"].as_u64().unwrap_or(0),
             data["total"].as_u64(),
         ),
@@ -923,11 +963,15 @@ async fn init_chrome_for_testing(dirs: &Dirs) -> i32 {
         }
         _ => {}
     });
-    if Installer::new(dirs.clone()).run(Some(&progress)).await.is_err() {
+    let mut installer = Installer::new(dirs.clone());
+    (installer.version, installer.build) = (sources.version.clone(), sources.build);
+    (installer.base_url, installer.api_url) = (sources.base_url.clone(), sources.api_url.clone());
+    if installer.run(Some(&progress)).await.is_err() {
         return 1; // `progress` already printed the reason
     }
-    let found = dirs.binary(VERSION, None).map_or_else(|| "None".into(), |p| p.display().to_string());
-    println!("Nexus Browser {VERSION} installed at {found}.");
+    let version = &sources.version;
+    let found = dirs.binary(version, sources.build).map_or_else(|| "None".into(), |p| p.display().to_string());
+    println!("Nexus Browser {version} installed at {found}.");
     println!(
         "It starts with the first browser tool call, headed and minimised on a display host and headless on a \
          displayless one; its profile and extension live under {}.",
@@ -941,12 +985,16 @@ async fn init_chrome_for_testing(dirs: &Dirs) -> i32 {
 /// No `engine` keeps the original behaviour: the CEF engine, falling back to Chrome for Testing only when no
 /// engine asset is published for this platform. An explicit engine never falls back to another one.
 pub async fn init(dirs: &Dirs, engine: Option<&str>) -> i32 {
+    init_from(dirs, engine, &Sources::default()).await
+}
+
+pub async fn init_from(dirs: &Dirs, engine: Option<&str>, sources: &Sources) -> i32 {
     match engine {
-        None => match init_engine(dirs).await {
-            2 => init_chrome_for_testing(dirs).await,
+        None => match init_engine(dirs, sources).await {
+            2 => init_chrome_for_testing(dirs, sources).await,
             status => status,
         },
-        Some(engines::CEF) => match init_engine(dirs).await {
+        Some(engines::CEF) => match init_engine(dirs, sources).await {
             2 => {
                 eprintln!(
                     "No nexus-browser-engine release is published for this platform; nothing was installed. \
@@ -957,7 +1005,7 @@ pub async fn init(dirs: &Dirs, engine: Option<&str>) -> i32 {
             }
             status => status,
         },
-        Some(engines::CHROME_FOR_TESTING) => init_chrome_for_testing(dirs).await,
+        Some(engines::CHROME_FOR_TESTING) => init_chrome_for_testing(dirs, sources).await,
         Some(other) => {
             eprintln!("Unknown browser engine {}; choose cef or chrome-for-testing.", nx_base::compat::py_repr(other));
             2

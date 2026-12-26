@@ -461,6 +461,9 @@ pub async fn start_offer(directory: &Path) -> Result<Value> {
 }
 
 pub(crate) async fn check_branch(repo_main: &Path, branch: &str) -> Result<()> {
+    if sys::replaced(branch) || sys::replaced(repo_main) {
+        return Err(GitError::new(sys::REPLACED));
+    }
     let invalid = || GitError::new(format!("invalid branch name {}", nx_base::compat::py_repr(branch)));
     if branch.starts_with('-') || !git_ok(&["check-ref-format", "--branch", branch], repo_main).await?.0 {
         return Err(invalid());
@@ -494,6 +497,9 @@ fn described(item: &Worktree, main: &Path, extra: &[(&str, bool)]) -> Value {
 pub async fn create(directory: &Path, path: &str, branch: Option<&str>, base: Option<&str>) -> Result<Value> {
     let (main, worktrees) = entries(directory).await?;
     let target = resolve_target(&main, path)?;
+    if sys::replaced(&main) || sys::replaced(path) || sys::replaced(&target) {
+        return Err(GitError::new(sys::REPLACED));
+    }
     let blank = |value: Option<&str>| value.is_some_and(|v| nx_base::compat::py_strip(v).is_empty());
     if blank(branch) {
         return Err(GitError::new("branch must be a non-empty string when given"));
@@ -567,6 +573,9 @@ pub async fn create(directory: &Path, path: &str, branch: Option<&str>, base: Op
 pub async fn remove(directory: &Path, path: &str) -> Result<Value> {
     let (main, worktrees) = entries(directory).await?;
     let target = resolve_target(&main, path)?;
+    if sys::replaced(&main) || sys::replaced(path) || sys::replaced(&target) {
+        return Err(GitError::new(sys::REPLACED));
+    }
     let shown = target.display();
     let existing = worktrees.iter().find(|w| sys::realpath(&w.path) == target).ok_or_else(|| {
         GitError::new(format!("{shown} is not a registered worktree of {}", main.display()))
@@ -599,4 +608,88 @@ pub async fn remove(directory: &Path, path: &str) -> Result<Value> {
     git(&["worktree", "remove", &target.to_string_lossy()], &main).await?;
     invalidate(std::slice::from_ref(&target));
     Ok(described(existing, &main, &[]))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    async fn repository() -> (tempfile::TempDir, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = sys::realpath(temp.path());
+        git(&["init", "-q"], &root).await.unwrap();
+        (temp, root)
+    }
+
+    async fn until(done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "the status refresh did not finish");
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_status_is_waited_for_briefly_shared_and_announced_once() {
+        let (_t, root) = repository().await;
+        let announced = Arc::new(AtomicUsize::new(0));
+        let count = announced.clone();
+        let notify: Notify = ("s".into(), Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        let read = async || cached_statuses(std::slice::from_ref(&root), Some(&notify)).await[&root];
+        let age = |seconds| {
+            cache().cache.get_mut(&root).unwrap().0 = Instant::now().checked_sub(Duration::from_secs(seconds));
+        };
+        let settled = || cache().inflight.is_empty();
+
+        // Holding every permit stands for four slower reads: nothing else starts.
+        let permits = SEMAPHORE.acquire_many(4).await.unwrap();
+        assert_eq!(read().await, (None, 0));
+        assert_eq!(read().await, (None, 0));
+        assert_eq!((cache().inflight.len(), announced.load(Ordering::SeqCst)), (1, 0));
+        drop(permits);
+        until(|| announced.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(read().await, (Some(false), 0));
+
+        std::fs::write(root.join("new"), "x").unwrap();
+        invalidate(std::slice::from_ref(&root));
+        let permits = SEMAPHORE.acquire_many(4).await.unwrap();
+        assert_eq!(read().await, (Some(false), 0), "invalidated: the last known value");
+        drop(permits);
+        until(|| announced.load(Ordering::SeqCst) == 2).await;
+        assert_eq!(read().await, (Some(true), 1));
+
+        std::fs::remove_file(root.join("new")).unwrap();
+        age(STATUS_MAX_AGE.as_secs() + 1);
+        let permits = SEMAPHORE.acquire_many(4).await.unwrap();
+        assert_eq!(read().await, (Some(true), 1), "too old: waited for, then the last known value");
+        drop(permits);
+        until(|| announced.load(Ordering::SeqCst) == 3).await;
+
+        std::fs::write(root.join("new"), "x").unwrap();
+        age(30);
+        assert_eq!(read().await, (Some(false), 0), "old: served at once");
+        until(|| announced.load(Ordering::SeqCst) == 4).await;
+
+        age(30);
+        assert_eq!(read().await, (Some(true), 1));
+        until(settled).await;
+        assert_eq!(announced.load(Ordering::SeqCst), 4, "an unchanged value announces nothing");
+    }
+
+    #[tokio::test]
+    async fn git_output_limits_and_timeouts_are_explicit() {
+        let (_t, root) = repository().await;
+        for (script, timeout, expected) in [
+            ("alias.x=!exec yes", GIT_TIMEOUT, "stdout exceeded"),
+            ("alias.x=!exec yes 1>&2", GIT_TIMEOUT, "stderr exceeded"),
+            ("alias.x=!exec sleep 5", Duration::from_millis(100), "timed out"),
+        ] {
+            let error = git_timeout(&["-c", script, "x"], &root, timeout).await.unwrap_err();
+            assert!(error.message.contains(expected), "{error}");
+        }
+    }
 }

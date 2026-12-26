@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
@@ -55,17 +55,14 @@ pub struct Checkout {
 
 /// A Nexus checkout: `.git`, `install.sh` and `nexus-core/nexus`.
 pub fn checkout_root(path: &Path) -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = vec![path.to_path_buf()];
-    candidates.extend(path.ancestors().skip(1).map(Path::to_path_buf));
-    for candidate in candidates {
-        if candidate.join(".git").exists()
+    let candidates: Vec<PathBuf> = std::iter::once(path.to_path_buf())
+        .chain(path.ancestors().skip(1).map(Path::to_path_buf))
+        .collect();
+    candidates.into_iter().find(|candidate| {
+        candidate.join(".git").exists()
             && candidate.join("install.sh").is_file()
             && candidate.join("nexus-core").join("nexus").is_dir()
-        {
-            return Some(candidate);
-        }
-    }
-    None
+    })
 }
 
 /// Classify this install. Python reads `direct_url.json` of the `nexus10` distribution; the Rust binary has none,
@@ -76,15 +73,14 @@ pub fn installed() -> Install {
         Err(exc) => return unknown(format!("could not read Nexus's executable path: {exc}")),
     };
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
-    if let Some(parent) = exe.parent() {
-        if let Some(root) = checkout_root(parent) {
+    if let Some(parent) = exe.parent()
+        && let Some(root) = checkout_root(parent) {
             return Install {
                 kind: "checkout".into(),
                 detail: root.display().to_string(),
                 root: Some(root),
             };
         }
-    }
     unknown(format!(
         "Nexus is a Rust binary ({}), not a `nexus10` uv install; only a checkout is recognised for updating",
         exe.display()
@@ -263,8 +259,7 @@ pub(crate) fn exec_installer(script: &Path, args: &[&str]) -> Result<()> {
 }
 
 fn sh_ptr() -> *const libc::c_char {
-    // "sh\0" in static storage
-    b"sh\0".as_ptr().cast()
+    c"sh".as_ptr()
 }
 
 /// Run an already-verified installer from an unlinked temporary file.
@@ -418,17 +413,22 @@ pub async fn release_installer(tag: &str) -> Result<Vec<u8>> {
     }
     let base = format!("{RELEASE_DOWNLOAD}/{}", quote_tag(tag));
     let sums = download(&format!("{base}/SHA256SUMS"), MAX_CHECKSUM_BYTES).await?;
-    let expected = expected_sha(&sums, "install.sh")?;
     let installer = download(&format!("{base}/install.sh"), MAX_INSTALLER_BYTES).await?;
+    check_installer(&sums, &installer)
+}
+
+/// The checksum check between a release's `SHA256SUMS` and its downloaded `install.sh`.
+pub fn check_installer(sums: &[u8], installer: &[u8]) -> Result<Vec<u8>> {
+    let expected = expected_sha(sums, "install.sh")?;
     let mut hasher = Sha256::new();
-    hasher.update(&installer);
+    hasher.update(installer);
     let actual: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if actual != expected {
         return Err(Error::expected(
             "the downloaded install.sh does not match this release's SHA256SUMS; nothing was installed",
         ));
     }
-    Ok(installer)
+    Ok(installer.to_vec())
 }
 
 pub async fn update_release(report: &Value, release: Option<&Value>, yes: bool) -> Result<i32> {
@@ -518,13 +518,12 @@ pub async fn apply(current: &str, yes: bool) -> Result<i32> {
             instructions()
         )));
     }
-    if install.kind == "checkout" {
-        if let Some(root) = install.root {
+    if install.kind == "checkout"
+        && let Some(root) = install.root {
             return tokio::task::spawn_blocking(move || update_checkout(&root, yes))
                 .await
                 .map_err(|e| Error::expected(e.to_string()))?;
         }
-    }
     let (report, release) = crate::doctor::check_release(current).await;
     update_release(&report, release.as_ref(), yes).await
 }
@@ -556,6 +555,145 @@ pub async fn run(current: &str, check_only: bool, as_json: bool, yes: bool) -> R
     apply(current, yes).await
 }
 
-pub fn _unused_map() -> Map<String, Value> {
-    Map::new()
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    fn digest(data: &[u8]) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(data);
+        hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn the_installer_is_checked_against_the_pinned_release() {
+        let installer = b"#!/bin/sh\necho install\n";
+        let sums = format!("{}  install.sh\n", digest(installer));
+        assert_eq!(check_installer(sums.as_bytes(), installer).unwrap(), installer.to_vec());
+    }
+
+    #[test]
+    fn a_checksum_mismatch_installs_nothing() {
+        let sums = format!("{}  install.sh\n", "0".repeat(64));
+        let error = check_installer(sums.as_bytes(), b"tampered").unwrap_err().to_string();
+        assert!(error.contains("does not match"), "{error}");
+        let bad = b"xyz  install.sh\n";
+        let error = check_installer(bad, b"x").unwrap_err().to_string();
+        assert!(error.contains("invalid checksum"), "{error}");
+        let error = check_installer(b"", b"x").unwrap_err().to_string();
+        assert!(error.contains("does not list install.sh"), "{error}");
+    }
+
+    #[test]
+    fn an_unexpected_tag_is_refused() {
+        assert!(valid_tag("v1.2.3"));
+        assert!(valid_tag("v1.2.3-rc.1"));
+        assert!(!valid_tag("../../evil"));
+        assert!(!valid_tag("1.2.3"));
+        assert!(!valid_tag("v1"));
+        assert!(!valid_tag("v1.2.3-"));
+    }
+
+    fn git(root: &Path, args: &[&str]) -> String {
+        let output = Command::new("git").arg("-C").arg(root).args(args).output().unwrap();
+        assert!(output.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    fn repository(tmp: &Path) -> (PathBuf, PathBuf) {
+        let seed = tmp.join("seed");
+        std::fs::create_dir_all(seed.join("nexus-core/nexus")).unwrap();
+        git(tmp, &["init", "-q", "-b", "main", seed.to_str().unwrap()]);
+        git(&seed, &["config", "user.email", "test@example.com"]);
+        git(&seed, &["config", "user.name", "Test"]);
+        std::fs::write(seed.join("install.sh"), "#!/bin/sh\n").unwrap();
+        std::fs::write(seed.join("nexus-core/nexus/cli.py"), "VERSION = 1\n").unwrap();
+        git(&seed, &["add", "."]);
+        git(&seed, &["commit", "-q", "-m", "first"]);
+        let remote = tmp.join("remote.git");
+        Command::new("git")
+            .args(["clone", "-q", "--bare", seed.to_str().unwrap(), remote.to_str().unwrap()])
+            .status()
+            .unwrap();
+        git(&seed, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        git(&seed, &["push", "-q", "-u", "origin", "main"]);
+        let work = tmp.join("work");
+        Command::new("git")
+            .args(["clone", "-q", remote.to_str().unwrap(), work.to_str().unwrap()])
+            .status()
+            .unwrap();
+        git(&work, &["config", "user.email", "test@example.com"]);
+        git(&work, &["config", "user.name", "Test"]);
+        (seed, work)
+    }
+
+    fn commit(seed: &Path, name: &str, text: &str) {
+        std::fs::write(seed.join(name), text).unwrap();
+        git(seed, &["add", name]);
+        git(seed, &["commit", "-q", "-m", &format!("add {name}")]);
+        git(seed, &["push", "-q", "origin", "main"]);
+    }
+
+    #[test]
+    fn checkout_states_and_refusals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (seed, work) = repository(tmp.path());
+        let state = checkout_state(&work, false).unwrap();
+        assert_eq!(state.branch, "main");
+        assert_eq!(state.upstream, "origin/main");
+        assert_eq!(state.behind, 0);
+        assert_eq!(state.ahead, 0);
+        commit(&seed, "new.txt", "new");
+        let state = checkout_state(&work, true).unwrap();
+        assert_eq!(state.behind, 1);
+        // untracked files refuse before fetching
+        std::fs::write(work.join("scratch.txt"), "mine").unwrap();
+        let error = checkout_state(&work, true).unwrap_err().to_string();
+        assert!(error.contains("untracked"), "{error}");
+        std::fs::remove_file(work.join("scratch.txt")).unwrap();
+        // local commits are not discarded
+        std::fs::write(work.join("local.txt"), "local").unwrap();
+        git(&work, &["add", "local.txt"]);
+        git(&work, &["commit", "-q", "-m", "local"]);
+        let state = checkout_state(&work, true).unwrap();
+        assert_eq!(state.ahead, 1);
+        let error = update_checkout(&work, true).unwrap_err().to_string();
+        assert!(error.contains("not on"), "{error}");
+        assert!(work.join("local.txt").exists() && !work.join("new.txt").exists());
+    }
+
+    #[test]
+    fn a_detached_checkout_and_a_branch_without_upstream_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, work) = repository(tmp.path());
+        git(&work, &["checkout", "-q", "--detach"]);
+        let error = checkout_state(&work, false).unwrap_err().to_string();
+        assert!(error.contains("detached"), "{error}");
+        git(&work, &["checkout", "-q", "main"]);
+        git(&work, &["checkout", "-q", "-b", "topic"]);
+        let error = checkout_state(&work, false).unwrap_err().to_string();
+        assert!(error.contains("no upstream"), "{error}");
+    }
+
+    #[test]
+    fn checkout_root_needs_git_install_sh_and_nexus_core() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("checkout");
+        std::fs::create_dir_all(root.join("nexus-core/nexus")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        assert!(checkout_root(&root).is_none());
+        std::fs::write(root.join("install.sh"), "#!/bin/sh\n").unwrap();
+        let nested = root.join("nexus-core");
+        assert_eq!(checkout_root(&nested).unwrap(), root);
+    }
+
+    #[test]
+    fn an_unknown_install_refuses_with_the_instructions() {
+        let text = instructions();
+        assert!(text.contains("Reinstall with install.sh, then run `nexus update` again:"));
+        assert!(text.contains(INSTALLER_URL));
+    }
 }

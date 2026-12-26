@@ -190,6 +190,9 @@ pub async fn integrate(
     }
     let base_root = PathBuf::from(text("base_worktree"));
     let branch = text("branch");
+    if sys::replaced(&base_root) || sys::replaced(&branch) {
+        return Err(GitError::new(sys::REPLACED));
+    }
     let default = format!("Merge branch '{branch}' into {}", text("base"));
     let message = message.filter(|m| !m.is_empty()).unwrap_or(&default);
     let args: Vec<&str> = if mode == "ff" {

@@ -250,7 +250,7 @@ fn build(text: &[u8], path: &str, op: &str, requested: &[Value]) -> Result<Vec<u
 /// Stage, unstage or discard selected `+` and `-` lines of one file's diff.
 pub async fn patch(project: &Path, target: &Path, body: &Value) -> Result<Value> {
     let root = git_ops::registered(project, target).await?;
-    let name = git_ops::repo_path(&body["path"])?;
+    let name = git_ops::changed_path(&body["path"])?;
     let fail = |message: &str| Err(GitError::new(message));
     let area = body["area"].as_str().unwrap_or("");
     let op = body["op"].as_str().unwrap_or("");

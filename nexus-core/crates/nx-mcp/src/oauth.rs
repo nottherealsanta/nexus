@@ -85,7 +85,7 @@ async fn body(response: reqwest::Response) -> Option<Value> {
 }
 
 async fn document(http: &reqwest::Client, url: &str) -> Option<Value> {
-    let response = http.get(url).header("mcp-protocol-version", crate::transport::PROTOCOL_VERSION).send().await.ok()?;
+    let response = http.get(url).header("mcp-protocol-version", crate::transport::LATEST_HANDSHAKE_VERSION).send().await.ok()?;
     if !response.status().is_success() {
         return None;
     }

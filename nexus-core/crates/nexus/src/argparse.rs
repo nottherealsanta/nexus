@@ -7,8 +7,6 @@ use std::collections::HashMap;
 pub enum Nargs {
     One,
     Optional,
-    ZeroOrMore,
-    OneOrMore,
     Parser,
 }
 
@@ -62,6 +60,7 @@ impl Action {
         }
     }
 
+    #[cfg(test)]
     fn new_optional(opts: &[&str]) -> Self {
         let dest = opts
             .iter()
@@ -102,7 +101,6 @@ pub struct Group {
 #[derive(Clone, Debug)]
 pub struct Parser {
     pub prog: String,
-    pub description: Option<String>,
     pub actions: Vec<Action>,
     pub groups: Vec<Group>,
     pub subcommands: Vec<Parser>,
@@ -128,21 +126,12 @@ impl Val {
             _ => None,
         }
     }
-    pub fn string(&self) -> Option<String> {
-        self.s().map(str::to_string)
-    }
     pub fn flag(&self) -> bool {
         matches!(self, Val::B(true))
     }
     pub fn int(&self) -> Option<i64> {
         match self {
             Val::I(n) => Some(*n),
-            _ => None,
-        }
-    }
-    pub fn float(&self) -> Option<f64> {
-        match self {
-            Val::F(f) => Some(*f),
             _ => None,
         }
     }
@@ -183,9 +172,6 @@ impl Matches {
     pub fn int(&self, dest: &str) -> Option<i64> {
         self.get(dest).and_then(Val::int)
     }
-    pub fn float(&self, dest: &str) -> Option<f64> {
-        self.get(dest).and_then(Val::float)
-    }
     pub fn list(&self, dest: &str) -> Vec<String> {
         self.get(dest).map(Val::list).unwrap_or_default()
     }
@@ -198,7 +184,6 @@ impl Parser {
     pub fn new(prog: &str) -> Self {
         Parser {
             prog: prog.to_string(),
-            description: None,
             actions: Vec::new(),
             groups: Vec::new(),
             subcommands: Vec::new(),
@@ -210,11 +195,6 @@ impl Parser {
 
     pub fn alias(mut self, name: &str) -> Self {
         self.aliases.push(name.to_string());
-        self
-    }
-
-    pub fn about(mut self, help: &str) -> Self {
-        self.subcommand_help = Some(help.to_string());
         self
     }
 
@@ -242,6 +222,7 @@ impl Parser {
     }
 
     /// Adds the implicit `-h, --help`.
+    #[cfg(test)]
     pub fn with_help(mut self) -> Self {
         self.actions.insert(
             0,
@@ -263,6 +244,7 @@ impl Parser {
         self
     }
 
+    #[cfg(test)]
     pub fn version(mut self, text: &str) -> Self {
         self.actions.push(Action {
             opts: vec!["--version".into()],
@@ -281,20 +263,14 @@ impl Parser {
         self
     }
 
+    #[cfg(test)]
     pub fn opt(mut self, opts: &[&str], configure: impl FnOnce(Action) -> Action) -> Self {
         let action = configure(Action::new_optional(opts));
         self.actions.push(action);
         self
     }
 
-    pub fn flag_opt(self, opts: &[&str], help: &str) -> Self {
-        self.opt(opts, |a| Action {
-            kind: Kind::StoreTrue,
-            help: Some(help.into()),
-            ..a
-        })
-    }
-
+    #[cfg(test)]
     pub fn value_opt(self, opts: &[&str], help: Option<&str>) -> Self {
         self.opt(opts, |a| Action {
             help: help.map(str::to_string),
@@ -302,11 +278,13 @@ impl Parser {
         })
     }
 
+    #[cfg(test)]
     pub fn positional(mut self, dest: &str, configure: impl FnOnce(Action) -> Action) -> Self {
         self.actions.push(configure(Action::new_positional(dest)));
         self
     }
 
+    #[cfg(test)]
     pub fn group(mut self, required: bool, dests: &[&str]) -> Self {
         let index = self.groups.len();
         self.groups.push(Group {
@@ -321,33 +299,8 @@ impl Parser {
         self
     }
 
-    pub fn subcommand(mut self, parser: Parser) -> Self {
-        if self.subcommands.is_empty() {
-            let dest = self.sub_dest.clone().unwrap_or_else(|| "command".into());
-            let mut action = Action::new_positional(&dest);
-            action.choices = Some(parser.choice_names());
-            self.actions.push(action);
-        }
-        if let Some(action) = self.actions.iter_mut().find(|a| a.is_positional()) {
-            if let Some(choices) = action.choices.as_mut() {
-                choices.extend(parser.choice_names());
-            }
-        }
-        self.subcommands.push(parser);
-        self
-    }
-
-    pub fn subparsers(mut self, dest: &str) -> Self {
-        self.sub_dest = Some(dest.to_string());
-        self
-    }
-
     fn find_subcommand(&self, name: &str) -> Option<&Parser> {
         self.subcommands.iter().find(|p| p.matches_name(name))
-    }
-
-    fn dest(&self, dest: &str) -> Option<&Action> {
-        self.actions.iter().find(|a| a.dest == dest && !a.is_positional())
     }
 
     fn is_required(&self, action: &Action) -> bool {
@@ -503,8 +456,8 @@ impl Parser {
             values.insert(action.dest.clone(), value);
             pos_index += 1;
             i += 1;
-            if let Some(dest) = &self.sub_dest {
-                if action.dest == *dest {
+            if let Some(dest) = &self.sub_dest
+                && action.dest == *dest {
                     let Some(sub) = self.find_subcommand(&arg) else {
                         return Err(self.error(&format!(
                             "argument {}: invalid choice: {} (choose from {})",
@@ -524,7 +477,6 @@ impl Parser {
                     args.clear();
                     break;
                 }
-            }
         }
         // remaining positionals with nargs other than One are not used by this CLI
         let mut missing: Vec<String> = Vec::new();
@@ -604,11 +556,9 @@ impl Parser {
                     .opts
                     .iter()
                     .any(|o| o.starts_with("--") && o.starts_with(name))
-                {
-                    if !matches.iter().any(|a| a.dest == action.dest) {
+                    && !matches.iter().any(|a| a.dest == action.dest) {
                         matches.push(action);
                     }
-                }
             }
             if matches.len() == 1 {
                 return Ok(Some(matches[0]));
@@ -655,9 +605,9 @@ impl Parser {
             },
             Type::Str => Val::S(raw.to_string()),
         };
-        if let Some((low, high)) = action.range_choices {
-            if let Ok(number) = raw.trim().parse::<i64>() {
-                if number < low || number > high {
+        if let Some((low, high)) = action.range_choices
+            && let Ok(number) = raw.trim().parse::<i64>()
+                && (number < low || number > high) {
                     let all = (low..=high).map(|n| py_repr(&n.to_string())).collect::<Vec<_>>().join(", ");
                     return Err(self.error(&format!(
                         "argument {}: invalid choice: {} (choose from {all})",
@@ -665,10 +615,8 @@ impl Parser {
                         py_repr(raw)
                     )));
                 }
-            }
-        }
-        if let Some(choices) = &action.choices {
-            if !choices.iter().any(|c| c == raw) {
+        if let Some(choices) = &action.choices
+            && !choices.iter().any(|c| c == raw) {
                 return Err(self.error(&format!(
                     "argument {}: invalid choice: {} (choose from {})",
                     self.arg_label(action),
@@ -676,7 +624,6 @@ impl Parser {
                     choices.iter().map(|c| py_repr(c)).collect::<Vec<_>>().join(", ")
                 )));
             }
-        }
         Ok(value)
     }
 
@@ -699,11 +646,6 @@ impl Parser {
             stdout: String::new(),
             stderr,
         }
-    }
-
-    fn required_error(&self, names: &[&str]) -> Exit {
-        let joined = names.join(", ");
-        self.error(&format!("the following arguments are required: {joined}"))
     }
 
     // -- help ---------------------------------------------------------------
@@ -796,11 +738,10 @@ fn help_width() -> usize {
 }
 
 fn terminal_columns() -> usize {
-    if let Some(cols) = std::env::var("COLUMNS").ok().and_then(|v| v.trim().parse::<usize>().ok()) {
-        if cols > 0 {
+    if let Some(cols) = std::env::var("COLUMNS").ok().and_then(|v| v.trim().parse::<usize>().ok())
+        && cols > 0 {
             return cols;
         }
-    }
     // shutil.get_terminal_size queries os.get_terminal_size(sys.__stdout__.fileno())
     #[cfg(unix)]
     {
@@ -836,7 +777,7 @@ impl Formatter {
         let prefix = "usage: ";
         let (parts, pos_start) = usage_parts(actions, groups);
         let usage = std::iter::once(self.prog.clone())
-            .chain(parts.iter().cloned().filter(|p| !p.is_empty()))
+            .chain(parts.iter().filter(|&p| !p.is_empty()).cloned())
             .collect::<Vec<_>>()
             .join(" ");
         let text_width = self.width;
@@ -925,10 +866,10 @@ impl Formatter {
         let action_header = self.format_action_invocation(action);
         let header_len = action_header.chars().count() as isize;
         let mut parts = String::new();
-        let indent_first;
-        if action.help.is_none() {
+        
+        let indent_first = if action.help.is_none() {
             parts.push_str(&format!("{}{}\n", " ".repeat(current_indent), action_header));
-            indent_first = 0;
+            0
         } else if header_len <= action_width {
             let width = action_width as usize;
             let pad = width.saturating_sub(header_len as usize);
@@ -938,11 +879,11 @@ impl Formatter {
                 action_header,
                 " ".repeat(pad)
             ));
-            indent_first = 0;
+            0
         } else {
             parts.push_str(&format!("{}{}\n", " ".repeat(current_indent), action_header));
-            indent_first = help_position;
-        }
+            help_position
+        };
         if let Some(help) = &action.help {
             if !help.trim().is_empty() {
                 let text = expand_help(action, help);
@@ -1013,8 +954,6 @@ pub fn format_args(action: &Action, default_metavar: &str) -> String {
     match action.nargs {
         Nargs::One => meta,
         Nargs::Optional => format!("[{meta}]"),
-        Nargs::ZeroOrMore => format!("[{meta} ...]"),
-        Nargs::OneOrMore => format!("{meta} [{meta} ...]"),
         Nargs::Parser => format!("{meta} ..."),
     }
 }
@@ -1161,10 +1100,6 @@ fn format_help(
     let mut out = String::new();
     out.push_str(&formatter.format_usage(actions, groups));
     out.push_str("\n\n");
-    if let Some(desc) = None::<&str> {
-        out.push_str(desc);
-        out.push_str("\n\n");
-    }
     if !positionals.is_empty() {
         out.push_str("positional arguments:\n");
         for action in &positionals {
@@ -1238,4 +1173,75 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
         lines.push(line);
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parser() -> Parser {
+        let p = Parser::new("nexus demo")
+            .with_help()
+            .opt(&["--yes"], |a| Action { kind: Kind::StoreTrue, help: Some("say yes".into()), ..a })
+            .opt(&["--name"], |a| Action { help: Some("a name".into()), ..a })
+            .opt(&["--name-only"], |a| a)
+            .opt(&["--count"], |a| Action { ty: Type::Int, help: Some("a count".into()), ..a })
+            .opt(&["-m", "--model"], |a| a)
+            .opt(&["--a"], |a| Action { kind: Kind::StoreTrue, ..a })
+            .opt(&["--b"], |a| Action { kind: Kind::StoreTrue, ..a })
+            .positional("action", |a| Action { choices: Some(vec!["go".into(), "stop".into()]), ..a })
+            .positional("rest", |a| Action { nargs: Nargs::Optional, ..a });
+        p.group(false, &["a", "b"])
+    }
+
+    fn parse(argv: &[&str]) -> Result<Matches, Exit> {
+        parser().parse(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn options_flags_and_values() {
+        let m = parse(&["--yes", "--name", "bob", "--count", "3", "go", "x"]).unwrap();
+        assert!(m.flag("yes"));
+        assert_eq!(m.str("name"), Some("bob"));
+        assert_eq!(m.int("count"), Some(3));
+        assert_eq!(m.str("action"), Some("go"));
+        assert_eq!(m.str("rest"), Some("x"));
+    }
+
+    #[test]
+    fn long_options_abbreviate_and_accept_equals() {
+        let m = parse(&["--name=bob", "--cou=3", "go"]).unwrap();
+        assert_eq!(m.str("name"), Some("bob"));
+        assert_eq!(m.int("count"), Some(3));
+        let m = parse(&["-mfast", "go"]).unwrap();
+        assert_eq!(m.str("model"), Some("fast"));
+        let err = parse(&["--na", "bob", "go"]).unwrap_err();
+        assert!(err.stderr.contains("ambiguous option: --na could match --name, --name-only"), "{}", err.stderr);
+    }
+
+    #[test]
+    fn errors_match_argparse_text() {
+        let err = parse(&["--count", "x", "go"]).unwrap_err();
+        assert!(err.stderr.contains("nexus demo: error: argument --count: invalid int value: 'x'"), "{}", err.stderr);
+        let err = parse(&["nope"]).unwrap_err();
+        assert!(err.stderr.contains("argument action: invalid choice: 'nope' (choose from 'go', 'stop')"), "{}", err.stderr);
+        let err = parse(&["--a", "--b", "go"]).unwrap_err();
+        assert!(err.stderr.contains("argument --b: not allowed with argument --a"), "{}", err.stderr);
+        let err = parse(&["--yes=1", "go"]).unwrap_err();
+        assert!(err.stderr.contains("argument --yes: ignored explicit argument '1'"), "{}", err.stderr);
+        let err = parse(&[]).unwrap_err();
+        assert!(err.stderr.contains("the following arguments are required: action"), "{}", err.stderr);
+        let err = parse(&["go", "extra", "more"]).unwrap_err();
+        assert!(err.stderr.contains("unrecognized arguments: more"), "{}", err.stderr);
+        assert_eq!(err.code, 2);
+    }
+
+    #[test]
+    fn help_and_version_go_to_stdout_with_code_zero() {
+        let help = parse(&["--help"]).unwrap_err();
+        assert_eq!(help.code, 0);
+        assert!(help.stdout.starts_with("usage: nexus demo [-h] [--yes] [--name NAME]"));
+        let version = Parser::new("nexus").version("nexus 1.2.3").parse(&["--version".into()]).unwrap_err();
+        assert_eq!(version.stdout, "nexus 1.2.3\n");
+    }
 }

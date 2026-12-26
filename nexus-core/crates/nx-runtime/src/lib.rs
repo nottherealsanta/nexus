@@ -8,6 +8,7 @@
 //! `file_lock`. Take them only in that order. `state` is a synchronous leaf lock: it is never held across an await,
 //! a store call, a publish, or while another lock is taken. No lock is held across a provider call, a tool run or an
 //! approval or question wait.
+#![recursion_limit = "256"]
 
 pub mod common;
 pub mod idempotency;
