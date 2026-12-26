@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -168,8 +169,16 @@ class FakeProvider:
             return h._json(502, {"error": "no network in the parity harness"})
         path = h.path.removeprefix(self.url)
         body = h.rfile.read(int(h.headers.get("content-length") or 0))
-        record = {"method": h.command, "path": path,
-                  "headers": [[k.lower(), "<redacted>" if k.lower() in SECRET_HEADERS else v] for k, v in h.headers.items()]}
+        headers = []
+        for key, value in h.headers.items():
+            name = key.lower()
+            if name in ("connection", "host"):
+                continue
+            if name == "accept-encoding":
+                value = re.sub(r",\s+", ",", value)
+            headers.append([name, "<redacted>" if name in SECRET_HEADERS else value])
+        headers.sort(key=lambda pair: pair[0])
+        record = {"method": h.command, "path": path, "headers": headers}
         try:
             record["body"] = body.decode()
         except UnicodeDecodeError:

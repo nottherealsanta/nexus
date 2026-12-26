@@ -4202,7 +4202,7 @@
     {
      "event": "server.connected",
      "data": {
-      "version": "0.25.0",
+      "version": "<version>",
       "generation": "<log:1>",
       "head": 0,
       "head_cursor": "<log:1>:0",
@@ -8111,36 +8111,28 @@
    "path": "/groq/chat/completions",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "36076"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"llama-test\",\"messages\":[{\"role\":\"system\",\"content\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tool
@@ -8355,36 +8347,28 @@
    "path": "/groq/chat/completions",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "36194"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"llama-test\",\"messages\":[{\"role\":\"system\",\"content\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tool

@@ -2631,7 +2631,7 @@
     {
      "event": "server.connected",
      "data": {
-      "version": "0.25.0",
+      "version": "<version>",
       "generation": "<log:1>",
       "head": 0,
       "head_cursor": "<log:1>:0",

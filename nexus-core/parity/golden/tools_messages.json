@@ -360,7 +360,7 @@
     {
      "event": "server.connected",
      "data": {
-      "version": "0.25.0",
+      "version": "<version>",
       "generation": "<log:1>",
       "head": 0,
       "head_cursor": "<log:1>:0",
@@ -7096,24 +7096,16 @@
    "path": "/claude/messages",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
+     "gzip,deflate"
     ],
     [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "anthropic-beta",
+     "oauth-<date>,extended-cache-ttl-<date>"
     ],
     [
      "anthropic-version",
@@ -7124,16 +7116,16 @@
      "<redacted>"
     ],
     [
-     "anthropic-beta",
-     "oauth-<date>,extended-cache-ttl-<date>"
+     "content-length",
+     "36303"
+    ],
+    [
+     "content-type",
+     "application/json"
     ],
     [
      "user-agent",
      "nexus/0.10"
-    ],
-    [
-     "content-length",
-     "36303"
     ]
    ],
    "body": "{\"model\":\"claude-sonnet-4-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"read\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}]}],\"max_toke
@@ -7351,24 +7343,16 @@
    "path": "/claude/messages",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
+     "gzip,deflate"
     ],
     [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "anthropic-beta",
+     "oauth-<date>,extended-cache-ttl-<date>"
     ],
     [
      "anthropic-version",
@@ -7379,16 +7363,16 @@
      "<redacted>"
     ],
     [
-     "anthropic-beta",
-     "oauth-<date>,extended-cache-ttl-<date>"
+     "content-length",
+     "36631"
+    ],
+    [
+     "content-type",
+     "application/json"
     ],
     [
      "user-agent",
      "nexus/0.10"
-    ],
-    [
-     "content-length",
-     "36631"
     ]
    ],
    "body": "{\"model\":\"claude-sonnet-4-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"read\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"
@@ -7609,24 +7593,16 @@
    "path": "/claude/messages",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
+     "gzip,deflate"
     ],
     [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "anthropic-beta",
+     "oauth-<date>,extended-cache-ttl-<date>"
     ],
     [
      "anthropic-version",
@@ -7637,16 +7613,16 @@
      "<redacted>"
     ],
     [
-     "anthropic-beta",
-     "oauth-<date>,extended-cache-ttl-<date>"
+     "content-length",
+     "36752"
+    ],
+    [
+     "content-type",
+     "application/json"
     ],
     [
      "user-agent",
      "nexus/0.10"
-    ],
-    [
-     "content-length",
-     "36752"
     ]
    ],
    "body": "{\"model\":\"claude-sonnet-4-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"read\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"
@@ -7867,24 +7843,16 @@
    "path": "/claude/messages",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
+     "gzip,deflate"
     ],
     [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "anthropic-beta",
+     "oauth-<date>,extended-cache-ttl-<date>"
     ],
     [
      "anthropic-version",
@@ -7895,16 +7863,16 @@
      "<redacted>"
     ],
     [
-     "anthropic-beta",
-     "oauth-<date>,extended-cache-ttl-<date>"
+     "content-length",
+     "36992"
+    ],
+    [
+     "content-type",
+     "application/json"
     ],
     [
      "user-agent",
      "nexus/0.10"
-    ],
-    [
-     "content-length",
-     "36992"
     ]
    ],
    "body": "{\"model\":\"claude-sonnet-4-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"read\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"

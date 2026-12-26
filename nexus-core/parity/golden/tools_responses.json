@@ -2090,7 +2090,7 @@
     {
      "event": "server.connected",
      "data": {
-      "version": "0.25.0",
+      "version": "<version>",
       "generation": "<log:1>",
       "head": 0,
       "head_cursor": "<log:1>:0",
@@ -34157,36 +34157,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "36142"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -34401,36 +34393,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "36381"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -34646,36 +34630,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "36563"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -34892,36 +34868,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "36780"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -35140,36 +35108,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "36963"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -35389,36 +35349,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "37206"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -35640,36 +35592,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "37388"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -35892,36 +35836,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "37667"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -36146,36 +36082,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "37850"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -36401,36 +36329,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "38326"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -36660,36 +36580,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "38509"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -36920,36 +36832,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "38749"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -37182,36 +37086,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "38932"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -37445,36 +37341,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "39147"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -37710,36 +37598,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "39330"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -37976,36 +37856,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "39524"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -38243,36 +38115,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "39707"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -38511,36 +38375,28 @@
    "path": "/openai/responses",
    "headers": [
     [
-     "host",
-     "127.0.0.1:<FAKEPORT>"
+     "accept",
+     "text/event-stream"
     ],
     [
      "accept-encoding",
-     "gzip, deflate"
-    ],
-    [
-     "connection",
-     "keep-alive"
-    ],
-    [
-     "content-type",
-     "application/json"
-    ],
-    [
-     "accept",
-     "text/event-stream"
+     "gzip,deflate"
     ],
     [
      "authorization",
      "<redacted>"
     ],
     [
-     "user-agent",
-     "nexus/0.10"
-    ],
-    [
      "content-length",
      "40119"
+    ],
+    [
+     "content-type",
+     "application/json"
+    ],
+    [
+     "user-agent",
+     "nexus/0.10"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n

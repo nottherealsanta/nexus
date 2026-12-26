@@ -103,6 +103,7 @@ class Core:
             "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date, **extra_env}
         self.process: subprocess.Popen | None = None
         self.token = ""
+        self.version = ""
 
     def start(self) -> None:
         info = self.home / "daemon.json"
@@ -116,8 +117,10 @@ class Core:
                 data = json.loads(info.read_text())
                 if data.get("pid") == self.process.pid:
                     self.token = data["token"]
-                    httpx.get(f"http://127.0.0.1:{self.port}/api/info", headers={"authorization": f"Bearer {self.token}"},
-                              timeout=5, trust_env=False).raise_for_status()
+                    response = httpx.get(f"http://127.0.0.1:{self.port}/api/info",
+                                         headers={"authorization": f"Bearer {self.token}"}, timeout=5, trust_env=False)
+                    response.raise_for_status()
+                    self.version = response.json().get("version") or ""
                     return
             except (OSError, ValueError, httpx.HTTPError):
                 pass
@@ -519,6 +522,7 @@ def run_in(root: Path, name: str, scenario, command: str) -> tuple[dict, list[tu
         ctx.start()
         normal.port(ctx.core.port)
         normal.token(ctx.core.token)
+        normal.token(ctx.core.version, "version")
         scenario(ctx)
         ctx.flush_events()
         for port in getattr(ctx, "ports", []):
