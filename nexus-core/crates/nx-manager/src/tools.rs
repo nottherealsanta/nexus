@@ -250,6 +250,7 @@ impl ManagerTools {
         args: Value,
         call_id: Option<&str>,
     ) -> Result<ToolOutput, ToolError> {
+        svc.pump_caught_up().await;
         match name {
             "web_search" => self.web(svc, name, args).await,
             "web_fetch" => self.web(svc, name, args).await,
