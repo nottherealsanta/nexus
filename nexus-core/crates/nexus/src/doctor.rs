@@ -823,9 +823,13 @@ pub fn release_outcome(current: &str, status: u16, body: Result<&str, String>) -
     (report, Some(release))
 }
 
+fn release_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder().user_agent(nx_base::net::DEFAULT_USER_AGENT).timeout(Duration::from_secs(10)).build()
+}
+
 /// Compare with the latest GitHub release and return the report plus the release itself.
 pub async fn check_release(current: &str) -> (Value, Option<Value>) {
-    let client = match reqwest::Client::builder().timeout(Duration::from_secs(10)).build() {
+    let client = match release_client() {
         Ok(client) => client,
         Err(error) => {
             return (release_report(current, None, None, "unknown", format!("could not reach GitHub: {error}")), None);
@@ -915,5 +919,30 @@ mod tests {
         let row = check_config();
         assert_eq!(row["status"], "fail");
         assert!(row["detail"].as_str().unwrap().contains("bogus"), "{:?}", row["detail"]);
+    }
+}
+
+#[cfg(test)]
+mod user_agent_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn release_check_names_itself() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut stream = listener.accept().unwrap().0;
+            let mut head = Vec::new();
+            let mut chunk = [0; 1024];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).unwrap();
+                head.extend_from_slice(&chunk[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            String::from_utf8(head).unwrap()
+        });
+        let _ = release_client().unwrap().get(url).send().await;
+        assert!(server.join().unwrap().contains("user-agent: python-httpx/0.28.1\r\n"));
     }
 }

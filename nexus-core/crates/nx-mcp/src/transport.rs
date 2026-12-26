@@ -68,7 +68,9 @@ pub(crate) fn http_client(
     statuses: &'static [u16],
     limit: usize,
 ) -> Result<reqwest::Client, LoginError> {
-    let mut builder = reqwest::Client::builder().connect_timeout(Duration::from_secs_f64(connect_timeout)).redirect(
+    // The Python MCP SDK sends through httpx2; a configured `user-agent` header still replaces this one.
+    let client = reqwest::Client::builder().user_agent("python-httpx2/2.16.0");
+    let mut builder = client.connect_timeout(Duration::from_secs_f64(connect_timeout)).redirect(
         reqwest::redirect::Policy::custom(move |attempt| {
             let within = attempt.previous().last().is_some_and(|from| within_origin(from, attempt.url()));
             if within && statuses.contains(&attempt.status().as_u16()) && attempt.previous().len() <= limit {
@@ -997,5 +999,30 @@ mod tests {
         assert_eq!(events.next().await.unwrap().1, "one");
         assert!(events.next().await.is_none() && events.failed);
         server.abort();
+    }
+}
+
+#[cfg(test)]
+mod user_agent_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn mcp_requests_name_themselves() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut stream = listener.accept().unwrap().0;
+            let mut head = Vec::new();
+            let mut chunk = [0; 1024];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).unwrap();
+                head.extend_from_slice(&chunk[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            String::from_utf8(head).unwrap()
+        });
+        let _ = http_client(5.0, None, &[], 0).unwrap().get(url).send().await;
+        assert!(server.join().unwrap().contains("user-agent: python-httpx2/2.16.0\r\n"));
     }
 }

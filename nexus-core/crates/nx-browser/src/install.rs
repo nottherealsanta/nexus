@@ -530,6 +530,7 @@ fn extract_tar_gz(archive: &Path, destination: &Path) -> Result<(), InstallError
 
 fn client() -> Result<reqwest::Client, InstallError> {
     Ok(reqwest::Client::builder()
+        .user_agent(nx_base::net::DEFAULT_USER_AGENT)
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(300))
         .build()?)
@@ -1020,5 +1021,30 @@ pub async fn init_from(dirs: &Dirs, engine: Option<&str>, sources: &Sources) -> 
             eprintln!("Unknown browser engine {}; choose cef or chrome-for-testing.", nx_base::compat::py_repr(other));
             2
         }
+    }
+}
+
+#[cfg(test)]
+mod user_agent_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn browser_download_names_itself() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut stream = listener.accept().unwrap().0;
+            let mut head = Vec::new();
+            let mut chunk = [0; 1024];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).unwrap();
+                head.extend_from_slice(&chunk[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            String::from_utf8(head).unwrap()
+        });
+        assert!(get(&url).await.is_err());
+        assert!(server.join().unwrap().contains("user-agent: python-httpx/0.28.1\r\n"));
     }
 }
