@@ -150,7 +150,9 @@ async fn opendesign_device_sign_in() {
     scratch_home();
     let approved = json!({"status": "approved", "runtimeKey": "sk-amr-runtime", "controlKey": "vela_ctrl",
                           "controlKeyId": "id", "user": {"email": "p@example.com"}});
-    let cases: [(Vec<(u16, Value)>, Option<&str>, usize); 8] = [
+    /// The poll answers, the failure to expect and the requests made.
+    type Case = (Vec<(u16, Value)>, Option<&'static str>, usize);
+    let cases: [Case; 8] = [
         (vec![(200, json!({"status": "pending"})), (200, approved.clone())], None, 3),
         (vec![(502, json!({})), (524, json!({})), (200, approved.clone())], None, 4),
         (vec![(429, json!({})), (200, approved)], None, 3),
