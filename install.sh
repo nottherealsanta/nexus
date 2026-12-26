@@ -1,7 +1,7 @@
 #!/bin/sh
-# Install Nexus 0.10: the Core `nexus` command (a uv tool), the TUI binary, `nexus-rune` on macOS (the
-# browser window), `firecrawl-local` (downloaded from its own public release, checksum-verified) and, when
-# the release has one, the web bundle.
+# Install Nexus: the Core `nexus` command and its small Python sidecar (the `code` kernel, user tools, voice models),
+# the TUI binary, `nexus-rune` on macOS (the browser window), `firecrawl-local` (downloaded from its own public
+# release, checksum-verified) and, when the release has one, the web bundle.
 #
 #   curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh | sh
 #   ./install.sh                  from a checkout: build everything here (needs uv, cargo, npm and nsh)
@@ -11,8 +11,8 @@
 #   ./install.sh --uninstall      remove them; $NEXUS10_HOME is never touched
 #
 # With no checkout beside this file the default is the latest GitHub release: the files are downloaded, checked against the
-# release's SHA256SUMS, and installed. PREFIX (default ~/.local) holds bin/nexus-tui, bin/nexus-rune (macOS),
-# bin/firecrawl-local and share/nexus/web.
+# release's SHA256SUMS, and installed. PREFIX (default ~/.local) holds bin/nexus, bin/nexus-tui, bin/nexus-rune (macOS),
+# bin/firecrawl-local, share/nexus/sidecar and share/nexus/web.
 # NEXUS_RELEASE_BASE overrides https://github.com/nottherealsanta/nexus/releases (a mirror, or file:// for tests).
 # NEXUS_FIRECRAWL_BASE overrides the download base of
 # https://github.com/nottherealsanta/firecrawl-local-builds/releases (the pinned firecrawl-local binaries).
@@ -23,6 +23,8 @@ set -eu
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN="$PREFIX/bin"
 WEB="$PREFIX/share/nexus/web"
+SIDECAR="$PREFIX/share/nexus/sidecar"
+INSTALLED="$PREFIX/share/nexus/install"  # how this install was made; `nexus update` reads it
 ENGINE_DIR="$PREFIX/lib/nexus/browser-engine"
 BASE="${NEXUS_RELEASE_BASE:-https://github.com/nottherealsanta/nexus/releases}"
 # Pinned where the binaries are published, outside this repository; Core pins the same version for the protocol it speaks.
@@ -50,10 +52,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --uninstall)
       command -v uv >/dev/null 2>&1 && uv tool uninstall nexus10 >/dev/null 2>&1 || true
-      rm -f "$BIN/nexus-tui" "$BIN/nexus-rune" "$BIN/firecrawl-local"
-      rm -rf "$WEB" "$ENGINE_DIR"
-      printf 'Removed the nexus10 tool, %s/nexus-tui, %s/nexus-rune, %s/firecrawl-local, %s and %s.\nYour data in %s is untouched.\n' \
-        "$BIN" "$BIN" "$BIN" "$WEB" "$ENGINE_DIR" "${NEXUS10_HOME:-$HOME/.nexus}"
+      rm -f "$BIN/nexus" "$BIN/nexus-tui" "$BIN/nexus-rune" "$BIN/firecrawl-local" "$INSTALLED"
+      rm -rf "$WEB" "$SIDECAR" "$ENGINE_DIR"
+      printf 'Removed %s/nexus, %s/nexus-tui, %s/nexus-rune, %s/firecrawl-local, %s, %s and %s.\nYour data in %s is untouched.\n' \
+        "$BIN" "$BIN" "$BIN" "$BIN" "$SIDECAR" "$WEB" "$ENGINE_DIR" "${NEXUS10_HOME:-$HOME/.nexus}"
       exit 0 ;;
     --source) MODE=source ;;
     --release) MODE=release
@@ -69,7 +71,7 @@ done
 restart_daemon() {
   # A running daemon keeps serving the code it started with (possibly from a moved or deleted install), so an update
   # restarts it with the new `nexus`. A daemon that is not running is left stopped.
-  nexus_bin="$(uv tool dir --bin 2>/dev/null)/nexus"
+  nexus_bin="$BIN/nexus"
   [ -x "$nexus_bin" ] || return 0
   "$nexus_bin" daemon status 2>/dev/null | grep -q '^running' || return 0
   step 'Restart the Core daemon (an interruption leaves it stopped; run `nexus daemon start`)'
@@ -104,6 +106,36 @@ node_available() {
 
 # -- from a checkout ---------------------------------------------------------------
 
+# Install the sidecar's folder (`$1`) and build its environment, which needs uv. A failure puts the old one back, so
+# the installed Core keeps working.
+install_sidecar() {
+  mkdir -p "$PREFIX/share/nexus"
+  rm -rf "$SIDECAR.old"
+  [ ! -d "$SIDECAR" ] || mv "$SIDECAR" "$SIDECAR.old"
+  mkdir "$SIDECAR"
+  cp -R "$1/nexus_sidecar" "$1/pyproject.toml" "$1/uv.lock" "$1/README.md" "$SIDECAR/"
+  extra=""
+  # Keep the voice runtime `nexus voice init` installed.
+  [ ! -f "${NEXUS10_HOME:-$HOME/.nexus}/voice.json" ] || extra="--extra voice"
+  # shellcheck disable=SC2086
+  if ! uv sync --quiet --frozen --project "$SIDECAR" $extra; then
+    rm -rf "$SIDECAR"
+    [ ! -d "$SIDECAR.old" ] || mv "$SIDECAR.old" "$SIDECAR"
+    die "the Python sidecar could not be installed (see uv's message above); nothing else was changed"
+  fi
+  rm -rf "$SIDECAR.old"
+}
+
+install_core() { # binary, how it was installed
+  # Until 0.25 `nexus` was the uv tool nexus10, whose command may be this very file.
+  if uv tool list 2>/dev/null | grep -q '^nexus10 '; then uv tool uninstall nexus10 >/dev/null 2>&1 || true; fi
+  mkdir -p "$BIN"
+  # A running binary is replaced, not written into.
+  install -m 755 "$1" "$BIN/.nexus.new"
+  mv -f "$BIN/.nexus.new" "$BIN/nexus"
+  printf '%s\n' "$2" > "$INSTALLED"
+}
+
 install_source() {
   need uv "https://docs.astral.sh/uv/"
   need cargo "https://rustup.rs"
@@ -112,6 +144,7 @@ install_source() {
   node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' || die "Node 22 or newer is required"
   need npm
   need nsh "npm install -g nsh"
+  { pkg-config --exists opus 2>/dev/null || command -v cmake >/dev/null 2>&1; } || die "cmake is not on PATH (it builds the Opus codec into Core)"
   if [ "$(uname -s)" = Linux ]; then
     need cc "install a C toolchain (build-essential on Debian/Ubuntu)"
     need pkg-config
@@ -131,8 +164,10 @@ install_source() {
   download_firecrawl
   download_browser_engine
 
-  step "Core (uv tool)"
-  uv tool install --quiet --force --reinstall "$ROOT/nexus-core"
+  step "Core"
+  (cd "$ROOT/nexus-core" && cargo build --release --locked -p nexus)
+  install_sidecar "$ROOT/nexus-core/sidecar"
+  install_core "$ROOT/nexus-core/target/release/nexus" "source $ROOT"
 
   step "TUI"
   (cd "$ROOT/nexus-tui" && cargo build --release)
@@ -296,6 +331,7 @@ install_release() {
     die "musl (Alpine) is not supported; use a glibc distribution"
   fi
   tui="nexus-tui-$os-$(uname -m)"
+  core="nexus-core-$os-$(uname -m)"
   rune="nexus-rune-$os-$(uname -m)"
 
   WORK="$(mktemp -d)"
@@ -303,8 +339,7 @@ install_release() {
   step "Release ${TAG:-latest}"
   fetch SHA256SUMS "no release found at $(release_url SHA256SUMS); from a checkout, run ./install.sh --source"
   listed "$tui" || die "this release has no build for $os $(uname -m) ($tui)"
-  wheel="$(awk '{ n = $2; sub(/^\*/, "", n); if (n ~ /^nexus10-.*\.whl$/) print n }' "$WORK/SHA256SUMS" | head -n 1)"
-  [ -n "$wheel" ] || die "this release has no Core wheel"
+  { listed "$core" && listed nexus-sidecar.tar.gz; } || die "this release has no Core for $os $(uname -m) ($core); releases up to 0.25 have their own install.sh"
 
   if [ "$os" = linux ]; then
     # The TUI links the ALSA library (its audio cues); without it the binary fails with a bare linker error.
@@ -315,7 +350,8 @@ install_release() {
   fi
 
   step "Download and verify"
-  fetch "$wheel"; verify "$wheel"
+  fetch "$core"; verify "$core"
+  fetch nexus-sidecar.tar.gz; verify nexus-sidecar.tar.gz
   fetch "$tui"; verify "$tui"
   rune_asset=""
   if listed "$rune"; then rune_asset="$rune"; fetch "$rune_asset"; verify "$rune_asset"; fi
@@ -324,8 +360,11 @@ install_release() {
   download_firecrawl
   download_browser_engine
 
-  step "Core (uv tool)"
-  uv tool install --quiet --force --reinstall "$WORK/$wheel"
+  step "Core"
+  mkdir -p "$WORK/sidecar"
+  tar -xzf "$WORK/nexus-sidecar.tar.gz" -C "$WORK/sidecar"
+  install_sidecar "$WORK/sidecar"
+  install_core "$WORK/$core" "release ${TAG:-latest}"
   step "TUI"
   mkdir -p "$BIN"
   install -m 755 "$WORK/$tui" "$BIN/nexus-tui"

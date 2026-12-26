@@ -65,14 +65,18 @@ pub fn checkout_root(path: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Classify this install. Python reads `direct_url.json` of the `nexus10` distribution; the Rust binary has none,
-/// so a checkout is recognised from the executable's own path.
+/// Classify this install. Python reads `direct_url.json` of the `nexus10` distribution. Here `install.sh` leaves
+/// `<prefix>/share/nexus/install`: `release <tag>`, or `source <checkout>`. A binary run from a checkout's build folder
+/// is recognised from its own path.
 pub fn installed() -> Install {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(exc) => return unknown(format!("could not read Nexus's executable path: {exc}")),
     };
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+    if let Some(found) = exe.parent().and_then(Path::parent).and_then(marked) {
+        return found;
+    }
     if let Some(parent) = exe.parent()
         && let Some(root) = checkout_root(parent) {
             return Install {
@@ -82,9 +86,29 @@ pub fn installed() -> Install {
             };
         }
     unknown(format!(
-        "Nexus is a Rust binary ({}), not a `nexus10` uv install; only a checkout is recognised for updating",
+        "{} was not installed by install.sh and is not in a Nexus checkout",
         exe.display()
     ))
+}
+
+/// The prefix `install.sh` put this binary under, for the next run of it.
+pub fn installed_prefix() -> Option<PathBuf> {
+    let exe = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let prefix = exe.parent()?.parent()?;
+    prefix.join("share/nexus/install").is_file().then(|| prefix.to_path_buf())
+}
+
+fn marked(prefix: &Path) -> Option<Install> {
+    let text = std::fs::read_to_string(prefix.join("share/nexus/install")).ok()?;
+    let (kind, value) = text.trim().split_once(' ')?;
+    match kind {
+        "release" => Some(Install { kind: "release".into(), root: None, detail: value.to_owned() }),
+        "source" => Some(match checkout_root(Path::new(value)) {
+            Some(root) => Install { kind: "checkout".into(), detail: root.display().to_string(), root: Some(root) },
+            None => unknown(format!("Nexus was installed from {value}, which is no longer a Nexus checkout")),
+        }),
+        _ => None,
+    }
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
@@ -252,6 +276,7 @@ pub(crate) fn exec_installer(script: &Path, args: &[&str]) -> Result<()> {
     }
     let mut ptrs: Vec<*const libc::c_char> = owned.iter().map(|c| c.as_ptr()).collect();
     ptrs.push(std::ptr::null());
+    keep_prefix();
     unsafe {
         libc::execvp(sh_ptr(), ptrs.as_ptr());
     }
@@ -265,53 +290,38 @@ fn sh_ptr() -> *const libc::c_char {
 /// Run an already-verified installer from an unlinked temporary file.
 pub(crate) fn exec_installer_bytes(content: &[u8], args: &[&str]) -> Result<()> {
     use std::ffi::CString;
-    use std::io::Write;
-    use std::os::fd::FromRawFd;
-    use std::os::unix::fs::OpenOptionsExt;
-    let temp = std::env::temp_dir().join(format!("nexus-update-{}.sh", nx_base::ids::token_hex(8)));
-    let mut file = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&temp)
-        .map_err(|e| Error::expected(e.to_string()))?;
-    use std::os::unix::fs::PermissionsExt;
-    let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
-    if let Err(e) = file.write_all(content) {
-        drop(file);
-        let _ = std::fs::remove_file(&temp);
-        return Err(Error::expected(e.to_string()));
-    }
-    drop(file);
-    let _ = std::fs::remove_file(&temp);
-    // Re-open the unlinked file through /dev/fd is not portable; run it through a pipe on stdin like Python's
-    // unlinked-file exec.
-    let mut pipe = [0 as libc::c_int; 2];
-    if unsafe { libc::pipe(pipe.as_mut_ptr()) } != 0 {
-        return Err(Error::expected(std::io::Error::last_os_error().to_string()));
-    }
-    let mut writer = unsafe { std::fs::File::from_raw_fd(pipe[1]) };
-    let _ = writer.write_all(content);
-    drop(writer);
-    unsafe {
-        if pipe[0] != 0 {
-            libc::dup2(pipe[0], 0);
-            libc::close(pipe[0]);
-        }
+    use std::io::{Seek, Write};
+    use std::os::fd::AsRawFd;
+    let io = |error: std::io::Error| Error::expected(error.to_string());
+    // An unlinked private file as `sh`'s standard input: nothing is left behind, and unlike a pipe it holds any size.
+    let mut file = tempfile::tempfile().map_err(io)?;
+    file.write_all(content).map_err(io)?;
+    file.rewind().map_err(io)?;
+    // SAFETY: both descriptors are open; the process is replaced below.
+    if unsafe { libc::dup2(file.as_raw_fd(), 0) } == -1 {
+        return Err(io(std::io::Error::last_os_error()));
     }
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
-    let sh = CString::new("sh").map_err(|_| Error::expected("bad command"))?;
-    let mut owned: Vec<CString> = vec![sh.clone(), CString::new("-s").unwrap_or_default(), CString::new("--").unwrap_or_default()];
-    for arg in args {
+    let mut owned = Vec::new();
+    for arg in ["sh", "-s", "--"].iter().chain(args) {
         owned.push(CString::new(*arg).map_err(|_| Error::expected("bad argument"))?);
     }
     let mut ptrs: Vec<*const libc::c_char> = owned.iter().map(|c| c.as_ptr()).collect();
     ptrs.push(std::ptr::null());
+    keep_prefix();
     unsafe {
         libc::execvp(sh_ptr(), ptrs.as_ptr());
     }
     Err(Error::expected(format!("could not run sh: {}", std::io::Error::last_os_error())))
+}
+
+/// An update goes where this install is, unless the user says otherwise.
+fn keep_prefix() {
+    if let Some(prefix) = installed_prefix().filter(|_| std::env::var_os("PREFIX").is_none()) {
+        // SAFETY: the process is replaced right after; nothing else reads the environment meanwhile.
+        unsafe { std::env::set_var("PREFIX", prefix) };
+    }
 }
 
 /// Fetch a small release asset, refusing anything over `limit`.
@@ -688,6 +698,25 @@ mod tests {
         std::fs::write(root.join("install.sh"), "#!/bin/sh\n").unwrap();
         let nested = root.join("nexus-core");
         assert_eq!(checkout_root(&nested).unwrap(), root);
+    }
+
+    #[test]
+    fn install_sh_says_how_a_binary_was_installed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (prefix, root) = (tmp.path().join("prefix"), tmp.path().join("checkout"));
+        let mark = |text: &str| {
+            std::fs::create_dir_all(prefix.join("share/nexus")).unwrap();
+            std::fs::write(prefix.join("share/nexus/install"), text).unwrap();
+            marked(&prefix).map(|found| (found.kind, found.root))
+        };
+        assert!(marked(&prefix).is_none());
+        assert_eq!(mark("release v0.26.0\n"), Some(("release".into(), None)));
+        let source = format!("source {}\n", root.display());
+        assert_eq!(mark(&source).unwrap().0, "unknown");
+        std::fs::create_dir_all(root.join("nexus-core/nexus")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join("install.sh"), "").unwrap();
+        assert_eq!(mark(&source), Some(("checkout".into(), Some(root))));
     }
 
     #[test]

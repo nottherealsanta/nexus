@@ -60,6 +60,111 @@
           "type": "toml",
           "path": "nexus-core/uv.lock",
           "jsonpath": "$.package[?(@.name.value=='nexus10')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nexus')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-base')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-browser')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-config')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-files')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-llm')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-lsp')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-manager')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-mcp')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-recorder')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-runtime')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-server')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-services')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-store')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-tools')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-types')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-voice')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='nx-workers')].version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/sidecar/pyproject.toml",
+          "jsonpath": "$.project.version"
+        },
+        {
+          "type": "toml",
+          "path": "nexus-core/sidecar/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='nexus-sidecar')].version"
         }
       ]
     }

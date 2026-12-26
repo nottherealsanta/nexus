@@ -26,7 +26,8 @@ fn round3(x:f64)->f64{(x*1000.0).round()/1000.0}
 pub fn current_rss_bytes()->Option<u64>{read_proc_rss(std::process::id())}
 /// Current worker RSS in bytes (Linux `/proc` only), if available.
 pub fn worker_rss_bytes(pid:Option<u32>)->Option<u64>{pid.and_then(read_proc_rss)}
-fn read_proc_rss(_pid:u32)->Option<u64>{
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn read_proc_rss(pid:u32)->Option<u64>{
  #[cfg(target_os="linux")]
  { let text=std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;for line in text.lines(){if let Some(value)=line.strip_prefix("VmRSS:"){return value.split_whitespace().next()?.parse::<u64>().ok().map(|kb|kb*1024)}} }
  None

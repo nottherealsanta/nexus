@@ -39,6 +39,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
 
 use nx_base::compat::{py_repr, py_strip};
@@ -56,16 +57,35 @@ macro_rules! builtin {
     };
 }
 
-/// The built-in agent directory, `<core>/nexus/builtin_agents`, without parent-directory segments.
+/// Where the built-in agents' files are, for clients that show or open them: the checkout's own, else copies this binary
+/// writes under the Nexus home. What the agents say always comes from the binary.
 pub fn builtin_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .map_or_else(
-            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nexus/builtin_agents"),
-            |root| root.join("nexus").join("builtin_agents"),
-        )
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let core = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2);
+        if let Some(dir) = core.map(|core| core.join("nexus/builtin_agents")).filter(|dir| dir.is_dir()) {
+            return dir;
+        }
+        let dir = nexus_home().unwrap_or_else(|_| std::env::temp_dir()).join("cache/builtin_agents");
+        if let Err(error) = write_builtins(&dir) {
+            tracing::warn!("the built-in agents were not written to {}: {error}", dir.display());
+        }
+        dir
+    })
+    .clone()
 }
+
+fn write_builtins(dir: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    for (name, text) in BUILTINS {
+        let file = dir.join(format!("{name}.md"));
+        if fs::read_to_string(&file).ok().as_deref() != Some(text) {
+            fs::write(file, text)?;
+        }
+    }
+    Ok(())
+}
+
 /// `(name, file contents)`, sorted by file name.
 pub const BUILTINS: [(&str, &str); 4] =
     [builtin!("build"), builtin!("orchestrate"), builtin!("quick"), builtin!("scout")];

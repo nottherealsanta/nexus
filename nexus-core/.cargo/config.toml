@@ -3,3 +3,7 @@
 [build]
 build-dir = "target/build"
 jobs = 6
+
+# Opus goes into the binary: a user's Linux may not have it. cmake builds it unless pkg-config finds a static one.
+[env]
+LIBOPUS_STATIC = "1"

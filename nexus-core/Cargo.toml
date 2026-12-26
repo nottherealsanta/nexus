@@ -40,7 +40,7 @@ libc = "0.2"
 parking_lot = "0.12"
 regex = "1"
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
-trash = { version = "5", default-features = false }
+trash = { version = "5", default-features = false, features = ["freedesktop"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "deflate"] }
 htmlize = { version = "1", features = ["unescape"] }
 encoding_rs = "0.8"
@@ -73,6 +73,10 @@ incremental = true
 
 [profile.dev.package."*"]
 debug = false
+
+# The Core hashes its own binary when it starts.
+[profile.dev.package.sha2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

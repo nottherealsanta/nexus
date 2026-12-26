@@ -11,7 +11,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 VERSION=v9.9.9
-WHEEL="nexus10-9.9.9-py3-none-any.whl"
+CORE="nexus-core-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 TUI="nexus-tui-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 RUNE="nexus-rune-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 REL="$TMP/releases/download/$VERSION"
@@ -23,7 +23,20 @@ sums() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
 
-printf 'wheel\n' > "$REL/$WHEEL"
+# The installed command stands in for the daemon too: it logs what the installer asks of it.
+cat > "$REL/$CORE" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NEXUS_TEST_DAEMON_LOG"
+case "$*" in
+  'daemon status') printf '%s\n' "$NEXUS_TEST_DAEMON_STATE" ;;
+  'daemon stop'|'daemon start') exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+mkdir -p "$TMP/sidecar/nexus_sidecar"
+printf 'kernel host\n' > "$TMP/sidecar/nexus_sidecar/host.py"
+for file in pyproject.toml uv.lock README.md; do printf '%s\n' "$file" > "$TMP/sidecar/$file"; done
+tar -C "$TMP/sidecar" -czf "$REL/nexus-sidecar.tar.gz" nexus_sidecar pyproject.toml uv.lock README.md
 printf 'binary\n' > "$REL/$TUI"
 printf 'rune binary\n' > "$REL/$RUNE"
 # Older Nexus releases shipped this; the installer must prefer the firecrawl-local-builds release.
@@ -33,7 +46,7 @@ mkdir -p "$TMP/web/Nexus"
 printf 'nsh web\n' > "$TMP/web/Nexus/index.html"
 printf 'nsh host\n' > "$TMP/web/serve.mjs"
 tar -C "$TMP/web" -czf "$REL/nexus-web.tar.gz" Nexus serve.mjs
-(cd "$REL" && sums "$WHEEL" "$TUI" "$RUNE" "$LEGACY_FC" nexus-web.tar.gz > SHA256SUMS)
+(cd "$REL" && sums "$CORE" nexus-sidecar.tar.gz "$TUI" "$RUNE" "$LEGACY_FC" nexus-web.tar.gz > SHA256SUMS)
 
 # The external contract: firecrawl-local-{darwin|linux}-{arm64|amd64} and SHA256SUMS under v0.1.1.
 FC_ARCH="$(uname -m)"
@@ -58,9 +71,9 @@ cat > "$TMP/bin/uv" <<'EOF'
 #!/bin/sh
 printf 'uv %s\n' "$*" >> "$UV_LOG"
 case "$*" in
-  'tool install '*) if [ "${UV_FAIL:-0}" = 1 ]; then echo 'uv: simulated error' >&2; exit 1; fi ;;
+  'sync '*) if [ "${UV_FAIL:-0}" = 1 ]; then echo 'uv: simulated error' >&2; exit 1; fi ;;
+  'tool list') if [ "${OLD_TOOL:-0}" = 1 ]; then echo 'nexus10 v0.25.0'; fi ;;
 esac
-if [ "$*" = 'tool dir --bin' ]; then printf '%s\n' "$FAKE_NEXUS_BIN"; fi
 EOF
 chmod +x "$TMP/bin/uv"
 
@@ -83,7 +96,7 @@ EOF
 
 run() { # prefix
   rm -f "$TMP/attempts"
-  FAKE_NEXUS_BIN="$TMP/nexus-bin" NEXUS_TEST_DAEMON_STATE="${NEXUS_TEST_DAEMON_STATE:-stopped}" \
+  NEXUS10_HOME="${TEST_HOME:-$TMP/no-home}" NEXUS_TEST_DAEMON_STATE="${NEXUS_TEST_DAEMON_STATE:-stopped}" \
     NEXUS_TEST_DAEMON_LOG="$TMP/daemon.log" UV_LOG="$TMP/uv.log" PATH="$TMP/bin:$PATH" PREFIX="$1" \
     NEXUS_RELEASE_BASE="file://$TMP/releases" \
     NEXUS_FIRECRAWL_BASE="${NEXUS_FIRECRAWL_BASE:-file://$TMP/firecrawl/releases/download}" \
@@ -91,17 +104,6 @@ run() { # prefix
     sh "$ROOT/install.sh" --release "$VERSION"
 }
 
-mkdir -p "$TMP/nexus-bin"
-cat > "$TMP/nexus-bin/nexus" <<'EOF'
-#!/bin/sh
-printf '%s\n' "$*" >> "$NEXUS_TEST_DAEMON_LOG"
-case "$*" in
-  'daemon status') printf '%s\n' "$NEXUS_TEST_DAEMON_STATE" ;;
-  'daemon stop'|'daemon start') exit 0 ;;
-  *) exit 1 ;;
-esac
-EOF
-chmod +x "$TMP/nexus-bin/nexus"
 
 # A flaky edge: two 504s, then the real bytes.
 curl_stub 2
@@ -120,8 +122,12 @@ ENG_BIN="$TMP/one/lib/nexus/browser-engine/0.1.3/Nexus Browser Engine.app/Conten
 [ "$(cat "$TMP/one/share/nexus/web/serve.mjs")" = 'nsh host' ] || fail "the NSH web host was not installed"
 [ "$(cat "$TMP/attempts")" = 3 ] || fail "the TUI was downloaded $(cat "$TMP/attempts") times, not 3"
 grep -q 'retrying (2/3)' "$TMP/err" || { cat "$TMP/err"; fail "a retry was not announced"; }
-grep -q 'uv tool install .*'"$WHEEL" "$TMP/uv.log" || fail "the Core wheel was not installed"
-grep -q 'uv tool install --quiet ' "$TMP/uv.log" || fail "the Core install must use quiet output"
+[ -x "$TMP/one/bin/nexus" ] || fail "the nexus command was not installed"
+[ "$(cat "$TMP/one/share/nexus/sidecar/nexus_sidecar/host.py")" = 'kernel host' ] || fail "the sidecar was not installed"
+[ "$(cat "$TMP/one/share/nexus/install")" = "release $VERSION" ] || fail "the kind of install was not recorded"
+grep -q "uv sync --quiet --frozen --project $TMP/one/share/nexus/sidecar" "$TMP/uv.log" || fail "the sidecar environment was not built"
+grep -q 'voice$' "$TMP/uv.log" && fail "the voice runtime was installed without being asked for"
+grep -q 'tool uninstall' "$TMP/uv.log" && fail "a uv tool that is not installed was removed"
 grep -q 'nexus voice init' "$TMP/out" || fail "voice setup hint missing"
 grep -q 'nexus web' "$TMP/out" || fail "web client hint missing"
 grep -q 'download both models' "$TMP/out" || fail "voice model download hint missing"
@@ -135,23 +141,44 @@ if run "$TMP/uv-failure" > "$TMP/out" 2> "$TMP/err"; then fail "a failed Core in
 unset UV_FAIL
 grep -q 'uv: simulated error' "$TMP/err" || fail "Core install error was hidden"
 [ ! -e "$TMP/uv-failure/bin/nexus-tui" ] || fail "a failed Core install left a TUI behind"
+[ ! -e "$TMP/uv-failure/bin/nexus" ] || fail "a Core without its sidecar was installed"
+
+# An update over Nexus 0.25 removes its uv tool, keeps the voice runtime, and a failed one leaves the old Core working.
+curl_stub 1
+: > "$TMP/uv.log"
+mkdir -p "$TMP/update/home"
+printf '{}\n' > "$TMP/update/home/voice.json"
+OLD_TOOL=1
+TEST_HOME="$TMP/update/home"
+export OLD_TOOL TEST_HOME
+run "$TMP/update" > "$TMP/out" 2> "$TMP/err" || { cat "$TMP/err"; fail "the update failed"; }
+grep -q 'uv tool uninstall nexus10' "$TMP/uv.log" || fail "the uv tool of Nexus 0.25 was left behind"
+grep -q 'sync .* --extra voice' "$TMP/uv.log" || fail "the update dropped the voice runtime"
+curl_stub 1
+printf 'mine\n' > "$TMP/update/share/nexus/sidecar/marker"
+UV_FAIL=1
+export UV_FAIL
+if run "$TMP/update" > "$TMP/out" 2> "$TMP/err"; then fail "a failed update succeeded"; fi
+unset UV_FAIL OLD_TOOL TEST_HOME
+[ "$(cat "$TMP/update/share/nexus/sidecar/marker" 2>/dev/null)" = mine ] || fail "a failed update lost the working sidecar"
+[ ! -e "$TMP/update/share/nexus/sidecar.old" ] || fail "a failed update left a backup behind"
 
 # A running daemon must use the newly installed code, in stop/start order.
 curl_stub 1
 : > "$TMP/daemon.log"
-NEXUS_TEST_DAEMON_STATE=running run "$TMP/running" > "$TMP/out" 2> "$TMP/err" || fail "running-daemon update failed"
+NEXUS_TEST_DAEMON_STATE=running run "$TMP/running" > "$TMP/out" 2> "$TMP/err" || { cat "$TMP/err" "$TMP/out"; fail "running-daemon update failed"; }
 [ "$(cat "$TMP/daemon.log")" = "$(printf 'daemon status\ndaemon stop\ndaemon start')" ] || fail "running daemon was not restarted in order"
 
 # A payload that does not match SHA256SUMS must stop before uv installs anything.
-cp "$REL/$WHEEL" "$TMP/wheel.orig"
-printf 'tampered\n' > "$REL/$WHEEL"
+cp "$REL/$CORE" "$TMP/core.orig"
+printf 'tampered\n' > "$REL/$CORE"
 curl_stub 1
 : > "$TMP/uv.log"
-if run "$TMP/checksum" > "$TMP/out" 2> "$TMP/err"; then fail "a wheel with the wrong checksum was installed"; fi
-mv "$TMP/wheel.orig" "$REL/$WHEEL"
+if run "$TMP/checksum" > "$TMP/out" 2> "$TMP/err"; then fail "a Core with the wrong checksum was installed"; fi
+mv "$TMP/core.orig" "$REL/$CORE"
 grep -q 'does not match SHA256SUMS' "$TMP/err" || { cat "$TMP/err"; fail "the checksum failure was not reported"; }
 [ ! -e "$TMP/checksum/bin/nexus-tui" ] || fail "a checksum failure left a TUI behind"
-[ ! -s "$TMP/uv.log" ] || fail "a checksum failure still installed the Core wheel"
+[ ! -s "$TMP/uv.log" ] || fail "a checksum failure still installed the Core"
 
 # Not flaky: one 504 that never clears must stop before anything is installed.
 curl_stub 0
@@ -159,7 +186,7 @@ curl_stub 0
 if run "$TMP/two" > "$TMP/out" 2> "$TMP/err"; then fail "the install succeeded without the TUI"; fi
 grep -q 'after 3 attempts' "$TMP/err" || { cat "$TMP/err"; fail "the failure did not say how many attempts were made"; }
 [ ! -e "$TMP/two/bin/nexus-tui" ] || fail "a failed download left a TUI behind"
-[ ! -s "$TMP/uv.log" ] || fail "a failed download still installed the Core wheel"
+[ ! -s "$TMP/uv.log" ] || fail "a failed download still installed the Core"
 
 # A firecrawl-local that does not match the external SHA256SUMS must stop before uv installs anything.
 cp "$FCREL/$FC" "$TMP/fc.orig"
@@ -172,7 +199,7 @@ grep -q "does not match firecrawl-local-builds' SHA256SUMS" "$TMP/err" \
   || { cat "$TMP/err"; fail "the firecrawl-local checksum failure was not reported"; }
 [ ! -e "$TMP/fc-checksum/bin/nexus-tui" ] || fail "a firecrawl-local checksum failure left a TUI behind"
 [ ! -e "$TMP/fc-checksum/bin/firecrawl-local" ] || fail "a firecrawl-local checksum failure installed the binary"
-[ ! -s "$TMP/uv.log" ] || fail "a firecrawl-local checksum failure still installed the Core wheel"
+[ ! -s "$TMP/uv.log" ] || fail "a firecrawl-local checksum failure still installed the Core"
 
 # An unavailable firecrawl-local release only warns: Nexus still installs, without the firecrawl tool.
 curl_stub 1
@@ -192,7 +219,7 @@ mv "$TMP/eng.orig" "$ENGREL/$ENG"
 grep -q "does not match nexus-browser-engine's SHA256SUMS" "$TMP/err" \
   || { cat "$TMP/err"; fail "the nexus-browser-engine checksum failure was not reported"; }
 [ ! -e "$TMP/eng-checksum/lib/nexus/browser-engine/0.1.3" ] || fail "a nexus-browser-engine checksum failure installed the engine"
-[ ! -s "$TMP/uv.log" ] || fail "a nexus-browser-engine checksum failure still installed the Core wheel"
+[ ! -s "$TMP/uv.log" ] || fail "a nexus-browser-engine checksum failure still installed the Core"
 
 # An unavailable nexus-browser-engine release only warns: Nexus still installs without it.
 curl_stub 1
@@ -204,6 +231,9 @@ grep -q 'nexus-browser-engine 0.1.3 checksums' "$TMP/err" || { cat "$TMP/err"; f
 
 # Uninstall removes the TUI, the web bundle, firecrawl-local and browser-engine, keeping user data.
 mkdir -p "$TMP/un/bin" "$TMP/un/share/nexus/web" "$TMP/un/lib/nexus/browser-engine/0.1.3" "$TMP/un/data"
+mkdir -p "$TMP/un/share/nexus/sidecar"
+printf 'old\n' > "$TMP/un/bin/nexus"
+printf 'release v1\n' > "$TMP/un/share/nexus/install"
 printf 'old\n' > "$TMP/un/bin/nexus-tui"
 printf 'old\n' > "$TMP/un/bin/nexus-rune"
 printf 'old\n' > "$TMP/un/bin/firecrawl-local"
@@ -212,6 +242,9 @@ printf 'old\n' > "$TMP/un/lib/nexus/browser-engine/0.1.3/engine"
 : > "$TMP/uv.log"
 UV_LOG="$TMP/uv.log" PREFIX="$TMP/un" NEXUS10_HOME="$TMP/un/data" PATH="$TMP/bin:$PATH" \
   sh "$ROOT/install.sh" --uninstall > "$TMP/out" 2> "$TMP/err" || { cat "$TMP/err"; fail "uninstall failed"; }
+for left in bin/nexus share/nexus/sidecar share/nexus/install; do
+  [ ! -e "$TMP/un/$left" ] || fail "uninstall left $left behind"
+done
 [ ! -e "$TMP/un/bin/nexus-tui" ] || fail "uninstall left nexus-tui behind"
 [ ! -e "$TMP/un/bin/nexus-rune" ] || fail "uninstall left nexus-rune behind"
 [ ! -e "$TMP/un/bin/firecrawl-local" ] || fail "uninstall left firecrawl-local behind"
