@@ -507,10 +507,10 @@ impl Runtime {
                 _ => return Err(error),
             }
         }
+        // Python does these without yielding; here another thread must not see an idle session with a running handoff.
+        self.store.db().update_handoff(handoff_id, "completed", None, Some(now()), Some(new_id), None)?;
         self.state().handoffs.remove(session_id);
         self.flush_deferred_reports(session_id).await?;
-        let finished_at = now();
-        self.store.db().update_handoff(handoff_id, "completed", None, Some(finished_at), Some(new_id), None)?;
         controller.finish(HandoffRunState::Completed);
         let mut out = data.as_object().cloned().unwrap_or_default();
         out.insert("session".into(), self.session_json(&new_session)?);

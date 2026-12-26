@@ -307,6 +307,8 @@ impl Runtime {
             .map(|w| nx_store::worker_labels::display_worker(w.clone()));
         let (tools, skills, servers) =
             if worker.is_some() { (Vec::new(), Vec::new(), Vec::new()) } else { (tools, skills, servers) };
+        // Before the rows: the flag goes only after the handoff's row is final.
+        let handing_off = self.state().handoffs.contains(&s.id);
         let (continued_to, active, stopped) = match batch {
             Some(batch) => (
                 batch.continued.get(&s.id).cloned(),
@@ -337,7 +339,6 @@ impl Runtime {
                    "started_at": h.get("started_at")})
         });
         let busy = self.busy_in(s, batch)?;
-        let handing_off = self.state().handoffs.contains(&s.id);
         let mut out = Map::new();
         let mut put = |key: &str, value: Value| {
             out.insert(key.to_owned(), value);
