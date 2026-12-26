@@ -16,6 +16,9 @@ use nx_mcp::{oauth_store, project_edit};
 use nx_types::McpApi;
 use serde_json::{Value, json};
 
+#[path = "cases/sdk.rs"]
+mod sdk;
+
 static HOME: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     let dir = tempfile::tempdir().unwrap();
     // The credential file is only used in a private home.
