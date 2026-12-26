@@ -18,3 +18,4 @@ pub mod view;
 pub mod voice_context;
 
 pub mod tools;
+pub mod worker;

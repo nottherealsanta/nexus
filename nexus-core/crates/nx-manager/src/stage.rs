@@ -425,6 +425,18 @@ impl Stage {
     }
 
     /// The user closed the card. A stale id (an older card) changes nothing.
+    /// Drop the card without publishing: the call that showed it is over.
+    pub fn forget_card(&self) {
+        lock(&self.inner).card = None;
+    }
+
+    /// A new call starts with no card and no last card.
+    pub fn reset(&self) {
+        let mut inner = lock(&self.inner);
+        inner.card = None;
+        inner.last_card = None;
+    }
+
     pub fn dismiss(&self, card_id: &str) -> bool {
         let mut inner = lock(&self.inner);
         let Some(card) = inner.card.as_ref().filter(|c| c.id() == card_id).cloned() else { return false };

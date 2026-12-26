@@ -20,6 +20,8 @@ pub const BACK_DEPTH: usize = 10;
 pub trait ViewSource: Send + Sync {
     /// `{"project", "session", "panel"}` as the stream last reported it.
     fn view_for(&self, stream_id: &str) -> Option<Value>;
+    /// Whether the client's event stream `stream_id` is connected.
+    fn has_stream(&self, stream_id: &str) -> bool;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,6 +70,11 @@ impl HolderView {
         let mut inner = lock(&self.inner);
         inner.back.clear();
         inner.pending.clear(); // dropping the senders ends the waits
+    }
+
+    /// Whether the stream is connected, as the server's view store knows.
+    pub fn has_stream(&self, stream_id: &str) -> bool {
+        self.views.as_ref().is_some_and(|views| views.has_stream(stream_id))
     }
 
     /// The holder's last reported view, or `None` when it has reported none.

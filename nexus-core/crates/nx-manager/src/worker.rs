@@ -1,0 +1,365 @@
+//! The call's owned tasks: the worker that runs queued utterances, the idle watch, and ending a call
+//! (stop, cancel, a closed stream, shutdown). Every task ends by itself or by its token; none is detached
+//! while a call lives.
+
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::FutureExt;
+use serde_json::{Map, Value, json};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use crate::service::{Call, Forbidden, ManagerService, Utterance, VoiceFront, lock_state};
+use crate::turn::TurnState;
+
+pub(crate) struct Worker {
+    pub(crate) wake: Arc<Notify>,
+    cancel: CancellationToken,
+    handle: JoinHandle<()>,
+}
+
+/// What `retire` takes from a call for `teardown`, which does the slow part outside the Manager lock.
+pub(crate) struct Retired {
+    voice: Option<Arc<dyn VoiceFront>>,
+    worker: Option<Worker>,
+    /// `(episode, turn id)` of the turn this call stopped.
+    interrupt: Option<(String, String)>,
+}
+
+/// The end of a turn, run even when the worker drops the turn's future.
+struct TurnGuard<'a> {
+    service: &'a ManagerService,
+    call_id: String,
+    turn_id: String,
+    delegation_id: Option<String>,
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        let (turn, live, error) = {
+            let mut state = lock_state(self.service);
+            let turn = match &state.turn {
+                Some(turn) if turn.turn_id == self.turn_id => state.turn.take(),
+                _ => None,
+            };
+            if let Some(delegation) = &self.delegation_id {
+                state.voice_work.remove(&format!("{}:{delegation}", self.call_id));
+            }
+            let error = state.call.as_ref().filter(|c| c.call_id == self.call_id).and_then(|c| c.error.clone());
+            (turn, state.live.clone(), error)
+        };
+        self.service.note_activity(Some(&self.call_id));
+        if let Some(live) = live {
+            let spoke = turn.as_ref().is_some_and(|t| !t.spoken.is_empty());
+            let error = error.as_ref().and_then(|e| e.get("message")).and_then(Value::as_str);
+            live.turn_done(self.delegation_id.as_deref(), spoke, if spoke { None } else { error });
+        }
+        if !self.service.set_phase(&self.call_id, "idle") {
+            let call = lock_state(self.service).call.clone().filter(|c| c.call_id == self.call_id);
+            if let Some(call) = call {
+                self.service.publish_state(&call);
+            }
+        }
+    }
+}
+
+impl ManagerService {
+    /// Start the call's worker. The caller stores it in the state.
+    pub(crate) fn spawn_worker(self: Arc<Self>, call_id: &str) -> Worker {
+        let wake = Arc::new(Notify::new());
+        let cancel = CancellationToken::new();
+        let handle = tokio::spawn(self.work(call_id.to_owned(), wake.clone(), cancel.clone()));
+        Worker { wake, cancel, handle }
+    }
+
+    async fn work(self: Arc<Self>, call_id: String, wake: Arc<Notify>, cancel: CancellationToken) {
+        while !cancel.is_cancelled() {
+            let next = {
+                let mut state = lock_state(&self);
+                let Some(call) = state.call.clone().filter(|c| c.active && c.call_id == call_id) else { return };
+                state.queue.pop_front().map(|utterance| (call, utterance))
+            };
+            let Some((call, utterance)) = next else {
+                tokio::select! {
+                    () = cancel.cancelled() => return,
+                    () = wake.notified() => continue,
+                }
+            };
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = self.run_turn(&call, utterance) => {}
+            }
+            if call.typed_only {
+                let _lock = self.lock.lock().await;
+                let mut state = lock_state(&self);
+                if state.call.as_ref().is_some_and(|c| c.call_id == call_id) && state.queue.is_empty() {
+                    state.call = None;
+                    // Dropping the handle of the current task only detaches it; it returns here.
+                    state.worker = None;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Run one queued utterance as the Manager's turn. The caller is the call's worker task.
+    pub(crate) async fn run_turn(&self, call: &Call, utterance: Utterance) {
+        let turn_id = utterance.turn_id.clone();
+        let delegation_id = utterance.delegation_id.clone();
+        {
+            let mut state = lock_state(self);
+            let Some(current) = state.call.as_mut().filter(|c| c.active && c.call_id == call.call_id) else { return };
+            current.turns += 1;
+            let mut turn = TurnState::new(utterance.turn_id, utterance.source, utterance.text, current.turns);
+            turn.delegation_id = utterance.delegation_id;
+            turn.episode_id = utterance.episode_id;
+            turn.voice_transcript = utterance.voice_transcript;
+            turn.local = utterance.local;
+            state.turn = Some(turn);
+        }
+        let _guard = TurnGuard { service: self, call_id: call.call_id.clone(), turn_id: turn_id.clone(), delegation_id };
+        self.set_phase(&call.call_id, "thinking");
+        let message = match AssertUnwindSafe(self.execute(call, &turn_id)).catch_unwind().await {
+            Ok(Ok(())) => return,
+            Ok(Err(message)) => message,
+            Err(_) => "the turn stopped on an internal error".to_owned(),
+        };
+        tracing::warn!(error = %crate::redact::redact(&message), "manager turn failed");
+        self.fail(call, &turn_id, "manager_error", &message, "Try again; if it keeps failing, run nexus doctor.");
+    }
+
+    /// Seconds of silence after which an idle call ends.
+    pub fn set_call_idle_seconds(&self, seconds: f64) {
+        *crate::retrieval::lock(&self.call_idle_seconds) = seconds;
+    }
+
+    pub(crate) async fn idle_watch(self: Arc<Self>, call_id: String, cancel: CancellationToken) {
+        loop {
+            let timeout = *crate::retrieval::lock(&self.call_idle_seconds);
+            let (remaining, blocked, stream_id) = {
+                let state = lock_state(&self);
+                let Some(call) = state.call.as_ref().filter(|c| c.active && c.call_id == call_id) else { return };
+                let blocked = state.turn.is_some()
+                    || !state.voice_work.is_empty()
+                    || call.speaking
+                    || state.live.as_ref().is_some_and(|live| live.pending() > 0);
+                (state.last_activity + timeout - (self.clock)(), blocked, call.stream_id.clone())
+            };
+            let wait = if remaining > 0.0 {
+                remaining
+            } else if blocked {
+                timeout
+            } else {
+                if let Err(error) = self.stop(&stream_id, Some(&call_id)).await {
+                    tracing::debug!(%error, "idle call was already taken over");
+                }
+                return;
+            };
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = tokio::time::sleep(Duration::from_secs_f64(wait.clamp(0.001, 3600.0))) => {}
+            }
+        }
+    }
+
+    /// End the call. Never stops a session. True when a given `call_id` is stale and ignored.
+    pub async fn stop(&self, stream_id: &str, call_id: Option<&str>) -> Result<bool, Forbidden> {
+        let retired = {
+            let _lock = self.lock.lock().await;
+            let call = self.holder(stream_id)?;
+            if call_id.is_some_and(|id| id != call.call_id) {
+                return Ok(true);
+            }
+            self.retire(&call, true)
+        };
+        self.teardown(retired).await;
+        Ok(false)
+    }
+
+    /// Mark the call ended and take its voice and worker. Synchronous.
+    pub(crate) fn retire(&self, call: &Call, publish: bool) -> Retired {
+        let episode = self.preferred_episode_id();
+        let (retired, ended) = {
+            let mut state = lock_state(self);
+            let ended = state.call.as_mut().filter(|c| c.call_id == call.call_id).map(|c| {
+                c.active = false;
+                c.phase = "idle".into();
+                c.clone()
+            });
+            if let Some(cancel) = state.idle.take() {
+                cancel.cancel();
+            }
+            Self::carry_voice_transcript(&mut state);
+            state.live_starting = false;
+            state.queue.clear();
+            state.voice_work.clear();
+            let interrupt = state.turn.as_mut().and_then(|turn| {
+                let episode = turn.episode_id.clone().or(episode)?;
+                turn.cancelled = true;
+                Some((episode, turn.turn_id.clone()))
+            });
+            (Retired { voice: state.live.take(), worker: state.worker.take(), interrupt }, ended)
+        };
+        self.holder_view.reset();
+        self.stage.forget_card();
+        if publish && let Some(ended) = ended {
+            self.publish_state(&ended);
+        }
+        retired
+    }
+
+    pub(crate) async fn teardown(&self, retired: Retired) {
+        if let Some(voice) = retired.voice {
+            voice.close("done").await;
+        }
+        // A new call may have started on the same episode meanwhile; only the turn this call stopped
+        // is interrupted.
+        if let Some((episode, turn_id)) = retired.interrupt {
+            let same = lock_state(self).turn.as_ref().is_some_and(|t| t.turn_id == turn_id);
+            if same && let Err(error) = self.runtime.interrupt(&episode, "manager call ended").await {
+                tracing::warn!(error = %crate::redact::redact(&error.to_string()), "interrupting the Manager turn failed");
+            }
+        }
+        if let Some(worker) = retired.worker {
+            worker.cancel.cancel();
+            if tokio::task::try_id() != Some(worker.handle.id())
+                && let Err(error) = worker.handle.await
+            {
+                tracing::warn!(%error, "the Manager worker ended abnormally");
+            }
+        }
+    }
+
+    /// Retire `call` if it is still the active one.
+    pub(crate) async fn end_call(&self, call_id: &str) {
+        let retired = {
+            let _lock = self.lock.lock().await;
+            let call = lock_state(self).call.clone().filter(|c| c.active && c.call_id == call_id);
+            call.map(|call| self.retire(&call, true))
+        };
+        if let Some(retired) = retired {
+            self.teardown(retired).await;
+        }
+    }
+
+    /// Run `task` as one of the service's tasks; `shutdown` waits for it.
+    pub(crate) fn background(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let mut tasks = crate::retrieval::lock(&self.tasks);
+        tasks.retain(|task| !task.is_finished());
+        tasks.push(tokio::spawn(task));
+    }
+
+    /// The holder's event stream closed: the call ends (a session is never touched).
+    pub fn on_stream_closed(&self, stream_id: &str) {
+        let call = lock_state(self).call.clone().filter(|c| c.active && c.stream_id == stream_id);
+        if let (Some(call), Some(this)) = (call, self.self_arc()) {
+            self.background(async move { this.end_call(&call.call_id).await });
+        }
+    }
+
+    /// Barge-in: stop speech now; cancel the turn only if nothing has had side effects.
+    pub async fn cancel(&self, stream_id: &str) -> Result<Value, Forbidden> {
+        let call = self.holder(stream_id)?;
+        let (turn_id, live, dropped) = {
+            let mut state = lock_state(self);
+            let dropped = state.queue.len();
+            state.queue.clear();
+            if let Some(current) = state.call.as_mut() {
+                current.speaking = false;
+            }
+            let live = state.live.clone();
+            let turn_id = state.turn.as_mut().map(|turn| {
+                turn.muted = true;
+                turn.turn_id.clone()
+            });
+            (turn_id, live, dropped)
+        };
+        let Some(turn_id) = turn_id else {
+            return Ok(json!({"cancelled": false, "muted": false, "dropped": dropped}));
+        };
+        if let Some(live) = live {
+            live.stop_speaking().await;
+        }
+        let fallback = self.current_episode_id();
+        let episode = {
+            let mut state = lock_state(self);
+            match state.turn.as_mut().filter(|t| t.turn_id == turn_id) {
+                Some(turn) if turn.acted => {
+                    return Ok(json!({"cancelled": false, "muted": true, "dropped": dropped,
+                                     "reason": "the turn already changed a session, so it keeps going"}));
+                }
+                Some(turn) => {
+                    turn.cancelled = true;
+                    turn.episode_id.clone().or(fallback)
+                }
+                None => None,
+            }
+        };
+        if let Some(episode) = episode
+            && let Err(error) = self.runtime.interrupt(&episode, "barge-in").await
+        {
+            tracing::warn!(error = %crate::redact::redact(&error.to_string()), "interrupting the Manager turn failed");
+        }
+        if let Some(current) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
+            current.speaking = false;
+        }
+        Ok(json!({"cancelled": true, "muted": true, "dropped": dropped}))
+    }
+
+    /// End the call without publishing, and wait for every task the service started.
+    pub async fn shutdown(&self) {
+        self.stopping.cancel();
+        let retired = {
+            let _lock = self.lock.lock().await;
+            let call = lock_state(self).call.clone().filter(|c| c.active);
+            call.map(|call| self.retire(&call, false))
+        };
+        if let Some(retired) = retired {
+            self.teardown(retired).await;
+        }
+        let tasks = std::mem::take(&mut *crate::retrieval::lock(&self.tasks));
+        for task in tasks {
+            if let Err(error) = task.await {
+                tracing::warn!(%error, "a Manager task ended abnormally");
+            }
+        }
+        self.topics.drain().await;
+    }
+
+    /// Queue `utterance` for the current call's worker.
+    pub(crate) fn queue_utterance(&self, utterance: Utterance) {
+        let mut state = lock_state(self);
+        state.queue.push_back(utterance);
+        if let Some(worker) = &state.worker {
+            worker.wake.notify_one();
+        }
+    }
+
+    pub(crate) fn current_episode_id(&self) -> Option<String> {
+        self.current_episode().map(|session| session.id)
+    }
+
+    pub(crate) fn new_typed_call(&self) -> Call {
+        Call {
+            call_id: format!("call_{}", nx_base::ids::token_hex(8)),
+            client_id: "typed".into(),
+            started: (self.clock)(),
+            phase: "idle".into(),
+            active: true,
+            typed_only: true,
+            ..Call::default()
+        }
+    }
+
+    pub(crate) fn publish_caption(&self, turn_id: &str, role: &str, text: &str) {
+        let mut data = Map::new();
+        data.insert("turn_id".into(), turn_id.into());
+        data.insert("role".into(), role.into());
+        data.insert("text".into(), text.into());
+        data.insert("final".into(), true.into());
+        self.publish("manager.caption", data);
+    }
+}

@@ -20,6 +20,7 @@ use nx_store::Store;
 use nx_types::{CoreApi, EventSink, Publish, Session};
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex as AsyncMutex;
+use tokio_util::sync::CancellationToken;
 
 use crate::consent::Consent;
 use crate::context::{self as ctx, WorldRow};
@@ -35,6 +36,7 @@ use crate::topics::Topics;
 use crate::turn::{RateLimiter, SentenceSplitter, TurnState};
 use crate::view::{HolderView, ViewSource};
 use crate::voice_context::{Line, transcript_block};
+use crate::worker::Worker;
 
 pub const MAX_UTTERANCE_CHARS: usize = 4000;
 pub const LIVE_CONSENT_REF: &str = "codex/gpt-live";
@@ -148,6 +150,11 @@ pub trait VoiceFront: Send + Sync {
     fn progress(&self, _text: &str, _delegation_id: &str) -> bool {
         false
     }
+    /// Whether undelegated speech is spoken by the voice (GPT-Live and Cascade) rather than published as
+    /// `manager.speech` for a synthesis client (Duplex).
+    fn speaks_undelegated(&self) -> bool {
+        true
+    }
 }
 
 /// Opens the configured voice front (`DuplexVoice`, `LiveVoice` or `CascadeVoice` in Python).
@@ -203,6 +210,20 @@ pub struct Utterance {
     pub voice_transcript: Option<String>,
 }
 
+impl Utterance {
+    pub fn new(turn_id: impl Into<String>, text: impl Into<String>, source: impl Into<String>) -> Self {
+        Self {
+            turn_id: turn_id.into(),
+            text: text.into(),
+            source: source.into(),
+            delegation_id: None,
+            episode_id: None,
+            local: None,
+            voice_transcript: None,
+        }
+    }
+}
+
 pub type Narrator = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> + Send + Sync>;
 
 /// One call's and one turn's mutable state. Never held across an await.
@@ -217,12 +238,14 @@ pub struct State {
     baseline_episode: Option<String>,
     pub(crate) told_view: Option<(Option<String>, Option<String>, Option<String>)>,
     pub(crate) told_view_set: bool,
-    queue: VecDeque<Utterance>,
-    voice_carry: Vec<(String, String)>,
+    pub(crate) queue: VecDeque<Utterance>,
+    pub(crate) voice_carry: Vec<(String, String)>,
     pub live: Option<Arc<dyn VoiceFront>>,
     pub(crate) live_starting: bool,
-    voice_work: HashSet<String>,
-    last_activity: f64,
+    pub(crate) voice_work: HashSet<String>,
+    pub(crate) last_activity: f64,
+    pub(crate) idle: Option<CancellationToken>,
+    pub(crate) worker: Option<Worker>,
 }
 
 pub struct ManagerService {
@@ -241,9 +264,11 @@ pub struct ManagerService {
     pub tools: Arc<ManagerTools>,
     pub narrator: Option<Narrator>,
     pub live_factory: Option<LiveFactory>,
-    pub call_idle_seconds: f64,
+    pub call_idle_seconds: Mutex<f64>,
     pub lock: AsyncMutex<()>,
     pub(crate) state: Arc<Mutex<State>>,
+    pub(crate) tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    pub(crate) stopping: CancellationToken,
     weak: Mutex<std::sync::Weak<ManagerService>>,
 }
 
@@ -252,33 +277,40 @@ pub(crate) fn lock_state(service: &ManagerService) -> std::sync::MutexGuard<'_, 
 }
 
 fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut data: Map<String, Value>) {
-    let shared = {
+    let (call_id, live, delegation) = {
         let state = crate::retrieval::lock(state);
-        let Some(call) = state.call.clone().filter(|c| c.active) else { return };
-        if kind == "manager.speech"
-            && let Some(live) = state.live.clone()
-        {
-            let delegation = state
-                .turn
-                .as_ref()
-                .filter(|t| data.get("turn_id").and_then(Value::as_str) == Some(t.turn_id.as_str()))
-                .and_then(|t| t.delegation_id.clone());
-            let text = data.get("text").and_then(Value::as_str).unwrap_or("").to_owned();
-            live.speak(&text, delegation.as_deref());
-            let caption = json!({"call_id": call.call_id, "turn_id": data.get("turn_id"),
-                                 "role": "manager", "text": data.get("text"), "final": true});
-            (Some(call), Some(caption), None)
-        } else {
-            let mut payload = Map::new();
-            payload.insert("call_id".into(), call.call_id.clone().into());
-            payload.extend(std::mem::take(&mut data));
-            (Some(call), None, Some(Value::Object(payload)))
-        }
+        let Some(call) = state.call.as_ref().filter(|c| c.active) else { return };
+        let delegation = state
+            .turn
+            .as_ref()
+            .filter(|t| data.get("turn_id").and_then(Value::as_str) == Some(t.turn_id.as_str()))
+            .and_then(|t| t.delegation_id.clone());
+        (call.call_id.clone(), state.live.clone(), delegation)
     };
-    if let (_, Some(caption), _) = &shared {
-        let _ = events.publish("manager.caption", caption.clone(), Publish::default());
-    } else if let (_, _, Some(payload)) = shared {
-        let _ = events.publish(kind, payload, Publish::default());
+    let mut kind = kind;
+    if kind == "manager.speech"
+        && let Some(live) = live
+        && (delegation.is_some() || live.speaks_undelegated())
+    {
+        // The voice speaks the sentence itself; the stage only shows it as a caption.
+        live.speak(data.get("text").and_then(Value::as_str).unwrap_or(""), delegation.as_deref());
+        kind = "manager.caption";
+        let mut caption = Map::new();
+        for (key, value) in [
+            ("turn_id", data.get("turn_id").cloned().unwrap_or(Value::Null)),
+            ("role", Value::from("manager")),
+            ("text", data.get("text").cloned().unwrap_or(Value::Null)),
+            ("final", Value::Bool(true)),
+        ] {
+            caption.insert(key.to_owned(), value);
+        }
+        data = caption;
+    }
+    let mut payload = Map::new();
+    payload.insert("call_id".into(), call_id.into());
+    payload.extend(data);
+    if let Err(error) = events.publish(kind, Value::Object(payload), Publish::default()) {
+        tracing::warn!(%error, kind, "publishing a Manager event failed");
     }
 }
 
@@ -374,9 +406,11 @@ impl ManagerService {
                 tools: Arc::new(ManagerTools::new()),
                 narrator: None,
                 live_factory: None,
-                call_idle_seconds: CALL_IDLE_SECONDS,
+                call_idle_seconds: Mutex::new(CALL_IDLE_SECONDS),
                 lock: AsyncMutex::new(()),
                 state,
+                tasks: Mutex::default(),
+                stopping: CancellationToken::new(),
                 weak: Mutex::new(weak),
             }
         }))
@@ -486,10 +520,6 @@ impl ManagerService {
         })
     }
 
-    fn publish_state(&self, call: &Call) {
-        let _ = self.events.publish("manager.state", self.state_data(call), Publish::default());
-    }
-
     pub fn publish(&self, kind: &str, data: Map<String, Value>) {
         publish_via(&self.state, self.events.as_ref(), kind, data);
     }
@@ -540,6 +570,7 @@ impl ManagerService {
         "Progress update spoken separately; do not repeat it in your final answer.".into()
     }
 
+    /// Start the call on this client, or move it here from another. Same holder again: the same call.
     pub async fn start(&self, stream_id: &str, client_id: &str, audio: bool) -> Result<Value, StartError> {
         let settings = self.settings();
         if !settings.enabled {
@@ -548,13 +579,22 @@ impl ManagerService {
                 "manager_disabled",
             )));
         }
+        if !self.holder_view.has_stream(stream_id) {
+            return Err(StartError::Conflict(Conflict::new(
+                "the event stream for this call is not connected; reconnect and start again",
+                "stream_closed",
+            )));
+        }
         self.require_consent(audio)?;
-        let _guard = self.lock.lock().await;
+        let Some(this) = self.self_arc() else { return Err(StartError::Store("the Manager is shutting down".into())) };
+        let lock = self.lock.lock().await;
         let existing = lock_state(self).call.clone().filter(|c| c.active);
-        if let Some(call) = existing {
+        let mut retired = None;
+        if let Some(mut call) = existing {
             if call.stream_id == stream_id {
-                if let Some(c) = lock_state(self).call.as_mut() {
-                    c.client_id = client_id.to_owned();
+                call.client_id = client_id.to_owned();
+                if let Some(current) = lock_state(self).call.as_mut() {
+                    current.client_id = client_id.to_owned();
                 }
                 return Ok(self.start_result(&call));
             }
@@ -564,7 +604,8 @@ impl ManagerService {
                     "manager_busy",
                 )));
             }
-            self.retire(&call, true);
+            // The previous holder sees the new call_id and "Moved to ...".
+            retired = Some(self.retire(&call, true));
         }
         let call = Call {
             call_id: format!("call_{}", nx_base::ids::token_hex(8)),
@@ -575,6 +616,9 @@ impl ManagerService {
             active: true,
             ..Call::default()
         };
+        self.holder_view.reset();
+        self.stage.reset();
+        let idle = CancellationToken::new();
         {
             let mut state = lock_state(self);
             state.call = Some(call.clone());
@@ -583,11 +627,17 @@ impl ManagerService {
             state.told_view_set = false;
             state.queue.clear();
             state.last_activity = call.started;
+            state.idle = Some(idle.clone());
+            state.worker = Some(this.clone().spawn_worker(&call.call_id));
         }
-        self.holder_view.reset();
-        self.stage.clear();
+        self.background(this.idle_watch(call.call_id.clone(), idle));
         self.publish_state(&call);
-        Ok(self.start_result(&call))
+        let result = self.start_result(&call);
+        drop(lock);
+        if let Some(retired) = retired {
+            self.teardown(retired).await;
+        }
+        Ok(result)
     }
 
     fn require_consent(&self, audio: bool) -> Result<(), StartError> {
@@ -617,80 +667,7 @@ impl ManagerService {
                "model": settings.model, "preview": call.preview})
     }
 
-    pub async fn stop(&self, stream_id: &str, call_id: Option<&str>) -> Result<bool, Forbidden> {
-        let _guard = self.lock.lock().await;
-        let call = self.holder(stream_id)?;
-        if call_id.is_some_and(|id| id != call.call_id) {
-            return Ok(true);
-        }
-        let retired = self.retire(&call, true);
-        drop(_guard);
-        self.teardown(retired).await;
-        Ok(false)
-    }
-
-    /// Mark the call ended and take its live voice for `teardown`. Synchronous.
-    fn retire(&self, call: &Call, publish: bool) -> (Option<Arc<dyn VoiceFront>>, Option<(String, TurnState)>) {
-        let (voice, interrupt, updated) = {
-            let mut state = lock_state(self);
-            if let Some(c) = state.call.as_mut().filter(|c| c.call_id == call.call_id) {
-                c.active = false;
-                c.phase = "idle".into();
-            }
-            let updated = state.call.clone().filter(|c| c.call_id == call.call_id);
-            self.carry_voice_transcript_at(&mut state, call);
-            let voice = state.live.clone();
-            state.live = None;
-            state.live_starting = false;
-            let episode = state.turn.as_ref().and_then(|t| t.episode_id.clone()).or_else(|| self.episode_id(&state));
-            let interrupt = match (state.turn.as_mut(), episode) {
-                (Some(turn), Some(ep)) => {
-                    turn.cancelled = true;
-                    Some((ep, turn.clone()))
-                }
-                _ => None,
-            };
-            (voice, interrupt, updated)
-        };
-        self.holder_view.reset();
-        self.stage.clear();
-        if publish && let Some(updated) = updated {
-            self.publish_state(&updated);
-        }
-        (voice, interrupt)
-    }
-
-    async fn teardown(&self, retired: (Option<Arc<dyn VoiceFront>>, Option<(String, TurnState)>)) {
-        if let Some(voice) = retired.0 {
-            voice.close("done").await;
-        }
-        if let Some((episode, turn)) = retired.1 {
-            let same = lock_state(self).turn.as_ref().is_some_and(|t| t.turn_id == turn.turn_id);
-            if same {
-                let _ = self.runtime.interrupt(&episode, "manager call ended").await;
-            }
-        }
-    }
-
-    /// The holder's event stream closed: the call ends (a session is never touched).
-    pub fn on_stream_closed(&self, stream_id: String) {
-        let matched = lock_state(self).call.as_ref().filter(|c| c.active && c.stream_id == stream_id).cloned();
-        if let Some(call) = matched
-            && let Some(this) = self.self_arc()
-        {
-            tokio::spawn(async move {
-                let guard = this.lock.lock().await;
-                if !lock_state(&this).call.as_ref().is_some_and(|c| c.call_id == call.call_id && c.active) {
-                    return;
-                }
-                let retired = this.retire(&call, true);
-                drop(guard);
-                this.teardown(retired).await;
-            });
-        }
-    }
-
-    fn self_arc(&self) -> Option<Arc<ManagerService>> {
+    pub(crate) fn self_arc(&self) -> Option<Arc<ManagerService>> {
         crate::retrieval::lock(&self.weak).upgrade()
     }
 
@@ -707,15 +684,16 @@ impl ManagerService {
         }
     }
 
-    fn carry_voice_transcript_at(&self, state: &mut State, call: &Call) {
-        let known = state.call.as_ref().filter(|c| c.call_id == call.call_id).cloned().unwrap_or_else(|| call.clone());
-        if known.transcript_handed < call.transcript.len() {
-            state.voice_carry.extend(call.transcript[known.transcript_handed..].iter().cloned());
+    /// Voice words the Manager session has not been given yet move to the next turn.
+    pub(crate) fn carry_voice_transcript(state: &mut State) {
+        let Some(call) = state.call.as_mut() else { return };
+        if call.transcript_handed < call.transcript.len() {
+            state.voice_carry.extend_from_slice(&call.transcript[call.transcript_handed..]);
             let extra = state.voice_carry.len().saturating_sub(100);
             state.voice_carry.drain(..extra);
         }
+        call.transcript_handed = call.transcript.len();
     }
-
     pub fn voice_context(&self) -> Value {
         let home = nx_base::paths::home().unwrap_or_default();
         json!({
@@ -811,24 +789,10 @@ impl ManagerService {
 
     fn enqueue(&self, call: &Call, text: String, source: &str) -> Value {
         let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
-        if source == "typed" {
-            let mut data = Map::new();
-            data.insert("turn_id".into(), turn_id.clone().into());
-            data.insert("role".into(), "user".into());
-            data.insert("text".into(), text.clone().into());
-            data.insert("final".into(), true.into());
-            self.publish("manager.caption", data);
+        if source == "typed" && lock_state(self).call.as_ref().is_some_and(|c| c.call_id == call.call_id) {
+            self.publish_caption(&turn_id, "user", &text);
         }
-        let _ = call;
-        lock_state(self).queue.push_back(Utterance {
-            turn_id: turn_id.clone(),
-            text,
-            source: source.to_owned(),
-            delegation_id: None,
-            episode_id: None,
-            local: None,
-            voice_transcript: None,
-        });
+        self.queue_utterance(Utterance::new(turn_id.clone(), text, source));
         json!({"turn_id": turn_id})
     }
 
@@ -854,112 +818,35 @@ impl ManagerService {
             StartError::Conflict(c) => SayError::Conflict(c),
             StartError::Store(m) => SayError::Value(m),
         })?;
-        let mut state = lock_state(self);
-        if state.call.as_ref().is_none_or(|c| !c.active) {
-            state.call = Some(Call {
-                call_id: format!("call_{}", nx_base::ids::token_hex(8)),
-                stream_id: String::new(),
-                client_id: "typed".into(),
-                started: (self.clock)(),
-                phase: "idle".into(),
-                active: true,
-                typed_only: true,
-                ..Call::default()
-            });
-            state.queue.clear();
-        }
+        let Some(this) = self.self_arc() else { return Err(SayError::Value("the Manager is shutting down".into())) };
+        let _lock = self.lock.lock().await;
         let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
-        state.queue.push_back(Utterance {
-            turn_id: turn_id.clone(),
-            text: py_strip(text).to_owned(),
-            source: "typed".into(),
-            delegation_id: None,
-            episode_id: Some(episode_id.to_owned()),
-            local: None,
-            voice_transcript: None,
-        });
-        state.last_activity = (self.clock)();
-        drop(state);
+        {
+            let mut state = lock_state(self);
+            if state.call.as_ref().is_none_or(|c| !c.active) {
+                let call = self.new_typed_call();
+                state.queue.clear();
+                state.worker = Some(this.spawn_worker(&call.call_id));
+                state.call = Some(call);
+            }
+            state.last_activity = (self.clock)();
+        }
+        let mut utterance = Utterance::new(turn_id.clone(), py_strip(text).to_owned(), "typed");
+        utterance.episode_id = Some(episode_id.to_owned());
+        self.queue_utterance(utterance);
         Ok(json!({"turn_id": turn_id, "status": "busy"}))
     }
 
     /// Seam for a turn with no user words: it may inform and ask, but never act.
     pub fn wake(&self, text: &str) -> Option<Value> {
-        let call = lock_state(self).call.clone().filter(|c| c.active)?;
+        lock_state(self).call.as_ref().filter(|c| c.active)?;
         let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
-        let _ = call;
-        lock_state(self).queue.push_back(Utterance {
-            turn_id: turn_id.clone(),
-            text: text.to_owned(),
-            source: "wake".into(),
-            delegation_id: None,
-            episode_id: None,
-            local: None,
-            voice_transcript: None,
-        });
+        self.queue_utterance(Utterance::new(turn_id.clone(), text.to_owned(), "wake"));
         Some(json!({"turn_id": turn_id}))
     }
 
-    /// The worker: run queued utterances one after another. Callers spawn it when a call starts.
-    pub fn take_utterance(&self, call_id: &str) -> Option<Utterance> {
-        let state = lock_state(self);
-        let call = state.call.as_ref().filter(|c| c.active && c.call_id == call_id)?;
-        let _ = call;
-        state.queue.front().cloned()
-    }
-
-    pub fn pop_utterance(&self) -> Option<Utterance> {
-        lock_state(self).queue.pop_front()
-    }
-
-    /// Barge-in: stop speech now; cancel the turn only if nothing has had side effects.
-    pub async fn cancel(&self, stream_id: &str) -> Result<Value, Forbidden> {
-        let _ = self.holder(stream_id)?;
-        let (turn, live, dropped) = {
-            let mut state = lock_state(self);
-            let dropped = state.queue.len() as u64;
-            state.queue.clear();
-            let turn = state.turn.clone();
-            let live = state.live.clone();
-            let speaking = state.call.as_mut().map(|c| {
-                c.speaking = false;
-            });
-            let _ = speaking;
-            (turn, live, dropped)
-        };
-        let Some(turn) = turn else {
-            return Ok(json!({"cancelled": false, "muted": false, "dropped": dropped}));
-        };
-        if let Some(call) = lock_state(self).call.as_mut() {
-            call.speaking = false;
-        }
-        if let Some(turn) = lock_state(self).turn.as_mut().filter(|t| t.turn_id == turn.turn_id) {
-            turn.muted = true;
-        }
-        if let Some(live) = &live {
-            live.stop_speaking().await;
-        }
-        if turn.acted {
-            return Ok(json!({"cancelled": false, "muted": true, "dropped": dropped,
-                             "reason": "the turn already changed a session, so it keeps going"}));
-        }
-        {
-            let mut state = lock_state(self);
-            if let Some(t) = state.turn.as_mut().filter(|t| t.turn_id == turn.turn_id) {
-                t.cancelled = true;
-            }
-        }
-        let episode = turn.episode_id.clone().or_else(|| self.episode_id(&lock_state(self)));
-        if let Some(episode) = episode {
-            let _ = self.runtime.interrupt(&episode, "barge-in").await;
-        }
-        if let Some(call) = lock_state(self).call.as_mut() {
-            call.speaking = false;
-        }
-        Ok(json!({"cancelled": true, "muted": true, "dropped": dropped}))
-    }
-
-    pub(crate) fn episode_id(&self, _state: &State) -> Option<String> {
+    /// The Manager session in the preferences, as the running turn's tools see it.
+    pub(crate) fn preferred_episode_id(&self) -> Option<String> {
         self.store.db().preference(EPISODE_PREF).ok().flatten()
     }
 
@@ -1332,53 +1219,11 @@ impl ManagerService {
         Some(ctx::view_line(value.as_ref(), &names))
     }
 
-    /// Run one queued utterance as the Manager's turn. The caller is the call's worker task.
-    pub async fn run_turn(&self, call: &Call, utterance: Utterance) {
-        let (turns, index) = {
-            let mut state = lock_state(self);
-            if let Some(c) = state.call.as_mut().filter(|c| c.call_id == call.call_id) {
-                c.turns += 1;
-                (c.turns, c.turns)
-            } else {
-                (0, 0)
-            }
-        };
-        let _ = turns;
-        let mut turn = TurnState::new(utterance.turn_id.clone(), utterance.source.clone(), utterance.text.clone(), index);
-        turn.delegation_id = utterance.delegation_id.clone();
-        turn.episode_id = utterance.episode_id.clone();
-        turn.voice_transcript = utterance.voice_transcript.clone();
-        turn.local = utterance.local.clone();
-        lock_state(self).turn = Some(turn.clone());
-        self.set_phase(call, "thinking");
-        let outcome = self.execute(call, &mut turn).await;
-        if let Err(message) = outcome {
-            self.fail(call, &turn, "manager_error", &message, "Try again; if it keeps failing, run nexus doctor.");
-        }
-        let error = {
-            let mut state = lock_state(self);
-            state.turn = None;
-            if let Some(d) = turn.delegation_id.as_deref() {
-                state.voice_work.remove(&format!("{}:{d}", call.call_id));
-            }
-            state.call.as_ref().filter(|c| c.call_id == call.call_id).and_then(|c| c.error.clone())
-        };
-        self.note_activity(Some(&call.call_id));
-        let error_text = error.and_then(|e| e.get("message").and_then(Value::as_str).map(str::to_owned));
-        if let Some(live) = lock_state(self).live.clone() {
-            live.turn_done(
-                turn.delegation_id.as_deref(),
-                !turn.spoken.is_empty(),
-                if turn.spoken.is_empty() { error_text.as_deref() } else { None },
-            );
-        }
-        self.set_phase(call, "idle");
-    }
-
-    fn set_phase(&self, call: &Call, phase: &str) {
+    /// Change a call's phase and publish state when it moved; true when it was published.
+    pub(crate) fn set_phase(&self, call_id: &str, phase: &str) -> bool {
         let updated = {
             let mut state = lock_state(self);
-            match state.call.as_mut().filter(|c| c.active && c.call_id == call.call_id) {
+            match state.call.as_mut().filter(|c| c.active && c.call_id == call_id) {
                 Some(c) if c.phase != phase => {
                     c.phase = phase.to_owned();
                     Some(c.clone())
@@ -1388,10 +1233,17 @@ impl ManagerService {
         };
         if let Some(updated) = updated {
             self.publish_state(&updated);
+            true
+        } else {
+            false
         }
     }
 
-    fn fail(&self, call: &Call, turn: &TurnState, code: &str, message: &str, fix: &str) {
+    pub(crate) fn publish_state(&self, call: &Call) {
+        let _ = self.events.publish("manager.state", self.state_data(call), Publish::default());
+    }
+
+    pub(crate) fn fail(&self, call: &Call, turn_id: &str, code: &str, message: &str, fix: &str) {
         let mut error = Map::new();
         error.insert("code".into(), code.into());
         error.insert("message".into(), message.into());
@@ -1413,16 +1265,27 @@ impl ManagerService {
         }
         let text = format!("{message} {fix}").trim().to_owned();
         let mut data = Map::new();
-        data.insert("turn_id".into(), turn.turn_id.clone().into());
+        data.insert("turn_id".into(), turn_id.to_owned().into());
         data.insert("role".into(), "manager".into());
         data.insert("text".into(), text.into());
         data.insert("final".into(), true.into());
         self.publish("manager.caption", data);
     }
 
-    async fn execute(&self, call: &Call, turn: &mut TurnState) -> Result<(), String> {
-        let (episode, first, recap) = self.admit(turn.episode_id.as_deref()).await.map_err(|e| e.to_string())?;
-        turn.episode_id = Some(episode.id.clone());
+    fn turn_of(&self, turn_id: &str) -> Option<TurnState> {
+        lock_state(self).turn.as_ref().filter(|t| t.turn_id == turn_id).cloned()
+    }
+
+    fn update_turn(&self, turn_id: &str, update: impl FnOnce(&mut TurnState)) {
+        if let Some(turn) = lock_state(self).turn.as_mut().filter(|t| t.turn_id == turn_id) {
+            update(turn);
+        }
+    }
+
+    pub(crate) async fn execute(&self, call: &Call, turn_id: &str) -> Result<(), String> {
+        let initial = self.turn_of(turn_id).ok_or_else(|| "the Manager turn ended".to_owned())?;
+        let (episode, first, recap) = self.admit(initial.episode_id.as_deref()).await.map_err(|e| e.to_string())?;
+        self.update_turn(turn_id, |turn| turn.episode_id = Some(episode.id.clone()));
         let has_user = self
             .store
             .db()
@@ -1452,7 +1315,7 @@ impl ManagerService {
             state.baseline_episode = Some(episode.id.clone());
             state.pending_baseline = Some(pending);
         }
-        let voice_block = turn.voice_transcript.clone().or_else(|| {
+        let voice_block = initial.voice_transcript.clone().or_else(|| {
             let carry = {
                 let mut state = lock_state(self);
                 if state.voice_carry.is_empty() {
@@ -1469,7 +1332,7 @@ impl ManagerService {
                 (!block.is_empty()).then_some(block)
             }
         });
-        let extra: Vec<String> = if turn.authority() {
+        let extra: Vec<String> = if initial.authority() {
             Vec::new()
         } else {
             vec!["This turn was started by a notification, not by the user speaking. You may inform and ask; you may not act.".into()]
@@ -1477,8 +1340,8 @@ impl ManagerService {
         let view = self.view_for_turn(call);
         let dismissed = self.stage.take_dismissed();
         let text = ctx::turn_input(&ctx::TurnInput {
-            utterance: &turn.heard,
-            source: &turn.source,
+            utterance: &initial.heard,
+            source: &initial.source,
             snapshot: snapshot.as_deref(),
             delta: delta.as_deref(),
             view: view.as_deref(),
@@ -1492,29 +1355,33 @@ impl ManagerService {
             call.preview = None;
         }
         self.preview(&call.call_id, &text, "Input", None, true);
-        let pump = self.spawn_pump(call, turn.clone(), episode.id.clone());
-        let local = turn.local.clone();
+        let (stop_pump, pump) = self.spawn_pump(call, turn_id, episode.id.clone());
+        let local = initial.local.clone();
         let result = async {
-            if turn.cancelled {
+            if self.turn_of(turn_id).is_none_or(|turn| turn.cancelled) {
                 return Ok(());
             }
             if let Some(action) = local
-                && self.execute_local(&episode.id, turn, &text, &action).await
+                && self.execute_local(&episode.id, &initial, &text, &action).await
             {
                 return Ok(());
             }
             let started = self.runtime.prompt(&episode.id, &text, nx_types::PromptOptions::default()).map_err(|e| e.to_string())?;
-            turn.runtime_turn_id = started.get("turn_id").and_then(Value::as_str).map(str::to_owned);
+            let runtime_turn_id = started.get("turn_id").and_then(Value::as_str).map(str::to_owned);
+            self.update_turn(turn_id, |turn| turn.runtime_turn_id = runtime_turn_id);
             if self.runtime.is_running(&episode.id) {
                 self.runtime.wait_turn(&episode.id).await;
             }
-            pump.abort();
             Ok::<(), String>(())
         }
         .await;
+        let _ = stop_pump.send(());
+        if let Err(error) = pump.await {
+            tracing::warn!(%error, "the Manager speech pump ended abnormally");
+        }
         result?;
-        let record = turn
-            .runtime_turn_id
+        let runtime_turn_id = self.turn_of(turn_id).and_then(|turn| turn.runtime_turn_id);
+        let record = runtime_turn_id
             .as_deref()
             .and_then(|id| self.store.db().turn(id).ok().flatten());
         if let Some(record) = record {
@@ -1522,7 +1389,7 @@ impl ManagerService {
                 Some("failed") => {
                     let error = record.get("error").cloned().unwrap_or(Value::Null);
                     let (code, message, fix) = error_for(&error);
-                    self.fail(call, turn, code, &message, fix);
+                    self.fail(call, turn_id, code, &message, fix);
                 }
                 Some("completed") => {
                     let changed = {
@@ -1590,7 +1457,12 @@ impl ManagerService {
     }
 
     /// Turn the episode's streamed text into `manager.speech`, one sentence at a time.
-    fn spawn_pump(&self, call: &Call, mut turn: TurnState, episode_id: String) -> tokio::task::JoinHandle<()> {
+    fn spawn_pump(
+        &self,
+        call: &Call,
+        turn_id: &str,
+        episode_id: String,
+    ) -> (tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
         let mut events = self.events.subscribe();
         let sink = self.events.clone();
         let state = self.state.clone();
@@ -1598,13 +1470,21 @@ impl ManagerService {
         let call_id = call.call_id.clone();
         let stream_id = call.stream_id.clone();
         let mode = self.settings().mode;
-        tokio::spawn(async move {
+        let turn_id = turn_id.to_owned();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let handle = tokio::spawn(async move {
             use futures::StreamExt;
+            let mut stop = stop_rx;
             let mut splitter = SentenceSplitter::default();
             let mut fed = false;
             let mut preview_text = String::new();
             let mut preview_source = "Response".to_owned();
-            while let Some(event) = events.next().await {
+            loop {
+                let event = tokio::select! {
+                    _ = &mut stop => break,
+                    event = events.next() => event,
+                };
+                let Some(event) = event else { break };
                 if event.get("session_id").and_then(Value::as_str) != Some(episode_id.as_str()) {
                     continue;
                 }
@@ -1656,7 +1536,7 @@ impl ManagerService {
                 if kind == "text_delta" {
                     fed = true;
                     for sentence in splitter.feed(data.get("text").and_then(Value::as_str).unwrap_or("")) {
-                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &mut turn, &sentence);
+                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
                     }
                 } else if kind == "message.added" && data.get("role").and_then(Value::as_str) == Some("assistant") {
                     let whole: String = data
@@ -1673,18 +1553,19 @@ impl ManagerService {
                         .unwrap_or_default();
                     if !fed {
                         for sentence in splitter.feed(&whole) {
-                            emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &mut turn, &sentence);
+                            emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
                         }
                     }
                     for sentence in splitter.flush() {
-                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &mut turn, &sentence);
+                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
                     }
                     fed = false;
                     let shown = if preview_text.is_empty() { whole } else { preview_text.clone() };
                     preview_via(&state, sink.as_ref(), &call_id, &shown, &preview_source, None, true, &clock);
                 }
             }
-        })
+        });
+        (stop_tx, handle)
     }
 
     /// `after_turn`: refresh a topic line if the Manager is on and the topic moved.
@@ -1700,14 +1581,6 @@ impl ManagerService {
         }
     }
 
-    pub async fn shutdown(&self) {
-        let active = lock_state(self).call.clone().filter(|c| c.active);
-        if let Some(call) = active {
-            let retired = self.retire(&call, false);
-            self.teardown(retired).await;
-        }
-        self.topics.drain().await;
-    }
 }
 
 fn emit_sentence(
@@ -1716,15 +1589,24 @@ fn emit_sentence(
     call_id: &str,
     stream_id: &str,
     mode: &str,
-    turn: &mut TurnState,
+    turn_id: &str,
     sentence: &str,
 ) {
-    if turn.muted {
-        return;
-    }
-    let updated = {
+    let sentence = redact(sentence);
+    let (updated, seq) = {
         let mut guard = crate::retrieval::lock(state);
-        match guard.call.as_mut().filter(|c| c.call_id == call_id && c.active && c.stream_id == stream_id) {
+        let State { call, turn, .. } = &mut *guard;
+        let Some(turn) = turn.as_mut().filter(|t| t.turn_id == turn_id) else { return };
+        if turn.muted {
+            return;
+        }
+        if call.as_ref().is_none_or(|c| !c.active || c.call_id != call_id || c.stream_id != stream_id) {
+            return;
+        }
+        let seq = turn.seq;
+        turn.spoken.push(sentence.clone());
+        turn.seq += 1;
+        let updated = match call.as_mut().filter(|c| c.call_id == call_id && c.active && c.stream_id == stream_id) {
             Some(c) if c.phase != "replying" => {
                 c.phase = "replying".into();
                 Some(json!({"call_id": c.call_id, "active": c.active, "phase": c.phase, "holder": c.client_id,
@@ -1732,16 +1614,18 @@ fn emit_sentence(
             }
             Some(_) => None,
             None => return,
-        }
+        };
+        (updated, seq)
     };
     if let Some(data) = updated {
         let _ = events.publish("manager.state", data, Publish::default());
     }
-    let sentence = redact(sentence);
-    turn.spoken.push(sentence.clone());
-    let payload = json!({"call_id": call_id, "turn_id": turn.turn_id, "seq": turn.seq, "text": sentence, "urgent": false});
-    let _ = events.publish("manager.speech", payload, Publish::default());
-    turn.seq += 1;
+    let mut payload = Map::new();
+    payload.insert("turn_id".into(), turn_id.to_owned().into());
+    payload.insert("seq".into(), seq.into());
+    payload.insert("text".into(), sentence.into());
+    payload.insert("urgent".into(), false.into());
+    publish_via(state, events, "manager.speech", payload);
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
