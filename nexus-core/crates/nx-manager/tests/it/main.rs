@@ -8,6 +8,7 @@ mod context;
 mod digest;
 mod essentials;
 mod guards;
+mod modal;
 mod parity;
 mod pull;
 mod redteam;
