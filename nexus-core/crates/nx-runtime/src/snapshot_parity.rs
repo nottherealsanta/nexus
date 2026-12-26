@@ -89,6 +89,8 @@ fn compare() {
                 .expect("snapshot");
             let label = format!("{folder_name}/{name} child={child}");
             let core = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("nexus-core");
+            // The prompt names the local date, as Python's does.
+            let today = format!("Today: {}", nx_base::time::local_strftime("%Y-%m-%d", nx_base::time::now()));
             let shown = |value: &Value| {
                 // `nx_config` names its built-in agent files through `crates/nx-config/../..`.
                 serde_json::to_string(value)
@@ -96,6 +98,7 @@ fn compare() {
                     .replace(&*work.to_string_lossy(), "{WORK}")
                     .replace("crates/nx-config/../../", "")
                     .replace(&*core.to_string_lossy(), "{CORE}")
+                    .replace(&today, "Today: {TODAY}")
             };
             for key in [
                 "system_prompt",
