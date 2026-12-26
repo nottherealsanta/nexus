@@ -1979,31 +1979,114 @@ fn project_error(error: RetrievalError) -> ToolError {
     }
 }
 
-/// Python's `SequenceMatcher(None, a, b).ratio()` (the longest-block ratio approximation is not used here:
-/// exact dynamic programming on characters, for the short project names involved).
 fn sequence_ratio(a: &str, b: &str) -> f64 {
-    let left: Vec<char> = a.chars().collect();
-    let right: Vec<char> = b.chars().collect();
-    let total = left.len() + right.len();
+    sequence_matcher_ratio(&a.chars().collect::<Vec<_>>(), &b.chars().collect::<Vec<_>>())
+}
+
+/// Python's `difflib.SequenceMatcher(None, a, b).ratio()`: recursive longest matching blocks, with `autojunk`
+/// applied to b when it has at least 200 characters.
+fn sequence_matcher_ratio(a: &[char], b: &[char]) -> f64 {
+    let total = a.len() + b.len();
     if total == 0 {
         return 1.0;
     }
-    let matching = matching_blocks_total(&left, &right);
-    2.0 * matching as f64 / total as f64
+    let blocks = matching_blocks(a, b);
+    let matched: usize = blocks.iter().map(|(size, _, _)| *size).sum();
+    2.0 * matched as f64 / total as f64
 }
 
-fn matching_blocks_total(a: &[char], b: &[char]) -> usize {
-    // Longest common subsequence length (Python's SequenceMatcher matches non-overlapping blocks; for short names
-    // the LCS is close to, and slightly above, its greedy blocks).
-    let mut previous = vec![0usize; b.len() + 1];
-    for &ca in a {
-        let mut current = vec![0usize; b.len() + 1];
-        for (j, &cb) in b.iter().enumerate() {
-            current[j + 1] = if ca == cb { previous[j] + 1 } else { current[j].max(previous[j + 1]) };
+struct SequenceMatcher<'a> {
+    a: &'a [char],
+    b: &'a [char],
+    b2j: HashMap<char, Vec<usize>>,
+}
+
+impl<'a> SequenceMatcher<'a> {
+    fn new(a: &'a [char], b: &'a [char]) -> Self {
+        let mut b2j: HashMap<char, Vec<usize>> = HashMap::new();
+        for (index, ch) in b.iter().enumerate() {
+            b2j.entry(*ch).or_default().push(index);
         }
-        previous = current;
+        if b.len() >= 200 {
+            let popular = b.len() / 100 + 1;
+            b2j.retain(|_, indexes| indexes.len() <= popular);
+        }
+        Self { a, b, b2j }
     }
-    previous[b.len()]
+
+    /// `find_longest_match(alo, ahi, blo, bhi)`.
+    fn find_longest_match(&self, alo: usize, ahi: usize, blo: usize, bhi: usize) -> (usize, usize, usize) {
+        let mut best = (alo, blo, 0usize);
+        let mut j2len: HashMap<usize, usize> = HashMap::new();
+        for i in alo..ahi {
+            let mut new: HashMap<usize, usize> = HashMap::new();
+            for &j in self.b2j.get(&self.a[i]).into_iter().flatten() {
+                if j < blo {
+                    continue;
+                }
+                if j >= bhi {
+                    break;
+                }
+                let length = j2len.get(&(j.saturating_sub(1))).copied().unwrap_or(0) + 1;
+                new.insert(j, length);
+                let k = length;
+                if k > best.2 || (k == best.2 && (i + 1 - k < best.0 || (i + 1 - k == best.0 && j + 1 - k < best.1))) {
+                    best = (i + 1 - k, j + 1 - k, k);
+                }
+            }
+            j2len = new;
+        }
+        best
+    }
+
+    fn matching_blocks_recursive(
+        &self,
+        alo: usize,
+        ahi: usize,
+        blo: usize,
+        bhi: usize,
+        out: &mut Vec<(usize, usize, usize)>,
+    ) {
+        let (i, j, k) = self.find_longest_match(alo, ahi, blo, bhi);
+        if k > 0 {
+            out.push((i, j, k));
+            if alo < i && blo < j {
+                self.matching_blocks_recursive(alo, i, blo, j, out);
+            }
+            if i + k < ahi && j + k < bhi {
+                self.matching_blocks_recursive(i + k, ahi, j + k, bhi, out);
+            }
+        }
+    }
+
+    fn matching_blocks(&self) -> Vec<(usize, usize, usize)> {
+        let mut out = Vec::new();
+        self.matching_blocks_recursive(0, self.a.len(), 0, self.b.len(), &mut out);
+        if out.is_empty() {
+            return out;
+        }
+        out.sort_unstable();
+        // Collapse adjacent blocks and append the terminating empty sentinel as difflib does.
+        let mut blocks: Vec<(usize, usize, usize)> = Vec::new();
+        let (mut i1, mut j1, mut k1) = out[0];
+        for (i2, j2, k2) in out.into_iter().skip(1) {
+            if i1 + k1 == i2 && j1 + k1 == j2 {
+                k1 += k2;
+            } else {
+                blocks.push((i1, j1, k1));
+                (i1, j1, k1) = (i2, j2, k2);
+            }
+        }
+        blocks.push((i1, j1, k1));
+        if blocks.last().is_some_and(|(_, _, last_k)| *last_k > 0) {
+            blocks.push((self.a.len(), self.b.len(), 0));
+        }
+        blocks
+    }
+}
+
+fn matching_blocks(a: &[char], b: &[char]) -> Vec<(usize, usize, usize)> {
+    SequenceMatcher::new(a, b).matching_blocks()
 }
 
 #[allow(dead_code)]

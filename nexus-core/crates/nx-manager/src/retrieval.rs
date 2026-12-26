@@ -790,6 +790,7 @@ fn take_fts(hits: &mut HashMap<String, FtsHit>, row: &Map<String, Value>, wanted
 struct Scored {
     session: Session,
     project_name: String,
+    branch: Option<String>,
     state: Option<String>,
     text_score: f64,
     recency: f64,
@@ -858,7 +859,11 @@ pub struct Retriever {
     pub ambiguity_ratio: f64,
     pub fuzzy_threshold: f64,
     pub max_limit: i64,
+    /// `Session.branch` when the store supplies a real branch; inert otherwise, as in Python.
+    pub branch: Option<BranchResolver>,
 }
+
+pub type BranchResolver = Arc<dyn Fn(&Session) -> Option<String> + Send + Sync>;
 
 impl Retriever {
     pub fn new(store: Store, clock: Option<Clock>, handles: Option<Arc<HandleRegistry>>) -> Self {
@@ -874,7 +879,13 @@ impl Retriever {
             ambiguity_ratio: DEFAULT_AMBIGUITY_RATIO,
             fuzzy_threshold: DEFAULT_FUZZY_THRESHOLD,
             max_limit: MAX_LIMIT,
+            branch: None,
         }
+    }
+
+    pub fn with_branch(mut self, branch: BranchResolver) -> Self {
+        self.branch = Some(branch);
+        self
     }
 
     pub fn handle_for(&self, session: &Session) -> String {
@@ -1135,7 +1146,9 @@ impl Retriever {
                 Some(project) => project.name.clone(),
                 None => base_name(&session.directory).to_owned(),
             };
-            let (mut evidence, fts_snippet) = self.evidence(&session, &project_name, search.tokens, hits.get(&session.id));
+            let branch = self.branch.as_ref().and_then(|branch| branch(&session)).map(|b| py_strip(&b).to_owned()).filter(|b| !b.is_empty());
+            let (mut evidence, fts_snippet) =
+                self.evidence(&session, &project_name, branch.as_deref(), search.tokens, hits.get(&session.id));
             if !search.tokens.is_empty() && evidence.is_empty() {
                 continue;
             }
@@ -1173,6 +1186,7 @@ impl Retriever {
                 score: text_score * recency * (1.0 + boost),
                 session,
                 project_name,
+                branch,
                 state,
                 text_score,
                 recency,
@@ -1210,15 +1224,16 @@ impl Retriever {
         &self,
         session: &Session,
         project_name: &str,
+        branch: Option<&str>,
         tokens: &[String],
         fts: Option<&FtsHit>,
     ) -> (Vec<(f64, MatchReason)>, Option<String>) {
         let mut evidence = Vec::new();
-        // Sessions have no branch field yet, so there is no branch evidence.
         for (value, weight, exact, fuzzy) in [
             (Some(session.title.as_str()), 1.0, "title", "title_fuzzy"),
             (session.topic.as_deref(), 0.82, "topic", "topic_fuzzy"),
             (Some(project_name), 0.55, "project", "project_fuzzy"),
+            (branch, 0.60, "branch", "branch_fuzzy"),
         ] {
             let (strength, matched, fuzzy_used) = field_similarity(tokens, value, self.fuzzy_threshold);
             if matched && strength != 0.0 {
@@ -1256,7 +1271,7 @@ impl Retriever {
             title: session.title.clone(),
             project_id: session.project_id.clone(),
             project_name: scored.project_name.clone(),
-            branch: None,
+            branch: scored.branch.clone(),
             archived: session.archived != 0,
             state: scored.state.clone(),
             updated: session.updated,
