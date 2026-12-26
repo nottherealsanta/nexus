@@ -18,6 +18,7 @@ use nx_types::{
     CancellationToken, CoreError, Event, EventSink, Message, Part, Provider, Publish, Request, Role, StoredMessage,
     Text, ToolCall, ToolError, ToolResult,
 };
+use nx_workers::agent::{AgentError, AgentEvent};
 use serde_json::{Map, Value, json};
 
 use crate::agent_loop::{Agent, Host, LoopError, LoopEvent, Notice};
@@ -209,7 +210,7 @@ impl TurnRun {
 
     async fn image_capability(&self, reference: &str) -> bool {
         let started = Instant::now();
-        let result = nx_llm::catalog::image_input(reference).await;
+        let result = self.runtime.image_input(reference).await;
         self.note_phase("image_lookup", started.elapsed().as_secs_f64());
         result
     }
@@ -829,6 +830,19 @@ fn failure_of_host(message: String) -> Failure {
     }
 }
 
+fn failure_of_loop(error: LoopError) -> Failure {
+    match error {
+        LoopError::Cancelled => Failure::Interrupted,
+        LoopError::Provider(e) if nx_llm::auth::is_sign_in_failure(&e) => {
+            Failure::Request(json!({"kind": "auth", "message": e.message}))
+        }
+        LoopError::Provider(e) => Failure::Provider(
+            json!({"kind": "provider", "message": e.message, "status": e.status, "body": e.body}),
+        ),
+        LoopError::Host(message) => failure_of_host(message),
+    }
+}
+
 impl TurnRun {
     async fn drive(self: &Arc<Self>, start: &TurnStart, cancel: CancellationToken) -> Result<(), Failure> {
         let runtime = &self.runtime;
@@ -839,27 +853,56 @@ impl TurnRun {
         };
         let build_started = Instant::now();
         let session = runtime.session(&self.session_id).map_err(setup)?;
-        let mut built = runtime.agent(&session, &self.live).map_err(setup)?;
-        let history = runtime.store.db().messages(&self.session_id).map_err(|e| setup(e.into()))?;
-        built.agent.messages = history.into_iter().map(|m| m.message).collect();
-        built.agent.turn_id = Some(self.turn_id.clone());
-        let run = self.clone();
-        let timing: crate::agent_loop::PhaseTiming =
-            Arc::new(move |name: &str, seconds: f64| run.note_phase(name, seconds));
-        built.agent.phase_timing = Some(timing);
+        let external = if runtime.worker_ref(&session).map_err(setup)?.is_some() {
+            Some(runtime.external_agent(&session, &self.turn_id).map_err(setup)?)
+        } else {
+            None
+        };
+        let mut built = match &external {
+            Some(_) => None,
+            None => {
+                let mut built = runtime.agent(&session, &self.live).map_err(setup)?;
+                let history = runtime.store.db().messages(&self.session_id).map_err(|e| setup(e.into()))?;
+                built.agent.messages = history.into_iter().map(|m| m.message).collect();
+                built.agent.turn_id = Some(self.turn_id.clone());
+                let run = self.clone();
+                let timing: crate::agent_loop::PhaseTiming =
+                    Arc::new(move |name: &str, seconds: f64| run.note_phase(name, seconds));
+                built.agent.phase_timing = Some(timing);
+                Some(built)
+            }
+        };
+        let (model, model_ref, reasoning_effort, builtin_lsp) = match &external {
+            Some(agent) => (
+                agent.model.clone(),
+                agent.model_ref.clone(),
+                agent.reasoning_effort.clone(),
+                false,
+            ),
+            None => {
+                let built = built.as_ref().expect("a non-external turn has a built agent");
+                (
+                    built.agent.model.clone(),
+                    built.agent.model_ref.clone(),
+                    built.agent.reasoning_effort.clone(),
+                    built.builtin_lsp,
+                )
+            }
+        };
         {
             let mut p = lock(&self.progress);
-            p.model = built.agent.model.clone();
-            p.model_ref = built.agent.model_ref.clone();
-            let reference = built.agent.model_ref.clone();
-            p.handoff_stop = session.parent_id.is_some()
+            p.model = model.clone();
+            p.model_ref = model_ref.clone();
+            let reference = model_ref.clone();
+            p.handoff_stop = external.is_none()
+                && session.parent_id.is_some()
                 && !session.fork.as_deref().is_some_and(|fork| !fork.is_empty())
                 && session.kind == "user"
                 && runtime.depth(&session).is_ok_and(|depth| depth <= 2)
                 && runtime.background_requests.load(std::sync::atomic::Ordering::Relaxed)
                 && !(reference.is_empty() || reference.starts_with("mock/"));
-            p.reasoning_effort = built.agent.reasoning_effort.clone();
-            p.builtin_lsp = built.builtin_lsp;
+            p.reasoning_effort = reasoning_effort.clone();
+            p.builtin_lsp = builtin_lsp;
             p.manager = session.kind == "manager";
             p.turn_started = Some(start.started_at);
             let scheduling = run_started.saturating_duration_since(start.started_at).as_secs_f64() * 1000.0;
@@ -868,24 +911,91 @@ impl TurnRun {
         self.note_phase("agent_build", build_started.elapsed().as_secs_f64());
         let mut vision_ready = false;
         if start.message.is_none() {
-            let vision = self.image_capability(&built.agent.model_ref).await;
-            runtime.state().vision.insert(built.agent.model.clone(), vision);
+            let vision = self.image_capability(&model_ref).await;
+            runtime.state().vision.insert(model.clone(), vision);
             vision_ready = true;
         }
         lock(&self.progress).vision_ready = vision_ready;
+        if let Some(agent) = external {
+            return self.drive_external(agent, start, cancel).await;
+        }
+        let mut built = built.take().expect("a non-external turn has a built agent");
         let host: Arc<dyn Host> = self.clone();
-        built.agent.turn(host, start.message.clone(), start.notices.clone(), cancel).await.map_err(
-            |error| match error {
-                LoopError::Cancelled => Failure::Interrupted,
-                LoopError::Provider(e) if nx_llm::auth::is_sign_in_failure(&e) => {
-                    Failure::Request(json!({"kind": "auth", "message": e.message}))
+        built.agent.turn(host, start.message.clone(), start.notices.clone(), cancel).await.map_err(failure_of_loop)
+    }
+
+    /// Run one external worker turn through the same event bookkeeping as a Nexus loop turn.
+    async fn drive_external(
+        self: &Arc<Self>,
+        mut agent: nx_workers::agent::ExternalAgent,
+        start: &TurnStart,
+        cancel: CancellationToken,
+    ) -> Result<(), Failure> {
+        let notices: Vec<Value> = start.notices.iter().cloned().map(Value::Object).collect();
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(128);
+        let worker_cancel = cancel.child_token();
+        let agent_cancel = worker_cancel.clone();
+        let user = start.message.clone();
+        let task = tokio::spawn(async move {
+            let outcome = agent.turn(user, notices, sender, agent_cancel).await;
+            (agent, outcome)
+        });
+        let mut failed: Option<LoopError> = None;
+        while let Some((event, done)) = receiver.recv().await {
+            if failed.is_some() {
+                continue;
+            }
+            let handled = match event {
+                AgentEvent::WorkerState(worker) => match self.runtime.save_worker_state(&self.session_id, &worker)
+                {
+                    Ok(()) => Ok(()),
+                    Err(error) => Err(host_error(error)),
+                },
+                AgentEvent::MessageAdded { message, notices } => {
+                    let notices = notices
+                        .into_iter()
+                        .filter_map(|notice| match notice {
+                            Value::Object(map) => Some(map),
+                            _ => None,
+                        })
+                        .collect();
+                    self.handle(LoopEvent::MessageAdded { message, input_ids: Vec::new(), notices }).await
                 }
-                LoopError::Provider(e) => Failure::Provider(
-                    json!({"kind": "provider", "message": e.message, "status": e.status, "body": e.body}),
-                ),
-                LoopError::Host(message) => failure_of_host(message),
-            },
-        )
+                AgentEvent::StepStart(step) => self.handle(LoopEvent::StepStart { step: step as usize }).await,
+                AgentEvent::ToolStart { call, arguments } => {
+                    self.handle(LoopEvent::ToolStart { call, args: Some(arguments) }).await
+                }
+                AgentEvent::ToolEnd { call, result } => self.handle(LoopEvent::ToolEnd { call, result }).await,
+                AgentEvent::TurnEnd { steps } => {
+                    self.handle(LoopEvent::TurnEnd { stop: "end_turn".into(), steps: steps as usize }).await
+                }
+                AgentEvent::Stream(event) => self.handle(LoopEvent::Provider(event)).await,
+            };
+            match handled {
+                // The worker goes on only once the event is stored.
+                Ok(()) => drop(done.send(())),
+                Err(error) => {
+                    failed = Some(error);
+                    worker_cancel.cancel();
+                }
+            }
+        }
+        let joined = task.await;
+        if let Some(error) = failed {
+            return Err(failure_of_loop(error));
+        }
+        let outcome = match joined {
+            Ok((_, outcome)) => outcome,
+            Err(error) => return Err(Failure::Internal(format!("RuntimeError: {error}"))),
+        };
+        match outcome {
+            Ok(()) => Ok(()),
+            Err(AgentError::Cancelled) => Err(Failure::Interrupted),
+            Err(AgentError::Provider(error)) => Err(Failure::Provider(
+                json!({"kind": "provider", "message": error.message, "status": error.status, "body": error.body}),
+            )),
+            Err(AgentError::Invalid(text)) => Err(Failure::Request(json!({"kind": "request", "message": text}))),
+        }
     }
 
     async fn fallback(&self, previous: &str, model: &str, reason: &str) -> Result<(), LoopError> {

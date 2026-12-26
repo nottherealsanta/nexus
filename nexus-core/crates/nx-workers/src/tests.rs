@@ -402,12 +402,16 @@ async fn acp_cancellation_sends_session_cancel_and_stops_the_process() {
 // -- external agent -------------------------------------------------------------------------------------
 
 async fn turn(agent: &mut ExternalAgent, prompt: &str) -> (Result<(), AgentError>, Vec<AgentEvent>) {
-    let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+    let (sender, mut receiver) = tokio::sync::mpsc::channel::<crate::agent::Delivery>(1);
     let message = Message::new(Role::User, vec![Part::Text(Text { text: prompt.into(), ..Text::default() })]);
     let drain = async {
         let mut events = Vec::new();
-        while let Some(event) = receiver.recv().await {
+        while let Some((event, handled)) = receiver.recv().await {
+            // The turn waits until an event is handled.
+            tokio::task::yield_now().await;
+            assert!(receiver.is_empty(), "sent past an unhandled event");
             events.push(event);
+            let _ = handled.send(());
         }
         events
     };

@@ -534,6 +534,11 @@ impl Runtime {
         if session.kind == "manager" {
             return Err(CoreError::Invalid("the Manager is not available in this build of Nexus yet".into()));
         }
+        if self.worker_ref(&session)?.is_some() {
+            let agent = self.external_agent(&session, "")?;
+            let provider = nx_workers::registry::ExternalProvider { name: agent.pid.clone() };
+            return nx_types::Provider::body(&provider, &agent.request()).map_err(CoreError::from);
+        }
         let live: crate::assembly::LiveMessages = Default::default();
         let built = self.agent(&session, &live)?;
         let mut agent = built.agent;

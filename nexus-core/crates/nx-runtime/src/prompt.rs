@@ -294,6 +294,11 @@ impl Runtime {
         if args.text.trim().is_empty() && !has_images(&args.images) {
             return Err(CoreError::Invalid("text or images must not be empty".into()));
         }
+        if self.worker_ref(&session)?.is_some() {
+            return Err(CoreError::conflict(
+                "External-worker turns cannot be interrupted and replaced; queue the message instead",
+            ));
+        }
         if suppress_report {
             self.state().notify.shift_remove(session_id);
             self.store.db().set_report_pending(session_id, None)?;
@@ -337,6 +342,11 @@ impl Runtime {
         let session = self.session(session_id)?;
         let item = self.inputs.reserve(session_id, input_id)?;
         let result = async {
+            if self.worker_ref(&session)?.is_some() {
+                return Err(CoreError::conflict(
+                    "External-worker turns cannot be interrupted and replaced; queue the message instead",
+                ));
+            }
             self.check_turn_start(&session, true)?;
             let start = || {
                 self.check_turn_start(&self.session(session_id)?, false)?;

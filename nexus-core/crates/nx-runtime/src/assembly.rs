@@ -206,8 +206,10 @@ impl Runtime {
         if reference.is_empty() {
             return Err(CoreError::Invalid("no model selected; choose one first".into()));
         }
-        if matches!(reference.split('/').next(), Some("claude-code" | "agy")) {
-            return Err(CoreError::Invalid("external workers are not available in this build of Nexus yet".into()));
+        if nx_workers::registry::external(&reference) {
+            return Err(CoreError::Internal(
+                "external worker sessions run through Runtime::external_agent, not the Nexus agent loop".into(),
+            ));
         }
         let (provider, model) = self.provider_for(&reference)?;
         let fallbacks = &snapshot["model_fallbacks"];
@@ -265,6 +267,84 @@ impl Runtime {
                 "bash_output" => self.bash_output_tool(spec, session, &root.id),
                 "bash_kill" => self.bash_kill_tool(spec, &root.id),
                 "ask" => self.ask_tool(spec, &session.id),
+                "ls" => bound(spec, |args, ctx| async move {
+                    let path = args.get("path").cloned().unwrap_or_else(|| json!("."));
+                    let Some(path) = path.as_str() else {
+                        return Err(ToolError::new("ls expects a directory"));
+                    };
+                    if !ctx.workspace.join(path).is_dir() {
+                        return Err(ToolError::new("ls expects a directory"));
+                    }
+                    nx_tools::read::run(json!({"path": path}), ctx).await
+                }),
+                agents_::AUTOMATION_TOOL => {
+                    let (weak, session) = (weak.clone(), session.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session) = (weak.clone(), session.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            runtime.automation_tool(&session, &args).await
+                        }
+                    })
+                }
+                agents_::NOTIFY_TOOL => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let text = runtime.notify_tool(&session_id, &args)?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
+                name if name == nx_files::workspace::EXPOSE => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |_, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            runtime
+                                .activate_workspace_tools(&session_id, "tool")
+                                .map(ToolOutput::from)
+                                .map_err(|e| ToolError::new(e.message().to_owned()))
+                        }
+                    })
+                }
+                name if name == nx_files::workspace::CHANGE_DIRECTORY => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let directory = args.get("directory").cloned().unwrap_or(Value::Null);
+                            let result = runtime
+                                .change_directory(&session_id, &directory, "tool")
+                                .await
+                                .map_err(|e| ToolError::new(e.message().to_owned()))?;
+                            Ok(ToolOutput::from(result["notice"].as_str().unwrap_or_default().to_owned()))
+                        }
+                    })
+                }
+                name if name == nx_files::workspace::WORKTREE => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let text = runtime
+                                .worktree_tool(&session_id, &args)
+                                .await
+                                .map_err(|e| ToolError::new(e.message().to_owned()))?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
                 "session" | agents_::FORK_TOOL => {
                     let weak = weak.clone();
                     let session_id = session.id.clone();
@@ -513,6 +593,65 @@ impl Runtime {
             agent.hooks = Some(Arc::new(HookRunner::new(hooks, workspace, Some(session.id.clone()))));
         }
         Ok(Built { agent, builtin_lsp })
+    }
+
+    /// The `nx-workers` external agent for an ordinary sub agent session (`runtime.py` 4060-4090).
+    pub(crate) fn external_agent(
+        &self,
+        session: &Session,
+        turn_id: &str,
+    ) -> CoreResult<nx_workers::agent::ExternalAgent> {
+        let snapshot = self.snapshot_for(session)?;
+        let reference = self.resolve_model(session, &snapshot["agent"])?.0;
+        if !nx_workers::registry::external(&reference) {
+            return Err(CoreError::Internal("not an external worker session".into()));
+        }
+        if session.parent_id.is_none() || session.fork.as_deref().is_some_and(|fork| !fork.is_empty()) {
+            return Err(CoreError::Invalid(
+                "External workers are only available to ordinary sub agent sessions, never roots or read-only forks"
+                    .into(),
+            ));
+        }
+        let history = self.read_db(|db| db.messages(&session.id))?.into_iter().map(|m| m.message).collect();
+        let effort = Runtime::resolve_effort(session, &snapshot, &reference).0;
+        let worker = snapshot.get("worker").and_then(Value::as_object);
+        let registry = nx_workers::registry::Registry::new(
+            || {
+                crate::common::config_values()
+                    .ok()
+                    .and_then(|values| values["workers"]["antigravity"].as_bool())
+                    .unwrap_or(false)
+            },
+            nx_workers::registry::find_cli,
+        );
+        let home = self.store.path().parent().map(PathBuf::from).unwrap_or_default();
+        let records = nx_workers::records::Records::new(home);
+        let weak = self.weak();
+        let session_id = session.id.clone();
+        let approve: nx_workers::antigravity::Approve = Arc::new(move |call, args| {
+            let (weak, session_id) = (weak.clone(), session_id.clone());
+            Box::pin(async move {
+                match weak.upgrade() {
+                    Some(runtime) => Ok(Some(runtime.approve_external(&session_id, &call, &args).await)),
+                    None => Ok(Some(false)),
+                }
+            })
+        });
+        let mut agent = nx_workers::agent::ExternalAgent::new(
+            registry,
+            records,
+            &reference,
+            Path::new(&session.directory),
+            history,
+            &session.permission,
+            effort.as_deref(),
+            worker,
+        )
+        .map_err(|error| CoreError::Invalid(error.to_string()))?;
+        agent.project = self.project(&session.project_id).ok().map(|project| PathBuf::from(project.path));
+        agent.approve = Some(approve);
+        agent.turn_id = turn_id.to_owned();
+        Ok(agent)
     }
 
     fn save_media(&self, session_id: &str) -> nx_types::SaveMedia {

@@ -42,6 +42,7 @@ mod state;
 #[cfg(test)]
 pub mod test_support;
 mod turn;
+pub mod workers;
 pub mod workspace;
 
 use std::collections::HashSet;
@@ -83,10 +84,8 @@ pub struct Runtime {
     /// Built on first use by their sections.
     pub(crate) checks: OnceLock<Arc<dyn std::any::Any + Send + Sync>>,
     pub(crate) mcp_manager: OnceLock<Arc<nx_mcp::McpManager>>,
-    #[allow(dead_code, reason = "not wired to a turn yet")]
     pub(crate) mcp_logins_cell: OnceLock<Arc<nx_mcp::oauth::Logins>>,
     pub(crate) browser_service: OnceLock<Arc<nx_browser::service::BrowserService>>,
-    #[allow(dead_code, reason = "not wired to a turn yet")]
     pub(crate) lsp_manager: OnceLock<Arc<nx_lsp::LspManager>>,
     /// Every turn task, until the end of its bookkeeping (its `state.turns` entry goes earlier).
     turn_tasks: tokio_util::task::TaskTracker,
@@ -274,3 +273,5 @@ mod tests;
 mod turn_parity;
 #[cfg(test)]
 mod features_parity;
+#[cfg(test)]
+mod workers_parity;

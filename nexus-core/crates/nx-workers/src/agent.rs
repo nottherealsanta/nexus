@@ -8,7 +8,7 @@ use nx_base::json::{PyOptions, loads, py_dumps};
 use nx_types::{Event, Message, Part, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall, ToolResult, Usage};
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::antigravity::{
@@ -164,11 +164,18 @@ impl Response {
     }
 }
 
-struct Out(mpsc::Sender<AgentEvent>);
+/// An event and the receiver's sign that it has been handled (persisted and published).
+pub type Delivery = (AgentEvent, oneshot::Sender<()>);
+
+struct Out(mpsc::Sender<Delivery>);
 
 impl Out {
+    /// Returns once the event is handled, as a Python generator resumes: the worker's process must not start before
+    /// its state is stored.
     async fn send(&self, event: AgentEvent) -> Result<(), AgentError> {
-        self.0.send(event).await.map_err(|_| AgentError::Cancelled)
+        let (handled, done) = oneshot::channel();
+        self.0.send((event, handled)).await.map_err(|_| AgentError::Cancelled)?;
+        done.await.map_err(|_| AgentError::Cancelled)
     }
 
     async fn stream(&self, event: Event) -> Result<(), AgentError> {
@@ -294,7 +301,7 @@ impl ExternalAgent {
         &mut self,
         user: Option<Message>,
         notices: Vec<Value>,
-        events: mpsc::Sender<AgentEvent>,
+        events: mpsc::Sender<Delivery>,
         cancel: CancellationToken,
     ) -> Result<(), AgentError> {
         let out = Out(events);
