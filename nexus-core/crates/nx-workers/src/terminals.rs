@@ -1109,6 +1109,149 @@ mod tests {
         assert_eq!(terminal.metadata()["control_releases"], 1);
     }
 
+    /// Attach, connect the stream and take control.
+    fn controlled(terminal: &Arc<Terminal>) -> (String, TerminalStream) {
+        let aid = terminal.attach("me").unwrap();
+        let stream = terminal.open_stream(&aid, None).unwrap();
+        terminal.control(&aid, "acquire").unwrap();
+        (aid, stream)
+    }
+
+    async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
+    fn group_gone(group: i32) -> bool {
+        // SAFETY: signal 0 only checks existence.
+        unsafe { libc::killpg(group, 0) != 0 }
+    }
+
+    #[tokio::test]
+    async fn replay_and_snapshot_follow_resize_wide_characters_and_alternate_screen() {
+        let service = service(None);
+        let terminal = new(&service);
+        let (aid, mut stream) = controlled(&terminal);
+        let mut seen = Vec::new();
+        terminal.input(&aid, 1, "printf '\\033[?1049h\\033[H\\033[2J中文🎉|'; echo do''ne\n".as_bytes()).unwrap();
+        output_until(&mut stream, &mut seen, "done\r\n").await;
+        terminal.resize(&aid, &json!(20), &json!(40)).unwrap();
+        let shot = terminal.checkpoint();
+        assert_eq!((shot["alternate"].as_bool(), shot["rows"].as_u64(), shot["cols"].as_u64()), (Some(true), Some(20), Some(40)));
+        let display: Vec<&str> = shot["display"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(display.iter().any(|line| line.starts_with("中文🎉|done")), "{display:?}");
+        assert_eq!(display.len(), 20);
+        terminal.input(&aid, 2, b"printf '\\033[?1049l'; echo ba''ck\n").unwrap();
+        output_until(&mut stream, &mut seen, "back\r\n").await;
+        assert_eq!(terminal.checkpoint()["alternate"], false);
+
+        // A reconnect from the start replays the raw bytes and the resize, in sequence.
+        let other = terminal.attach("other").unwrap();
+        let replay = terminal.open_stream(&other, Some(0)).unwrap();
+        assert!(replay.gap.is_none());
+        let kinds: Vec<&str> = replay.replay.iter().filter_map(|f| f["type"].as_str()).collect();
+        assert!(kinds.contains(&"resize") && kinds.contains(&"control"), "{kinds:?}");
+        let bytes: Vec<u8> = replay
+            .replay
+            .iter()
+            .filter(|f| f["type"] == "output")
+            .flat_map(|f| BASE64.decode(f["data"].as_str().unwrap()).unwrap())
+            .collect();
+        assert!(String::from_utf8_lossy(&bytes).contains("中文🎉|"));
+        let numbers: Vec<u64> = replay.replay.iter().filter_map(|f| f["seq"].as_u64()).collect();
+        assert!(numbers.windows(2).all(|w| w[1] == w[0] + 1));
+        let after = terminal.attach("late").unwrap();
+        let tail = terminal.open_stream(&after, Some(numbers[numbers.len() - 1] as i64)).unwrap();
+        assert!(tail.replay.is_empty());
+        assert!(terminal.open_stream(&after, None).is_err());
+        service.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn signals_and_close_end_the_terminals_own_groups_only() {
+        let service = service(None);
+        // SAFETY: setsid in the child only; the group is this test's own.
+        let mut command = std::process::Command::new("sleep");
+        unsafe {
+            use std::os::unix::process::CommandExt;
+            command.arg("30").pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let mut unrelated = command.spawn().unwrap();
+        let terminal = new(&service);
+        let (aid, _stream) = controlled(&terminal);
+        terminal.input(&aid, 1, b"sleep 30\n").unwrap();
+        eventually("the job", || terminal.busy()).await;
+        let interrupted = terminal.foreground().unwrap();
+        assert!(terminal.signal(&aid, "KILL").is_err());
+        terminal.signal(&aid, "INT").unwrap();
+        eventually("the interrupt", || group_gone(interrupted)).await;
+
+        // A job that ignores the polite signals is killed with its children.
+        terminal.input(&aid, 2, b"sh -c 'trap \"\" HUP TERM; sleep 30 & sleep 30'\n").unwrap();
+        eventually("the stubborn job", || terminal.busy()).await;
+        let stubborn = terminal.foreground().unwrap();
+        service.shutdown().await;
+        eventually("the stubborn group", || group_gone(stubborn)).await;
+        eventually("the shell group", || group_gone(terminal.pid)).await;
+        assert!(unrelated.try_wait().unwrap().is_none());
+        unrelated.kill().unwrap();
+        unrelated.wait().unwrap();
+    }
+
+    #[test]
+    fn a_runtime_that_ends_without_shutdown_hangs_up_the_shell() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let service = service(None);
+        let pid = runtime.block_on(async { new(&service).pid });
+        drop(service);
+        drop(runtime);
+        let started = Instant::now();
+        let mut status = 0;
+        // SAFETY: reaps only the shell this test started.
+        while unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) } == 0 {
+            assert!(started.elapsed() < Duration::from_secs(10), "the shell survived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[tokio::test]
+    async fn limits_control_conflicts_and_invalid_requests() {
+        let service = service(None);
+        let terminals: Vec<_> = (0..MAX_TERMINALS).map(|_| new(&service)).collect();
+        let full = service.create("p", "/tmp", "me", None, &json!(24), &json!(80));
+        assert_eq!(full.err().unwrap().to_string(), "terminal limit reached");
+        assert!(service.create("p", "/tmp", "me", None, &json!(0), &json!(80)).is_err());
+        assert!(service.create("p", "/tmp", "me", None, &json!(true), &json!(80)).is_err());
+        let terminal = &terminals[0];
+        let (aid, _stream) = controlled(terminal);
+        let second = terminal.attach("other").unwrap();
+        assert_eq!(terminal.control(&second, "acquire").unwrap_err().to_string(), "attachment stream is not connected");
+        let _second = terminal.open_stream(&second, None).unwrap();
+        assert_eq!(terminal.control(&second, "acquire").unwrap_err().to_string(), "terminal already has a controller");
+        assert_eq!(terminal.control(&second, "release").unwrap_err().to_string(), "not the controller");
+        assert!(terminal.input(&second, 1, b"x").is_err());
+        assert!(terminal.input(&aid, 1, &[b'x'; MAX_INPUT + 1]).is_err());
+        assert!(terminal.input(&aid, 1, b"").is_err());
+        for _ in 2..MAX_ATTACHMENTS {
+            terminal.attach("more").unwrap();
+        }
+        assert_eq!(terminal.attach("one too many").unwrap_err().to_string(), "too many terminal attachments");
+        assert!(terminal.open_stream(&aid, Some(10_000)).is_err());
+        terminal.detach(&aid);
+        assert_eq!(terminal.metadata()["controller"], Value::Null);
+        service.shutdown().await;
+        assert!(terminals.iter().all(|t| t.status() == "closed"));
+        assert!(service.get("missing").is_err());
+    }
+
     #[tokio::test]
     async fn exit_status_discard_and_rows_survive_restart() {
         let dir = tempfile::tempdir().unwrap();

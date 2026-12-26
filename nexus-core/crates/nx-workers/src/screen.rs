@@ -179,10 +179,16 @@ impl Screen {
     }
 
     pub fn resize(&mut self, rows: u16, cols: u16) {
-        let (old, _) = self.parser.screen().size();
+        let (old, width) = self.parser.screen().size();
         if rows < old {
-            // Shrinking drops lines from the top, keeping the cursor's place.
-            self.process(&format!("\x1b7\x1b[r\x1b[H\x1b[{}M\x1b8", old - rows));
+            // Shrinking takes blank lines from the bottom first, then lines from the top, keeping the cursor's place.
+            let screen = self.parser.screen();
+            let filled = |row: u16| (0..width).any(|col| screen.cell(row, col).is_some_and(vt100::Cell::has_contents));
+            let used = (0..old).rev().find(|&row| filled(row)).map_or(0, |row| row + 1).max(screen.cursor_position().0 + 1);
+            let drop = used.saturating_sub(rows).min(old - rows);
+            if drop > 0 {
+                self.process(&format!("\x1b7\x1b[r\x1b[H\x1b[{drop}M\x1b8"));
+            }
         }
         let parser = &mut self.parser;
         if catch_unwind(AssertUnwindSafe(|| parser.set_size(rows, cols))).is_err() {
@@ -245,5 +251,33 @@ mod tests {
         screen.feed(b"\r\n\r\n\r\nlast");
         screen.resize(2, 10);
         assert_eq!(screen.display(), ["          ", "last      "]);
+    }
+
+    /// The expected rows and cursors are what the Python screen (pyte) shows for the same bytes and resize.
+    #[test]
+    fn wide_characters_alternate_screen_and_resize_match_python() {
+        type Case<'a> = (u16, u16, &'a str, Option<(u16, u16)>, &'a [&'a str], (u16, u16));
+        let cases: &[Case<'_>] = &[
+            (4, 12, "中文ab\r\n\x1b[?1049h\x1b[Halt 🎉\x1b[?1049l$ ", None, &["中文ab      ", "$           ", "            ", "            "], (2, 1)),
+            // pyte deletes the top line of a cleared screen even with blank lines below it; this keeps it.
+            (4, 12, "keep\r\n\x1b[?1049h\x1b[Halt 🎉", Some((3, 8)), &["alt 🎉  ", "        ", "        "], (6, 0)),
+            // Unlike pyte, a wide character that does not fit wraps whole, as real terminals do.
+            (3, 10, "123456789中x", None, &["123456789 ", "中x       ", "          "], (3, 1)),
+            (3, 10, "abc中文de\r\nxy", Some((3, 4)), &["abc中", "xy  ", "    "], (2, 1)),
+            (4, 10, "1\r\n2\r\n3\r\n4\r\n5\r\n6", Some((3, 10)), &["4         ", "5         ", "6         "], (1, 2)),
+            (4, 10, "1\r\n2\r\n3\r\n4\r\n5\r\n6", Some((6, 10)), &["3         ", "4         ", "5         ", "6         ", "          ", "          "], (1, 3)),
+            (4, 10, "1\r\n2", Some((2, 10)), &["1         ", "2         "], (1, 1)),
+            (3, 10, "hello\x1b[3D\x1b[K\x1b[2;3Hzz\x1b[1;1H\x1b[1P", None, &["e         ", "  zz      ", "          "], (0, 0)),
+            (3, 10, "a\tb\x1b[31mred\x1b[0m\x1b]0;title\x07!", None, &["a       br", "ed!       ", "          "], (3, 1)),
+        ];
+        for (rows, cols, input, size, display, cursor) in cases {
+            let mut screen = Screen::new(*cols, *rows);
+            // One byte at a time: sequences and characters arrive split.
+            input.as_bytes().chunks(1).for_each(|byte| screen.feed(byte));
+            if let Some((rows, cols)) = size {
+                screen.resize(*rows, *cols);
+            }
+            assert_eq!((screen.display(), screen.cursor()), (display.iter().map(|s| s.to_string()).collect(), *cursor), "{input:?}");
+        }
     }
 }

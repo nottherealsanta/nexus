@@ -11,6 +11,8 @@ pub mod records;
 pub mod registry;
 mod screen;
 mod terminals;
+#[cfg(test)]
+mod tests;
 pub mod transcript;
 
 pub use access::{MAX_BODY, access_denial, input_request, parse_body, request_text};
