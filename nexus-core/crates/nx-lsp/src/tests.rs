@@ -216,6 +216,151 @@ async fn disabled_manager_starts_nothing() {
     assert!(p.manager.running().is_empty());
 }
 
+/// Three projects under one folder, with limits and a memory size per server.
+fn limited(max_servers: u64, max_memory: u64, size: u64, env: &[(&str, &str)]) -> (Project, [PathBuf; 3]) {
+    let mut p = project(&[("p0/pyproject.toml", ""), ("p0/a.py", CODE), ("p1/pyproject.toml", ""), ("p1/a.py", CODE), ("p2/pyproject.toml", ""), ("p2/a.py", CODE)], env, true);
+    let mut environment: Map<String, Value> = env.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+    environment.insert("FAKE_LOOKUP".into(), json!("1"));
+    let config = Config {
+        values: json!({"enabled": true, "idle_minutes": 10, "max_servers": max_servers, "max_memory_mb": max_memory}),
+        servers: Mutex::new([("python".to_owned(), json!({"command": ["python3", fake()], "env": environment}))].into_iter().collect()),
+    };
+    let clock = p.clock.clone();
+    let mut options = ManagerOptions::new(Arc::new(config));
+    options.clock = Arc::new(move || *clock.lock().unwrap());
+    options.tick = Duration::from_secs(1000);
+    options.memory_probe = Arc::new(move |_| size * 1024 * 1024);
+    p.manager = LspManager::new(options);
+    let files = ["p0/a.py", "p1/a.py", "p2/a.py"].map(|f| p.root.join(f));
+    (p, files)
+}
+
+async fn gone(pid: i32) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while alive(pid) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("process {pid} survived"));
+}
+
+fn pid_of(result: &AcquireResult) -> i32 {
+    result.client.as_ref().unwrap().pid().unwrap()
+}
+
+#[tokio::test]
+async fn server_and_memory_limits_evict_the_least_recently_used_idle_server() {
+    for (max_servers, max_memory, size) in [(2, 4096, 1), (10, 1000, 600)] {
+        let (p, files) = limited(max_servers, max_memory, size, &[]);
+        let tick = || *p.clock.lock().unwrap() += 1.0;
+        let mut first = p.manager.acquire(&files[0], None, None).await;
+        tick();
+        let mut second = p.manager.acquire(&files[1], None, None).await;
+        tick();
+        let (a, b) = (pid_of(&first), pid_of(&second));
+        if max_servers == 2 {
+            let refused = p.manager.acquire(&files[2], None, None).await;
+            assert_eq!(refused.status, "unavailable");
+            assert!(refused.reason.as_ref().unwrap().contains("busy"), "{:?}", refused.reason);
+            first.release();
+        } else {
+            first.release();
+            second.release();
+        }
+        tick();
+        let third = p.manager.acquire(&files[2], None, None).await;
+        assert_eq!(third.status, "ok", "{:?}", third.reason);
+        gone(a).await;
+        assert!(alive(b));
+        assert_eq!(p.manager.running().len(), 2);
+        p.manager.close().await;
+        assert!(!alive(b));
+    }
+}
+
+#[tokio::test]
+async fn caller_waits_are_bounded_and_a_stopped_start_is_unavailable() {
+    let (p, files) = limited(6, 4096, 1, &[("FAKE_INIT_DELAY", "1.0")]);
+    let started = std::time::Instant::now();
+    let early = p.manager.acquire(&files[0], None, Some(Duration::from_millis(200))).await;
+    assert_eq!(early.status, "indexing", "{:?}", early.reason);
+    assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
+    drop(early);
+    // The shared start goes on and the next caller gets that server.
+    let ready = p.manager.acquire(&files[0], None, Some(Duration::from_secs(10))).await;
+    assert_eq!(ready.status, "ok", "{:?}", ready.reason);
+    let client = ready.client.clone().unwrap();
+    assert_eq!(client.request("test/initialize_count", Value::Null, None).await.unwrap(), json!(1));
+    let waiting = p.manager.acquire(&files[1], None, Some(Duration::from_secs(10)));
+    let stop = async {
+        while p.manager.running().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+        p.manager.stop(None, None).await
+    };
+    let (waiter, stopped) = tokio::join!(waiting, stop);
+    assert_eq!(stopped, 2);
+    assert_eq!((waiter.status, waiter.reason.as_deref()), ("unavailable", Some("the language server was stopped")));
+    p.manager.close().await;
+}
+
+#[tokio::test]
+async fn crashed_starts_back_off_and_the_failure_window_resets() {
+    let (p, files) = limited(6, 4096, 1, &[("FAKE_CRASH_INIT", "1")]);
+    let attempt = || async {
+        let result = p.manager.acquire(&files[0], None, None).await;
+        assert_eq!(result.status, "unavailable");
+        result.reason.clone().unwrap()
+    };
+    let paused = |reason: &str| reason.starts_with("restart paused");
+    assert!(!paused(&attempt().await));
+    assert!(!paused(&attempt().await), "the first failure allows an immediate retry");
+    assert!(attempt().await.starts_with("restart paused for 2.0s after 2 failures"));
+    *p.clock.lock().unwrap() += 2.1;
+    assert!(!paused(&attempt().await));
+    assert!(attempt().await.starts_with("restart paused for 4.0s after 3 failures"));
+    *p.clock.lock().unwrap() += 61.0;
+    assert!(!paused(&attempt().await));
+    assert!(!paused(&attempt().await), "the count started over");
+    p.manager.close().await;
+    assert!(p.manager.running().is_empty());
+}
+
+#[tokio::test]
+async fn close_kills_a_stubborn_server_and_its_children() {
+    let (p, files) = limited(6, 4096, 1, &[]);
+    let result = p.manager.acquire(&files[0], None, None).await;
+    let client = result.client.clone().unwrap();
+    let child = client.request("test/spawn_child", Value::Null, None).await.unwrap()["pid"].as_i64().unwrap() as i32;
+    client.request("test/ignore_exit", Value::Null, None).await.unwrap();
+    let server = client.pid().unwrap();
+    p.manager.close().await;
+    gone(server).await;
+    gone(child).await;
+}
+
+#[test]
+fn a_runtime_that_ends_without_close_leaves_no_server() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, child) = runtime.block_on(async {
+        let (p, files) = limited(6, 4096, 1, &[]);
+        let result = p.manager.acquire(&files[0], None, None).await;
+        let client = result.client.clone().unwrap();
+        let child = client.request("test/spawn_child", Value::Null, None).await.unwrap()["pid"].as_i64().unwrap() as i32;
+        (client.pid().unwrap(), child)
+    });
+    drop(runtime);
+    // Nothing reaps the server any more, so wait on it here; the grandchild is reaped by the system.
+    let started = std::time::Instant::now();
+    let mut status = 0;
+    // SAFETY: reaps only the server this test started.
+    while unsafe { libc::waitpid(server, &mut status, libc::WNOHANG) } == 0 || alive(child) {
+        assert!(started.elapsed() < Duration::from_secs(10), "server or child survived");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn rules(rules: &[(&str, &str)]) -> ReadAction {
     let rules: Vec<(String, String)> = rules.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     Arc::new(move |path| {
