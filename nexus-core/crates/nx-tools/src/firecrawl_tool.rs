@@ -246,7 +246,8 @@ async fn crawl(server: &'static Server, args: &Value) -> Result<String, ToolErro
         return Err(fail(&started, status));
     };
     let mut cancel = Cancel { server, job: Some(job.to_owned()) };
-    let deadline = Instant::now() + CRAWL_TIMEOUT;
+    let (poll, patience) = server.crawl.unwrap_or((POLL, CRAWL_TIMEOUT));
+    let deadline = Instant::now() + patience;
     let mut stopped = false;
     let result = loop {
         let (status, result) = server.request("GET", &format!("/v2/crawl/{job}"), None, short).await?;
@@ -260,7 +261,7 @@ async fn crawl(server: &'static Server, args: &Value) -> Result<String, ToolErro
             stopped = true;
             break result;
         }
-        tokio::time::sleep(POLL).await;
+        tokio::time::sleep(poll).await;
     };
     if !stopped && !result["status"].is_null() {
         cancel.job = None;
@@ -283,7 +284,7 @@ async fn crawl(server: &'static Server, args: &Value) -> Result<String, ToolErro
     Ok(render_crawl(&url, &documents, errors.len(), &result["status"], stopped, pages))
 }
 
-fn render_crawl(url: &str, documents: &[&Value], failed: usize, state: &Value, stopped: bool, limit: i64) -> String {
+pub(crate) fn render_crawl(url: &str, documents: &[&Value], failed: usize, state: &Value, stopped: bool, limit: i64) -> String {
     let mut header =
         vec![format!("Crawl of: {}", display_url(url)), format!("Pages: {} (limit {limit})", documents.len())];
     if failed > 0 {

@@ -121,6 +121,7 @@ pub(crate) async fn run_with(
             .ok_or_else(|| ToolError(format!("timeout_s must be greater than 0 and at most {}", py::g(MAX_TIMEOUT))))?,
     };
     options.timeout = Duration::from_secs_f64(timeout.max(0.0));
+    let cap = options.max_bytes;
     let response = net::get(url, options).await.map_err(|e| ToolError(format!("web_fetch: {}", e.0)))?;
     if response.status >= 400 {
         return Err(ToolError(format!("web_fetch: the server returned HTTP {}", response.status)));
@@ -166,7 +167,7 @@ pub(crate) async fn run_with(
         header.push(format!("Title: {}", single_line(&title, 500)));
     }
     let notes = if response.truncated {
-        vec![format!("[the download stopped at {} bytes; the page is longer]", net::MAX_BODY_BYTES)]
+        vec![format!("[the download stopped at {cap} bytes; the page is longer]")]
     } else {
         Vec::new()
     };

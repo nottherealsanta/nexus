@@ -13,6 +13,7 @@ use crate::{DefaultSettings, bash, edit, extensions, glob, grep, patch, read, sk
 
 mod files;
 mod process;
+mod web;
 
 const SPECS: &str = include_str!("../tests/fixtures/specs.jsonl");
 const MATCHING: &str = include_str!("../tests/fixtures/matching.jsonl");

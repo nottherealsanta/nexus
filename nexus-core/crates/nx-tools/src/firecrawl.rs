@@ -5,6 +5,7 @@
 //! `firecrawl` call and stops it when the daemon stops. The server listens on a free loopback port, answers only
 //! requests with its random bearer token, refuses private targets and runs with `FIRECRAWL_CLOUD=off`.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -36,24 +37,47 @@ fn executable(path: &Path) -> bool {
 /// The `firecrawl-local` to run: one `nexus firecrawl init` built, else the one `install.sh` put in
 /// `$PREFIX/bin` (default `~/.local/bin`, which a daemon started from a GUI may not have on PATH), else PATH.
 pub fn binary() -> Option<PathBuf> {
-    let own = root().ok().map(|r| r.join("bin").join(CRATE));
     let prefix = std::env::var_os("PREFIX")
         .filter(|p| !p.is_empty())
         .map_or_else(|| nx_base::paths::user_home().join(".local"), PathBuf::from);
-    own.into_iter()
-        .chain([prefix.join("bin").join(CRATE)])
-        .find(|p| executable(p))
-        .or_else(|| nx_base::executables::find(CRATE))
+    installed(root().ok().as_deref(), &prefix).or_else(|| nx_base::executables::find(CRATE))
 }
 
-/// Blocks (`--version`, up to two seconds).
+pub(crate) fn installed(root: Option<&Path>, prefix: &Path) -> Option<PathBuf> {
+    let own = root.map(|r| r.join("bin").join(CRATE));
+    own.into_iter().chain([prefix.join("bin").join(CRATE)]).find(|p| executable(p))
+}
+
+/// The whole `--version` line. Blocks, up to ten seconds.
 pub fn version(path: &Path) -> Option<String> {
-    nx_base::executables::version(path)
+    let mut child = std::process::Command::new(path)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if !child.try_wait().ok().flatten().is_some_and(|s| s.success()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let mut output = String::new();
+    child.stdout.take()?.read_to_string(&mut output).ok()?;
+    Some(output.trim().to_owned()).filter(|o| !o.is_empty())
 }
 
 /// `state`: ready, broken, or missing (not installed). Never starts the server. Blocks.
 pub fn status() -> Value {
-    let Some(path) = binary() else {
+    status_of(binary())
+}
+
+pub(crate) fn status_of(binary: Option<PathBuf>) -> Value {
+    let Some(path) = binary else {
         return json!({"state": "missing", "path": null, "version": null,
                       "detail": format!("not installed; run `{COMMAND}`")});
     };
@@ -127,6 +151,8 @@ pub struct Server {
     running: tokio::sync::Mutex<Option<Running>>,
     /// Tests: this binary and state folder instead of the installed ones.
     fixed: Option<(PathBuf, PathBuf)>,
+    /// Tests: how often a crawl is polled and when it is given up.
+    pub(crate) crawl: Option<(Duration, Duration)>,
 }
 
 static SERVER: LazyLock<Server> = LazyLock::new(Server::default);
