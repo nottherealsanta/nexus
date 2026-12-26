@@ -368,7 +368,8 @@ pub struct LaunchedSpec {
     pub control_socket: Option<PathBuf>,
     pub viewer_token: Option<String>,
     pub engine_version: Option<String>,
-    pub viewers: i64,
+    /// Kept current by [`watch_viewers`]; without one the browser is watched from here on.
+    pub viewers: Option<Arc<AtomicI64>>,
 }
 
 impl LaunchedSpec {
@@ -388,9 +389,27 @@ impl LaunchedSpec {
             control_socket: None,
             viewer_token: None,
             engine_version: None,
-            viewers: 0,
+            viewers: None,
         }
     }
+}
+
+/// No count is known yet.
+const UNKNOWN_VIEWERS: i64 = -1;
+
+/// The engine's viewer count from its events. Watch before asking for the count: an event may follow the answer
+/// before the caller has read it.
+fn watch_viewers(cdp: &dyn Cdp) -> Arc<AtomicI64> {
+    let viewers = Arc::new(AtomicI64::new(UNKNOWN_VIEWERS));
+    let count = viewers.clone();
+    cdp.listeners().add(Arc::new(move |message| {
+        if message["method"] == "NexusEngine.viewersChanged"
+            && let Some(n) = message["params"]["count"].as_i64()
+        {
+            count.store(n, Ordering::Relaxed);
+        }
+    }));
+    viewers
 }
 
 /// The Chromium process and the CDP connection Core keeps for window management.
@@ -418,15 +437,7 @@ pub struct Launched {
 
 impl Launched {
     pub fn new(spec: LaunchedSpec) -> Arc<Self> {
-        let viewers = Arc::new(AtomicI64::new(spec.viewers));
-        let count = viewers.clone();
-        spec.cdp.listeners().add(Arc::new(move |message| {
-            if message["method"] == "NexusEngine.viewersChanged"
-                && let Some(n) = message["params"]["count"].as_i64()
-            {
-                count.store(n, Ordering::Relaxed);
-            }
-        }));
+        let viewers = spec.viewers.unwrap_or_else(|| watch_viewers(&*spec.cdp));
         Arc::new(Self {
             process: spec.process,
             closed: AtomicBool::new(false),
@@ -460,7 +471,7 @@ impl Launched {
         lock(&self.window).clone()
     }
     pub fn viewers(&self) -> i64 {
-        self.viewers.load(Ordering::Relaxed)
+        self.viewers.load(Ordering::Relaxed).max(0)
     }
     pub fn set_viewers(&self, count: i64) {
         self.viewers.store(count, Ordering::Relaxed);
@@ -851,7 +862,8 @@ async fn launch_engine(
         let picker = with_viewer.then(|| Picker::new(cdp.clone()));
         let target = create_page(&*cdp).await.map_err(failed)?;
         cdp::focus(&*cdp, &target).await;
-        let (mut engine_version, mut viewers) = (None, 0);
+        let mut engine_version = None;
+        let viewers = watch_viewers(&*cdp);
         if with_viewer {
             let three = Duration::from_secs(3);
             // Older engines answer neither.
@@ -859,7 +871,9 @@ async fn launch_engine(
                 engine_version = info["version"].as_str().filter(|v| !v.is_empty()).map(str::to_owned);
             }
             if let Ok(reply) = cdp.send_to("NexusEngine.getViewers", json!({}), None, three).await {
-                viewers = reply["count"].as_i64().unwrap_or(0);
+                // An event is newer than this answer.
+                let count = reply["count"].as_i64().unwrap_or(0);
+                let _ = viewers.compare_exchange(UNKNOWN_VIEWERS, count, Ordering::Relaxed, Ordering::Relaxed);
             }
         }
         Ok::<_, LaunchError>((port, cdp, picker, target, engine_version, viewers))
@@ -881,7 +895,7 @@ async fn launch_engine(
             spec.control_socket = control_socket;
             spec.viewer_token = viewer_token;
             spec.engine_version = engine_version;
-            spec.viewers = viewers;
+            spec.viewers = Some(viewers);
             let launched = Launched::new(spec);
             if let Some(picker) = picker {
                 let _ = launched.picker.set(picker);

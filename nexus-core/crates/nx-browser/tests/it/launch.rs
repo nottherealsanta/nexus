@@ -83,7 +83,8 @@ fn variable(record: &Path, name: &str) -> Option<String> {
 }
 
 async fn until(what: impl Fn() -> bool) {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    // Generous: these start processes while other test binaries run.
+    tokio::time::timeout(Duration::from_secs(30), async {
         while !what() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }

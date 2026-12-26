@@ -212,6 +212,12 @@ pub(crate) fn open_pty(rows: u16, cols: u16) -> io::Result<(OwnedFd, OwnedFd)> {
     Ok((master, slave))
 }
 
+fn login_shell() -> String {
+    // Not the developer's shell: its startup files are slow and may drop what a test types early.
+    let chosen = if cfg!(test) { None } else { std::env::var("SHELL").ok() };
+    chosen.filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/sh".into())
+}
+
 struct Spawn<'a> {
     project_id: &'a str,
     workspace: &'a str,
@@ -224,7 +230,7 @@ struct Spawn<'a> {
 impl Terminal {
     fn spawn(spawn: Spawn<'_>, extra: &ExtraEnv, persist: Option<Arc<Persist>>, clock: LeaseClock) -> Result<Arc<Self>> {
         let (master, slave) = open_pty(spawn.rows, spawn.cols)?;
-        let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+        let shell = login_shell();
         let mut command = tokio::process::Command::new(shell);
         command.arg("-i").current_dir(spawn.workspace).env("TERM", "xterm-256color");
         command.envs(extra(spawn.workspace));
