@@ -14,6 +14,7 @@ use nx_base::json::{self, PyOptions};
 use nx_files::file_watch::FileWatches;
 use nx_runtime::Runtime;
 use nx_types::{CoreError, EventSink, Publish};
+use nx_voice::manager::VoiceManager;
 use nx_workers::TerminalService;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
@@ -22,6 +23,7 @@ use tokio_util::task::TaskTracker;
 use crate::client_views::ClientViews;
 use crate::http::{Body, BodySource, HttpRequest, HttpResponse, Query, error_response, json_object};
 use crate::idempotency::{self, MutationLocks};
+use crate::recorder::Recorder;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const API_VERSION_MAJOR: i64 = 1;
@@ -89,6 +91,8 @@ pub struct App {
     /// The user's terminals.
     pub terminals: Arc<TerminalService>,
     pub providers: crate::routes::providers::State,
+    voice: std::sync::OnceLock<VoiceManager>,
+    recorder: Mutex<Option<Arc<Recorder>>>,
     timings: Mutex<Vec<Value>>,
 }
 
@@ -137,6 +141,8 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         providers,
         logins,
         terminals,
+        voice: Default::default(),
+        recorder: Default::default(),
         timings: Mutex::new(Vec::new()),
     })
 }
@@ -177,6 +183,23 @@ impl Ctx {
             peer: self.peer,
         };
         crate::local::local(&request, url)
+    }
+
+    /// `request.stream()`: the body in pieces. A broken connection ends the stream early, which the readers'
+    /// length, JSON and checksum checks refuse.
+    pub fn body_stream(&mut self) -> std::pin::Pin<Box<dyn Stream<Item = Vec<u8>> + Send>> {
+        if let Some(bytes) = &self.cached {
+            return Box::pin(futures::stream::iter([bytes.clone()]));
+        }
+        let body = self.body.get_mut().unwrap_or_else(PoisonError::into_inner);
+        match std::mem::replace(body, BodySource::Bytes(Vec::new())) {
+            BodySource::Bytes(bytes) => Box::pin(futures::stream::iter([bytes])),
+            BodySource::Incoming(body) => Box::pin(
+                body.into_data_stream()
+                    .take_while(|chunk| std::future::ready(chunk.is_ok()))
+                    .filter_map(|chunk| std::future::ready(chunk.ok().map(|bytes| bytes.to_vec()))),
+            ),
+        }
     }
 
     /// The raw body, refusing anything over `limit` with `message` (`request.body()` plus a length check).
@@ -593,12 +616,35 @@ impl App {
         }
     }
 
+    pub fn voice(&self) -> &VoiceManager {
+        self.voice.get_or_init(crate::voice::manager)
+    }
+
+    /// The recorder, built and started on first use (Python does it at startup). Must run in a Tokio runtime.
+    pub fn recorder(&self) -> Result<Arc<Recorder>, nx_recorder::RecorderError> {
+        let mut slot = self.recorder.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(recorder) = slot.as_ref() {
+            return Ok(recorder.clone());
+        }
+        let bus: Arc<dyn EventSink> = Arc::new(self.runtime.bus.clone());
+        let recorder = Recorder::open(self.client_views.clone(), bus, self.voice().clone())?;
+        *slot = Some(recorder.clone());
+        Ok(recorder)
+    }
+
     /// Stop answering: end open event streams (`Stream.close`), then shut the runtime down.
     pub async fn shutdown(&self) {
         self.shutdown.cancel();
         self.owned.close();
         self.owned.wait().await;
         self.drain_streams(1000).await;
+        let recorder = self.recorder.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(recorder) = recorder {
+            recorder.host.close().await;
+        }
+        if let Some(voice) = self.voice.get() {
+            voice.close().await;
+        }
         self.providers.close().await;
         self.terminals.shutdown().await;
         self.runtime.shutdown().await;

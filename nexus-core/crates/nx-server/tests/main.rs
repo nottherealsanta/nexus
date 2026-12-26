@@ -1721,3 +1721,177 @@ async fn terminals_attach_stream_and_local_guard() {
     let local = call(&open.app, "GET", "/api/terminal/x", host, Vec::new()).await;
     assert_eq!(local.status, 404);
 }
+
+fn recorder_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+fn sha_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// One recorder request: `(status, headers, body)` with the token and a declared body length.
+async fn record(
+    app: &Arc<App>,
+    method: &str,
+    target: &str,
+    extra: &[(&str, &str)],
+    content_type: Option<&str>,
+    body: Vec<u8>,
+) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let mut headers = auth();
+    headers.extend(extra.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+    if let Some(content_type) = content_type {
+        headers.push(("content-type".into(), content_type.into()));
+        headers.push(("content-length".into(), body.len().to_string()));
+    }
+    body_bytes(call(app, method, target, headers, body).await).await
+}
+
+fn parsed(body: &[u8]) -> Value {
+    serde_json::from_slice(body).expect("json")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn recordings_capture_recover_export_and_delete() {
+    let _guard = recorder_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let mut stream = EventStream::open(&env.store, &env.runtime.bus, None, None).unwrap();
+    let stream_id = stream.stream_id.clone();
+    app.client_views.attach(&mut stream);
+    app.client_views.report(&stream_id, "client-a", None, None, None).unwrap();
+
+    let recovery = "r".repeat(43);
+    let create = json!({"client_id": "client-a", "stream_id": stream_id}).to_string().into_bytes();
+    let json_type = Some("application/json");
+    let octets = Some("application/octet-stream");
+    let (status, _, body) = record(app, "POST", "/api/recordings", &[], json_type, create.clone()).await;
+    assert_eq!((status, parsed(&body)["code"].as_str()), (400, Some("idempotency_key_required")));
+    let keyed = [("idempotency-key", "one"), ("x-recorder-recovery", recovery.as_str())];
+    let (status, headers, body) = record(app, "POST", "/api/recordings", &keyed, json_type, create.clone()).await;
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+    assert!(headers.contains(&("cache-control".into(), "no-store".into())));
+    let created = parsed(&body);
+    let lease = created["lease_token"].as_str().unwrap().to_owned();
+    let base = format!("/api/recordings/{}", created["id"].as_str().unwrap());
+    let (status, _, _) = record(app, "POST", "/api/recordings", &keyed, json_type, create).await;
+    assert_eq!(status, 200);
+
+    let audio = vec![1u8; 3200];
+    let digest = sha_hex(&audio);
+    let chunk = |lease: &str, sha: &str| {
+        vec![
+            ("x-recorder-lease".to_owned(), lease.to_owned()),
+            ("x-recorder-stream".to_owned(), stream_id.clone()),
+            ("x-sample-start".to_owned(), "0".to_owned()),
+            ("x-content-sha256".to_owned(), sha.to_owned()),
+        ]
+    };
+    fn borrowed(headers: &[(String, String)]) -> Vec<(&str, &str)> {
+        headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
+    }
+    let target = format!("{base}/chunks/0");
+    let good = chunk(&lease, &digest);
+    let (status, _, body) = record(app, "PUT", &target, &borrowed(&good), None, audio.clone()).await;
+    assert_eq!((status, parsed(&body)["code"].as_str()), (415, Some("unsupported_media_type")));
+    let mut unsized_headers = borrowed(&good);
+    unsized_headers.push(("content-type", "application/octet-stream"));
+    let (status, _, body) = record(app, "PUT", &target, &unsized_headers, None, audio.clone()).await;
+    assert_eq!((status, parsed(&body)["code"].as_str()), (411, Some("length_required")));
+    let large = vec![0u8; 2 * 1024 * 1024];
+    let (status, _, body) = record(app, "PUT", &target, &borrowed(&good), octets, large).await;
+    assert_eq!((status, parsed(&body)["code"].as_str()), (413, Some("chunk_too_large")));
+    let stolen = chunk("nope", &digest);
+    let (status, _, _) = record(app, "PUT", &target, &borrowed(&stolen), octets, audio.clone()).await;
+    assert_eq!(status, 403);
+    let wrong = chunk(&lease, &"0".repeat(64));
+    let (status, _, _) = record(app, "PUT", &target, &borrowed(&wrong), octets, audio.clone()).await;
+    assert!(status == 400 || status == 409, "{status}");
+    let (status, _, body) = record(app, "PUT", &target, &borrowed(&good), octets, audio.clone()).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+
+    let held = [("x-recorder-lease", lease.as_str())];
+    let beat = json!({"stream_id": stream_id}).to_string().into_bytes();
+    let (status, _, _) = record(app, "POST", &format!("{base}/heartbeat"), &held, json_type, beat).await;
+    assert_eq!(status, 200);
+    let rebind = json!({"stream_id": stream_id, "client_id": "client-a"}).to_string().into_bytes();
+    let (status, _, _) = record(app, "POST", &format!("{base}/rebind"), &held, json_type, rebind).await;
+    assert_eq!(status, 200);
+    let (status, _, body) = record(app, "GET", &format!("{base}/audio.wav"), &[], None, Vec::new()).await;
+    assert_eq!((status, parsed(&body)["code"].as_str()), (409, Some("recording_active")));
+    let (status, _, body) = record(app, "DELETE", &base, &[], None, Vec::new()).await;
+    assert_eq!((status, parsed(&body)["code"].as_str()), (409, Some("recording_active")));
+    let end = json!({"final_sample_count": 1600}).to_string().into_bytes();
+    let (status, _, body) = record(app, "POST", &format!("{base}/stop"), &held, json_type, end).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+
+    let (status, headers, wav) = record(app, "GET", &format!("{base}/audio.wav"), &[], None, Vec::new()).await;
+    assert_eq!((status, wav.len()), (200, 44 + 3200));
+    assert_eq!(&wav[44..], &audio[..]);
+    for (name, value) in [("content-type", "audio/wav"), ("content-encoding", "identity"), ("content-length", "3244")] {
+        assert!(headers.contains(&(name.into(), value.into())), "{headers:?}");
+    }
+    let (status, _, body) = record(app, "GET", &format!("{base}/peaks?buckets=1"), &[], None, Vec::new()).await;
+    assert_eq!((status, parsed(&body)["buckets"].as_array().map(Vec::len)), (200, Some(16)));
+    let title = json!({"title": "  Standup "}).to_string().into_bytes();
+    let (status, _, body) = record(app, "PATCH", &base, &[], json_type, title).await;
+    assert_eq!((status, &parsed(&body)["title"]), (200, &json!("Standup")));
+    let (_, _, body) = record(app, "GET", "/api/recordings?limit=5", &[], None, Vec::new()).await;
+    assert!(parsed(&body)["recordings"].as_array().unwrap().iter().any(|r| r["id"] == created["id"]));
+    let (status, _, _) = record(app, "GET", "/api/recordings?limit=0", &[], None, Vec::new()).await;
+    assert_eq!(status, 400);
+    let (status, _, body) = record(app, "GET", &format!("{base}/transcript"), &[], None, Vec::new()).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert!(parsed(&body)["segments"].is_array() && parsed(&body)["state"].is_string());
+    let (status, headers, body) = record(app, "GET", &format!("{base}/transcript.json"), &[], None, Vec::new()).await;
+    assert_eq!(status, 200);
+    assert!(parsed(&body)["segments"].is_array() && parsed(&body)["complete"].is_boolean(), "{headers:?}");
+    let scope = json!({"scope": "nothing"}).to_string().into_bytes();
+    let (status, _, _) = record(app, "POST", &format!("{base}/transcript/retry"), &[], json_type, scope).await;
+    assert_eq!(status, 400);
+
+    // An export being read pins the recording until its response is dropped.
+    let export = call(app, "GET", &format!("{base}/transcript.txt"), auth(), Vec::new()).await;
+    assert_eq!(export.status, 200);
+    let (status, _, body) = record(app, "DELETE", &base, &[], None, Vec::new()).await;
+    assert_eq!((status, parsed(&body)["code"].as_str()), (409, Some("recording_export_active")));
+    drop(export);
+    let (status, _, _) = record(app, "DELETE", &base, &[], None, Vec::new()).await;
+    assert_eq!(status, 204);
+    let (status, _, _) = record(app, "GET", &base, &[], None, Vec::new()).await;
+    assert_eq!(status, 404);
+
+    // Recovery: the client's own capability uploads the spooled audio and seals the capture.
+    let second = json!({"client_id": "client-a", "stream_id": stream_id}).to_string().into_bytes();
+    let keyed = [("idempotency-key", "two"), ("x-recorder-recovery", recovery.as_str())];
+    let (status, _, body) = record(app, "POST", "/api/recordings", &keyed, json_type, second).await;
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+    let base = format!("/api/recordings/{}", parsed(&body)["id"].as_str().unwrap());
+    // A restart interrupts the capture; only then does recovery apply.
+    env.app.shutdown().await;
+    let restarted = self::env();
+    let app = &restarted.app;
+    let capability = [
+        ("x-recorder-recovery", recovery.as_str()),
+        ("x-recorder-client", "client-a"),
+        ("x-sample-start", "0"),
+        ("x-content-sha256", digest.as_str()),
+    ];
+    let end = json!({"client_id": "client-a", "final_sample_count": 1600}).to_string().into_bytes();
+    let (status, _, body) = record(app, "POST", &format!("{base}/recover"), &capability[..1], json_type, end).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(parsed(&body)["sealed"], json!(true));
+    let spool = format!("{base}/recover/chunks/0");
+    let mut forged = capability;
+    forged[0].1 = "wrong";
+    let (status, _, _) = record(app, "PUT", &spool, &forged, octets, audio.clone()).await;
+    assert_eq!(status, 403);
+    let (status, _, body) = record(app, "PUT", &spool, &capability, octets, audio.clone()).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let (status, _, _) = record(app, "DELETE", &base, &[], None, Vec::new()).await;
+    assert_eq!(status, 204);
+    app.shutdown().await;
+}

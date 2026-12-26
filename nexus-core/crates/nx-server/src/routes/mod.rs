@@ -9,6 +9,7 @@ pub mod info;
 pub mod mcp;
 pub mod projects;
 pub mod providers;
+pub mod recordings;
 pub mod terminals;
 pub mod tools;
 
@@ -190,23 +191,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("POST", "/api/manager/card/dismiss"),
     ("POST", "/api/manager/card/choose"),
     ("POST", "/api/manager/navigate/result"),
-    ("GET", "/api/recordings"),
-    ("POST", "/api/recordings"),
-    ("DELETE", "/api/recordings/{id}"),
-    ("GET", "/api/recordings/{id}"),
-    ("PATCH", "/api/recordings/{id}"),
-    ("GET", "/api/recordings/{id}/peaks"),
-    ("PUT", "/api/recordings/{id}/chunks/{seq}"),
-    ("POST", "/api/recordings/{id}/heartbeat"),
-    ("POST", "/api/recordings/{id}/rebind"),
-    ("POST", "/api/recordings/{id}/stop"),
-    ("POST", "/api/recordings/{id}/recover"),
-    ("PUT", "/api/recordings/{id}/recover/chunks/{seq}"),
-    ("GET", "/api/recordings/{id}/audio.wav"),
-    ("GET", "/api/recordings/{id}/transcript"),
-    ("GET", "/api/recordings/{id}/transcript.txt"),
-    ("GET", "/api/recordings/{id}/transcript.json"),
-    ("POST", "/api/recordings/{id}/transcript/retry"),
     ("GET", "/api/wake/listener"),
     ("POST", "/api/wake/listener"),
     ("POST", "/api/wake/listener/heartbeat"),
@@ -409,5 +393,69 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: POST, pattern: "/api/terminal/{id}/attach", wrapped: true, handler: terminals::attach },
         RouteSpec { methods: GET, pattern: "/api/terminal/{id}/stream", wrapped: true, handler: terminals::stream },
         RouteSpec { methods: POST, pattern: "/api/terminal/{id}/{action}", wrapped: true, handler: terminals::action },
+        RouteSpec { methods: GET_POST, pattern: "/api/recordings", wrapped: true, handler: recordings::recordings },
+        RouteSpec {
+            methods: &["DELETE", "GET", "PATCH"],
+            pattern: "/api/recordings/{id}",
+            wrapped: true,
+            handler: recordings::recording,
+        },
+        RouteSpec { methods: GET, pattern: "/api/recordings/{id}/peaks", wrapped: true, handler: recordings::peaks },
+        RouteSpec {
+            methods: &["PUT"],
+            pattern: "/api/recordings/{id}/chunks/{seq}",
+            wrapped: true,
+            handler: recordings::chunk,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/recordings/{id}/heartbeat",
+            wrapped: true,
+            handler: recordings::heartbeat,
+        },
+        RouteSpec { methods: POST, pattern: "/api/recordings/{id}/rebind", wrapped: true, handler: recordings::rebind },
+        RouteSpec { methods: POST, pattern: "/api/recordings/{id}/stop", wrapped: true, handler: recordings::stop },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/recordings/{id}/recover",
+            wrapped: true,
+            handler: recordings::recover,
+        },
+        RouteSpec {
+            methods: &["PUT"],
+            pattern: "/api/recordings/{id}/recover/chunks/{seq}",
+            wrapped: true,
+            handler: recordings::recover_chunk,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/recordings/{id}/audio.wav",
+            wrapped: true,
+            handler: recordings::audio,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/recordings/{id}/transcript",
+            wrapped: true,
+            handler: recordings::transcript,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/recordings/{id}/transcript.txt",
+            wrapped: true,
+            handler: recordings::transcript_export,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/recordings/{id}/transcript.json",
+            wrapped: true,
+            handler: recordings::transcript_export,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/recordings/{id}/transcript/retry",
+            wrapped: true,
+            handler: recordings::transcript_retry,
+        },
     ]
 }
