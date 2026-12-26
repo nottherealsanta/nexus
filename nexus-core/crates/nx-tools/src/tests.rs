@@ -334,6 +334,19 @@ async fn user_tools_run_in_the_sidecar() {
     assert!(error.0.contains("KeyError"), "{error}");
 }
 
+#[tokio::test]
+async fn user_tools_can_import_what_they_could_in_python_core() {
+    let (dir, ctx) = temp();
+    let source = "DESCRIPTION = 'Libs.'\ndef run(args):\n    import anyio, httpx, orjson, PIL, tomlkit, websockets, yaml\n    return yaml.safe_load('a: 1') | {'url': str(httpx.URL('https://example.com/x'))}\n";
+    std::fs::write(dir.path().join("libs.py"), source).unwrap();
+    let dirs = [("global", dir.path().to_owned())];
+    let python = nx_base::sidecar::sidecar_python();
+    let found = extensions::discover_in(&dirs, &HashSet::new(), python);
+    let record = found.tools["libs"].record(true);
+    let out = extensions::call(&record, &json!({}), &ctx.workspace).await.unwrap();
+    assert!(out.contains("\"a\": 1") && out.contains("https://example.com/x"), "{out}");
+}
+
 #[test]
 fn attachments() {
     let parts = crate::pastes::paste_parts("see [P] now", &json!([{"marker": "[P]", "text": "one\ntwo"}])).unwrap();
