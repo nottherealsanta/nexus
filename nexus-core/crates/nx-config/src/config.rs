@@ -118,7 +118,10 @@ fn split_ref(reference: &str) -> Option<(&str, &str)> {
     if provider == "claude-direct" {
         provider = "claude";
     }
-    let known = PROVIDERS.contains(&provider) || WORKER_PROVIDERS.contains(&provider) || extra_account(provider);
+    // The offline mock is in the provider table only in development, as `nx_llm::providers`.
+    let mock = provider == "mock"
+        && std::env::var("NEXUS10_DEV").is_ok_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+    let known = mock || PROVIDERS.contains(&provider) || WORKER_PROVIDERS.contains(&provider) || extra_account(provider);
     known.then_some((provider, model))
 }
 
