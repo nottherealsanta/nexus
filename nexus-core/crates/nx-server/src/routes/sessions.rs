@@ -8,7 +8,7 @@ use nx_types::{CoreError, EventSink, Publish, ReplyOptions};
 use serde_json::{Map, Value, json};
 
 use crate::app::{App, BoxFuture, Ctx};
-use crate::http::{HttpResponse, py_int};
+use crate::http::{HttpResponse, py_int, stream_response};
 
 type Reply = BoxFuture<Result<HttpResponse, CoreError>>;
 
@@ -101,8 +101,7 @@ pub fn sessions(app: Arc<App>, mut ctx: Ctx) -> Reply {
             } else if let Some(Value::String(id)) = body.get("project").filter(|v| truthy(Some(v))) {
                 app.runtime.project(id)?
             } else {
-                let directory =
-                    body_string(&body, "directory")?.ok_or_else(|| invalid("'directory'"))?;
+                let directory = body_string(&body, "directory")?.ok_or_else(|| invalid("'directory'"))?;
                 app.runtime.open_project(&directory, None, false)?
             };
             let worktree = match body.get("worktree") {
@@ -115,7 +114,11 @@ pub fn sessions(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 Some(Value::Array(items)) => Some(
                     items
                         .iter()
-                        .map(|item| item.as_str().map(str::to_owned).ok_or_else(|| invalid("disabled_tools must be a list of names")))
+                        .map(|item| {
+                            item.as_str()
+                                .map(str::to_owned)
+                                .ok_or_else(|| invalid("disabled_tools must be a list of names"))
+                        })
                         .collect::<Result<Vec<_>, _>>()?,
                 ),
                 Some(_) => return Err(invalid("disabled_tools must be a list of names")),
@@ -156,12 +159,8 @@ pub fn sessions(app: Arc<App>, mut ctx: Ctx) -> Reply {
             app.runtime.session(parent_id)?;
             let parent_id = parent_id.to_owned();
             let archived = archived.to_owned();
-            let children = app
-                .runtime
-                .store
-                .r(move |db| db.children(&parent_id, &archived))
-                .await
-                .map_err(CoreError::from)?;
+            let children =
+                app.runtime.store.r(move |db| db.children(&parent_id, &archived)).await.map_err(CoreError::from)?;
             return ok(&Value::Array(app.runtime.sessions_json(&children)?));
         }
         let project_id = ctx.query.get("project").unwrap_or("").to_owned();
@@ -275,6 +274,200 @@ pub fn open_session(app: Arc<App>, ctx: Ctx) -> Reply {
     })
 }
 
+pub fn stored_events(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let sid = ctx.param("id").to_owned();
+        let limit = (match ctx.query.get("limit").filter(|value| !value.is_empty()) {
+            None => 1000,
+            Some(text) => int_text(text)?,
+        })
+        .clamp(0, 5000) as usize;
+        let after = match ctx.query.get("after").filter(|value| !value.is_empty()) {
+            None => 0,
+            Some(text) => int_text(text)?,
+        };
+        let types: Vec<String> =
+            ctx.query_param("type").split(',').filter(|kind| !kind.is_empty()).map(str::to_owned).collect();
+        let store = app.runtime.store.clone();
+        let key = sid.clone();
+        let data = store
+            .r(move |db| {
+                if db.session(&key)?.is_none() {
+                    return Ok(None);
+                }
+                let borrowed: Vec<&str> = types.iter().map(String::as_str).collect();
+                let rows = db.events(&key, after, limit, Some(borrowed.as_slice()).filter(|t| !t.is_empty()))?;
+                let more = rows.len() == limit;
+                let floor = db.log_floor()?;
+                let compaction = db.compaction(&key)?.map_or(Value::Null, Value::Object);
+                let mut data = Map::new();
+                data.insert("events".into(), Value::Array(rows));
+                data.insert("counts".into(), Value::Object(db.event_counts(&key)?));
+                data.insert("more".into(), more.into());
+                data.insert("floor".into(), floor.into());
+                data.insert("head".into(), db.log_head()?.into());
+                data.insert("generation".into(), db.log_generation().to_owned().into());
+                data.insert("history_truncated".into(), (floor > 0).into());
+                data.insert("compaction".into(), compaction);
+                Ok(Some(Value::Object(data)))
+            })
+            .await
+            .map_err(CoreError::from)?;
+        let Some(data) = data else {
+            return Err(CoreError::NotFound(format!("no session {sid}")));
+        };
+        ok(&data)
+    })
+}
+
+pub fn search(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let limit = match ctx.query.get("limit") {
+            None => 30,
+            Some(text) => int_text(text).map_err(|_| invalid("limit must be an integer"))?,
+        }
+        .clamp(1, 100) as usize;
+        let project_id = ctx.query.get("project").filter(|value| !value.is_empty()).map(str::to_owned);
+        if let Some(project_id) = &project_id {
+            app.runtime.project(project_id)?;
+        }
+        let archived = archive_filter(&ctx)?.to_owned();
+        let q = ctx.query_param("q").to_owned();
+        let query = q.clone();
+        let project = project_id.clone();
+        let hits = app
+            .runtime
+            .store
+            .w(move |db| db.search(&query, project.as_deref(), &archived, limit, "user"))
+            .await
+            .map_err(CoreError::from)?;
+        let mut out = Vec::new();
+        for hit in hits {
+            let Some(session_id) = hit.get("session_id").and_then(Value::as_str).map(str::to_owned) else {
+                continue;
+            };
+            let session = app.runtime.store.r(move |db| db.session(&session_id)).await.map_err(CoreError::from)?;
+            if let Some(session) = session {
+                let mut hit = hit;
+                hit.insert("session".into(), app.runtime.session_json(&session)?);
+                out.push(Value::Object(hit));
+            }
+        }
+        ok(&json!({"query": q, "hits": out}))
+    })
+}
+
+pub fn checks(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move { ok(&app.runtime.checks().latest(ctx.param("id")).await?) })
+}
+
+pub fn session_usage(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let sid = ctx.param("id").to_owned();
+        let key = sid.clone();
+        let data = app
+            .runtime
+            .store
+            .r(move |db| {
+                if db.session(&key)?.is_none() {
+                    return Ok(None);
+                }
+                Ok(Some(db.session_usage(&key)?))
+            })
+            .await
+            .map_err(CoreError::from)?;
+        let Some(data) = data else {
+            return Err(CoreError::NotFound(format!("no session {sid}")));
+        };
+        ok(&data)
+    })
+}
+
+pub fn turns(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let sid = ctx.param("id").to_owned();
+        let after = ctx.query.get("after").filter(|value| !value.is_empty()).map(str::to_owned);
+        let before = ctx.query.get("before").filter(|value| !value.is_empty()).map(str::to_owned);
+        let raw = match ctx.query.get("limit").filter(|value| !value.is_empty()) {
+            None => nx_store::TURN_PAGE as i64,
+            Some(text) => int_text(text)?,
+        };
+        let limit = raw.min(nx_store::TURN_PAGE_MAX as i64);
+        if !(1..=nx_store::TURN_PAGE_MAX as i64).contains(&limit) {
+            return Err(invalid(format!("limit must be 1..{}", nx_store::TURN_PAGE_MAX)));
+        }
+        app.runtime.session(&sid)?;
+        let page = app.runtime.turn_summaries(&sid, after.as_deref(), before.as_deref(), limit as usize).await?;
+        ok(&page)
+    })
+}
+
+pub fn archive_session(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let sid = ctx.param("id").to_owned();
+        let body = ctx.body().await?;
+        let drop_inputs = body.get("drop_inputs") == Some(&Value::Bool(true));
+        let archived = app.runtime.archive_session(&sid, true, drop_inputs)?;
+        ok(&app.runtime.session_json(&archived)?)
+    })
+}
+
+pub fn unarchive_session(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let sid = ctx.param("id").to_owned();
+        let archived = app.runtime.archive_session(&sid, false, false)?;
+        ok(&app.runtime.session_json(&archived)?)
+    })
+}
+
+pub fn export_session(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let sid = ctx.param("id").to_owned();
+        app.runtime.session(&sid)?;
+        let format = ctx.query.get("format");
+        let scope_arg = ctx.query.get("scope");
+        let (format, scope) = nx_store::export::check_options(format, scope_arg).map_err(CoreError::from)?;
+        let all = app.runtime.store.r(|db| db.sessions(None, "include", None)).await.map_err(CoreError::from)?;
+        let running: HashSet<String> =
+            all.iter().filter(|session| app.runtime.has_turn(&session.id)).map(|session| session.id.clone()).collect();
+        let view =
+            nx_store::export::ExportView::open(app.runtime.store.path(), &sid, scope, &running).map_err(|error| {
+                match error {
+                    nx_store::Error::Key(message) => CoreError::NotFound(message),
+                    other => CoreError::from(other),
+                }
+            })?;
+        let filename = nx_store::export::filename(&sid, scope, format, view.boundary.generated);
+        let boundary = format!("event:{};seq:{}", view.boundary.event_id, view.boundary.seq);
+        let generation = view.boundary.generation.clone();
+        let floor = view.boundary.floor.to_string();
+        let (sender, receiver) = tokio::sync::mpsc::channel::<String>(8);
+        tokio::task::spawn_blocking(move || {
+            let mut view = view;
+            let mut sink = |chunk: &str| {
+                sender
+                    .blocking_send(chunk.to_owned())
+                    .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the export client left"))
+            };
+            if let Err(error) = view.stream(format, &mut sink) {
+                tracing::warn!("export of {sid} failed: {error}");
+            }
+        });
+        let body: crate::http::ByteStream = Box::pin(futures::stream::unfold(receiver, |mut rx| async move {
+            rx.recv().await.map(|chunk| (Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::from(chunk)), rx))
+        }));
+        let headers = vec![
+            ("content-disposition", format!("attachment; filename=\"{filename}\"")),
+            ("cache-control", "no-store".to_owned()),
+            ("x-nexus-export-format-version", nx_store::export::FORMAT_VERSION.to_string()),
+            ("x-nexus-export-boundary", boundary),
+            ("x-nexus-log-generation", generation),
+            ("x-nexus-log-floor", floor),
+        ];
+        Ok(stream_response(200, body, Some(nx_store::export::media_type(format)), headers))
+    })
+}
+
 pub fn messages(app: Arc<App>, ctx: Ctx) -> Reply {
     Box::pin(async move {
         let sid = ctx.param("id").to_owned();
@@ -309,12 +502,7 @@ pub fn messages(app: Arc<App>, ctx: Ctx) -> Reply {
         let found = app.runtime.session(&sid)?;
         let _ = found;
         let sid2 = sid.clone();
-        let rows = app
-            .runtime
-            .store
-            .r(move |db| db.messages_json(&sid2))
-            .await
-            .map_err(CoreError::from)?;
+        let rows = app.runtime.store.r(move |db| db.messages_json(&sid2)).await.map_err(CoreError::from)?;
         ok(&Value::Array(rows))
     })
 }
@@ -333,18 +521,9 @@ pub fn snapshot(app: Arc<App>, ctx: Ctx) -> Reply {
         }
         let state = {
             let sid = sid.clone();
-            app.runtime
-                .store
-                .r(move |db| db.state_snapshot(sid.as_deref(), limit))
-                .await
-                .map_err(CoreError::from)?
+            app.runtime.store.r(move |db| db.state_snapshot(sid.as_deref(), limit)).await.map_err(CoreError::from)?
         };
-        let running = app
-            .runtime
-            .store
-            .r(|db| db.running_turns())
-            .await
-            .map_err(CoreError::from)?;
+        let running = app.runtime.store.r(|db| db.running_turns()).await.map_err(CoreError::from)?;
         let running_ids: HashSet<String> = running
             .iter()
             .filter_map(|turn| turn["session_id"].as_str())
@@ -390,19 +569,13 @@ pub fn snapshot(app: Arc<App>, ctx: Ctx) -> Reply {
         data.insert("inputs".into(), Value::Array(inputs));
         data.insert("approvals".into(), Value::Array(approvals));
         data.insert("questions".into(), Value::Array(questions));
-        let generation = data
-            .get("watermark")
-            .and_then(|watermark| watermark["generation"].as_str())
-            .unwrap_or_default()
-            .to_owned();
+        let generation =
+            data.get("watermark").and_then(|watermark| watermark["generation"].as_str()).unwrap_or_default().to_owned();
         let body = Value::Object(data);
         Ok(HttpResponse::json_with(
             200,
             &body,
-            vec![
-                ("x-nexus-log-generation", generation),
-                ("cache-control", "no-store".to_owned()),
-            ],
+            vec![("x-nexus-log-generation", generation), ("cache-control", "no-store".to_owned())],
         ))
     })
 }
@@ -427,14 +600,7 @@ pub fn prompt(app: Arc<App>, mut ctx: Ctx) -> Reply {
             app.runtime
                 .interrupt_prompt(
                     &sid,
-                    Prompt {
-                        text,
-                        images,
-                        pastes,
-                        mutation,
-                        typed: true,
-                        ..Default::default()
-                    },
+                    Prompt { text, images, pastes, mutation, typed: true, ..Default::default() },
                     false,
                 )
                 .await?
@@ -444,10 +610,8 @@ pub fn prompt(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 Some(Value::String(mode)) => Some(mode.clone()),
                 Some(_) => Some(String::new()),
             };
-            app.runtime.prompt(
-                &sid,
-                Prompt { text, images, pastes, mutation, mode, typed: true, ..Default::default() },
-            )?
+            app.runtime
+                .prompt(&sid, Prompt { text, images, pastes, mutation, mode, typed: true, ..Default::default() })?
         };
         if let Some(key) = key {
             result["idempotency_key"] = key.into();
@@ -534,11 +698,8 @@ pub fn session_input(app: Arc<App>, mut ctx: Ctx) -> Reply {
             Some(Value::String(mode)) => Some(mode.clone()),
             Some(_) => None,
         };
-        let updated = app
-            .runtime
-            .inputs
-            .update(&sid, &iid, mode.as_deref(), parts.as_ref())
-            .map_err(CoreError::from)?;
+        let updated =
+            app.runtime.inputs.update(&sid, &iid, mode.as_deref(), parts.as_ref()).map_err(CoreError::from)?;
         publish(&app, "input.updated", updated.clone(), &sid)?;
         ok(&updated)
     })

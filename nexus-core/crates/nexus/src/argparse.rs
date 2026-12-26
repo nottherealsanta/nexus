@@ -271,14 +271,6 @@ impl Parser {
     }
 
     #[cfg(test)]
-    pub fn value_opt(self, opts: &[&str], help: Option<&str>) -> Self {
-        self.opt(opts, |a| Action {
-            help: help.map(str::to_string),
-            ..a
-        })
-    }
-
-    #[cfg(test)]
     pub fn positional(mut self, dest: &str, configure: impl FnOnce(Action) -> Action) -> Self {
         self.actions.push(configure(Action::new_positional(dest)));
         self

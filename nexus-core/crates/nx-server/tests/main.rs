@@ -1378,6 +1378,151 @@ async fn project_listing_and_unknown_ids() {
 }
 
 #[tokio::test]
+async fn project_edit_move_remove_and_delete() {
+    let (env, id, _root, _dir) = project_env();
+    let app = &env.app;
+    let other_dir = tempfile::tempdir().expect("tempdir");
+    let other_root = other_dir.path().canonicalize().expect("canonical").join("other");
+    std::fs::create_dir(&other_root).expect("mkdir");
+    let (status, other) = send(app, "POST", "/api/project", json!({"path": other_root.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{other}");
+    let other_id = other["id"].as_str().unwrap().to_owned();
+
+    let (status, body) = send(app, "PATCH", &format!("/api/project/{id}"), json!({})).await;
+    assert_eq!((status, body), (400, json!({"error": "PATCH needs a name or a status"})));
+    let (status, renamed) =
+        send(app, "PATCH", &format!("/api/project/{id}"), json!({"name": "renamed", "status": "passive"})).await;
+    assert_eq!(status, 200, "{renamed}");
+    assert_eq!(
+        (&renamed["name"], &renamed["status"], &renamed["revision"]),
+        (&json!("renamed"), &json!("passive"), &json!(2))
+    );
+    let (status, moved) = send(app, "POST", &format!("/api/project/{other_id}/move"), json!({"before": id})).await;
+    assert_eq!(status, 200, "{moved}");
+    assert_eq!(moved["projects"][0]["id"], other_id.as_str());
+    assert_eq!(moved["projects"][1]["id"], id.as_str());
+    let (status, body) = send(app, "POST", &format!("/api/project/{other_id}/move"), json!({})).await;
+    assert_eq!((status, body), (400, json!({"error": "give exactly one of before or after (null means an end)"})));
+    let (status, removed) = send(app, "POST", &format!("/api/project/{other_id}/remove"), json!({})).await;
+    assert_eq!((status, removed), (200, json!({"id": other_id, "removed": true, "sessions_kept": 0})));
+    assert_eq!(json_body(&get(app, "/api/project").await.1).as_array().unwrap().len(), 1);
+    let deleted = call(app, "DELETE", &format!("/api/project/{id}"), auth(), Vec::new()).await;
+    assert_eq!(deleted.status, 204);
+    assert_eq!(json_body(&get(app, "/api/project").await.1), json!([]));
+}
+
+#[tokio::test]
+async fn project_mcp_servers_round_trip() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical").join("project");
+    std::fs::create_dir(&root).expect("mkdir");
+    let (status, project) = send(app, "POST", "/api/project", json!({"path": root.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{project}");
+    let id = project["id"].as_str().unwrap().to_owned();
+    let base = format!("/api/project/{id}/mcp");
+    let summary = json_body(&get(app, &base).await.1);
+    assert_eq!(summary["project_id"], id.as_str());
+    assert_eq!(summary["servers"], json!([]));
+
+    let entry = json!({"command": "echo", "args": ["hi"]});
+    let (status, row) = send(app, "POST", &base, json!({"name": "local", "entry": entry})).await;
+    assert_eq!((status, &row["server"]), (201, &json!("local")), "{row}");
+    let (status, body) = send(app, "POST", &base, json!({"name": "local", "entry": entry})).await;
+    assert_eq!(status, 409, "{body}");
+    let row = json_body(&get(app, &format!("{base}/local")).await.1);
+    assert_eq!(row["server"], "local");
+    assert_eq!(row["tool_names"], json!([]));
+    assert!(row["log"].as_str().is_some_and(|log| log.contains("mcp")));
+    let (status, body) =
+        send(app, "POST", &base, json!({"entry": {"url": "https://mcp.example.com/sse", "enabled": false}})).await;
+    assert_eq!((status, body["server"].as_str()), (201, Some("example")), "{body}");
+    let (status, row) = send(app, "PATCH", &format!("{base}/example"), json!({"entry": {"enabled": false}})).await;
+    assert_eq!((status, &row["server"]), (200, &json!("example")), "{row}");
+    let (status, row) = send(app, "PUT", &format!("{base}/local"), json!({"entry": {"command": "cat"}})).await;
+    assert_eq!((status, &row["server"]), (200, &json!("local")), "{row}");
+    let file: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join(".mcp.json")).expect("file")).expect("json");
+    assert_eq!(file["mcpServers"]["local"]["command"], "cat");
+    let (status, body) = send(app, "GET", &format!("{base}/nope"), json!({})).await;
+    assert_eq!((status, body), (404, json!({"error": "no MCP server 'nope' in this project"})));
+    assert_eq!(json_body(&get(app, &format!("{base}/local/login")).await.1), json!({"status": "idle"}));
+    let (status, body) = send(app, "POST", &format!("{base}/local/login"), json!({})).await;
+    assert_eq!(
+        (status, body),
+        (400, json!({"error": "local does not use OAuth (a remote server without its own Authorization header does)"}))
+    );
+    let (status, body) = send(app, "DELETE", &format!("{base}/local"), json!({})).await;
+    assert_eq!((status, body), (200, json!({"server": "local", "removed": true})));
+    let (status, _) = send(app, "DELETE", &format!("{base}/local"), json!({})).await;
+    assert_eq!(status, 404);
+    assert_eq!(get(app, &format!("{base}/local/login")).await.0, 404);
+    assert_eq!(json_body(&get(app, &format!("{base}/example/login")).await.1), json!({"status": "idle"}));
+}
+
+#[tokio::test]
+async fn session_search_archive_ledger_and_export() {
+    let (env, project_id, _root, _dir) = project_env();
+    let app = &env.app;
+    let (status, session) =
+        send(app, "POST", "/api/session", json!({"project": project_id, "title": "searchable"})).await;
+    assert_eq!(status, 200, "{session}");
+    let sid = session["id"].as_str().unwrap().to_owned();
+
+    assert_eq!(
+        json_body(&get(app, &format!("/api/session/{sid}/usage")).await.1),
+        json!({"since": null, "models": {}})
+    );
+    let turns = json_body(&get(app, &format!("/api/session/{sid}/turn")).await.1);
+    assert_eq!(turns["turns"], json!([]));
+    assert_eq!(turns["usage"], json!({"since": null, "models": {}}));
+
+    let found = json_body(&get(app, "/api/search?q=searchable").await.1);
+    assert_eq!(found["query"], "searchable");
+    let hit = &found["hits"][0];
+    assert_eq!(hit["session_id"], sid.as_str());
+    assert_eq!(hit["session"]["id"], sid.as_str());
+    let (status, body) = get(app, "/api/search?limit=nope").await;
+    assert_eq!((status, json_body(&body)), (400, json!({"error": "limit must be an integer"})));
+    assert_eq!(get(app, "/api/search?project=nope").await.0, 404);
+
+    let (status, archived) = send(app, "POST", &format!("/api/session/{sid}/archive"), json!({})).await;
+    assert_eq!((status, &archived["archived"]), (200, &json!(true)), "{archived}");
+    assert_eq!(json_body(&get(app, "/api/session").await.1).as_array().map(Vec::len), Some(0));
+    assert_eq!(json_body(&get(app, "/api/session?archived=only").await.1)[0]["id"], sid.as_str());
+    let (status, restored) = send(app, "POST", &format!("/api/session/{sid}/unarchive"), json!({})).await;
+    assert_eq!((status, &restored["archived"]), (200, &json!(false)), "{restored}");
+
+    let export_target = format!("/api/session/{sid}/export?format=json&scope=session");
+    let response = call(app, "GET", &export_target, auth(), Vec::new()).await;
+    assert_eq!(response.status, 200);
+    assert_eq!(header(&response, "cache-control"), Some("no-store"));
+    assert_eq!(header(&response, "x-nexus-export-format-version"), Some("1"));
+    assert!(header(&response, "x-nexus-export-boundary").is_some_and(|value| value.starts_with("event:")));
+    assert!(header(&response, "content-disposition").is_some_and(|value| value.starts_with("attachment; filename=\"")));
+    let (_, _, bytes) = body_bytes(response).await;
+    let export: Value = serde_json::from_slice(&bytes).expect("export json");
+    assert_eq!(export["format"], "nexus.session-export");
+    assert_eq!(export["root"], sid.as_str());
+    assert_eq!(export["scope"], "session");
+    assert_eq!(export["sessions"][0]["session"]["id"], sid.as_str());
+
+    let markdown = call(app, "GET", &format!("/api/session/{sid}/export?format=markdown"), auth(), Vec::new()).await;
+    assert_eq!(markdown.status, 200);
+    assert_eq!(header(&markdown, "content-type"), Some("text/markdown; charset=utf-8"));
+    let (_, _, bytes) = body_bytes(markdown).await;
+    assert!(String::from_utf8_lossy(&bytes).starts_with("# Nexus session export"));
+
+    let bad = call(app, "GET", &format!("/api/session/{sid}/export?format=pdf"), auth(), Vec::new()).await;
+    assert_eq!(
+        (bad.status, json_body(&bad)),
+        (400, json!({"error": "format must be 'markdown' or 'json' (got 'pdf')"}))
+    );
+}
+
+#[tokio::test]
 async fn project_files_confinement_and_revisions() {
     let (env, id, root, _dir) = project_env();
     let app = &env.app;

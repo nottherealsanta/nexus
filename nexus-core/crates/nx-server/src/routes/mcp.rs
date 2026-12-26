@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nx_mcp::config::{self, ServerConfig};
-use nx_mcp::{McpManager, McpUnavailable, oauth_store};
+use nx_mcp::project_edit::ProjectEditError;
+use nx_mcp::{McpManager, McpUnavailable, ProjectMcp, oauth_store};
 use nx_types::CoreError;
 use serde_json::{Map, Value, json};
 
@@ -55,8 +56,7 @@ pub fn restart(app: Arc<App>, ctx: Ctx) -> Reply {
 }
 
 /// `mcp_extra`: read-only resources and prompts. These connect the server; nothing reaches a session.
-async fn extra(app: Arc<App>, ctx: Ctx, what: &str) -> Result<HttpResponse, CoreError> {
-    let manager = app.runtime.mcp_manager();
+async fn extra(manager: Arc<McpManager>, ctx: Ctx, what: &str) -> Result<HttpResponse, CoreError> {
     let name = ctx.param("name");
     match what {
         "resources" => ok(&json!({"server": name, what: manager.resources(name).await.map_err(unavailable)?})),
@@ -90,19 +90,19 @@ async fn extra(app: Arc<App>, ctx: Ctx, what: &str) -> Result<HttpResponse, Core
 }
 
 pub fn resources(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(extra(app, ctx, "resources"))
+    Box::pin(extra(app.runtime.mcp_manager(), ctx, "resources"))
 }
 
 pub fn resource(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(extra(app, ctx, "resource"))
+    Box::pin(extra(app.runtime.mcp_manager(), ctx, "resource"))
 }
 
 pub fn prompts(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(extra(app, ctx, "prompts"))
+    Box::pin(extra(app.runtime.mcp_manager(), ctx, "prompts"))
 }
 
 pub fn prompt(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(extra(app, ctx, "prompt"))
+    Box::pin(extra(app.runtime.mcp_manager(), ctx, "prompt"))
 }
 
 // -- writing the global table ---------------------------------------------------------------------
@@ -139,9 +139,9 @@ fn merged_entry(stored: &Value, patch: &Map<String, Value>) -> Map<String, Value
 }
 
 /// Drop stored OAuth entries for this name except the one for its current address.
-async fn forget_unused(name: &str, live: Option<ServerConfig>) -> Result<(), CoreError> {
-    let prefix = oauth_store::prefix("global", name);
-    let keep = live.filter(|c| c.oauth.is_some()).map(|c| oauth_store::key("global", &c));
+async fn forget_unused(scope: &str, name: &str, live: Option<ServerConfig>) -> Result<(), CoreError> {
+    let prefix = oauth_store::prefix(scope, name);
+    let keep = live.filter(|c| c.oauth.is_some()).map(|c| oauth_store::key(scope, &c));
     tokio::task::spawn_blocking(move || {
         let store = nx_llm::auth::CredentialStore::new();
         let failed = |e: nx_llm::auth::AuthError| CoreError::Upstream(e.to_string());
@@ -206,7 +206,7 @@ async fn write(app: &App, ctx: &mut Ctx, name: &str, create: bool) -> Result<Htt
     if create {
         try_connect(&manager, name).await;
     }
-    forget_unused(name, manager.get(name).map(|c| c.config.clone())).await?;
+    forget_unused("global", name, manager.get(name).map(|c| c.config.clone())).await?;
     let data = row(&manager, name).unwrap_or_else(|| json!({"server": name, "removed": true}));
     Ok(HttpResponse::json(if create { 201 } else { 200 }, &data))
 }
@@ -247,31 +247,215 @@ pub fn replace(app: Arc<App>, mut ctx: Ctx) -> Reply {
     })
 }
 
+// -- a project's MCP files -------------------------------------------------------------------------
+
+fn project_scope(app: &App, id: &str) -> Result<(nx_types::Project, Arc<ProjectMcp>), CoreError> {
+    let project = app.runtime.project(id)?;
+    let scope = app.runtime.project_mcp(&project);
+    Ok((project, scope))
+}
+
+fn project_missing(name: &str) -> CoreError {
+    CoreError::NotFound(format!("no MCP server {} in this project", nx_base::compat::py_repr(name)))
+}
+
+fn edit_error(error: ProjectEditError, name: &str) -> CoreError {
+    match error {
+        ProjectEditError::Missing(_) => project_missing(name),
+        ProjectEditError::Refused(message) if message.contains("already exists") => CoreError::conflict(message),
+        ProjectEditError::Refused(message) => invalid(message),
+    }
+}
+
+pub fn project_list(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let (project, _scope) = project_scope(&app, ctx.param("id"))?;
+        ok(&app.runtime.project_mcp_summary(&project))
+    })
+}
+
+pub fn project_one(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let (_project, scope) = project_scope(&app, ctx.param("id"))?;
+        let name = ctx.param("name");
+        let mut data = scope.row(name).ok_or_else(|| project_missing(name))?;
+        let tools: Vec<Value> =
+            scope.manager.get(name).map(|c| c.tools().iter().map(|t| t["name"].clone()).collect()).unwrap_or_default();
+        data["tool_names"] = tools.into();
+        data["log"] = scope.log_path(name).to_string_lossy().into_owned().into();
+        ok(&data)
+    })
+}
+
+pub fn project_restart(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let (_project, scope) = project_scope(&app, ctx.param("id"))?;
+        scope.refresh();
+        let row = scope.restart(ctx.param("name")).await.map_err(unavailable)?;
+        scope.emit("mcp.changed", json!({"file": scope.definition().file}));
+        ok(&row)
+    })
+}
+
+async fn project_extra(app: Arc<App>, ctx: Ctx, what: &str) -> Result<HttpResponse, CoreError> {
+    let (_project, scope) = project_scope(&app, ctx.param("id"))?;
+    extra(scope.manager.clone(), ctx, what).await
+}
+
+pub fn project_resources(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(project_extra(app, ctx, "resources"))
+}
+
+pub fn project_resource(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(project_extra(app, ctx, "resource"))
+}
+
+pub fn project_prompts(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(project_extra(app, ctx, "prompts"))
+}
+
+pub fn project_prompt(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(project_extra(app, ctx, "prompt"))
+}
+
+fn global_names(app: &App) -> Result<Vec<String>, CoreError> {
+    let mut names: Vec<String> =
+        app.runtime.mcp_manager().status().iter().filter_map(|row| row["server"].as_str().map(str::to_owned)).collect();
+    names.extend(config_file()?.mcp_servers().map_err(config_error)?.keys().cloned());
+    Ok(names)
+}
+
+/// Add (`create`), replace (PUT), merge (PATCH) or remove (DELETE) one server in a project's MCP files.
+async fn write_project(
+    app: &App,
+    ctx: &mut Ctx,
+    project: &nx_types::Project,
+    name: &str,
+    create: bool,
+) -> Result<HttpResponse, CoreError> {
+    let merge = ctx.method == "PATCH";
+    let mut entry = None;
+    if ctx.method != "DELETE" {
+        let body = ctx.body().await?;
+        let Some(table) = body.get("entry").and_then(Value::as_object) else {
+            return Err(invalid("entry must be an object"));
+        };
+        entry = Some(Value::Object(table.clone()));
+    }
+    let scope = app.runtime.project_mcp(project);
+    scope.refresh();
+    if merge {
+        let located = nx_mcp::project_edit::locate(&scope, name).map_err(|error| edit_error(error, name))?;
+        let Some((_path, document, wrapper)) = located else {
+            return Err(project_missing(name));
+        };
+        let stored = &document[wrapper][name];
+        let patch = entry.as_ref().and_then(Value::as_object).ok_or_else(|| invalid("entry must be an object"))?;
+        entry = Some(Value::Object(merged_entry(stored, patch)));
+    }
+    let edited = {
+        let (scope, name, entry) = (scope.clone(), name.to_owned(), entry);
+        tokio::task::spawn_blocking(move || nx_mcp::project_edit::edit(&scope, &name, entry.as_ref(), create, merge))
+            .await
+            .map_err(join)?
+    };
+    if let Err(error) = edited {
+        return Err(edit_error(error, name));
+    }
+    scope.sync().await;
+    scope.emit("mcp.changed", json!({"file": scope.definition().file}));
+    scope.refresh();
+    if create {
+        try_connect(&scope.manager, name).await;
+    }
+    let live = scope.manager.get(name).map(|c| c.config.clone());
+    forget_unused(scope.manager.connections_scope(), name, live).await?;
+    let row = scope.row(name).unwrap_or_else(|| json!({"server": name, "removed": true}));
+    Ok(HttpResponse::json(if create { 201 } else { 200 }, &row))
+}
+
+pub fn project_collection(app: Arc<App>, ctx: Ctx) -> Reply {
+    if ctx.method == "POST" { project_add(app, ctx) } else { project_list(app, ctx) }
+}
+
+pub fn project_add(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let (project, scope) = project_scope(&app, ctx.param("id"))?;
+        let body = ctx.body().await?;
+        let mut taken: Vec<String> =
+            scope.status().iter().filter_map(|row| row["server"].as_str().map(str::to_owned)).collect();
+        taken.extend(global_names(&app)?);
+        let name = new_name(&body, &taken)?;
+        write_project(&app, &mut ctx, &project, &name, true).await
+    })
+}
+
+pub fn project_replace(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let (project, _scope) = project_scope(&app, ctx.param("id"))?;
+        let name = ctx.param("name").to_owned();
+        write_project(&app, &mut ctx, &project, &name, false).await
+    })
+}
+
 // -- sign-in ----------------------------------------------------------------------------------------
+
+enum Owner {
+    Global(Arc<McpManager>),
+    Project(Arc<ProjectMcp>),
+}
+
+impl Clone for Owner {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Global(manager) => Self::Global(manager.clone()),
+            Self::Project(scope) => Self::Project(scope.clone()),
+        }
+    }
+}
+
+impl Owner {
+    async fn restart(&self, name: &str) -> Result<Value, McpUnavailable> {
+        match self {
+            Self::Global(manager) => manager.restart(name).await,
+            Self::Project(scope) => scope.restart(name).await,
+        }
+    }
+}
 
 pub fn login(app: Arc<App>, ctx: Ctx) -> Reply {
     Box::pin(async move {
-        let manager = app.runtime.mcp_manager();
-        let config = manager.config_for(ctx.param("name")).map_err(unavailable)?;
+        let has_project = ctx.params.iter().any(|(key, _)| key == "id");
+        let project = if has_project { Some(app.runtime.project(ctx.param("id"))?) } else { None };
+        let (scope_name, config, owner) = if let Some(project) = &project {
+            let scope = app.runtime.project_mcp(project);
+            scope.refresh();
+            let config = scope.manager.config_for(ctx.param("name")).map_err(unavailable)?;
+            (scope.manager.connections_scope().to_owned(), config, Owner::Project(scope))
+        } else {
+            let manager = app.runtime.mcp_manager();
+            let config = manager.config_for(ctx.param("name")).map_err(unavailable)?;
+            ("global".to_owned(), config, Owner::Global(manager))
+        };
         let name = config.name.clone();
         let logins = app.logins.clone();
-        let ident = format!("global:{name}");
+        let ident = format!("{scope_name}:{name}");
         if ctx.method == "GET" {
-            let mut state = logins.state("global", &name);
+            let mut state = logins.state(&scope_name, &name);
             if state["status"] == "idle" && app.signed_out.lock().is_ok_and(|set| set.contains(&ident)) {
                 state = json!({"server": name, "status": "signed_out"});
             }
             return ok(&state);
         }
         if ctx.method == "DELETE" {
-            logins.cancel("global", &name).await;
-            let key = oauth_store::key("global", &config);
+            logins.cancel(&scope_name, &name).await;
+            let key = oauth_store::key(&scope_name, &config);
             tokio::task::spawn_blocking(move || oauth_store::clear(&key))
                 .await
                 .map_err(join)?
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             if config.enabled {
-                manager.restart(&name).await.map_err(unavailable)?;
+                owner.restart(&name).await.map_err(unavailable)?;
             }
             if let Ok(mut set) = app.signed_out.lock() {
                 set.insert(ident);
@@ -284,22 +468,31 @@ pub fn login(app: Arc<App>, ctx: Ctx) -> Reply {
                 "{name} does not use OAuth (a remote server without its own Authorization header does)"
             )));
         }
-        if logins.running("global", &name) {
+        if logins.running(&scope_name, &name) {
             return Err(CoreError::Busy(format!("sign-in to {name} is already running")));
         }
         if let Ok(mut set) = app.signed_out.lock() {
             set.remove(&ident);
         }
         let done = {
-            let name = name.clone();
+            let (name, owner) = (name.clone(), owner.clone());
             Box::new(move || {
                 Box::pin(async move {
-                    if let Err(error) = manager.restart(&name).await {
+                    if let Err(error) = owner.restart(&name).await {
                         tracing::warn!("reconnecting after sign-in failed: {}", error.0);
                     }
                 }) as std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>
             })
         };
-        Ok(HttpResponse::json(202, &logins.start("global", config, Map::new(), done)))
+        let extra = match &project {
+            Some(project) => {
+                let mut extra = Map::new();
+                extra.insert("project_id".into(), project.id.clone().into());
+                extra.insert("scope".into(), "project".into());
+                extra
+            }
+            None => Map::new(),
+        };
+        Ok(HttpResponse::json(202, &logins.start(&scope_name, config, extra, done)))
     })
 }

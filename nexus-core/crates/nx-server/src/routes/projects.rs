@@ -108,8 +108,122 @@ pub fn projects(app: Arc<App>, _ctx: Ctx) -> Reply {
     })
 }
 
-pub fn project_one(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(async move { ok(&project_json(&project(&app, ctx.param("id"))?)) })
+pub fn project_one(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let pid = ctx.param("id").to_owned();
+        if ctx.method == "PATCH" {
+            let body = ctx.body().await?;
+            let field = |key: &str| match body.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(text)) => Ok(Some(text.clone())),
+                Some(_) => Err(invalid(format!("{key} must be a string"))),
+            };
+            let name = field("name")?;
+            let status = field("status")?;
+            if name.is_none() && status.is_none() {
+                return Err(invalid("PATCH needs a name or a status"));
+            }
+            let expected = crate::idempotency::expected_revision(ctx.header("if-match"), body.get("expected_revision"))
+                .map_err(CoreError::Invalid)?;
+            let updated = app.runtime.update_project(&pid, name.as_deref(), status.as_deref(), expected)?;
+            return ok(&project_json(&updated));
+        }
+        if ctx.method == "DELETE" {
+            app.runtime.delete_project(&pid).await?;
+            return Ok(HttpResponse::empty(204));
+        }
+        ok(&project_json(&project(&app, &pid)?))
+    })
+}
+
+pub fn project_move(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let pid = ctx.param("id").to_owned();
+        let body = ctx.body().await?;
+        let has_before = body.contains_key("before");
+        let has_after = body.contains_key("after");
+        if has_before == has_after {
+            return Err(invalid("give exactly one of before or after (null means an end)"));
+        }
+        let neighbour = |key: &str| -> Result<Option<String>, CoreError> {
+            match body.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(text)) => Ok(Some(text.clone())),
+                Some(_) => Err(invalid("before and after must be project ids or null")),
+            }
+        };
+        let before = neighbour("before")?;
+        let after = neighbour("after")?;
+        let projects = app.runtime.move_project(&pid, before.as_deref(), after.as_deref(), has_before)?;
+        ok(&json!({"projects": projects.iter().map(project_json).collect::<Vec<_>>() }))
+    })
+}
+
+pub fn project_remove(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let pid = ctx.param("id").to_owned();
+        let sessions = app.runtime.remove_project(&pid)?;
+        ok(&json!({"id": pid, "removed": true, "sessions_kept": sessions.len()}))
+    })
+}
+
+pub fn project_integrate(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        if ctx.header("idempotency-key").is_none() {
+            return Err(invalid("Idempotency-Key is required to integrate a worktree"));
+        }
+        let body = ctx.body().await?;
+        let project = project(&app, ctx.param("id"))?;
+        let required = |key: &str| -> Result<String, CoreError> {
+            match body.get(key) {
+                Some(Value::String(text)) => Ok(text.clone()),
+                _ => Err(invalid(format!("{key} must be a string"))),
+            }
+        };
+        let worktree = required("worktree")?;
+        let expected_head = required("expected_head")?;
+        let mode = required("mode")?;
+        let optional = |key: &str| -> Result<Option<String>, CoreError> {
+            match body.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(text)) => Ok(Some(text.clone())),
+                Some(_) => Err(invalid(format!("{key} must be a string"))),
+            }
+        };
+        let base = optional("base")?;
+        let message = optional("message")?;
+        let confirmed = match body.get("confirmed_live") {
+            None => Vec::new(),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| invalid("confirmed_live must be an array of session IDs"))
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => return Err(invalid("confirmed_live must be an array of session IDs")),
+        };
+        let remove = match body.get("remove") {
+            None => false,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(invalid("remove must be true or false")),
+        };
+        let result = app
+            .runtime
+            .integrate_worktree(
+                &project.id,
+                &worktree,
+                &expected_head,
+                &mode,
+                base.as_deref(),
+                message.as_deref(),
+                remove,
+                &confirmed,
+            )
+            .await?;
+        ok(&result)
+    })
 }
 
 pub fn pick(app: Arc<App>, mut ctx: Ctx) -> Reply {
@@ -389,19 +503,8 @@ async fn listed(app: &App, project: &Project, directory: &str) -> Result<Value, 
     worktrees::listing(Path::new(directory), Some(&notify(app, &project.id)), false).await
 }
 
-fn with(mut data: Value, key: &str, value: &str) -> Value {
-    if let Some(map) = data.as_object_mut() {
-        map.insert(key.into(), value.into());
-    }
-    data
-}
-
 pub fn project_worktrees(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(async move {
-        let project = project(&app, ctx.param("id"))?;
-        let data = listed(&app, &project, &project.path).await.map_err(tool_error)?;
-        ok(&with(data, "project_directory", &project.path))
-    })
+    Box::pin(async move { ok(&app.runtime.list_project_worktrees(ctx.param("id")).await?) })
 }
 
 pub fn worktree_review(app: Arc<App>, ctx: Ctx) -> Reply {
@@ -428,14 +531,22 @@ pub fn worktree_review(app: Arc<App>, ctx: Ctx) -> Reply {
 
 // -- a session's checkout -------------------------------------------------------------------------
 
-pub fn session_worktrees(app: Arc<App>, ctx: Ctx) -> Reply {
+pub fn session_worktrees(app: Arc<App>, mut ctx: Ctx) -> Reply {
     Box::pin(async move {
-        let session = session(&app, ctx.param("id"))?;
-        let project = project(&app, &session.project_id)?;
-        let data = listed(&app, &project, &session.directory).await.map_err(tool_error)?;
-        let data = with(data, "session_directory", &session.directory);
-        app.runtime.bus.apublish("worktree.listed", data.clone(), Publish::session(session.id)).await?;
-        ok(&data)
+        let sid = ctx.param("id").to_owned();
+        if ctx.method == "GET" {
+            return ok(&app.runtime.list_worktrees(&sid, false).await?);
+        }
+        let body = ctx.body().await?;
+        let value = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
+        match body.get("action").and_then(Value::as_str) {
+            Some("list") => ok(&app.runtime.list_worktrees(&sid, false).await?),
+            Some("create") => {
+                ok(&app.runtime.create_worktree(&sid, &value("path"), &value("branch"), &value("base")).await?)
+            }
+            Some("delete") => ok(&app.runtime.delete_worktree(&sid, &value("path")).await?),
+            _ => Err(invalid("action must be 'list', 'create' or 'delete'")),
+        }
     })
 }
 
