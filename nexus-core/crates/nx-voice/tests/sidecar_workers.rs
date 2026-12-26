@@ -7,11 +7,37 @@ use nx_voice::speech::{SpeechService, wav_header};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command as StdCommand, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tokio::time::timeout;
 
+/// `NEXUS_TEST_PYTHON`, else a Python with numpy (all the workers need beside the fakes): the checkout's venvs, then
+/// `python3`, then a venv of the tests' own that `uv` makes under `target/`.
 fn python() -> String {
-    std::env::var("NEXUS_TEST_PYTHON").unwrap_or_else(|_| "python3".into())
+    static FOUND: OnceLock<String> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            if let Ok(named) = std::env::var("NEXUS_TEST_PYTHON") {
+                return named;
+            }
+            let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let own = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sidecar-python");
+            let in_venv = |venv: PathBuf| venv.join("bin/python").display().to_string();
+            [in_venv(core.join(".venv")), in_venv(core.join("sidecar/.venv")), "python3".into(), in_venv(own.clone())]
+                .into_iter()
+                .find(|python| succeeds(python, &["-c", "import numpy"]))
+                .or_else(|| {
+                    let python = in_venv(own.clone());
+                    let made = succeeds("uv", &["venv", "--quiet", "--clear", &own.display().to_string()])
+                        && succeeds("uv", &["pip", "install", "--quiet", "--python", &python, "numpy>=1.26"]);
+                    made.then_some(python)
+                })
+                .expect("no Python with numpy for the sidecar tests: install uv or set NEXUS_TEST_PYTHON")
+        })
+        .clone()
+}
+fn succeeds(program: &str, args: &[&str]) -> bool {
+    StdCommand::new(program).args(args).stdin(Stdio::null()).status().is_ok_and(|status| status.success())
 }
 fn sidecar_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sidecar").canonicalize().expect("sidecar root")
