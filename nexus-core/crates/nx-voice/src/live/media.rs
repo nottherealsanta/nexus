@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use tokio::{
     net::UdpSocket,
     sync::{mpsc, oneshot},
+    task::JoinHandle,
     time,
 };
 
@@ -26,6 +27,7 @@ pub const GATHER_TIMEOUT_S: f64 = 4.0;
 pub const DATA_CHANNEL: &str = "oai-events";
 const RTP_RATE: u32 = 48_000;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const DISCONNECT_GRACE: Duration = Duration::from_secs(5);
 const LOST_MESSAGE: &str = "The audio connection to GPT-Live dropped.";
 
 pub type AudioCallback = Arc<dyn Fn(Vec<u8>) + Send + Sync + 'static>;
@@ -86,6 +88,7 @@ pub struct WebrtcPeer {
     pub on_state: StateSlot,
     tx: Mutex<Option<mpsc::UnboundedSender<Command>>>,
     closed: Mutex<bool>,
+    disconnect_grace: Duration,
 }
 
 impl Default for WebrtcPeer {
@@ -102,8 +105,31 @@ impl WebrtcPeer {
             on_state: Arc::new(Mutex::new(None)),
             tx: Mutex::new(None),
             closed: Mutex::new(false),
+            disconnect_grace: DISCONNECT_GRACE,
         }
     }
+
+    pub fn with_disconnect_grace(mut self, grace: Duration) -> Self {
+        self.disconnect_grace = grace;
+        self
+    }
+}
+
+fn host_ipv4_addresses() -> Vec<Ipv4Addr> {
+    let mut addresses = Vec::new();
+    if let Ok(probe) = std::net::UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0))
+        && probe.connect(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 80)).is_ok()
+        && let Ok(SocketAddr::V4(local)) = probe.local_addr()
+    {
+        let address = *local.ip();
+        if !address.is_unspecified() && !address.is_loopback() && !address.is_link_local() && !address.is_multicast() {
+            addresses.push(address);
+        }
+    }
+    if !addresses.contains(&Ipv4Addr::LOCALHOST) {
+        addresses.push(Ipv4Addr::LOCALHOST);
+    }
+    addresses
 }
 
 fn peer_error(error: MediaError) -> super::protocol::LiveError {
@@ -130,12 +156,13 @@ impl WebrtcPeer {
             return Err(MediaError::WebRtc("offer already created".into()));
         }
 
-        let socket = UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).await?;
-        let local = socket.local_addr()?;
+        let sockets = bind_host_sockets().await?;
         let mut rtc = str0m::RtcConfig::new().build(Instant::now());
-        let candidate = str0m::Candidate::host(local, "udp")
-            .map_err(|e| MediaError::WebRtc(e.to_string()))?;
-        rtc.add_local_candidate(candidate);
+        for (_, address) in &sockets {
+            let candidate = str0m::Candidate::host(*address, "udp")
+                .map_err(|e| MediaError::WebRtc(e.to_string()))?;
+            rtc.add_local_candidate(candidate);
+        }
         let mut changes = rtc.sdp_api();
         let mid = changes.add_media(
             str0m::media::MediaKind::Audio,
@@ -155,10 +182,43 @@ impl WebrtcPeer {
         let audio = Arc::clone(&self.on_audio);
         let lost = Arc::clone(&self.on_lost);
         let state = Arc::clone(&self.on_state);
+        let grace = self.disconnect_grace;
         tokio::spawn(async move {
-            run_peer(socket, rtc, pending, mid, rx, audio, lost, state).await;
+            run_peer(sockets, rtc, Some(pending), Some(mid), false, grace, rx, audio, lost, state).await;
         });
         Ok(offer_sdp)
+    }
+
+    async fn answer_media(&self, offer_sdp: &str) -> Result<String, MediaError> {
+        if self.tx.lock().map_err(|_| MediaError::TaskStopped)?.is_some() {
+            return Err(MediaError::WebRtc("offer already created".into()));
+        }
+        let offer = str0m::change::SdpOffer::from_sdp_string(offer_sdp)
+            .map_err(|e| MediaError::WebRtc(e.to_string()))?;
+        let sockets = bind_host_sockets().await?;
+        let mut rtc = str0m::RtcConfig::new().build(Instant::now());
+        for (_, address) in &sockets {
+            let candidate = str0m::Candidate::host(*address, "udp")
+                .map_err(|e| MediaError::WebRtc(e.to_string()))?;
+            rtc.add_local_candidate(candidate);
+        }
+        let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| MediaError::WebRtc(e.to_string()))?;
+        let answer_sdp = answer.to_sdp_string();
+        let (tx, rx) = mpsc::unbounded_channel();
+        *self.tx.lock().map_err(|_| MediaError::TaskStopped)? = Some(tx);
+        let audio = Arc::clone(&self.on_audio);
+        let lost = Arc::clone(&self.on_lost);
+        let state = Arc::clone(&self.on_state);
+        let grace = self.disconnect_grace;
+        tokio::spawn(async move {
+            run_peer(sockets, rtc, None, None, false, grace, rx, audio, lost, state).await;
+        });
+        Ok(answer_sdp)
+    }
+
+    /// Answer an offer as the remote test peer; Core itself always creates the offer in production.
+    pub async fn answer(&self, offer_sdp: &str) -> Result<String, super::protocol::LiveError> {
+        self.answer_media(offer_sdp).await.map_err(peer_error)
     }
 
     async fn accept_media(&self, answer_sdp: &str) -> Result<(), MediaError> {
@@ -212,6 +272,24 @@ impl WebrtcPeer {
     }
 }
 
+type BoundSocket = (Arc<UdpSocket>, SocketAddr);
+
+async fn bind_host_sockets() -> Result<Vec<BoundSocket>, MediaError> {
+    let mut bound = Vec::new();
+    for address in host_ipv4_addresses() {
+        if let Ok(socket) = UdpSocket::bind(SocketAddr::new(IpAddr::V4(address), 0)).await {
+            let local = socket.local_addr()?;
+            bound.push((Arc::new(socket), local));
+        }
+    }
+    if bound.is_empty() {
+        let socket = UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).await?;
+        let local = socket.local_addr()?;
+        bound.push((Arc::new(socket), local));
+    }
+    Ok(bound)
+}
+
 fn append_bounded(buffer: &mut VecDeque<u8>, bytes: &[u8]) {
     buffer.extend(bytes.iter().copied());
     let limit = MAX_QUEUED_FRAMES * FRAME_BYTES;
@@ -232,11 +310,15 @@ fn callback<T: Clone>(slot: &Arc<Mutex<Option<Arc<dyn Fn(T) + Send + Sync>>>>) -
     slot.lock().ok().and_then(|guard| guard.clone())
 }
 
+struct IncomingPacket { data: Vec<u8>, source: SocketAddr, destination: SocketAddr }
+
 async fn run_peer(
-    socket: UdpSocket,
+    sockets: Vec<BoundSocket>,
     mut rtc: str0m::Rtc,
-    pending: str0m::change::SdpPendingOffer,
-    send_mid: str0m::media::Mid,
+    pending: Option<str0m::change::SdpPendingOffer>,
+    send_mid: Option<str0m::media::Mid>,
+    initial_opened: bool,
+    disconnect_grace: Duration,
     mut commands: mpsc::UnboundedReceiver<Command>,
     on_audio: AudioSlot,
     on_lost: LostSlot,
@@ -244,10 +326,27 @@ async fn run_peer(
 ) {
     use str0m::{net::{Protocol, Receive}, Input};
 
-    let mut pending = Some(pending);
-    let mut opened = false;
+    let (incoming_tx, mut incoming_rx) = mpsc::unbounded_channel::<IncomingPacket>();
+    let mut readers: Vec<JoinHandle<()>> = Vec::new();
+    for (socket, destination) in &sockets {
+        let socket = Arc::clone(socket);
+        let destination = *destination;
+        let tx = incoming_tx.clone();
+        readers.push(tokio::spawn(async move {
+            let mut buffer = vec![0u8; 65_536];
+            while let Ok((length, source)) = socket.recv_from(&mut buffer).await {
+                let packet = IncomingPacket { data: buffer[..length].to_vec(), source, destination };
+                if tx.send(packet).is_err() { break; }
+            }
+        }));
+    }
+    drop(incoming_tx);
+
+    let mut pending = pending;
+    let mut opened = initial_opened;
     let mut muted = false;
     let mut queue = VecDeque::new();
+    let mut disconnect = DisconnectWatch::default();
     let encoder = match audiopus::coder::Encoder::new(audiopus::SampleRate::Hz48000, audiopus::Channels::Mono, audiopus::Application::Voip) {
         Ok(value) => value,
         Err(error) => {
@@ -262,7 +361,6 @@ async fn run_peer(
             return;
         }
     };
-    let mut recv_buf = vec![0u8; 65_536];
     let mut tick = time::interval(Duration::from_millis(20));
     tick.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut pts: u64 = 0;
@@ -287,32 +385,28 @@ async fn run_peer(
                             });
                         if result.is_ok() { opened = true; }
                         let _ = reply.send(result);
-                        if drain(&mut rtc, &socket, &on_audio, &on_state, &on_lost, &mut decoder, &mut media_mid, &mut opened).await.is_err() { break; }
+                        if drain(&mut rtc, &sockets, &on_audio, &on_state, &mut decoder, &mut media_mid, &mut opened, &mut disconnect).await.is_err() { break; }
                     }
                     Some(Command::Close(reply)) => {
                         rtc.disconnect();
-                        let _ = drain(&mut rtc, &socket, &on_audio, &on_state, &on_lost, &mut decoder, &mut media_mid, &mut opened).await;
+                        let _ = drain(&mut rtc, &sockets, &on_audio, &on_state, &mut decoder, &mut media_mid, &mut opened, &mut disconnect).await;
                         let _ = reply.send(());
                         break;
                     }
                     None => break,
                 }
             }
-            received = socket.recv_from(&mut recv_buf) => {
-                match received {
-                    Ok((length, source)) => {
-                        let input = Input::Receive(Instant::now(), Receive {
-                            proto: Protocol::Udp,
-                            source,
-                            destination: match socket.local_addr() { Ok(addr) => addr, Err(_) => break },
-                            contents: match recv_buf[..length].try_into() { Ok(bytes) => bytes, Err(_) => continue },
-                        });
-                        if rtc.accepts(&input) {
-                            if rtc.handle_input(input).is_err() { break; }
-                            if drain(&mut rtc, &socket, &on_audio, &on_state, &on_lost, &mut decoder, &mut media_mid, &mut opened).await.is_err() { break; }
-                        }
-                    }
-                    Err(error) => { tracing::debug!("WebRTC UDP receive ended: {error}"); break; }
+            packet = incoming_rx.recv() => {
+                let Some(packet) = packet else { break; };
+                let input = Input::Receive(Instant::now(), Receive {
+                    proto: Protocol::Udp,
+                    source: packet.source,
+                    destination: packet.destination,
+                    contents: match packet.data[..].try_into() { Ok(bytes) => bytes, Err(_) => continue },
+                });
+                if rtc.accepts(&input) {
+                    if rtc.handle_input(input).is_err() { break; }
+                    if drain(&mut rtc, &sockets, &on_audio, &on_state, &mut decoder, &mut media_mid, &mut opened, &mut disconnect).await.is_err() { break; }
                 }
             }
             _ = tick.tick() => {
@@ -333,8 +427,8 @@ async fn run_peer(
                     match encoder.encode(&upsampled, &mut encoded) {
                         Ok(length) => {
                             encoded.truncate(length);
-                            let mid = media_mid.unwrap_or(send_mid);
-                            if let Some(writer) = rtc.writer(mid) {
+                            let mid = media_mid.as_ref().copied().or(send_mid);
+                            if let Some(mid) = mid && let Some(writer) = rtc.writer(mid) {
                                 let target = writer.payload_params().find(|p| p.spec().clock_rate == str0m::media::Frequency::new(RTP_RATE).unwrap_or(str0m::media::Frequency::FORTY_EIGHT_KHZ)).map(|p| (p.pt(), p.spec().clock_rate));
                                 if let Some((pt, frequency)) = target {
                                     let _ = writer.write(pt, Instant::now(), str0m::media::MediaTime::new(pts, frequency), encoded.clone());
@@ -345,39 +439,70 @@ async fn run_peer(
                     }
                     pts = pts.saturating_add(FRAME_SAMPLES as u64 * 2);
                 }
-                if drain(&mut rtc, &socket, &on_audio, &on_state, &on_lost, &mut decoder, &mut media_mid, &mut opened).await.is_err() { break; }
+                if drain(&mut rtc, &sockets, &on_audio, &on_state, &mut decoder, &mut media_mid, &mut opened, &mut disconnect).await.is_err() { break; }
+                if opened && disconnect.lapsed(Instant::now(), disconnect_grace)
+                    && let Some(cb) = callback(&on_lost) { cb(LOST_MESSAGE.into()); }
             }
         }
+    }
+    for reader in readers { reader.abort(); }
+}
+
+#[derive(Default)]
+struct DisconnectWatch { since: Option<Instant>, lost: bool }
+impl DisconnectWatch {
+    fn on_state(&mut self, state: str0m::IceConnectionState, opened: bool, now: Instant) {
+        use str0m::IceConnectionState;
+        match state {
+            IceConnectionState::Connected | IceConnectionState::Completed => self.since = None,
+            IceConnectionState::Disconnected if opened && self.since.is_none() => self.since = Some(now),
+            _ => {}
+        }
+    }
+    fn lapsed(&mut self, now: Instant, grace: Duration) -> bool {
+        if self.lost { return false; }
+        if self.since.is_some_and(|since| now.saturating_duration_since(since) >= grace) {
+            self.lost = true;
+            return true;
+        }
+        false
     }
 }
 
 async fn drain(
     rtc: &mut str0m::Rtc,
-    socket: &UdpSocket,
+    sockets: &[BoundSocket],
     on_audio: &AudioSlot,
     on_state: &StateSlot,
-    on_lost: &LostSlot,
     decoder: &mut audiopus::coder::Decoder,
     media_mid: &mut Option<str0m::media::Mid>,
     opened: &mut bool,
+    disconnect: &mut DisconnectWatch,
 ) -> Result<(), MediaError> {
-    use str0m::{Event, IceConnectionState, Output};
+    use str0m::{Event, Output};
     loop {
         match rtc.poll_output().map_err(|e| MediaError::WebRtc(e.to_string()))? {
             Output::Timeout(_) => return Ok(()),
             Output::Transmit(packet) => {
-                socket.send_to(&packet.contents, packet.destination).await?;
+                let target = sockets.iter().find(|(_, address)| *address == packet.source)
+                    .or_else(|| sockets.first())
+                    .map(|(socket, _)| socket.as_ref());
+                if let Some(socket) = target
+                    && let Err(error) = socket.send_to(&packet.contents, packet.destination).await
+                {
+                    tracing::debug!(%error, "WebRTC UDP send failed");
+                }
             }
             Output::Event(event) => match event {
                 Event::Connected => {
                     *opened = true;
+                    disconnect.on_state(str0m::IceConnectionState::Connected, true, Instant::now());
                     if let Some(cb) = callback(on_state) { cb("connected".into()); }
                 }
                 Event::IceConnectionStateChange(state) => {
                     let text = format!("{state:?}").to_lowercase();
                     if let Some(cb) = callback(on_state) { cb(text); }
-                    if matches!(state, IceConnectionState::Disconnected) && *opened
-                        && let Some(cb) = callback(on_lost) { cb(LOST_MESSAGE.into()); }
+                    disconnect.on_state(state, *opened, Instant::now());
                 }
                 Event::MediaAdded(added) => *media_mid = Some(added.mid),
                 Event::MediaData(data) => {
@@ -400,6 +525,21 @@ async fn drain(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    async fn until(mut condition: impl FnMut() -> bool, what: &str) {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !condition() {
+            if Instant::now() > deadline { panic!("timed out waiting for {what}"); }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    fn pcm16(samples: &[i16]) -> Vec<u8> {
+        samples.iter().flat_map(|sample| sample.to_le_bytes()).collect()
+    }
+    fn peak(pcm: &[u8]) -> u16 {
+        pcm.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]]).unsigned_abs()).max().unwrap_or(0)
+    }
 
     #[test]
     fn frame_queue_is_bounded_and_resampling_is_two_to_one() {
@@ -410,5 +550,76 @@ mod tests {
         assert_eq!(resample_24_to_48(&[7, -3]), vec![7, 7, -3, -3]);
         assert_eq!(silence().len(), FRAME_BYTES);
         assert!(silence().iter().all(|sample| *sample == 0));
+    }
+
+    #[test]
+    fn host_candidates_include_loopback_interface_addresses() {
+        let addresses = host_ipv4_addresses();
+        assert!(addresses.contains(&Ipv4Addr::LOCALHOST));
+    }
+
+    #[test]
+    fn disconnected_only_reports_lost_after_the_grace_period() {
+        use str0m::IceConnectionState;
+        let now = Instant::now();
+        let grace = Duration::from_millis(100);
+        let mut watch = DisconnectWatch::default();
+        watch.on_state(IceConnectionState::Disconnected, true, now);
+        assert!(!watch.lapsed(now + Duration::from_millis(99), grace));
+        assert!(watch.lapsed(now + grace, grace));
+        assert!(!watch.lapsed(now + grace + grace, grace));
+
+        let mut reconnecting = DisconnectWatch::default();
+        reconnecting.on_state(IceConnectionState::Disconnected, true, now);
+        assert!(!reconnecting.lapsed(now + Duration::from_millis(50), grace));
+        reconnecting.on_state(IceConnectionState::Connected, true, now + Duration::from_millis(50));
+        assert!(!reconnecting.lapsed(now + grace + grace, grace));
+
+        let mut closed = DisconnectWatch::default();
+        closed.on_state(IceConnectionState::Disconnected, false, now);
+        assert!(!closed.lapsed(now + grace + grace, grace));
+    }
+
+    #[tokio::test]
+    async fn two_peers_exchange_opus_audio_over_loopback() {
+        let a = WebrtcPeer::new();
+        let b = WebrtcPeer::new();
+        let heard_a = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let heard_b = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let connected_a = Arc::new(AtomicBool::new(false));
+        let connected_b = Arc::new(AtomicBool::new(false));
+        let callbacks = |heard: &Arc<Mutex<Vec<u8>>>, connected: &Arc<AtomicBool>| {
+            let heard = Arc::clone(heard);
+            let connected = Arc::clone(connected);
+            PeerCallbacks {
+                on_audio: Some(Arc::new(move |pcm| lock_slot(&heard).extend(pcm))),
+                on_lost: None,
+                on_state: Some(Arc::new(move |state| if state == "connected" { connected.store(true, Ordering::SeqCst); })),
+            }
+        };
+        a.set_callbacks(callbacks(&heard_a, &connected_a));
+        b.set_callbacks(callbacks(&heard_b, &connected_b));
+        let offer = a.offer().await.expect("offer");
+        assert!(offer.lines().any(|line| line.starts_with("a=candidate:")), "{offer}");
+        assert!(offer.contains("127.0.0.1"), "{offer}");
+        let answer = b.answer(&offer).await.expect("answer");
+        assert!(answer.lines().any(|line| line.starts_with("a=candidate:")), "{answer}");
+        a.accept(&answer).await.expect("accept");
+        until(|| connected_a.load(Ordering::SeqCst) && connected_b.load(Ordering::SeqCst),
+            "both loopback peers to connect").await;
+        let tone_a: Vec<i16> = (0..FRAME_SAMPLES).map(|i| if (i / 12) % 2 == 0 { 8000 } else { -8000 }).collect();
+        let tone_a = pcm16(&tone_a);
+        for _ in 0..30 { a.push(&tone_a); }
+        until(|| peak(&lock_slot(&heard_b)) > 1000, "B to hear A's Opus tone").await;
+        let tone_b: Vec<i16> = (0..FRAME_SAMPLES).map(|i| if (i / 12) % 2 == 0 { -7000 } else { 7000 }).collect();
+        let tone_b = pcm16(&tone_b);
+        for _ in 0..30 { b.push(&tone_b); }
+        until(|| peak(&lock_slot(&heard_a)) > 1000, "A to hear B's Opus tone").await;
+        a.close().await.expect("close a");
+        b.close().await.expect("close b");
+    }
+
+    fn lock_slot<T>(slot: &Arc<Mutex<T>>) -> std::sync::MutexGuard<'_, T> {
+        slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
