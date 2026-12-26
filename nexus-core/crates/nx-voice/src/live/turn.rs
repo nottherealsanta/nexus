@@ -149,20 +149,17 @@ impl TurnDetector {
             let mut process = process.lock().map_err(|_| WorkerError("voice worker lock poisoned".into()))?;
             write_request(&mut process, json!({"reset": true}), &[])?;
             let mut reset = false;
-            let mut prob = 0.0;
-            let mut in_speech = false;
             loop {
                 let value = read_json(&mut process.output)?;
                 if value.get("done").and_then(Value::as_bool) == Some(true) {
-                    prob = value.get("speech_prob").and_then(Value::as_f64).unwrap_or(0.0) as f32;
-                    in_speech = value.get("in_speech").and_then(Value::as_bool).unwrap_or(false);
-                    break;
+                    let prob = value.get("speech_prob").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    let in_speech = value.get("in_speech").and_then(Value::as_bool).unwrap_or(false);
+                    if reset { return Ok((true, prob, in_speech)); }
+                    return Err(WorkerError("turn worker did not acknowledge reset".into()));
                 }
                 if value.get("error").is_some() { return Err(remote_error(&value, "turn worker reset failed")); }
                 reset |= value.get("reset").and_then(Value::as_bool) == Some(true);
             }
-            if reset { Ok((true, prob, in_speech)) }
-            else { Err(WorkerError("turn worker did not acknowledge reset".into())) }
         }).await.map_err(|e| WorkerError(format!("turn worker reset task failed: {e}")))??;
         let _ = reset;
         self.speech_prob = prob;

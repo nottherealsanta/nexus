@@ -869,8 +869,7 @@ async fn announce_waits_for_running_prefill() {
 
 #[tokio::test]
 async fn reply_drops_queued_prefill_and_proceeds_after_ceiling() {
-    let mut options = BrainOptions::default();
-    options.prefill_wait = Duration::from_millis(50);
+    let options = BrainOptions { prefill_wait: Duration::from_millis(50), ..BrainOptions::default() };
     let s = setup_with(llama_config(), vec![content_sse(&["Hello."])], Some(options)).await;
     s.server.set_prefill_hang(true);
     let (started, gate) = s.server.prefill_gates();
@@ -1092,4 +1091,69 @@ fn clause_splitter_flush_and_newlines() {
     let mut splitter = ClauseSplitter::default();
     assert_eq!(splitter.feed("Line one\nLine"), vec!["Line one"]);
     assert_eq!(splitter.flush(), vec!["Line"]);
+}
+
+#[tokio::test]
+async fn retract_last_turn_restores_history_after_clause_and_delegation() {
+    let s = setup(vec![content_sse(&["Hello ", "there."])]).await;
+    let before = s.brain.messages();
+    let mut stream = s.brain.reply("fragment");
+    let first = stream.next().await.unwrap();
+    assert_eq!(first, Some(clause("Hello there.")));
+    drop(stream);
+    assert!(s.brain.messages().len() > before.len());
+    s.brain.retract_last_turn();
+    assert_eq!(s.brain.messages(), before);
+    assert!(s.brain.pending().is_empty());
+
+    let s = setup(vec![tool_sse("check the weather", &[], "call_1", true)]).await;
+    let before = s.brain.messages();
+    let mut stream = s.brain.reply("fragment");
+    let item = stream.next().await.unwrap();
+    assert!(matches!(item, Some(ReplyItem::Delegated(ref item))
+        if item.text == "check the weather"));
+    drop(stream);
+    assert!(s.brain.messages().len() > before.len());
+    assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
+    s.brain.retract_last_turn();
+    assert_eq!(s.brain.messages(), before);
+    assert!(s.brain.pending().is_empty());
+    assert_eq!(s.delegated(), vec![("d1".to_owned(), "check the weather".to_owned())]);
+}
+
+#[tokio::test]
+async fn retract_reapplies_result_arriving_during_inflight_fragment_reply() {
+    let s = setup(vec![
+        tool_sse("old request", &[], "call_1", true),
+        content_sse(&["Partial fragment reply."]),
+        content_sse(&["The old result is sunny."]),
+    ]).await;
+    let mut first = s.brain.reply("old question");
+    let first_item = first.next().await.unwrap();
+    assert!(matches!(first_item, Some(ReplyItem::Delegated(_))));
+    drop(first);
+    s.brain.spoken("", false);
+    assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
+
+    let mut stream = s.brain.reply("fragment");
+    let item = stream.next().await.unwrap();
+    assert_eq!(item, Some(clause("Partial fragment reply.")));
+    s.brain.add_result("d1", "It is sunny.");
+    drop(stream);
+    s.brain.retract_last_turn();
+
+    let results: Vec<Value> = s.brain.messages().into_iter()
+        .filter(|msg| msg.get("role") == Some(&json!("user"))
+            && msg.get("content").and_then(Value::as_str)
+                .is_some_and(|content| content.starts_with("[Result for \"old request\"]")))
+        .collect();
+    assert_eq!(results.len(), 1);
+    assert!(results[0]["content"].as_str().unwrap().contains("It is sunny."));
+    assert!(s.brain.pending().is_empty());
+    assert_eq!(s.brain.state().queue.len(), 1);
+    let mut announce = s.brain.announce();
+    assert_eq!(collect(&mut announce).await, vec![clause("The old result is sunny.")]);
+    assert!(s.brain.state().queue.is_empty());
+    let mut again = s.brain.announce();
+    assert!(collect(&mut again).await.is_empty());
 }

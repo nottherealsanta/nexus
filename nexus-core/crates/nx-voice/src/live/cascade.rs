@@ -345,7 +345,7 @@ impl PlaybackToken {
     fn half(&self) -> bool { self.total > 0 && self.sent.load(Ordering::Acquire).saturating_mul(2) >= self.total }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Timing {
     t_turn_end: Option<f64>,
     t_stt_done: Option<f64>,
@@ -643,7 +643,7 @@ impl CascadeVoice {
         }
         self.inner.farewell_signal.set();
         loop {
-            let handles: Vec<_> = { let mut st = self.lock(); st.pending_recorder.drain(..).collect() };
+            let handles = { let mut st = self.lock(); std::mem::take(&mut st.pending_recorder) };
             if handles.is_empty() { break; }
             for handle in handles { let _ = handle.await; }
         }
@@ -659,7 +659,8 @@ impl CascadeVoice {
         if let Some(connection) = client {
             { let mut queue = lock_mutex(&connection.queue); queue.out.clear(); queue.controls.clear(); }
             connection.notify.notify_waiters();
-            if let Some(handle) = lock_mutex(&connection.sender).take() {
+            let sender = lock_mutex(&connection.sender).take();
+            if let Some(handle) = sender {
                 handle.abort();
                 let _ = handle.await;
             }
@@ -718,7 +719,8 @@ impl CascadeVoice {
         if let Some(previous) = previous {
             { let mut queue = lock_mutex(&previous.queue); queue.out.clear(); queue.controls.clear(); }
             previous.notify.notify_waiters();
-            if let Some(handle) = lock_mutex(&previous.sender).take() {
+            let sender = lock_mutex(&previous.sender).take();
+            if let Some(handle) = sender {
                 handle.abort();
                 let _ = handle.await;
             }
@@ -779,7 +781,8 @@ impl CascadeVoice {
         }
         { let mut queue = lock_mutex(&connection.queue); queue.out.clear(); queue.controls.clear(); }
         connection.notify.notify_waiters();
-        if let Some(handle) = lock_mutex(&connection.sender).take() {
+        let sender = lock_mutex(&connection.sender).take();
+        if let Some(handle) = sender {
             handle.abort();
             let _ = handle.await;
         }
@@ -978,7 +981,7 @@ impl CascadeVoice {
     }
 
     async fn feed_bytes(&self, pcm16: &[u8]) {
-        let usable = if pcm16.len() % 2 == 0 { pcm16 } else { &pcm16[..pcm16.len() - 1] };
+        let usable = if pcm16.len().is_multiple_of(2) { pcm16 } else { &pcm16[..pcm16.len() - 1] };
         if usable.is_empty() { return; }
         let samples: Vec<f32> = usable.as_chunks::<2>().0.iter()
             .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.0).collect();
@@ -1177,7 +1180,7 @@ impl CascadeVoice {
         }
         let commit = { lock_mutex(&turn.state).commit_task.take() };
         if let Some(task) = commit { task.abort(); task.wait().await; }
-        let handoffs: Vec<_> = { lock_mutex(&turn.state).handoff_tasks.drain(..).collect() };
+        let handoffs = { std::mem::take(&mut lock_mutex(&turn.state).handoff_tasks) };
         for task in handoffs { task.abort(); task.wait().await; }
         let ids = lock_mutex(&turn.state).delegation_ids.clone();
         {
@@ -1818,10 +1821,7 @@ fn fmt_opt(value: impl Into<Option<f64>>) -> String {
     }
 }
 
-impl Default for Timing {
-    fn default() -> Self {
-        Self { t_turn_end: None, t_stt_done: None, t_first_token: None, t_first_audio_sent: None,
-            finalized: false, caption: String::new(), reply: String::new(), prefill_ms: None,
-            waited_for_prefill_ms: None, prompt_n: None }
-    }
-}
+
+#[cfg(test)]
+#[path = "cascade_tests.rs"]
+mod tests;
