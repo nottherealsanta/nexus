@@ -1,5 +1,6 @@
 //! Needs `nexus-core/.venv` (or `NX_PYTHON`) and fails without it; `NX_SKIP_DIFFERENTIAL=1` skips.
 
+mod actions;
 mod authority;
 mod browser;
 mod consent;
