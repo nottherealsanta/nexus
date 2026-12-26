@@ -401,9 +401,12 @@ impl ExternalAgent {
             let _ = sender.send(Item::Done(result)).await;
         };
         let consume = async {
+            // Cancellation first: an interrupted turn records nothing the CLI sends after it, such as its reply to
+            // the cancel.
             let outcome = tokio::select! {
-                outcome = self.consume(receiver, &out, resume.as_deref()) => outcome,
+                biased;
                 () = cancel.cancelled() => Err(AgentError::Cancelled),
+                outcome = self.consume(receiver, &out, resume.as_deref()) => outcome,
             };
             // The receiver is gone; the worker stops and cleans up.
             stop.cancel();
