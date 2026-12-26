@@ -108,7 +108,7 @@ impl WorkerEngine {
         let mut cmd = Command::new(it.next().map(OsString::from).unwrap_or_else(|| "python3".into()));
         cmd.args(it);
         cmd.envs(std::env::vars_os().filter(|(k, _)| !PROXY_ENV.iter().any(|name| k == name)));
-        cmd.env("HF_HUB_OFFLINE", "1").env("TRANSFORMERS_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1").env("DO_NOT_TRACK", "1").env("OMP_WAIT_POLICY", "passive").env("PYTHONUNBUFFERED", "1").env("NEXUS_VOICE_MODEL_DIR", &self.config.model_dir).env("NEXUS_VOICE_MODEL_ID", &self.config.model_id).env("NEXUS_VOICE_DEVICE", &self.config.device);
+        cmd.env("HF_HUB_OFFLINE", "1").env("TRANSFORMERS_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1").env("DO_NOT_TRACK", "1").env("OMP_WAIT_POLICY", "passive").env("PYTHONUNBUFFERED", "1").env("NEXUS_SIDECAR_PARENT_PID", std::process::id().to_string()).env("NEXUS_VOICE_MODEL_DIR", &self.config.model_dir).env("NEXUS_VOICE_MODEL_ID", &self.config.model_id).env("NEXUS_VOICE_DEVICE", &self.config.device);
         cmd
     }
 }

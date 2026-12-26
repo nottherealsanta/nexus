@@ -24,7 +24,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from ._runtime import offline_environment, parent_watchdog
+from ._runtime import network_guard, offline_environment, parent_watchdog
 
 MODEL_ID = "moondream/parakeet-redux"
 COHERE_MODEL_ID = "mlx-community/cohere-transcribe-2.0-nano-8bit"
@@ -163,31 +163,34 @@ def _serve() -> int:
     offline_environment(); parent_watchdog()
     model_value = os.environ.get("NEXUS_VOICE_MODEL_DIR", "")
     model_id = os.environ.get("NEXUS_VOICE_MODEL_ID", MODEL_ID)
-    try:
-        if not model_value: raise FileNotFoundError("no verified STT model directory")
-        model, resolved = _runtime(Path(model_value), model_id, os.environ.get("NEXUS_VOICE_DEVICE", "auto"))
-    except BaseException as exc:
-        _emit(out, _failure(exc)); return 1
-    _emit(out, {"ready": True, "device": resolved, "model": model_id})
-    inp = sys.stdin.buffer
-    while True:
-        line = inp.readline()
-        if not line: break
-        try: req = json.loads(line)
-        except (TypeError, ValueError):
-            _emit(out, {"error": "bad_request", "message": "invalid worker request"}); continue
-        if not isinstance(req, dict):
-            _emit(out, {"error": "bad_request", "message": "invalid worker request"}); continue
-        if req.get("close"): break
-        size = req.get("bytes")
-        if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= MAX_AUDIO_BYTES:
-            _emit(out, {"error": "bad_request", "message": "invalid audio length"}); continue
-        wav = inp.read(size)
-        if len(wav) != size:
-            _emit(out, {"error": "bad_request", "message": "truncated audio request"}); break
-        try: _emit(out, {"text": model.transcribe(wav)})
-        except BaseException as exc: _emit(out, {"error": "transcribe_failed", "message": " ".join(str(exc).split())[:300]})
-    model.close()
+    with network_guard():
+        try:
+            if not model_value: raise FileNotFoundError("no verified STT model directory")
+            model, resolved = _runtime(Path(model_value), model_id, os.environ.get("NEXUS_VOICE_DEVICE", "auto"))
+        except BaseException as exc:
+            _emit(out, _failure(exc)); return 1
+        try:
+            _emit(out, {"ready": True, "device": resolved, "model": model_id})
+            inp = sys.stdin.buffer
+            while True:
+                line = inp.readline()
+                if not line: break
+                try: req = json.loads(line)
+                except (TypeError, ValueError):
+                    _emit(out, {"error": "bad_request", "message": "invalid worker request"}); continue
+                if not isinstance(req, dict):
+                    _emit(out, {"error": "bad_request", "message": "invalid worker request"}); continue
+                if req.get("close"): break
+                size = req.get("bytes")
+                if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= MAX_AUDIO_BYTES:
+                    _emit(out, {"error": "bad_request", "message": "invalid audio length"}); continue
+                wav = inp.read(size)
+                if len(wav) != size:
+                    _emit(out, {"error": "bad_request", "message": "truncated audio request"}); break
+                try: _emit(out, {"text": model.transcribe(wav)})
+                except BaseException as exc: _emit(out, {"error": "transcribe_failed", "message": " ".join(str(exc).split())[:300]})
+        finally:
+            model.close()
     return 0
 
 

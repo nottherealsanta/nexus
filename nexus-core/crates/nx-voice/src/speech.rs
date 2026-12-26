@@ -229,6 +229,7 @@ impl SpeechFrames {
 pub struct SpeechService {
     model_repo: String,
     voice: String,
+    model_dir: Option<std::path::PathBuf>,
     command: Vec<OsString>,
     gate: Arc<AsyncMutex<()>>,
     state: Arc<Mutex<State>>,
@@ -240,6 +241,7 @@ impl SpeechService {
         Self {
             model_repo: DEFAULT_REPO.into(),
             voice: voices::DEFAULT_VOICE.into(),
+            model_dir: None,
             command: command.into_iter().map(Into::into).collect(),
             gate: Arc::default(),
             state: Arc::default(),
@@ -249,6 +251,11 @@ impl SpeechService {
     pub fn with_defaults(mut self, model_repo: impl Into<String>, voice: impl Into<String>) -> Self {
         self.model_repo = model_repo.into();
         self.voice = voice.into();
+        self
+    }
+
+    pub fn with_model_dir(mut self, model_dir: impl Into<std::path::PathBuf>) -> Self {
+        self.model_dir = Some(model_dir.into());
         self
     }
 
@@ -264,8 +271,8 @@ impl SpeechService {
         let (program, args) = self.command.split_first().ok_or_else(|| SpeechError::new("speech_dependency_missing"))?;
         let mut command = Command::new(program);
         command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-        command.env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1").env("NEXUS_TTS_REPO", repo);
-        match hf_cache::snapshot(repo, "main") {
+        command.env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1").env("NEXUS_SIDECAR_PARENT_PID", std::process::id().to_string()).env("NEXUS_TTS_REPO", repo);
+        match self.model_dir.clone().or_else(|| hf_cache::snapshot(repo, "main")) {
             Some(dir) => command.env("NEXUS_TTS_MODEL_DIR", dir),
             None => command.env_remove("NEXUS_TTS_MODEL_DIR"),
         };

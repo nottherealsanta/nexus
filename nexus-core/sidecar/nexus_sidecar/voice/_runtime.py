@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import os
 import threading
+import contextlib
+import ipaddress
+import socket
 
 
 def offline_environment() -> None:
@@ -37,3 +40,61 @@ def parent_watchdog() -> None:
             threading.Event().wait(1.0)
 
     threading.Thread(target=watch, name="nexus-parent-watchdog", daemon=True).start()
+
+
+def _loopback(host) -> bool:
+    if host is None or host == "":
+        return True
+    text = str(host).split("%", 1)[0]
+    if text == "localhost" or text.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
+_ORIGINAL_GETADDRINFO = socket.getaddrinfo
+_ORIGINAL_CREATE_CONNECTION = socket.create_connection
+_ORIGINAL_CONNECT = socket.socket.connect
+_ORIGINAL_CONNECT_EX = socket.socket.connect_ex
+
+
+def _guarded_getaddrinfo(host, *args, **kwargs):
+    if not _loopback(host):
+        raise socket.gaierror(socket.EAI_NONAME, "voice worker network access is disabled")
+    return _ORIGINAL_GETADDRINFO(host, *args, **kwargs)
+
+
+def _guarded_create_connection(address, *args, **kwargs):
+    if not _loopback(address[0] if address else None):
+        raise OSError("voice worker network access is disabled")
+    return _ORIGINAL_CREATE_CONNECTION(address, *args, **kwargs)
+
+
+def _guarded_connect(self, address):
+    if self.family == socket.AF_UNIX or _loopback(address[0] if isinstance(address, tuple) else address):
+        return _ORIGINAL_CONNECT(self, address)
+    raise OSError("voice worker network access is disabled")
+
+
+def _guarded_connect_ex(self, address):
+    if self.family == socket.AF_UNIX or _loopback(address[0] if isinstance(address, tuple) else address):
+        return _ORIGINAL_CONNECT_EX(self, address)
+    return 1
+
+
+@contextlib.contextmanager
+def network_guard():
+    """Block non-loopback DNS and Python socket connections in this worker process."""
+    socket.getaddrinfo = _guarded_getaddrinfo
+    socket.create_connection = _guarded_create_connection
+    socket.socket.connect = _guarded_connect
+    socket.socket.connect_ex = _guarded_connect_ex
+    try:
+        yield
+    finally:
+        socket.getaddrinfo = _ORIGINAL_GETADDRINFO
+        socket.create_connection = _ORIGINAL_CREATE_CONNECTION
+        socket.socket.connect = _ORIGINAL_CONNECT
+        socket.socket.connect_ex = _ORIGINAL_CONNECT_EX
