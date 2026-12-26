@@ -555,6 +555,8 @@ pub struct Agent {
     pub save_media: Option<SaveMedia>,
     pub retry_policy: RetryPolicy,
     pub hooks: Option<Arc<HookRunner>>,
+    /// Phase timings of a turn start: called with the phase name and seconds spent.
+    pub phase_timing: Option<Arc<dyn Fn(&str, f64) + Send + Sync>>,
     pub turn_id: Option<String>,
     pub max_tool_calls: Option<usize>,
     pub max_tool_seconds: Option<f64>,
@@ -587,6 +589,7 @@ impl Agent {
             save_media: None,
             retry_policy: RetryPolicy::default(),
             hooks: None,
+            phase_timing: None,
             turn_id: None,
             max_tool_calls: None,
             max_tool_seconds: None,
@@ -633,6 +636,14 @@ impl Agent {
         self.add(host, Message { role: Role::User, parts }, Vec::new(), Vec::new()).await
     }
 
+    fn refresh_timed(&mut self, host: &dyn Host) {
+        let started = Instant::now();
+        host.refresh(self);
+        if let Some(timing) = self.phase_timing.as_ref() {
+            timing("refresh", started.elapsed().as_secs_f64());
+        }
+    }
+
     /// Fire a hook that is not about a tool call, emitting what ran.
     async fn fire_turn(
         &self,
@@ -641,8 +652,16 @@ impl Agent {
         extra: Map<String, Value>,
         cancel: &CancellationToken,
     ) -> Result<Vec<HookOutcome>, LoopError> {
+        let has_hooks = self.hooks.as_deref().is_some_and(|hooks| hooks.has(event));
+        let started = Instant::now();
         let run = fire(self.hooks.as_deref(), &self.hook_notes, self.turn_id.as_deref(), event, None, extra);
-        let (outcomes, fired) = cancel.run_until_cancelled(run).await.ok_or(LoopError::Cancelled)?;
+        let awaited = cancel.run_until_cancelled(run).await;
+        if has_hooks
+            && let Some(timing) = self.phase_timing.as_ref()
+        {
+            timing("hooks", started.elapsed().as_secs_f64());
+        }
+        let (outcomes, fired) = awaited.ok_or(LoopError::Cancelled)?;
         for event in fired {
             host.emit(LoopEvent::Hook(event)).await?;
         }
@@ -728,7 +747,7 @@ impl Agent {
                 return Err(LoopError::Cancelled);
             }
             let last = step == self.max_steps && self.max_steps > 1;
-            h.refresh(self);
+            self.refresh_timed(h);
             let mut notices = h.inbox();
             notices.extend(std::mem::take(&mut *lock(&self.hook_notes)).into_iter().map(Notice::from));
             {
@@ -821,7 +840,7 @@ impl Agent {
         if !last && calls.iter().filter(|c| CONCURRENT_TOOLS.contains(&c.name.as_str())).count() > 1 {
             // Sibling child launches start together; `wait` only holds the parent for the answers.
             for call in calls.iter().filter(|c| CONCURRENT_TOOLS.contains(&c.name.as_str())) {
-                h.refresh(self);
+                self.refresh_timed(h);
                 let args = parse_args(&call.arguments);
                 h.emit(LoopEvent::ToolStart { call: call.clone(), args: args.clone() }).await?;
                 launched.push(call.id.clone());
@@ -846,7 +865,7 @@ impl Agent {
             if launched.contains(&call.id) || done.contains_key(&call.id) {
                 continue;
             }
-            h.refresh(self);
+            self.refresh_timed(h);
             let args = parse_args(&call.arguments);
             h.emit(LoopEvent::ToolStart { call: call.clone(), args: args.clone() }).await?;
             let result = if last {

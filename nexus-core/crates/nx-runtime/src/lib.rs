@@ -24,6 +24,7 @@ pub mod handoff_tail;
 pub mod idempotency;
 pub mod models;
 pub mod oneshot;
+pub mod perf;
 pub mod policy;
 pub mod preferences;
 pub mod projects;
@@ -68,6 +69,7 @@ pub struct Runtime {
     pub report_lock: tokio::sync::Mutex<()>,
     pub retry_policy: RetryPolicy,
     pub retention: Arc<retention::Retention>,
+    pub perf: perf::Perf,
     pub mutation_lifetime: f64,
     /// The Manager, automations, scheduled sends and attention; set once after construction.
     services: OnceLock<Arc<dyn Services>>,
@@ -142,6 +144,7 @@ impl Runtime {
                 report_lock: Default::default(),
                 retry_policy: RetryPolicy::from_env(),
                 retention,
+                perf: perf::Perf::new(),
                 mutation_lifetime,
                 services: OnceLock::new(),
                 providers: OnceLock::new(),

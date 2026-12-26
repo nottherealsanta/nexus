@@ -100,6 +100,12 @@ struct Progress {
     model: String,
     model_ref: String,
     handoff_stop: bool,
+    /// Turn-start diagnostics, recorded up to the first `turn_request`.
+    turn_started: Option<Instant>,
+    phases: HashMap<String, f64>,
+    start_diag_done: bool,
+    begin_exec_started: Option<Instant>,
+    vision_ready: bool,
     reasoning_effort: Option<String>,
     fallback_from: Option<String>,
     builtin_lsp: bool,
@@ -192,6 +198,33 @@ impl TurnRun {
         Publish { session_id: Some(self.session_id.clone()), turn_id: Some(self.turn_id.clone()), durable }
     }
 
+    fn note_phase(&self, name: &str, seconds: f64) {
+        let mut p = lock(&self.progress);
+        if !p.start_diag_done {
+            *p.phases.entry(name.to_owned()).or_default() += seconds * 1000.0;
+        }
+    }
+
+    async fn image_capability(&self, reference: &str) -> bool {
+        let started = Instant::now();
+        let result = nx_llm::catalog::image_input(reference).await;
+        self.note_phase("image_lookup", started.elapsed().as_secs_f64());
+        result
+    }
+
+    async fn vision_lookup(&self) {
+        let (ready, reference, model) = {
+            let p = lock(&self.progress);
+            (p.vision_ready, p.model_ref.clone(), p.model.clone())
+        };
+        if ready {
+            return;
+        }
+        let vision = self.image_capability(&reference).await;
+        self.runtime.state().vision.insert(model, vision);
+        lock(&self.progress).vision_ready = true;
+    }
+
     /// A request row with its first attempt, already started.
     async fn begin_request(
         &self,
@@ -200,17 +233,51 @@ impl TurnRun {
         effort: Option<String>,
     ) -> Result<String, LoopError> {
         let (turn_id, session_id) = (self.turn_id.clone(), self.session_id.clone());
-        self.w(move |db| {
-            db.transaction(|| {
-                let row = db.start_request(&turn_id, &session_id, step, model.as_deref(), effort.as_deref())?;
-                let request_id = row["id"].as_str().unwrap_or_default().to_owned();
-                let attempt_id = format!("{request_id}:1");
-                db.start_attempt(&turn_id, &session_id, Some(&request_id), &attempt_id, 1, None, None)?;
-                db.mark_attempt_started(&attempt_id)?;
-                Ok(request_id)
+        let diagnose = !lock(&self.progress).start_diag_done;
+        let submit_at = Instant::now();
+        let exec_started = Arc::new(Mutex::new(None));
+        let exec_slot = exec_started.clone();
+        let request = self
+            .w(move |db| {
+                if diagnose {
+                    *lock(&exec_slot) = Some(Instant::now());
+                }
+                db.transaction(|| {
+                    let row = db.start_request(&turn_id, &session_id, step, model.as_deref(), effort.as_deref())?;
+                    let request_id = row["id"].as_str().unwrap_or_default().to_owned();
+                    let attempt_id = format!("{request_id}:1");
+                    db.start_attempt(&turn_id, &session_id, Some(&request_id), &attempt_id, 1, None, None)?;
+                    db.mark_attempt_started(&attempt_id)?;
+                    Ok(request_id)
+                })
             })
-        })
-        .await
+            .await?;
+        if diagnose {
+            let request_done = Instant::now();
+            let exec = lock(&exec_started).unwrap_or(submit_at);
+            let recorded = {
+                let mut p = lock(&self.progress);
+                if p.start_diag_done {
+                    None
+                } else {
+                    *p.phases.entry("writer_wait".to_owned()).or_default() +=
+                        exec.saturating_duration_since(submit_at).as_secs_f64() * 1000.0;
+                    *p.phases.entry("begin_request".to_owned()).or_default() +=
+                        request_done.saturating_duration_since(exec).as_secs_f64() * 1000.0;
+                    p.start_diag_done = true;
+                    p.begin_exec_started = Some(exec);
+                    let started = p.turn_started.unwrap_or(submit_at);
+                    Some((
+                        request_done.saturating_duration_since(started).as_secs_f64() * 1000.0,
+                        p.phases.clone(),
+                    ))
+                }
+            };
+            if let Some((total_ms, phases)) = recorded {
+                self.runtime.perf.record_turn_start(&self.turn_id, total_ms, &phases);
+            }
+        }
+        Ok(request)
     }
 
     /// Reset what belongs to one request.
@@ -245,6 +312,7 @@ impl TurnRun {
         notices: Vec<Map<String, Value>>,
     ) -> Result<(), LoopError> {
         let (session_id, turn_id) = (self.session_id.clone(), self.turn_id.clone());
+        let is_user = message.role == Role::User;
         let stored = match message.role {
             Role::Assistant => {
                 let request = {
@@ -273,8 +341,10 @@ impl TurnRun {
                     // The turn's own prompt is the first user message; later ones are notices.
                     let via = lock(&self.progress).via.take();
                     let notices: Vec<Value> = notices.into_iter().map(Value::Object).collect();
+                    let started = Instant::now();
                     let stored =
                         self.w(move |db| db.append_message(&session_id, &message, via.as_deref(), &notices)).await?;
+                    self.note_phase("prompt_persist", started.elapsed().as_secs_f64());
                     lock(&self.progress).prompt_stored = true;
                     stored
                 } else {
@@ -282,13 +352,18 @@ impl TurnRun {
                 }
             }
         };
-        self.runtime.apublish_message(&self.session_id, &stored).await.map_err(host_error)
+        self.runtime.apublish_message(&self.session_id, &stored).await.map_err(host_error)?;
+        if is_user {
+            self.vision_lookup().await;
+        }
+        Ok(())
     }
 
     async fn deliver_inputs(&self, message: Message, ids: Vec<String>) -> Result<(), LoopError> {
         let runtime = self.runtime.clone();
         let (session_id, turn_id, wanted) = (self.session_id.clone(), self.turn_id.clone(), ids.clone());
         runtime.inputs.claim_many(&session_id, &wanted, &turn_id).map_err(host_error)?;
+        let started = Instant::now();
         let (items, stored) = self
             .w(move |_| {
                 let items = wanted
@@ -299,6 +374,7 @@ impl TurnRun {
                 Ok((items, stored))
             })
             .await?;
+        self.note_phase("prompt_persist", started.elapsed().as_secs_f64());
         lock(&self.progress).prompt_stored = true;
         for (id, mut item) in ids.into_iter().zip(items) {
             item["state"] = "delivered".into();
@@ -683,6 +759,11 @@ impl Progress {
             model: String::new(),
             model_ref: String::new(),
             handoff_stop: false,
+            turn_started: None,
+            phases: HashMap::new(),
+            start_diag_done: false,
+            begin_exec_started: None,
+            vision_ready: false,
             reasoning_effort: None,
             fallback_from: None,
             builtin_lsp: false,
@@ -726,15 +807,21 @@ fn failure_of_host(message: String) -> Failure {
 impl TurnRun {
     async fn drive(self: &Arc<Self>, start: &TurnStart, cancel: CancellationToken) -> Result<(), Failure> {
         let runtime = &self.runtime;
+        let run_started = Instant::now();
         let setup = |error: CoreError| match error {
             CoreError::Internal(message) => Failure::Internal(format!("RuntimeError: {message}")),
             other => Failure::Request(json!({"kind": "request", "message": other.to_string()})),
         };
+        let build_started = Instant::now();
         let session = runtime.session(&self.session_id).map_err(setup)?;
         let mut built = runtime.agent(&session, &self.live).map_err(setup)?;
         let history = runtime.store.db().messages(&self.session_id).map_err(|e| setup(e.into()))?;
         built.agent.messages = history.into_iter().map(|m| m.message).collect();
         built.agent.turn_id = Some(self.turn_id.clone());
+        let run = self.clone();
+        let timing: Arc<dyn Fn(&str, f64) + Send + Sync> =
+            Arc::new(move |name: &str, seconds: f64| run.note_phase(name, seconds));
+        built.agent.phase_timing = Some(timing);
         {
             let mut p = lock(&self.progress);
             p.model = built.agent.model.clone();
@@ -748,9 +835,18 @@ impl TurnRun {
                 && !(reference.is_empty() || reference.starts_with("mock/"));
             p.reasoning_effort = built.agent.reasoning_effort.clone();
             p.builtin_lsp = built.builtin_lsp;
+            p.turn_started = Some(start.started_at);
+            let scheduling = run_started.saturating_duration_since(start.started_at).as_secs_f64() * 1000.0;
+            p.phases.insert("scheduling".into(), scheduling.max(0.0));
         }
-        let vision = nx_llm::catalog::image_input(&built.agent.model_ref).await;
-        runtime.state().vision.insert(built.agent.model.clone(), vision);
+        self.note_phase("agent_build", build_started.elapsed().as_secs_f64());
+        let mut vision_ready = false;
+        if start.message.is_none() {
+            let vision = self.image_capability(&built.agent.model_ref).await;
+            runtime.state().vision.insert(built.agent.model.clone(), vision);
+            vision_ready = true;
+        }
+        lock(&self.progress).vision_ready = vision_ready;
         let host: Arc<dyn Host> = self.clone();
         built.agent.turn(host, start.message.clone(), start.notices.clone(), cancel).await.map_err(
             |error| match error {
@@ -786,11 +882,12 @@ impl TurnRun {
         }
         // The fallback lasts this turn only: the session row keeps its model.
         let name = model.split_once('/').map_or(model, |(_, name)| name).to_owned();
-        let vision = nx_llm::catalog::image_input(model).await;
+        let vision = self.image_capability(model).await;
         self.runtime.state().vision.insert(name.clone(), vision);
         let effort = {
             let mut p = lock(&self.progress);
             p.model = name;
+            p.model_ref = model.to_owned();
             p.fallback_from.get_or_insert_with(|| previous.to_owned());
             p.reasoning_effort = self.runtime.effort_for(&self.session_id, model).map_err(host_error)?;
             p.reasoning_effort.clone()

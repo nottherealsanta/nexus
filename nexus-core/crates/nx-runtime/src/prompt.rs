@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use nx_files::diskspace;
 use nx_store::{NewMutation, SessionUpdate};
@@ -16,6 +17,8 @@ const TITLE_CHARS: usize = 60;
 /// What a turn starts from. `message` is `None` for a continuation, which adds no user message.
 pub(crate) struct TurnStart {
     pub message: Option<Message>,
+    /// When `_begin_turn` accepted the start, for the scheduling phase.
+    pub started_at: Instant,
     pub origin: String,
     pub continuation: Option<Value>,
     pub input_id: Option<String>,
@@ -105,6 +108,7 @@ impl Runtime {
     /// Record one turn durably, announce it, and start its task. A keyed request is written in the same
     /// transaction as the turn, so a crash leaves either both or neither.
     fn begin_turn(&self, session: &Session, message: Option<Message>, origin: &str, begin: Begin) -> CoreResult<Value> {
+        let started_at = Instant::now();
         let session_id = session.id.as_str();
         {
             let mut state = self.state();
@@ -154,6 +158,7 @@ impl Runtime {
         let parent_idle = session.parent_id.as_ref().filter(|p| !self.has_turn(p)).cloned();
         let start = TurnStart {
             message,
+            started_at,
             origin: origin.to_owned(),
             continuation: begin.continuation,
             input_id: begin.input_id,
