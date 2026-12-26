@@ -15,6 +15,7 @@ use nx_files::file_watch::FileWatches;
 use nx_runtime::Runtime;
 use nx_services::push::{PushService, WebPushSender};
 use nx_services::wake::WakeService;
+use nx_store::NewMutation;
 use nx_types::{CoreError, EventSink, Publish};
 use nx_voice::manager::VoiceManager;
 use nx_voice::speech::SpeechService;
@@ -181,6 +182,9 @@ pub struct Ctx {
     /// In a mutex only so that `&Ctx` can be held across an await.
     body: Mutex<BodySource>,
     cached: Option<Vec<u8>>,
+    /// `request.state.mutation`: set for a keyed `/prompt` or `/continue` so the runtime records the
+    /// acceptance with the turn.
+    pub mutation: Option<NewMutation>,
 }
 
 impl Ctx {
@@ -388,6 +392,7 @@ impl App {
                         peer: req.peer,
                         body: Mutex::new(req.body),
                         cached: None,
+                        mutation: None,
                     };
                     let response = if matches!(req.method.as_str(), "GET" | "HEAD") {
                         self.clone().dispatch(*spec, ctx, trace).await
@@ -547,6 +552,20 @@ impl App {
                 .w(move |db| db.begin_mutation(&key2, &fp, &operation, &target, None).map(|_| ()))
                 .await
                 .map_err(CoreError::from)?;
+        } else {
+            ctx.mutation = Some(NewMutation {
+                key: key.clone(),
+                fingerprint: fingerprint.clone(),
+                operation: if path.ends_with("/prompt") { "prompt" } else { "continue" }.into(),
+                target: path.clone(),
+                state: Some("accepted".into()),
+                status: Some(202),
+                body: Some(json!({"status": "busy", "idempotency_key": key})),
+                turn_id: None,
+                resource: None,
+                resolved: None,
+                expires: None,
+            });
         }
         let response = match (spec.handler)(self.clone(), ctx).await {
             Ok(response) => response,
