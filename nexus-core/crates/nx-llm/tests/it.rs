@@ -1,7 +1,7 @@
 //! Parity with the Python adapters (`fixtures/generate.py`), the shared `auth.lock`, and behaviour ported
 //! from Core's tests.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, Once};
@@ -28,7 +28,11 @@ fn scratch_home() {
     HOME.call_once(|| {
         let dir = std::env::temp_dir().join(format!("nx-llm-it-{}", std::process::id()));
         // SAFETY: every test that reads the environment calls this first, so no reader is running yet.
-        unsafe { std::env::set_var("NEXUS10_HOME", dir) };
+        unsafe {
+            std::env::set_var("NEXUS10_HOME", dir);
+            std::env::set_var("NEXUS10_DEV", "1");
+            std::env::remove_var("NEXUS_DEV_PROVIDER_BASE");
+        }
     });
 }
 
@@ -292,6 +296,14 @@ async fn adapters_send_and_yield_what_python_does() {
             continue;
         }
         let sent = sent.lock().unwrap().take();
+        let sent = sent.map(|mut s| {
+            if s.headers.iter().any(|(k, v)| k == "content-encoding" && v == "gzip") {
+                let mut plain = Vec::new();
+                flate2::read::GzDecoder::new(s.body.as_slice()).read_to_end(&mut plain).unwrap();
+                s.body = plain;
+            }
+            s
+        });
         if let Some(expected) = case["sent"].as_str() {
             // The fixture holds the body bytes as latin-1.
             let expected: Vec<u8> = expected.chars().map(|c| c as u8).collect();
@@ -523,7 +535,10 @@ async fn advance(clock: &Arc<Mutex<FakeClock>>, seconds: f64) {
     settle().await;
 }
 
-fn warmer(times: WarmerTimes, hits: usize) -> (CacheWarmer, Arc<Mutex<FakeClock>>, Arc<Mutex<Vec<f64>>>, Refresh) {
+/// The warmer, its clock, when it refreshed, and the refresh to arm it with.
+type Warming = (CacheWarmer, Arc<Mutex<FakeClock>>, Arc<Mutex<Vec<f64>>>, Refresh);
+
+fn warmer(times: WarmerTimes, hits: usize) -> Warming {
     let clock = Arc::new(Mutex::new(FakeClock::default()));
     let calls = Arc::new(Mutex::new(Vec::new()));
     let (now, sleeper, seen, record) = (clock.clone(), clock.clone(), clock.clone(), calls.clone());
@@ -609,7 +624,8 @@ fn context_estimates_price_opaque_payloads_flat() {
 #[tokio::test]
 async fn the_mock_streams_wire_and_normalized_events() {
     scratch_home();
-    let mock = nx_llm::mock::MockProvider::new("hello");
+    let (mock, model) = nx_llm::hub::provider_for("mock/hello", &|_| None).unwrap();
+    assert_eq!((mock.name(), model.as_str()), ("mock", "hello"));
     let request = Request {
         model: "hello".into(),
         messages: vec![Message::new(Role::User, vec![Part::Text(Text::new("hi"))])],
@@ -621,4 +637,114 @@ async fn the_mock_streams_wire_and_normalized_events() {
     assert!(matches!(events.last(), Some(Event::Done { stop: Stop::EndTurn, .. })));
     let unknown = nx_llm::mock::MockProvider::new("nope").stream(request).next().await.unwrap();
     assert!(unknown.is_ok() || unknown.unwrap_err().message.contains("unknown scenario 'nope'"));
+}
+
+/// Every scenario, driven like `converse` in `fixtures/generate.py`.
+#[tokio::test]
+async fn the_mock_plays_every_scenario_as_python_does() {
+    scratch_home();
+    let fixtures: Value = serde_json::from_str(include_str!("fixtures/mock.json")).unwrap();
+    let runs = fixtures["runs"].as_array().unwrap();
+    let mut names: Vec<&str> = runs.iter().map(|r| r["scenario"].as_str().unwrap()).collect();
+    names.dedup();
+    let all: Vec<&str> = nx_llm::mock::catalog().iter().map(|s| s.name).collect();
+    assert_eq!(names, all);
+    for run in runs {
+        let (scenario, actor) = (run["scenario"].as_str().unwrap(), run["actor"].as_str().unwrap());
+        let provider = nx_llm::mock::MockProvider::new(scenario);
+        let tools = match actor {
+            "child" => Vec::new(),
+            _ => vec![ToolSpec { name: "session".into(), description: String::new(), parameters: json!({}) }],
+        };
+        let first = if actor == "fork" { "[Nexus fork] side task" } else { "go é" };
+        let say = |role, text: &str| Message::new(role, vec![Part::Text(Text::new(text))]);
+        let mut messages = vec![say(Role::User, first)];
+        for (number, step) in run["steps"].as_array().unwrap().iter().enumerate() {
+            let request = Request {
+                model: "m".into(),
+                instructions: "i".into(),
+                messages: messages.clone(),
+                tools: tools.clone(),
+                ..Request::default()
+            };
+            let mut stream = provider.stream(request);
+            let (mut events, mut parts, mut error) = (Vec::new(), Vec::new(), None);
+            loop {
+                let wait = std::time::Duration::from_millis(150);
+                match tokio::time::timeout(wait, stream.next()).await {
+                    Err(_) => error = Some("hang".to_string()),
+                    Ok(None) => {}
+                    Ok(Some(Err(e))) => error = Some(e.message),
+                    Ok(Some(Ok(event))) => {
+                        if let Event::PartDone(part) = &event {
+                            parts.push(part.clone());
+                        }
+                        let mut event = dump(event);
+                        if event["t"] == "wire_request" {
+                            let all = event["body"]["messages"].as_array().unwrap();
+                            event["body"]["messages"] = all[all.len().saturating_sub(2)..].to_vec().into();
+                        }
+                        events.push(event);
+                        continue;
+                    }
+                }
+                break;
+            }
+            let got = json!({"events": events, "error": error});
+            assert!(got == *step, "{scenario}/{actor} step {number}: {}", differ(&step.to_string(), &got.to_string()));
+            if error.is_some() {
+                messages.push(say(Role::User, "again"));
+                continue;
+            }
+            let calls: Vec<Part> = parts
+                .iter()
+                .filter_map(|p| match p {
+                    Part::ToolCall(c) => Some(Part::ToolResult(ToolResult {
+                        call_id: c.id.clone(),
+                        output: format!("ok {}\nid: s1", c.name),
+                        ..ToolResult::default()
+                    })),
+                    _ => None,
+                })
+                .collect();
+            messages.push(Message::new(Role::Assistant, parts));
+            match calls.is_empty() {
+                true => messages.push(say(Role::User, "more")),
+                false => messages.push(Message::new(Role::Tool, calls)),
+            }
+        }
+    }
+}
+
+#[test]
+fn images_keep_pythons_dimensions_formats_and_refusals() {
+    use base64::Engine;
+    use nx_llm::image_prep::{prepare_claude_image, prepare_wire_image};
+    let shape = |mime: &str, data: &str| {
+        let raw = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+        let size = image::load_from_memory(&raw).unwrap();
+        json!([mime, size.width(), size.height()])
+    };
+    let fixtures: Value = serde_json::from_str(include_str!("fixtures/adapters.json")).unwrap();
+    for (number, case) in fixtures["images"].as_array().unwrap().iter().enumerate() {
+        let url = case["url"].as_str().unwrap();
+        let out = prepare_wire_image(url);
+        let wire = match out == url {
+            true => Value::Null,
+            false => {
+                let (header, data) = out.split_once(";base64,").unwrap();
+                shape(&header[5..], data)
+            }
+        };
+        assert_eq!(wire, case["wire"], "image {number}");
+        for expected in case["claude"].as_array().unwrap() {
+            let limit = expected[0].as_u64().unwrap() as u32;
+            let got = match prepare_claude_image(url, limit) {
+                Ok((mime, data)) if url == format!("data:{mime};base64,{data}") => json!([limit, null, null]),
+                Ok((mime, data)) => json!([limit, shape(&mime, &data), null]),
+                Err(e) => json!([limit, null, e.message]),
+            };
+            assert_eq!(&got, expected, "image {number}");
+        }
+    }
 }

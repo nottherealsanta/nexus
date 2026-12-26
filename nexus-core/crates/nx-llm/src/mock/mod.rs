@@ -252,7 +252,8 @@ impl MockProvider {
             ((history / 4).max(1) as i64, (said / 4 + turn.calls.len() * 10).max(1) as i64)
         });
         sink.put(wire("usage", json!({"input_tokens": input, "output_tokens": output}))).await;
-        sink.put(Event::Usage(Usage { input_tokens: input, output_tokens: output, ..Usage::default() })).await;
+        // Python builds `Usage(*used)`, so the second number lands in `cached_input_tokens`.
+        sink.put(Event::Usage(Usage { input_tokens: input, cached_input_tokens: output, ..Usage::default() })).await;
         let stop = if turn.calls.is_empty() { Stop::EndTurn } else { Stop::ToolCalls };
         sink.put(wire("done", json!({"stop": stop.as_str()}))).await;
         let response_id = Some(format!("mock-{}-{index}", scenario.name));

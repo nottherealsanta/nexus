@@ -2,6 +2,7 @@
 `.venv/bin/python crates/nx-llm/tests/fixtures/generate.py`"""
 import asyncio
 import base64
+import gzip
 import io
 import json
 import os
@@ -14,7 +15,9 @@ os.environ.pop("NEXUS10_DEV", None)
 import httpx
 from PIL import Image as Pillow
 
-from nexus.llmhub import anthropic, chat, providers, responses, types
+from nexus.llmhub import anthropic, anthropic_images, image_prep, providers, types
+from nexus.mock.provider import MockProvider
+from nexus.mock.scenarios import CATALOG
 
 HERE = Path(__file__).parent
 png = io.BytesIO()
@@ -269,7 +272,8 @@ async def run(build, spec, status, headers, body):
     sent = {}
 
     async def handle(req):
-        sent["body"] = req.content
+        gzipped = req.headers.get("content-encoding") == "gzip"
+        sent["body"] = gzip.decompress(req.content) if gzipped else req.content
         sent["headers"] = {k: v for k, v in req.headers.items()
                            if k not in ("host", "content-length", "user-agent", "accept-encoding", "connection")}
         return httpx.Response(status, headers=headers, content=body.encode())
@@ -295,6 +299,97 @@ def adapter(provider_id, model, client, options):
     return cls(made.name, made._base_url, Auth(), made._quirks, client=client)
 
 
+def encoded(mode, size, fmt, color, mime=None, **options):
+    out = io.BytesIO()
+    Pillow.new(mode, size, color).save(out, fmt, **options)
+    return f"data:image/{mime or fmt.lower()};base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def shape(url):
+    header, _, data = url.partition(",")
+    return [header[5:-7], *Pillow.open(io.BytesIO(base64.b64decode(data))).size]
+
+
+def images():
+    turned = Pillow.Exif()
+    turned[274] = 6
+    urls = [encoded(mode, size, fmt, color) for mode, size, fmt, color in (
+        ("RGB", (2500, 100), "JPEG", "red"), ("RGBA", (2500, 500), "PNG", (255, 0, 0, 100)),
+        ("RGB", (800, 800), "PNG", "red"), ("RGBA", (80, 80), "PNG", (255, 0, 0, 0)),
+        ("RGB", (9000, 101), "PNG", "red"), ("RGB", (101, 9000), "JPEG", "red"), ("RGB", (3500, 1999), "PNG", "red"),
+        ("RGB", (80, 40), "GIF", "red"), ("RGB", (80, 40), "WEBP", "red"), ("RGB", (2001, 2001), "WEBP", "red"),
+        ("RGB", (8001, 3), "GIF", "red"))]
+    urls.append(encoded("RGB", (2500, 101), "JPEG", "red", exif=turned))
+    urls.append(encoded("RGB", (8, 8), "PNG", "red", mime="jpeg"))
+    urls += ["data:image/png;base64,@@@", "data:image/bmp;base64,AAAA", "https://x/y.png", "data:image/png;base64,AAAA"]
+    cases = []
+    for url in urls:
+        out = image_prep.prepare_wire_image(url)
+        case = {"url": url, "wire": None if out == url else shape(out), "claude": []}
+        for limit in (anthropic_images.IMAGE_DIMENSION_LIMIT, anthropic_images.MANY_IMAGE_DIMENSION_LIMIT):
+            try:
+                mime, data = anthropic_images.prepare_image(url, dimension_limit=limit)
+                same = url == f"data:{mime};base64,{data}"
+                case["claude"].append([limit, None if same else shape(f"data:{mime};base64,{data}"), None])
+            except types.ProviderError as exc:
+                case["claude"].append([limit, None, str(exc)])
+        cases.append(case)
+    return cases
+
+
+async def converse(name, actor):
+    """Drive one scenario to its end, answering every call, the way it.rs does."""
+    provider = MockProvider(name)
+    tools = () if actor == "child" else (types.ToolSpec("session", "", {}),)
+    first = "[Nexus fork] side task" if actor == "fork" else "go é"
+    messages = [types.Message("user", (types.Text(first),))]
+    steps, errors = [], 0
+    for _ in range(40):
+        request = types.Request("m", "i", tuple(messages), tools)
+        events, parts, error = [], [], None
+        stream = provider.stream(request)
+        try:
+            while True:
+                event = await asyncio.wait_for(anext(stream), 0.3)
+                events.append(dump(event))
+                if events[-1]["t"] == "wire_request":  # the newest two messages; all of them would be megabytes
+                    events[-1]["body"] = {**events[-1]["body"], "messages": events[-1]["body"]["messages"][-2:]}
+                if isinstance(event, types.PartDone):
+                    parts.append(event.part)
+        except StopAsyncIteration:
+            pass
+        except TimeoutError:
+            error = "hang"
+        except types.ProviderError as exc:
+            error = str(exc)
+        except AssertionError:  # provider_failure's recovery is a verdict() Dyn, which Python never resolves
+            error = "mock: the scripted step did not resolve to a turn"
+        steps.append({"events": events, "error": error})
+        if error == "hang":
+            break
+        if error:
+            errors += 1
+            if errors > 3:
+                break
+            messages.append(types.Message("user", (types.Text("again"),)))
+            continue
+        if any(isinstance(p, types.Text) and p.text.endswith("script finished.") for p in parts):
+            break
+        messages.append(types.Message("assistant", tuple(parts)))
+        calls = [p for p in parts if isinstance(p, types.ToolCall)]
+        if calls:
+            messages.append(types.Message("tool", tuple(types.ToolResult(c.id, f"ok {c.name}\nid: s1") for c in calls)))
+        else:
+            messages.append(types.Message("user", (types.Text("more"),)))
+    return {"scenario": name, "actor": actor, "steps": steps}
+
+
+async def mocks():
+    runs = [await converse(name, actor) for name, scenario in CATALOG.items() for actor in scenario.actors]
+    (HERE / "mock.json").write_text(json.dumps({"runs": runs}, ensure_ascii=True, separators=(",", ":")))
+    print(len(CATALOG), "scenarios", len(runs), "runs", sum(len(r["steps"]) for r in runs), "steps")
+
+
 async def main():
     cases = []
 
@@ -303,8 +398,7 @@ async def main():
         status, headers, body = response
         cases.append({"name": f"{provider_id}/{name}", "provider": provider_id, "options": options, "request": spec,
                       "status": status, "response_headers": headers, "response": body,
-                      "sent": sent["body"].decode("latin-1") if sent.get("body") is not None
-                      and sent["headers"].get("content-encoding") != "gzip" else None,
+                      "sent": sent["body"].decode("latin-1") if sent.get("body") is not None else None,
                       "sent_headers": sent.get("headers"), "events": events if keep else None, "error": error})
 
     for provider_id, info in providers.PROVIDERS.items():
@@ -354,7 +448,9 @@ async def main():
             response = (200, {"content-type": "application/json"}, WARM) if name == "prewarm" else (200, {}, "")
             await add(f"direct/{model}/{name}", "claude", spec, response)
 
-    (HERE / "adapters.json").write_text(json.dumps({"cases": cases}, ensure_ascii=True, separators=(",", ":")))
+    (HERE / "adapters.json").write_text(json.dumps({"cases": cases, "images": images()}, ensure_ascii=True,
+                                                   separators=(",", ":")))
+    await mocks()
     print(len(cases), "cases", sum(c["error"] is not None for c in cases), "errors")
 
 
