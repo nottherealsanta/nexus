@@ -69,6 +69,10 @@ pub fn config(app: Arc<App>, mut ctx: Ctx) -> Reply {
         publish(&app, "config.changed", json!({"revision": result["revision"]}))?;
         app.pwa.apply(crate::pwa_enabled()).await;
         drop(guard);
+        // Outside the lock: stopping a server can take seconds.
+        if set.keys().chain(&unset).any(|key| key.starts_with("lsp.")) {
+            app.runtime.reconcile_lsp().await;
+        }
         answer(result)
     })
 }
@@ -339,11 +343,9 @@ pub fn skill_install(app: Arc<App>, mut ctx: Ctx) -> Reply {
         };
         if let Some(id) = &session_id {
             session(&app, id)?; // a bad id fails before anything is copied
-            // Telling the session needs `Runtime::announce_skills_added`; refuse rather than skip it silently.
-            return Err(CoreError::Internal("installing for a session is not available yet".into()));
         }
         let fetch = body.get("fetch_id").and_then(Value::as_str).filter(|s| !s.is_empty());
-        let (scope, mut result) = if let Some(fetch) = fetch {
+        let (scope, destination, mut result) = if let Some(fetch) = fetch {
             let held = install::staged(fetch).map_err(CoreError::Invalid)?;
             let (scope, destination) = skill_target(&app, &body, Some(&held.source))?;
             let names = match body.get("skills") {
@@ -363,14 +365,19 @@ pub fn skill_install(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 .await
                 .map_err(CoreError::Invalid)?;
             install::release(&id); // a failed install keeps the fetch, so the user can choose again
-            (scope, result)
+            (scope, destination, result)
         } else {
             let source = source_of(&body)?;
             let (scope, destination) = skill_target(&app, &body, Some(&source))?;
             let result = install::learn(source, destination.clone(), overwrite).await.map_err(CoreError::Invalid)?;
-            (scope, result)
+            (scope, destination, result)
         };
         publish(&app, "skills.changed", json!({}))?;
+        if let Some(id) = &session_id {
+            let installed = result["installed"].as_array().into_iter().flatten();
+            let names: Vec<String> = installed.filter_map(|s| s["name"].as_str().map(str::to_owned)).collect();
+            app.runtime.announce_skills_added(id, &names, &destination.to_string_lossy())?;
+        }
         result["scope"] = scope.into();
         Ok(HttpResponse::json(200, &result))
     })

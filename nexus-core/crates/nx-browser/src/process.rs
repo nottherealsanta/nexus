@@ -474,6 +474,12 @@ impl BrowserProcess {
         self.state().owner_of(tab)
     }
 
+    /// Make `tab` a session's without a browser (tests of the crates above).
+    #[doc(hidden)]
+    pub fn adopt(&self, session: &str, tab: &str) {
+        self.state().tabs_of(session).insert(tab.into());
+    }
+
     fn daemon_name(&self) -> String {
         let kind = if self.name == NEXUS { 'n' } else { 'c' };
         format!("nx{}{kind}{}", self.home_key, self.state().generation)

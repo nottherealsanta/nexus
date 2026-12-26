@@ -87,6 +87,8 @@ pub struct Runtime {
     pub(crate) mcp_logins_cell: OnceLock<Arc<nx_mcp::oauth::Logins>>,
     pub(crate) browser_service: OnceLock<Arc<nx_browser::service::BrowserService>>,
     pub(crate) lsp_manager: OnceLock<Arc<nx_lsp::LspManager>>,
+    /// `(Core URL, API token)` for the standalone browser window; set by the server.
+    pub(crate) core_env: OnceLock<(String, String)>,
     /// Every turn task, until the end of its bookkeeping (its `state.turns` entry goes earlier).
     turn_tasks: tokio_util::task::TaskTracker,
 }
@@ -156,6 +158,7 @@ impl Runtime {
                 mcp_logins_cell: OnceLock::new(),
                 browser_service: OnceLock::new(),
                 lsp_manager: OnceLock::new(),
+                core_env: OnceLock::new(),
                 turn_tasks: Default::default(),
             }
         }))

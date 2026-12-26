@@ -26,6 +26,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
+#[path = "cases/browser.rs"]
+mod browser;
+
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";
 
@@ -163,6 +166,7 @@ fn route_table_matches_python() {
             order.push(spec.pattern.to_owned());
         }
     }
+    registered.extend(routes::WEBSOCKETS.iter().map(|path| ("WS".to_owned(), (*path).to_owned())));
     let mut pending: Vec<(String, String)> = Vec::new();
     for (method, path) in routes::PENDING {
         pending.push(((*method).to_owned(), (*path).to_owned()));

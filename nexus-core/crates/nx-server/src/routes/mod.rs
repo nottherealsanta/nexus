@@ -3,11 +3,13 @@
 //! `tests/routes.rs` proves the union equals the Python app's route table.
 
 pub mod automations;
+pub mod browser;
 pub mod config;
 pub mod events;
 pub mod fs;
 pub mod info;
 pub mod live;
+pub mod lsp;
 pub mod manager;
 pub mod mcp;
 pub mod projects;
@@ -32,38 +34,10 @@ const GET_DELETE: &[&str] = &["GET", "DELETE"];
 /// Routes not yet implemented because `nx-runtime`'s section has not landed (or the owning crate's
 /// API is still missing). Each one is a real Python route; `tests/routes.rs` proves `specs() + PENDING`
 /// equals Python's table. Move an entry into `specs()` in Python order when its handler lands.
-pub const PENDING: &[(&str, &str)] = &[
-    ("GET", "/api/browser"),
-    ("GET", "/api/session/{id}/browser"),
-    ("GET", "/api/session/{id}/image"),
-    ("DELETE", "/api/session/{id}/browser/user"),
-    ("POST", "/api/browser/install"),
-    ("POST", "/api/browser/clear"),
-    ("POST", "/api/browser/show"),
-    ("POST", "/api/browser/hide"),
-    ("GET", "/api/browser/viewer"),
-    ("POST", "/api/browser/client"),
-    ("POST", "/api/browser/ext/comment"),
-    ("POST", "/api/browser/ext/transcribe"),
-    ("GET", "/api/browser/ext/state"),
-    ("WS", "/api/browser/ext/connect"),
-    ("GET", "/api/browser/tabs"),
-    ("POST", "/api/browser/tabs"),
-    ("DELETE", "/api/browser/tabs/{id}"),
-    ("POST", "/api/browser/tabs/{id}/front"),
-    ("POST", "/api/browser/tabs/{id}/input"),
-    ("POST", "/api/browser/tabs/{id}/comment"),
-    ("POST", "/api/browser/tabs/{id}/inspect"),
-    ("POST", "/api/browser/tabs/{id}/hit-test/point"),
-    ("POST", "/api/browser/tabs/{id}/hit-test/rect"),
-    ("POST", "/api/browser/tabs/{id}/selection"),
-    ("POST", "/api/browser/tabs/{id}/animations"),
-    ("GET", "/api/browser/tabs/{id}/screenshot"),
-    ("GET", "/api/lsp"),
-    ("PATCH", "/api/lsp/{language}"),
-    ("POST", "/api/lsp/{language}/stop"),
-    ("WS", "/api/manager/live/audio"),
-];
+pub const PENDING: &[(&str, &str)] = &[("WS", "/api/manager/live/audio")];
+
+/// WebSocket routes; `router` adds them, since a plain request to one is a 404.
+pub const WEBSOCKETS: &[&str] = &["/api/browser/ext/connect"];
 
 pub fn specs() -> Vec<RouteSpec> {
     vec![
@@ -130,6 +104,90 @@ pub fn specs() -> Vec<RouteSpec> {
         },
         RouteSpec { methods: POST, pattern: "/api/push/test", wrapped: true, handler: live::push_test },
         RouteSpec { methods: GET, pattern: "/api/search/service", wrapped: true, handler: services::search_status },
+        RouteSpec { methods: GET, pattern: "/api/browser", wrapped: true, handler: browser::status },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/browser",
+            wrapped: true,
+            handler: browser::session_browser,
+        },
+        RouteSpec { methods: GET, pattern: "/api/session/{id}/image", wrapped: true, handler: browser::session_image },
+        RouteSpec {
+            methods: &["DELETE"],
+            pattern: "/api/session/{id}/browser/user",
+            wrapped: true,
+            handler: browser::session_revoke,
+        },
+        RouteSpec { methods: POST, pattern: "/api/browser/install", wrapped: true, handler: browser::install },
+        RouteSpec { methods: POST, pattern: "/api/browser/clear", wrapped: true, handler: browser::clear },
+        RouteSpec { methods: POST, pattern: "/api/browser/show", wrapped: true, handler: browser::show },
+        RouteSpec { methods: POST, pattern: "/api/browser/hide", wrapped: true, handler: browser::hide },
+        RouteSpec { methods: GET, pattern: "/api/browser/viewer", wrapped: true, handler: browser::viewer },
+        RouteSpec { methods: POST, pattern: "/api/browser/client", wrapped: true, handler: browser::client },
+        RouteSpec { methods: POST, pattern: "/api/browser/ext/comment", wrapped: false, handler: browser::ext_comment },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/ext/transcribe",
+            wrapped: false,
+            handler: browser::ext_transcribe,
+        },
+        RouteSpec { methods: GET, pattern: "/api/browser/ext/state", wrapped: false, handler: browser::ext_state },
+        RouteSpec { methods: GET_POST, pattern: "/api/browser/tabs", wrapped: true, handler: browser::tabs },
+        RouteSpec { methods: &["DELETE"], pattern: "/api/browser/tabs/{id}", wrapped: true, handler: browser::tab },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/front",
+            wrapped: true,
+            handler: browser::tab_front,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/input",
+            wrapped: true,
+            handler: browser::tab_input,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/comment",
+            wrapped: true,
+            handler: browser::tab_comment,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/inspect",
+            wrapped: true,
+            handler: browser::tab_inspect,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/hit-test/point",
+            wrapped: true,
+            handler: browser::tab_hit_point,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/hit-test/rect",
+            wrapped: true,
+            handler: browser::tab_hit_rect,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/selection",
+            wrapped: true,
+            handler: browser::tab_selection,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/browser/tabs/{id}/animations",
+            wrapped: true,
+            handler: browser::tab_animations,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/browser/tabs/{id}/screenshot",
+            wrapped: true,
+            handler: browser::tab_screenshot,
+        },
         RouteSpec {
             methods: POST,
             pattern: "/api/search/service/start",
@@ -143,6 +201,9 @@ pub fn specs() -> Vec<RouteSpec> {
             wrapped: true,
             handler: services::service_start,
         },
+        RouteSpec { methods: GET, pattern: "/api/lsp", wrapped: true, handler: lsp::status },
+        RouteSpec { methods: &["PATCH"], pattern: "/api/lsp/{language}", wrapped: true, handler: lsp::set },
+        RouteSpec { methods: POST, pattern: "/api/lsp/{language}/stop", wrapped: true, handler: lsp::stop },
         RouteSpec { methods: GET, pattern: "/api/mcp", wrapped: true, handler: mcp::list },
         RouteSpec { methods: POST, pattern: "/api/mcp", wrapped: true, handler: mcp::add },
         RouteSpec {

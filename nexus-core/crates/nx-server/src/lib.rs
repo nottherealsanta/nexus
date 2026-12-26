@@ -45,7 +45,10 @@ pub use http::{Body, HttpRequest, HttpResponse, Query};
 /// The axum service: every path goes to [`App::handle`] so routing order, 404/405/redirect, auth and
 /// the middleware are the Starlette router's.
 pub fn router(app: Arc<App>) -> axum::Router {
-    axum::Router::new().fallback(axum_handler).with_state(app)
+    axum::Router::new()
+        .route("/api/browser/ext/connect", axum::routing::any(routes::browser::ext_connect))
+        .fallback(axum_handler)
+        .with_state(app)
 }
 
 async fn axum_handler(State(app): State<Arc<App>>, request: axum::extract::Request) -> axum::response::Response {

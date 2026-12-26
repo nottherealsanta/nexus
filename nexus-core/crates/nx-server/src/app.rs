@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use futures::{Stream, StreamExt};
 use nx_base::json::{self, PyOptions};
+use nx_browser::install::Installer;
 use nx_files::file_watch::FileWatches;
 use nx_runtime::Runtime;
 use nx_services::push::{PushService, WebPushSender};
@@ -109,6 +110,8 @@ pub struct App {
     pub search: Arc<nx_tools::searchservice::Service>,
     recorder: Mutex<Option<Arc<Recorder>>>,
     timings: Mutex<Vec<Value>>,
+    /// The Nexus Browser download; settable before first use (tests with a local archive).
+    pub browser_install: std::sync::OnceLock<Arc<Installer>>,
 }
 
 pub fn build_app(runtime: Arc<Runtime>, token: &str, url: &str) -> Arc<App> {
@@ -144,6 +147,13 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         .ok()
         .and_then(|file| file.read().ok())
         .and_then(|data| data["revision"].as_str().map(str::to_owned));
+    runtime.set_core_env(&config.url, &config.token);
+    let weak = runtime.weak();
+    client_views.on_detach(Arc::new(move |stream_id: &str| {
+        if let Some(runtime) = weak.upgrade() {
+            runtime.browser().detach_viewer_client(stream_id);
+        }
+    }));
     let app = Arc::new(App {
         runtime,
         token: config.token,
@@ -174,6 +184,7 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         search: Arc::new(nx_tools::searchservice::Service::new(crate::search_url)),
         recorder: Default::default(),
         timings: Mutex::new(Vec::new()),
+        browser_install: Default::default(),
     });
     crate::wake::warm_on_hold(&app);
     if let Err(error) = crate::services::install(&app.runtime) {
@@ -681,6 +692,14 @@ impl App {
 
     pub fn voice(&self) -> &VoiceManager {
         self.voice.get_or_init(crate::voice::manager)
+    }
+
+    /// The Nexus Browser download.
+    pub fn installer(&self) -> &Arc<Installer> {
+        self.browser_install.get_or_init(|| {
+            let home = nx_base::paths::home().unwrap_or_else(|_| nx_base::paths::default_home());
+            Arc::new(Installer::new(nx_browser::install::Dirs::new(home)))
+        })
     }
 
     /// `Perf.json` over the last 1000 requests. Loop stalls and turn starts are not measured.

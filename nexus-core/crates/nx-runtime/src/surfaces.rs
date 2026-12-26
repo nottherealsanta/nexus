@@ -67,7 +67,8 @@ fn extend_object(target: &mut Map<String, Value>, extra: &Value) {
     }
 }
 
-fn browser_settings() -> BrowserSettings {
+/// The browser part of the settings, as the browser service reads it.
+pub fn browser_settings() -> BrowserSettings {
     let values = config_values().unwrap_or(Value::Null);
     let browser = &values["browser"];
     BrowserSettings {
@@ -122,6 +123,10 @@ impl BrowserHost for RuntimeBrowserHost {
             .and_then(|runtime| runtime.store.peek(|db| db.session(session)).ok().flatten())
             .map(|session| session.title)
             .unwrap_or_default()
+    }
+
+    fn core_env(&self) -> (String, String) {
+        self.weak.upgrade().and_then(|runtime| runtime.core_env.get().cloned()).unwrap_or_default()
     }
 }
 
@@ -202,6 +207,24 @@ impl Tool for NotifyLspTool {
 }
 
 impl Runtime {
+    /// Where the browser window and the extension reach this Core.
+    pub fn set_core_env(&self, url: &str, token: &str) {
+        let _ = self.core_env.set((url.to_owned(), token.to_owned()));
+        self.browser().ext.set_core_url(url);
+    }
+
+    /// Drive a browser service built elsewhere (tests with a stand-in machine).
+    pub fn set_browser(&self, service: Arc<BrowserService>) {
+        let _ = self.browser_service.set(service);
+    }
+
+    /// Apply changed `[lsp]` settings to the running language servers; starts nothing.
+    pub async fn reconcile_lsp(&self) {
+        if let Some(manager) = self.lsp_manager.get() {
+            manager.reconcile().await;
+        }
+    }
+
     /// The two browsers this daemon drives, built on first use.
     pub fn browser(&self) -> Arc<BrowserService> {
         self.browser_service
