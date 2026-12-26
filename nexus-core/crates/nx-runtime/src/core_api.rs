@@ -148,6 +148,12 @@ impl CoreApi for Runtime {
         Runtime::has_turn(self, session_id)
     }
 
+    fn hold_turn(&self, session_id: &str) -> Box<dyn Send> {
+        let (release, held) = tokio::sync::watch::channel(());
+        self.state().held_starts.insert(session_id.to_owned(), held);
+        Box::new(release)
+    }
+
     async fn wait_turn(&self, session_id: &str) {
         let Some(turn) = self.state().turns.get(session_id).cloned() else { return };
         let mut done = turn.done;

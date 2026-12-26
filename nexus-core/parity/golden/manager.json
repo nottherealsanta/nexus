@@ -1725,9 +1725,34 @@
     },
     {
      "id": "<log:1>:17",
-     "event": "wire_event",
+     "event": "manager.preview",
      "data": {
       "seq": 18,
+      "time": "<time>",
+      "type": "manager.preview",
+      "session_id": null,
+      "data": {
+       "call_id": "<call:1>",
+       "preview": {
+        "source": "Response",
+        "lines": [
+         "Nothing is"
+        ],
+        "clipped": false,
+        "text": "Nothing is",
+        "details_clipped": false,
+        "tool": null
+       }
+      },
+      "id": 17,
+      "cursor": "<log:1>:17"
+     }
+    },
+    {
+     "id": "<log:1>:18",
+     "event": "wire_event",
+     "data": {
+      "seq": 19,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -1741,14 +1766,14 @@
         "delta": " running."
        }
       },
-      "id": 17,
-      "cursor": "<log:1>:17"
+      "id": 18,
+      "cursor": "<log:1>:18"
      }
     },
     {
      "event": "text_delta",
      "data": {
-      "seq": 19,
+      "seq": 20,
       "time": "<time>",
       "type": "text_delta",
       "session_id": "<ses:1>",
@@ -1763,10 +1788,35 @@
      }
     },
     {
-     "id": "<log:1>:18",
+     "id": "<log:1>:19",
+     "event": "manager.preview",
+     "data": {
+      "seq": 21,
+      "time": "<time>",
+      "type": "manager.preview",
+      "session_id": null,
+      "data": {
+       "call_id": "<call:1>",
+       "preview": {
+        "source": "Response",
+        "lines": [
+         "Nothing is running."
+        ],
+        "clipped": false,
+        "text": "Nothing is running.",
+        "details_clipped": false,
+        "tool": null
+       }
+      },
+      "id": 19,
+      "cursor": "<log:1>:19"
+     }
+    },
+    {
+     "id": "<log:1>:20",
      "event": "wire_event",
      "data": {
-      "seq": 20,
+      "seq": 22,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -1789,15 +1839,15 @@
         }
        }
       },
-      "id": 18,
-      "cursor": "<log:1>:18"
+      "id": 20,
+      "cursor": "<log:1>:20"
      }
     },
     {
-     "id": "<log:1>:19",
+     "id": "<log:1>:21",
      "event": "part_done",
      "data": {
-      "seq": 21,
+      "seq": 23,
       "time": "<time>",
       "type": "part_done",
       "session_id": "<ses:1>",
@@ -1823,15 +1873,15 @@
        "seq": 3,
        "part_index": 0
       },
-      "id": 19,
-      "cursor": "<log:1>:19"
+      "id": 21,
+      "cursor": "<log:1>:21"
      }
     },
     {
-     "id": "<log:1>:20",
+     "id": "<log:1>:22",
      "event": "wire_event",
      "data": {
-      "seq": 22,
+      "seq": 24,
       "time": "<time>",
       "type": "wire_event",
       "session_id": "<ses:1>",
@@ -1870,15 +1920,15 @@
         }
        }
       },
-      "id": 20,
-      "cursor": "<log:1>:20"
+      "id": 22,
+      "cursor": "<log:1>:22"
      }
     },
     {
-     "id": "<log:1>:21",
+     "id": "<log:1>:23",
      "event": "usage",
      "data": {
-      "seq": 23,
+      "seq": 25,
       "time": "<time>",
       "type": "usage",
       "session_id": "<ses:1>",
@@ -1889,15 +1939,15 @@
        "output_tokens": 20,
        "reasoning_tokens": 0
       },
-      "id": 21,
-      "cursor": "<log:1>:21"
+      "id": 23,
+      "cursor": "<log:1>:23"
      }
     },
     {
-     "id": "<log:1>:22",
+     "id": "<log:1>:24",
      "event": "done",
      "data": {
-      "seq": 24,
+      "seq": 26,
       "time": "<time>",
       "type": "done",
       "session_id": "<ses:1>",
@@ -1907,14 +1957,14 @@
        "response_id": "resp-1",
        "detail": null
       },
-      "id": 22,
-      "cursor": "<log:1>:22"
+      "id": 24,
+      "cursor": "<log:1>:24"
      }
     },
     {
      "event": "request_speed",
      "data": {
-      "seq": 25,
+      "seq": 27,
       "time": "<time>",
       "type": "request_speed",
       "session_id": "<ses:1>",
@@ -1928,10 +1978,10 @@
      }
     },
     {
-     "id": "<log:1>:23",
+     "id": "<log:1>:25",
      "event": "message.added",
      "data": {
-      "seq": 26,
+      "seq": 28,
       "time": "<time>",
       "type": "message.added",
       "session_id": "<ses:1>",
@@ -1960,15 +2010,15 @@
         }
        ]
       },
-      "id": 23,
-      "cursor": "<log:1>:23"
+      "id": 25,
+      "cursor": "<log:1>:25"
      }
     },
     {
-     "id": "<log:1>:24",
+     "id": "<log:1>:26",
      "event": "manager.state",
      "data": {
-      "seq": 27,
+      "seq": 29,
       "time": "<time>",
       "type": "manager.state",
       "session_id": null,
@@ -1991,15 +2041,15 @@
         "tool": null
        }
       },
-      "id": 24,
-      "cursor": "<log:1>:24"
+      "id": 26,
+      "cursor": "<log:1>:26"
      }
     },
     {
-     "id": "<log:1>:25",
+     "id": "<log:1>:27",
      "event": "manager.speech",
      "data": {
-      "seq": 28,
+      "seq": 30,
       "time": "<time>",
       "type": "manager.speech",
       "session_id": null,
@@ -2010,15 +2060,15 @@
        "text": "Nothing is running.",
        "urgent": false
       },
-      "id": 25,
-      "cursor": "<log:1>:25"
+      "id": 27,
+      "cursor": "<log:1>:27"
      }
     },
     {
-     "id": "<log:1>:26",
+     "id": "<log:1>:28",
      "event": "manager.preview",
      "data": {
-      "seq": 29,
+      "seq": 31,
       "time": "<time>",
       "type": "manager.preview",
       "session_id": null,
@@ -2035,15 +2085,15 @@
         "tool": null
        }
       },
-      "id": 26,
-      "cursor": "<log:1>:26"
+      "id": 28,
+      "cursor": "<log:1>:28"
      }
     },
     {
-     "id": "<log:1>:27",
+     "id": "<log:1>:29",
      "event": "turn_end",
      "data": {
-      "seq": 30,
+      "seq": 32,
       "time": "<time>",
       "type": "turn_end",
       "session_id": "<ses:1>",
@@ -2052,15 +2102,15 @@
        "stop": "end_turn",
        "steps": 1
       },
-      "id": 27,
-      "cursor": "<log:1>:27"
+      "id": 29,
+      "cursor": "<log:1>:29"
      }
     },
     {
-     "id": "<log:1>:28",
+     "id": "<log:1>:30",
      "event": "turn.summary",
      "data": {
-      "seq": 31,
+      "seq": 33,
       "time": "<time>",
       "type": "turn.summary",
       "session_id": "<ses:1>",
@@ -2126,15 +2176,15 @@
         "checks": []
        }
       },
-      "id": 28,
-      "cursor": "<log:1>:28"
+      "id": 30,
+      "cursor": "<log:1>:30"
      }
     },
     {
-     "id": "<log:1>:29",
+     "id": "<log:1>:31",
      "event": "session.status",
      "data": {
-      "seq": 32,
+      "seq": 34,
       "time": "<time>",
       "type": "session.status",
       "session_id": "<ses:1>",
@@ -2143,15 +2193,15 @@
        "turn_id": "<trn:1>",
        "origin": "prompt"
       },
-      "id": 29,
-      "cursor": "<log:1>:29"
+      "id": 31,
+      "cursor": "<log:1>:31"
      }
     },
     {
-     "id": "<log:1>:30",
+     "id": "<log:1>:32",
      "event": "manager.state",
      "data": {
-      "seq": 33,
+      "seq": 35,
       "time": "<time>",
       "type": "manager.state",
       "session_id": null,
@@ -2174,15 +2224,15 @@
         "tool": null
        }
       },
-      "id": 30,
-      "cursor": "<log:1>:30"
+      "id": 32,
+      "cursor": "<log:1>:32"
      }
     },
     {
-     "id": "<log:1>:31",
+     "id": "<log:1>:33",
      "event": "manager.state",
      "data": {
-      "seq": 34,
+      "seq": 36,
       "time": "<time>",
       "type": "manager.state",
       "session_id": null,
@@ -2205,8 +2255,8 @@
         "tool": null
        }
       },
-      "id": 31,
-      "cursor": "<log:1>:31"
+      "id": 33,
+      "cursor": "<log:1>:33"
      }
     }
    ]
@@ -3353,8 +3403,23 @@
     },
     {
      "id": 17,
-     "session_id": "<ses:1>",
+     "session_id": null,
      "seq": 18,
+     "time": "<time>",
+     "type": "manager.preview",
+     "data": "{\"call_id\":\"<call:1>\",\"preview\":{\"source\":\"Response\",\"lines\":[\"Nothing is\"],\"clipped\":false,\"text\":\"Nothing is\",\"details_clipped\":false,\"tool\":null}}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 18,
+     "session_id": "<ses:1>",
+     "seq": 19,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:6>\"}",
@@ -3367,132 +3432,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 18,
-     "session_id": "<ses:1>",
-     "seq": 20,
-     "time": "<time>",
-     "type": "wire_event",
-     "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:7>\"}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": "<sha:7>",
-     "turn_id": "<trn:1>",
-     "expires": "<expires>",
-     "turn_link_checked": 1
-    },
-    {
      "id": 19,
-     "session_id": "<ses:1>",
+     "session_id": null,
      "seq": 21,
-     "time": "<time>",
-     "type": "part_done",
-     "data": "{\"type\":\"part_done\",\"part\":{\"type\":\"text\",\"text\":\"Nothing is running.\",\"origin\":\"openai\",\"raw\":{\"type\":\"message\",\"id\":\"item-1\",\"role\":\"assistant\",\"conten
-    ⏎ t\":[{\"type\":\"output_text\",\"text\":\"Nothing is running.\"}]}},\"request_id\":\"<req:1>\",\"seq\":3,\"part_index\":0}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": null,
-     "turn_id": "<trn:1>",
-     "expires": "<expires>",
-     "turn_link_checked": 1
-    },
-    {
-     "id": 20,
-     "session_id": "<ses:1>",
-     "seq": 22,
-     "time": "<time>",
-     "type": "wire_event",
-     "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:8>\"}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": "<sha:8>",
-     "turn_id": "<trn:1>",
-     "expires": "<expires>",
-     "turn_link_checked": 1
-    },
-    {
-     "id": 21,
-     "session_id": "<ses:1>",
-     "seq": 23,
-     "time": "<time>",
-     "type": "usage",
-     "data": "{\"type\":\"usage\",\"input_tokens\":100,\"cached_input_tokens\":40,\"output_tokens\":20,\"reasoning_tokens\":0}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": null,
-     "turn_id": "<trn:1>",
-     "expires": "<expires>",
-     "turn_link_checked": 1
-    },
-    {
-     "id": 22,
-     "session_id": "<ses:1>",
-     "seq": 24,
-     "time": "<time>",
-     "type": "done",
-     "data": "{\"type\":\"done\",\"stop\":\"end_turn\",\"response_id\":\"resp-1\",\"detail\":null}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": null,
-     "turn_id": "<trn:1>",
-     "expires": "<expires>",
-     "turn_link_checked": 1
-    },
-    {
-     "id": 23,
-     "session_id": "<ses:1>",
-     "seq": 26,
-     "time": "<time>",
-     "type": "message.added",
-     "data": "{\"id\":\"<msg:2>\",\"session_id\":\"<ses:1>\",\"seq\":2,\"created\":<epoch>,\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"Nothing is running.\",\"origin\":\"openai\",\
-    ⏎ "raw\":{\"type\":\"message\",\"id\":\"item-1\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Nothing is running.\"}]}}]}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": null,
-     "turn_id": null,
-     "expires": "<expires>",
-     "turn_link_checked": 0
-    },
-    {
-     "id": 24,
-     "session_id": null,
-     "seq": 27,
-     "time": "<time>",
-     "type": "manager.state",
-     "data": "{\"call_id\":\"<call:1>\",\"active\":true,\"phase\":\"replying\",\"holder\":\"c1\",\"mode\":\"duplex\",\"working\":true,\"error\":null,\"preview\":{\"source\":\"Response\",\"lines\":[\"N
-    ⏎ othing is running.\"],\"clipped\":false,\"text\":\"Nothing is running.\",\"details_clipped\":false,\"tool\":null}}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": null,
-     "turn_id": null,
-     "expires": "<expires>",
-     "turn_link_checked": 0
-    },
-    {
-     "id": 25,
-     "session_id": null,
-     "seq": 28,
-     "time": "<time>",
-     "type": "manager.speech",
-     "data": "{\"call_id\":\"<call:1>\",\"turn_id\":\"<mt:1>\",\"seq\":0,\"text\":\"Nothing is running.\",\"urgent\":false}",
-     "payload_bytes": "<bytes>",
-     "stored_bytes": "<bytes>",
-     "payload_state": "full",
-     "body_sha": null,
-     "turn_id": null,
-     "expires": "<expires>",
-     "turn_link_checked": 0
-    },
-    {
-     "id": 26,
-     "session_id": null,
-     "seq": 29,
      "time": "<time>",
      "type": "manager.preview",
      "data": "{\"call_id\":\"<call:1>\",\"preview\":{\"source\":\"Response\",\"lines\":[\"Nothing is running.\"],\"clipped\":false,\"text\":\"Nothing is running.\",\"details_clipped\":false,\"tool\":n
@@ -3506,9 +3448,148 @@
      "turn_link_checked": 0
     },
     {
-     "id": 27,
+     "id": 20,
      "session_id": "<ses:1>",
+     "seq": 22,
+     "time": "<time>",
+     "type": "wire_event",
+     "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:7>\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": "<sha:7>",
+     "turn_id": "<trn:1>",
+     "expires": "<expires>",
+     "turn_link_checked": 1
+    },
+    {
+     "id": 21,
+     "session_id": "<ses:1>",
+     "seq": 23,
+     "time": "<time>",
+     "type": "part_done",
+     "data": "{\"type\":\"part_done\",\"part\":{\"type\":\"text\",\"text\":\"Nothing is running.\",\"origin\":\"openai\",\"raw\":{\"type\":\"message\",\"id\":\"item-1\",\"role\":\"assistant\",\"conten
+    ⏎ t\":[{\"type\":\"output_text\",\"text\":\"Nothing is running.\"}]}},\"request_id\":\"<req:1>\",\"seq\":3,\"part_index\":0}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": "<trn:1>",
+     "expires": "<expires>",
+     "turn_link_checked": 1
+    },
+    {
+     "id": 22,
+     "session_id": "<ses:1>",
+     "seq": 24,
+     "time": "<time>",
+     "type": "wire_event",
+     "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:8>\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": "<sha:8>",
+     "turn_id": "<trn:1>",
+     "expires": "<expires>",
+     "turn_link_checked": 1
+    },
+    {
+     "id": 23,
+     "session_id": "<ses:1>",
+     "seq": 25,
+     "time": "<time>",
+     "type": "usage",
+     "data": "{\"type\":\"usage\",\"input_tokens\":100,\"cached_input_tokens\":40,\"output_tokens\":20,\"reasoning_tokens\":0}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": "<trn:1>",
+     "expires": "<expires>",
+     "turn_link_checked": 1
+    },
+    {
+     "id": 24,
+     "session_id": "<ses:1>",
+     "seq": 26,
+     "time": "<time>",
+     "type": "done",
+     "data": "{\"type\":\"done\",\"stop\":\"end_turn\",\"response_id\":\"resp-1\",\"detail\":null}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": "<trn:1>",
+     "expires": "<expires>",
+     "turn_link_checked": 1
+    },
+    {
+     "id": 25,
+     "session_id": "<ses:1>",
+     "seq": 28,
+     "time": "<time>",
+     "type": "message.added",
+     "data": "{\"id\":\"<msg:2>\",\"session_id\":\"<ses:1>\",\"seq\":2,\"created\":<epoch>,\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"Nothing is running.\",\"origin\":\"openai\",\
+    ⏎ "raw\":{\"type\":\"message\",\"id\":\"item-1\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Nothing is running.\"}]}}]}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 26,
+     "session_id": null,
+     "seq": 29,
+     "time": "<time>",
+     "type": "manager.state",
+     "data": "{\"call_id\":\"<call:1>\",\"active\":true,\"phase\":\"replying\",\"holder\":\"c1\",\"mode\":\"duplex\",\"working\":true,\"error\":null,\"preview\":{\"source\":\"Response\",\"lines\":[\"N
+    ⏎ othing is running.\"],\"clipped\":false,\"text\":\"Nothing is running.\",\"details_clipped\":false,\"tool\":null}}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 27,
+     "session_id": null,
      "seq": 30,
+     "time": "<time>",
+     "type": "manager.speech",
+     "data": "{\"call_id\":\"<call:1>\",\"turn_id\":\"<mt:1>\",\"seq\":0,\"text\":\"Nothing is running.\",\"urgent\":false}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 28,
+     "session_id": null,
+     "seq": 31,
+     "time": "<time>",
+     "type": "manager.preview",
+     "data": "{\"call_id\":\"<call:1>\",\"preview\":{\"source\":\"Response\",\"lines\":[\"Nothing is running.\"],\"clipped\":false,\"text\":\"Nothing is running.\",\"details_clipped\":false,\"tool\":n
+    ⏎ ull}}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 29,
+     "session_id": "<ses:1>",
+     "seq": 32,
      "time": "<time>",
      "type": "turn_end",
      "data": "{\"type\":\"turn_end\",\"stop\":\"end_turn\",\"steps\":1}",
@@ -3521,9 +3602,9 @@
      "turn_link_checked": 1
     },
     {
-     "id": 28,
+     "id": 30,
      "session_id": "<ses:1>",
-     "seq": 31,
+     "seq": 33,
      "time": "<time>",
      "type": "turn.summary",
      "data": "{\"id\":\"<trn:1>\",\"status\":\"completed\",\"started\":<epoch>,\"finished\":<epoch>,\"start_seq\":0,\"steps\":1,\"stop\":\"end_turn\",\"ended\":{\"stop\":\"end_turn\",\"steps\":1},\"er
@@ -3540,9 +3621,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 29,
+     "id": 31,
      "session_id": "<ses:1>",
-     "seq": 32,
+     "seq": 34,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"idle\",\"turn_id\":\"<trn:1>\",\"origin\":\"prompt\"}",
@@ -3555,9 +3636,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 30,
+     "id": 32,
      "session_id": null,
-     "seq": 33,
+     "seq": 35,
      "time": "<time>",
      "type": "manager.state",
      "data": "{\"call_id\":\"<call:1>\",\"active\":true,\"phase\":\"idle\",\"holder\":\"c1\",\"mode\":\"duplex\",\"working\":false,\"error\":null,\"preview\":{\"source\":\"Response\",\"lines\":[\"Noth
@@ -3571,9 +3652,9 @@
      "turn_link_checked": 0
     },
     {
-     "id": 31,
+     "id": 33,
      "session_id": null,
-     "seq": 34,
+     "seq": 36,
      "time": "<time>",
      "type": "manager.state",
      "data": "{\"call_id\":\"<call:1>\",\"active\":false,\"phase\":\"idle\",\"holder\":\"c1\",\"mode\":\"duplex\",\"working\":false,\"error\":null,\"preview\":{\"source\":\"Response\",\"lines\":[\"Not
@@ -4323,7 +4404,7 @@
      "generation": "<log:1>",
      "created": "<time>",
      "floor": 0,
-     "head_high": 31
+     "head_high": 33
     }
    ],
    "message": [
@@ -4350,7 +4431,7 @@
      "parts": "[{\"type\": \"text\", \"text\": \"Nothing is running.\", \"origin\": \"openai\", \"raw\": {\"type\": \"message\", \"id\": \"item-1\", \"role\": \"assistant\", \"content\": [{\"type\": \
     ⏎ "output_text\", \"text\": \"Nothing is running.\"}]}}]",
      "created": "<time>",
-     "event_id": 23,
+     "event_id": 25,
      "delivery": null,
      "origin": null,
      "notices": null
@@ -4659,7 +4740,7 @@
    "storage_metrics": [
     {
      "id": 1,
-     "event_count": 31,
+     "event_count": 33,
      "payload_bytes": "<bytes>",
      "expired_bytes": 0,
      "wire_bytes": "<bytes>",

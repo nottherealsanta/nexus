@@ -18,6 +18,8 @@ pub struct TurnHandle {
 #[derive(Default)]
 pub struct State {
     pub turns: HashMap<String, TurnHandle>,
+    /// Session id -> its next turn starts when the sender is dropped.
+    pub held_starts: HashMap<String, tokio::sync::watch::Receiver<()>>,
     /// Session id -> its prompt-cache refresh scheduler.
     pub warmers: HashMap<String, Arc<nx_llm::cache_warmer::CacheWarmer>>,
     /// Session id -> its turn is inside a tool call.

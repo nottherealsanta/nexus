@@ -654,9 +654,11 @@ impl AutomationService {
     async fn run_firing(&self, automation: Automation, firing_id: String, cancel: CancellationToken) -> Result<Value> {
         let mut data = Map::new();
         data.insert("schedule".into(), automation.schedule.describe().into());
+        // The last run's turn waits until `automation.fired` is out.
+        let mut held = None;
         let outcome = tokio::select! {
             _ = cancel.cancelled() => Err("Nexus stopped while this check ran".to_owned()),
-            outcome = AssertUnwindSafe(self.evaluate_and_run(&automation, &firing_id, &mut data)).catch_unwind() => {
+            outcome = AssertUnwindSafe(self.evaluate_and_run(&automation, &firing_id, &mut data, &mut held)).catch_unwind() => {
                 match outcome {
                     Ok(outcome) => outcome.map_err(|e| e.to_string()),
                     Err(panic) => Err(format!("RuntimeError: {}", panic_text(&*panic))),
@@ -692,6 +694,7 @@ impl AutomationService {
             let event = json!({"id": automation.id, "firing_id": firing_id, "status": status, "reason": reason,
                                "sessions": sessions});
             this.publish("automation.fired", event.clone());
+            drop(held);
             Ok(store.firing(&firing_id)?.unwrap_or(event))
         })
         .await
@@ -702,6 +705,7 @@ impl AutomationService {
         automation: &Automation,
         firing_id: &str,
         data: &mut Map<String, Value>,
+        held: &mut Option<Box<dyn Send>>,
     ) -> Result<(&'static str, Option<String>, Vec<String>)> {
         let skipped = |reason: &str| Ok(("skipped", Some(reason.to_owned()), Vec::new()));
         let id = automation.id.clone();
@@ -751,7 +755,7 @@ impl AutomationService {
         );
         let mut sessions = Vec::new();
         for group in groups {
-            sessions.push(self.start_run(automation, firing_id, &group).await?);
+            sessions.push(self.start_run(automation, firing_id, &group, held).await?);
         }
         if let Some(condition) = &automation.condition
             && !matches.is_empty()
@@ -979,7 +983,13 @@ impl AutomationService {
         Ok(out)
     }
 
-    async fn start_run(&self, automation: &Automation, firing_id: &str, matches: &[Value]) -> Result<String> {
+    async fn start_run(
+        &self,
+        automation: &Automation,
+        firing_id: &str,
+        matches: &[Value],
+        held: &mut Option<Box<dyn Send>>,
+    ) -> Result<String> {
         if diskspace::critical() {
             return Err(CoreError::Internal(diskspace::refusal_message()));
         }
@@ -1027,6 +1037,7 @@ impl AutomationService {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let fired_at = nx_base::time::local_iso(self.now(), false);
         let options = PromptOptions { via: Some("automation".into()), ..PromptOptions::default() };
+        *held = Some(core.hold_turn(&session.id));
         core.prompt(&session.id, &files::render_prompt(automation, matches, &fired_at), options)?;
         let described = core.session_json(&core.session(&session.id)?, None)?;
         core.events().publish("session.updated", described, Publish::session(session.id.clone()))?;

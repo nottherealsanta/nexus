@@ -334,6 +334,7 @@ pub struct ManagerService {
     pub call_idle_seconds: Mutex<f64>,
     pub lock: AsyncMutex<()>,
     pub(crate) state: Arc<Mutex<State>>,
+    pump: Mutex<Option<tokio::sync::mpsc::UnboundedSender<tokio::sync::oneshot::Sender<()>>>>,
     pub(crate) tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     pub(crate) stopping: CancellationToken,
     weak: Mutex<std::sync::Weak<ManagerService>>,
@@ -490,6 +491,7 @@ impl ManagerService {
                 call_idle_seconds: Mutex::new(CALL_IDLE_SECONDS),
                 lock: AsyncMutex::new(()),
                 state,
+                pump: Mutex::default(),
                 tasks: Mutex::default(),
                 stopping: CancellationToken::new(),
                 weak: Mutex::new(weak),
@@ -2144,6 +2146,18 @@ impl ManagerService {
         preview_via(&self.state, self.events.as_ref(), call_id, text, source, tool, force, &self.clock);
     }
 
+    /// Wait until the pump has handled every event published so far. A tool publishes straight to the
+    /// bus, so without this its events could overtake the preview of its own `tool_start`. Python gets
+    /// the order from the event loop, which wakes the pump before the tool body runs.
+    pub async fn pump_caught_up(&self) {
+        let pump = crate::retrieval::lock(&self.pump).clone();
+        let Some(pump) = pump else { return };
+        let (done, wait) = tokio::sync::oneshot::channel();
+        if pump.send(done).is_ok() {
+            let _ = wait.await;
+        }
+    }
+
     /// Turn the episode's streamed text into `manager.speech`, one sentence at a time.
     fn spawn_pump(
         &self,
@@ -2152,6 +2166,8 @@ impl ManagerService {
         episode_id: String,
     ) -> (tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
         let mut events = self.events.subscribe();
+        let (flush_tx, mut flush_rx) = tokio::sync::mpsc::unbounded_channel::<tokio::sync::oneshot::Sender<()>>();
+        *crate::retrieval::lock(&self.pump) = Some(flush_tx);
         let sink = self.events.clone();
         let state = self.state.clone();
         let clock = self.clock.clone();
@@ -2171,6 +2187,10 @@ impl ManagerService {
                 let event = tokio::select! {
                     biased;
                     event = events.next() => event,
+                    Some(caught_up) = flush_rx.recv() => {
+                        let _ = caught_up.send(());
+                        continue;
+                    }
                     _ = &mut stop => break,
                 };
                 let Some(event) = event else { break };
