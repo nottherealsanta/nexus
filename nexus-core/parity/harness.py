@@ -514,8 +514,9 @@ class Normalizer:
             # JSON kept as a string (database columns, provider bodies) keeps its bytes; only the matches change.
             return self.text(value)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            if key.endswith("_cursor"):
-                return f"<{key}>"  # progress of the maintenance timer
+            # Progress of the maintenance timer; a measured time, which a fast Core rounds to 0.0.
+            if key.endswith("_cursor") or key == "reasoning_seconds":
+                return f"<{key}>"
             if 1.6e9 < value < 2.0e9 or 1.6e12 < value < 2.0e12 or 1.6e18 < value < 2.0e18:
                 return "<time>"
             if value and re.search(r"(_ms|_s|seconds|elapsed|duration|age|mtime|mtime_ns|uptime|pid|port|ttfb|tps|free_bytes|total_bytes|payload_bytes|stored_bytes|body_bytes|wire_bytes|raw_bytes|original_bytes)$", key):
