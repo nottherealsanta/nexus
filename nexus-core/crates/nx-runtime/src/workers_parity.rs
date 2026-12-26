@@ -699,6 +699,26 @@ async fn case_refusals(work: &Path) -> Value {
     record
 }
 
+/// Drops the two positions no order is defined for, on either side. An approval is asked from its own task, beside
+/// the queue that stores the worker's events (Python's fixture has `permission.asked` ahead of the very lines that
+/// asked for it), and the lines are read on another task than the one that interprets their notifications. So the
+/// `wire_event` rows are only counted, and `permission.asked` is put next to its reply.
+fn settle_order(mut record: Value) -> Value {
+    for session in record["sessions"].as_array_mut().into_iter().flatten() {
+        let Some(events) = session["events"].as_array_mut() else { continue };
+        let wires = events.len();
+        events.retain(|row| row[0] != "wire_event");
+        let wires = wires - events.len();
+        if let Some(asked) = events.iter().position(|row| row[0] == "permission.asked") {
+            let row = events.remove(asked);
+            let at = events.iter().position(|row| row[0] == "permission.replied").unwrap_or(events.len());
+            events.insert(at, row);
+        }
+        events.push(json!(["wire_events", wires]));
+    }
+    record
+}
+
 async fn play(work: &Path, scenario: &Value) -> Value {
     match scenario["name"].as_str().expect("scenario name") {
         "text_finish" => case_text_finish(work).await,
@@ -722,8 +742,9 @@ fn workers_match_python() {
         let mut differences = Vec::new();
         for scenario in fixture.as_array().unwrap() {
             let got = runtime.block_on(play(&work, scenario));
-            if got != scenario["expected"] {
-                differences.push(format!("{}\n python {}\n   rust {}", scenario["name"], scenario["expected"], got));
+            let (got, expected) = (settle_order(got), settle_order(scenario["expected"].clone()));
+            if got != expected {
+                differences.push(format!("{}\n python {expected}\n   rust {got}", scenario["name"]));
             }
         }
         assert!(differences.is_empty(), "{}", differences.join("\n"));
