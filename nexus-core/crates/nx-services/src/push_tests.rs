@@ -11,13 +11,14 @@ use serde_json::{Value, json};
 use tempfile::tempdir;
 
 use super::push::{
-    Notification, PRESENCE_WINDOW, PushError, PushService, SessionInfo, Sender, Vapid, compact_approval, decrypt,
+    Notification, PRESENCE_WINDOW, PushError, PushService, Sender, SessionInfo, Vapid, compact_approval, decrypt,
     encrypt, encrypt_with, question_text,
 };
 use crate::testing::TestClock;
 use crate::util::lock;
 
-const SUB: &str = r#"{"endpoint":"https://push.example.test/abc","keys":{"p256dh":"p256dh-value","auth":"auth-value"}}"#;
+const SUB: &str =
+    r#"{"endpoint":"https://push.example.test/abc","keys":{"p256dh":"p256dh-value","auth":"auth-value"}}"#;
 
 fn sub() -> Value {
     serde_json::from_str(SUB).unwrap()
@@ -59,12 +60,7 @@ impl Recording {
 }
 
 fn info(session_id: &str, title: &str) -> SessionInfo {
-    SessionInfo {
-        id: session_id.into(),
-        title: title.into(),
-        root_id: session_id.into(),
-        root_title: title.into(),
-    }
+    SessionInfo { id: session_id.into(), title: title.into(), root_id: session_id.into(), root_title: title.into() }
 }
 
 #[test]
@@ -94,16 +90,22 @@ fn vapid_keys_python_reference_and_authorization() {
     assert_eq!(claims["aud"], "https://push.example.test");
 
     // Our token has the same shape and verifies.
-    let ours = vapid.authorization("https://push.example.test/abc", "mailto:nexus@example.com", 1_800_000_000.0).unwrap();
+    let ours =
+        vapid.authorization("https://push.example.test/abc", "mailto:nexus@example.com", 1_800_000_000.0).unwrap();
     let ours_rest = ours.strip_prefix("vapid ").unwrap();
     let t = ours_rest.split(',').next().unwrap().strip_prefix("t=").unwrap();
     let (token, sig) = t.rsplit_once('.').unwrap();
     let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(sig).unwrap()).unwrap();
     key.verify(token.as_bytes(), &signature).expect("our signature verifies");
-    let header_value: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(token.split('.').next().unwrap()).unwrap()).unwrap();
+    let header_value: Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(token.split('.').next().unwrap()).unwrap()).unwrap();
     assert_eq!(header_value, json!({"typ": "JWT", "alg": "ES256"}));
-    let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(token.split('.').nth(1).unwrap()).unwrap()).unwrap();
-    assert_eq!(claims, json!({"aud": "https://push.example.test", "exp": 1_800_043_200, "sub": "mailto:nexus@example.com"}));
+    let claims: Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(token.split('.').nth(1).unwrap()).unwrap()).unwrap();
+    assert_eq!(
+        claims,
+        json!({"aud": "https://push.example.test", "exp": 1_800_043_200, "sub": "mailto:nexus@example.com"})
+    );
 }
 
 #[test]
@@ -129,8 +131,8 @@ fn encryption_matches_python_http_ece_and_decrypts() {
         Ok(salt) => salt,
         Err(_) => panic!("salt is 16 bytes"),
     };
-    let body = encrypt_with(data["payload"].as_str().unwrap().as_bytes(), &p256dh, &auth, salt_bytes, &ephemeral)
-        .unwrap();
+    let body =
+        encrypt_with(data["payload"].as_str().unwrap().as_bytes(), &p256dh, &auth, salt_bytes, &ephemeral).unwrap();
     let expected = hex::decode_16(data["deterministic"]["body_hex"].as_str().unwrap());
     assert_eq!(body, expected);
     assert_eq!(String::from_utf8(decrypt(&body, &private, &auth).unwrap()).unwrap(), data["payload"].as_str().unwrap());
@@ -142,9 +144,7 @@ fn encryption_matches_python_http_ece_and_decrypts() {
 
 mod hex {
     pub fn decode_16(text: &str) -> Vec<u8> {
-        (0..text.len() / 2)
-            .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap())
-            .collect()
+        (0..text.len() / 2).map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap()).collect()
     }
 }
 
@@ -194,7 +194,12 @@ fn existing_python_keys_and_subscriptions_work() {
 #[tokio::test]
 async fn subscribe_is_idempotent_per_endpoint_and_unsubscribe_removes() {
     let dir = tempdir().unwrap();
-    let service = PushService::new(Some(dir.path().join("push")), Arc::new(Recording::default()), None, TestClock::new(1.0).clock());
+    let service = PushService::new(
+        Some(dir.path().join("push")),
+        Arc::new(Recording::default()),
+        None,
+        TestClock::new(1.0).clock(),
+    );
     let mut with_expiry = sub();
     with_expiry["expirationTime"] = Value::Null;
     service.subscribe(&with_expiry).unwrap();
@@ -208,8 +213,12 @@ async fn subscribe_is_idempotent_per_endpoint_and_unsubscribe_removes() {
     assert!(service.subscriptions().is_empty());
     service.unsubscribe(&json!({"endpoint": "https://push.example.test/abc"})).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap(), json!([]));
-    for bad in [json!({}), json!({"endpoint": ""}), json!({"endpoint": "https://x", "keys": {}}),
-                json!({"endpoint": "https://x", "keys": {"p256dh": "k"}})] {
+    for bad in [
+        json!({}),
+        json!({"endpoint": ""}),
+        json!({"endpoint": "https://x", "keys": {}}),
+        json!({"endpoint": "https://x", "keys": {"p256dh": "k"}}),
+    ] {
         assert!(service.subscribe(&bad).is_err(), "{bad}");
         if bad["endpoint"].as_str().is_none_or(str::is_empty) {
             assert!(service.unsubscribe(&bad).is_err());
@@ -264,16 +273,40 @@ async fn finished_sends_once_when_the_root_goes_idle_and_failures_do_not_leak() 
     };
     let busy = std::sync::atomic::AtomicBool::new(true);
     let busy_of = |_: &str| busy.load(std::sync::atomic::Ordering::SeqCst);
-    service.observe(&json!({"type": "session.status", "session_id": "root", "data": {"status": "busy"}}), &info_of, &busy_of);
-    service.observe(&json!({"type": "session.status", "session_id": "child", "data": {"status": "idle"}}), &info_of, &busy_of);
+    service.observe(
+        &json!({"type": "session.status", "session_id": "root", "data": {"status": "busy"}}),
+        &info_of,
+        &busy_of,
+    );
+    service.observe(
+        &json!({"type": "session.status", "session_id": "child", "data": {"status": "idle"}}),
+        &info_of,
+        &busy_of,
+    );
     service.drain().await;
     assert!(sender.payloads().is_empty());
     busy.store(false, std::sync::atomic::Ordering::SeqCst);
-    service.observe(&json!({"type": "session.error", "session_id": "child",
-                            "data": {"kind": "provider", "message": "provider returned 500"}}), &info_of, &busy_of);
-    service.observe(&json!({"type": "session.status", "session_id": "child", "data": {"status": "idle"}}), &info_of, &busy_of);
-    service.observe(&json!({"type": "session.status", "session_id": "root", "data": {"status": "idle"}}), &info_of, &busy_of);
-    service.observe(&json!({"type": "session.status", "session_id": "root", "data": {"status": "idle"}}), &info_of, &busy_of);
+    service.observe(
+        &json!({"type": "session.error", "session_id": "child",
+                            "data": {"kind": "provider", "message": "provider returned 500"}}),
+        &info_of,
+        &busy_of,
+    );
+    service.observe(
+        &json!({"type": "session.status", "session_id": "child", "data": {"status": "idle"}}),
+        &info_of,
+        &busy_of,
+    );
+    service.observe(
+        &json!({"type": "session.status", "session_id": "root", "data": {"status": "idle"}}),
+        &info_of,
+        &busy_of,
+    );
+    service.observe(
+        &json!({"type": "session.status", "session_id": "root", "data": {"status": "idle"}}),
+        &info_of,
+        &busy_of,
+    );
     service.drain().await;
     assert_eq!(
         sender.payloads(),
@@ -281,8 +314,16 @@ async fn finished_sends_once_when_the_root_goes_idle_and_failures_do_not_leak() 
                     "tag": "finished:root", "kind": "finished"})]
     );
     // A following turn without an error says Finished.
-    service.observe(&json!({"type": "session.status", "session_id": "root", "data": {"status": "busy"}}), &info_of, &busy_of);
-    service.observe(&json!({"type": "session.status", "session_id": "root", "data": {"status": "idle"}}), &info_of, &busy_of);
+    service.observe(
+        &json!({"type": "session.status", "session_id": "root", "data": {"status": "busy"}}),
+        &info_of,
+        &busy_of,
+    );
+    service.observe(
+        &json!({"type": "session.status", "session_id": "root", "data": {"status": "idle"}}),
+        &info_of,
+        &busy_of,
+    );
     service.drain().await;
     assert_eq!(sender.payloads()[1]["body"], "Finished");
     service.close().await;
@@ -371,7 +412,12 @@ async fn expired_subscription_is_dropped_and_other_failures_keep_it() {
     service.subscribe(&sub()).unwrap();
     assert_eq!(service.send_test().await.unwrap(), json!({"sent": 0, "failed": 1}));
     assert_eq!(service.subscriptions(), vec![sub()]);
-    let empty = PushService::new(Some(dir.path().join("empty")), Arc::new(Recording::default()), None, TestClock::new(1.0).clock());
+    let empty = PushService::new(
+        Some(dir.path().join("empty")),
+        Arc::new(Recording::default()),
+        None,
+        TestClock::new(1.0).clock(),
+    );
     assert_eq!(empty.send_test().await.unwrap(), json!({"sent": 0, "failed": 0}));
 }
 
@@ -391,13 +437,8 @@ async fn no_subscriptions_is_a_no_op_and_presence_suppresses() {
         let dir = tempdir().unwrap();
         let sender = Arc::new(Recording::default());
         let clock = TestClock::new(1000.0);
-        let service = PushService::with_clock(
-            Some(dir.path().join("push")),
-            sender.clone(),
-            None,
-            clock.clock(),
-            clock.clock(),
-        );
+        let service =
+            PushService::with_clock(Some(dir.path().join("push")), sender.clone(), None, clock.clock(), clock.clock());
         service.subscribe(&sub()).unwrap();
         service.record_presence(client);
         service.observe(&json!({"type": "question.asked", "session_id": "s1", "data": {}}), &lookup, &no);
@@ -410,8 +451,7 @@ async fn no_subscriptions_is_a_no_op_and_presence_suppresses() {
             clock.advance(PRESENCE_WINDOW);
             service.observe(&json!({"type": "question.asked", "session_id": "s1", "data": {}}), &lookup, &no);
             service.drain().await;
-            let kinds: Vec<String> =
-                sender.payloads().iter().map(|p| p["kind"].as_str().unwrap().to_owned()).collect();
+            let kinds: Vec<String> = sender.payloads().iter().map(|p| p["kind"].as_str().unwrap().to_owned()).collect();
             assert_eq!(kinds, vec!["test", "question"], "{client}");
         }
         service.close().await;
@@ -429,14 +469,13 @@ fn approval_and_question_lines() {
     );
     assert_eq!(compact_approval(&json!({"tool": "read", "args": {"file_path": "/a/b"}})), "/a/b");
     assert_eq!(compact_approval(&json!({"tool": "x", "args": {"z": 1}})), "1");
-    assert_eq!(compact_approval(&json!({"tool": "bash"})), "Nexus needs your approval");
+    assert_eq!(compact_approval(&json!({"tool": "bash"})), "bash");
+    assert_eq!(compact_approval(&json!({})), "Nexus needs your approval");
+    assert_eq!(compact_approval(&json!({"args": {"z": [1, "é"]}})), "[1, \"é\"]");
     let long = "a".repeat(300);
     assert_eq!(compact_approval(&json!({"reason": long})).chars().count(), 200);
     assert_eq!(question_text(&json!({})), "Nexus has a question");
-    assert_eq!(
-        question_text(&json!({"questions": [{"question": "Which?"}, {"question": "Two"}]})),
-        "Which? (+1 more)"
-    );
+    assert_eq!(question_text(&json!({"questions": [{"question": "Which?"}, {"question": "Two"}]})), "Which? (+1 more)");
     let payload = Notification {
         kind: "test".into(),
         title: "Nexus".into(),

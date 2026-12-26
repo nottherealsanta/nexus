@@ -9,21 +9,15 @@ fn fixture() -> Value {
 
 fn query(link: &str) -> Vec<(String, String)> {
     let query = link.split_once('?').map(|(_, q)| q).unwrap_or_default();
-    query
-        .split('&')
-        .filter_map(|part| part.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
-        .collect()
+    query.split('&').filter_map(|part| part.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned()))).collect()
 }
 
 #[test]
 fn link_roundtrip_matches_python() {
     let data = fixture();
     for case in data["links"].as_array().unwrap() {
-        let out = pair::link(
-            case["url"].as_str().unwrap(),
-            case["token"].as_str().unwrap(),
-            case["name"].as_str().unwrap(),
-        );
+        let out =
+            pair::link(case["url"].as_str().unwrap(), case["token"].as_str().unwrap(), case["name"].as_str().unwrap());
         assert_eq!(out, case["link"].as_str().unwrap());
         assert!(out.starts_with("nexus://pair?"));
     }
@@ -50,22 +44,46 @@ fn render_has_qr_and_addresses_matching_python() {
     let no_qr = pair::render(&info, false).unwrap();
     assert_eq!(no_qr, data["render_no_qr"].as_str().unwrap());
     assert!(!no_qr.contains('█') && !no_qr.contains('▀'));
-    let lines = pair::qr_lines(data["qr"][0]["text"].as_str().unwrap()).unwrap();
-    let expected: Vec<String> =
-        data["qr"][0]["lines"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
-    // Same text and version; a different mask is allowed (reported in the hand-off).
-    assert_eq!(lines.len(), expected.len());
-    assert_eq!(lines[0].chars().count(), expected[0].chars().count());
-    if lines != expected {
-        println!("QR MASK DIFFERS from segno for {}", data["qr"][0]["text"]);
-    }
-    for case in data["qr"].as_array().unwrap().iter().skip(1) {
-        let lines = pair::qr_lines(case["text"].as_str().unwrap()).unwrap();
+    // segno picks a different mask than the `qrcode` crate for some links; everything else must be identical, so
+    // Python's symbol is ours under one of the eight masks.
+    for case in data["qr"].as_array().unwrap() {
+        let text = case["text"].as_str().unwrap();
         let expected: Vec<String> =
             case["lines"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
-        assert_eq!(lines.len(), expected.len());
-        assert_eq!(lines[0].chars().count(), expected[0].chars().count());
+        let version = i16::try_from(case["version"].as_i64().unwrap()).unwrap();
+        assert!(masked(text, version).contains(&expected), "{text}");
+        assert!(masked(text, version).contains(&pair::qr_lines(text).unwrap()), "{text}");
     }
+}
+
+/// The level M symbol under each of the eight masks.
+fn masked(text: &str, version: i16) -> Vec<Vec<String>> {
+    use qrcode::canvas::{Canvas, MaskPattern as M};
+    use qrcode::{Color, EcLevel, Version, ec};
+    let codewords = pair::data_codewords(text.as_bytes(), version, EcLevel::M).unwrap();
+    let version = Version::Normal(version);
+    let (data, correction) = ec::construct_codewords(&codewords, version, EcLevel::M).unwrap();
+    let mut canvas = Canvas::new(version, EcLevel::M);
+    canvas.draw_all_functional_patterns();
+    canvas.draw_data(&data, &correction);
+    let width = usize::try_from(version.width()).unwrap();
+    [
+        M::Checkerboard,
+        M::HorizontalLines,
+        M::VerticalLines,
+        M::DiagonalLines,
+        M::LargeCheckerboard,
+        M::Fields,
+        M::Diamonds,
+        M::Meadow,
+    ]
+    .map(|mask| {
+        let mut canvas = canvas.clone();
+        canvas.apply_mask(mask);
+        let colors = canvas.into_colors();
+        pair::half_blocks(width, |x, y| colors[y * width + x] == Color::Dark)
+    })
+    .to_vec()
 }
 
 #[test]
@@ -83,7 +101,8 @@ fn pairing_needs_a_daemon_and_refuses_loopback_and_lists_addresses() {
     assert!(error.contains("no network address"));
     let list = |port: u16| vec![json!({"transport": "LAN", "url": format!("http://10.0.0.2:{port}")})];
     let info = pair::pairing(&empty, "0.0.0.0", &list).unwrap();
-    assert!(info["addresses"][0]["link"].as_str().unwrap().starts_with("nexus://pair?url=http%3A%2F%2F10.0.0.2%3A4747"));
+    let link = info["addresses"][0]["link"].as_str().unwrap();
+    assert!(link.starts_with("nexus://pair?url=http%3A%2F%2F10.0.0.2%3A4747"));
     assert_eq!(info["token"], "");
     assert!(!info["name"].as_str().unwrap().is_empty());
 }

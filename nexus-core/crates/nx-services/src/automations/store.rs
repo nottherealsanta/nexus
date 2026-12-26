@@ -207,9 +207,8 @@ impl AutomationStore {
         sessions: &[String],
     ) -> Result<()> {
         self.db.transaction(|db| {
-            let stored: Option<String> = db
-                .query_row("select data from firing where id = ?", [firing_id], |r| r.get(0))
-                .optional()?;
+            let stored: Option<String> =
+                db.query_row("select data from firing where id = ?", [firing_id], |r| r.get(0)).optional()?;
             let mut data = data.clone();
             // A run may notify before this.
             if let Some(sent) = stored.and_then(|t| loads(&t).ok()).and_then(|v| v.get("notifications").cloned()) {
@@ -233,9 +232,8 @@ impl AutomationStore {
     /// Keep a notification on its firing's record (`data.notifications`), so the history shows it.
     pub fn add_notification(&self, firing_id: &str, record: &Value) -> Result<()> {
         self.db.transaction(|db| {
-            let stored: Option<String> = db
-                .query_row("select data from firing where id = ?", [firing_id], |r| r.get(0))
-                .optional()?;
+            let stored: Option<String> =
+                db.query_row("select data from firing where id = ?", [firing_id], |r| r.get(0)).optional()?;
             let Some(stored) = stored else { return Ok(()) };
             let mut data = loads(&stored).unwrap_or_else(|_| json!({}));
             if let Some(map) = data.as_object_mut()
@@ -337,9 +335,8 @@ impl AutomationStore {
     }
 
     pub fn run(&self, session_id: &str) -> Result<Option<Run>> {
-        self.db.with(|db| {
-            db.query_row("select * from run_session where session_id = ?", [session_id], run_row).optional()
-        })
+        self.db
+            .with(|db| db.query_row("select * from run_session where session_id = ?", [session_id], run_row).optional())
     }
 
     pub fn runs(&self, automation_id: Option<&str>, active_since: Option<f64>) -> Result<Vec<Run>> {

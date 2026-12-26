@@ -38,6 +38,12 @@ impl Streams for FakeStreams {
     }
 }
 
+fn tui_streams() -> Arc<FakeStreams> {
+    let streams = FakeStreams::new();
+    streams.attach("s1", "tui");
+    streams
+}
+
 struct Api {
     service: WakeService,
     events: Arc<TestEvents>,
@@ -49,12 +55,7 @@ struct Api {
 fn api(streams: Arc<FakeStreams>) -> Api {
     let events = TestEvents::new();
     let clock = TestClock::new(1000.0);
-    let service = WakeService::with_clocks(
-        Some(events.clone()),
-        Some(streams.clone()),
-        clock.clock(),
-        clock.clock(),
-    );
+    let service = WakeService::with_clocks(Some(events.clone()), Some(streams.clone()), clock.clock(), clock.clock());
     let holds = Arc::new(Mutex::new(Vec::new()));
     let recorded = holds.clone();
     service.set_hold_callback(Some(Arc::new(move |held| lock(&recorded).push(held))));
@@ -96,7 +97,7 @@ fn listener_acquire_get_event_and_latest_wins() {
 
 #[test]
 fn heartbeat_renews_lease_until_expiry() {
-    let api = api(FakeStreams::new());
+    let api = api(tui_streams());
     let token = acquire(&api, "s1", "tui");
     api.clock.advance(LEASE_TTL_SECONDS - 1.0);
     api.service.heartbeat(&json!(token)).unwrap();
@@ -113,7 +114,7 @@ fn heartbeat_renews_lease_until_expiry() {
 
 #[test]
 fn release_is_idempotent_and_publishes() {
-    let api = api(FakeStreams::new());
+    let api = api(tui_streams());
     let token = acquire(&api, "s1", "tui");
     api.service.release(&json!(token)).unwrap();
     api.service.release(&json!(token)).unwrap();
@@ -121,10 +122,7 @@ fn release_is_idempotent_and_publishes() {
     assert_eq!(api.events.of_kind("wake.listener").len(), 2);
     assert_eq!(&*lock(&api.holds), &vec![true, false]);
     api.service.require_holder(&json!(token)).unwrap_err();
-    assert_eq!(
-        api.service.require_holder(&json!("short")).unwrap_err().status(),
-        400
-    );
+    assert_eq!(api.service.require_holder(&json!("short")).unwrap_err().status(), 400);
 }
 
 #[test]
@@ -150,7 +148,7 @@ fn stream_detach_gets_grace_then_releases() {
 
 #[test]
 fn detection_from_holder_publishes_exact_event_and_bad_bodies_fail() {
-    let api = api(FakeStreams::new());
+    let api = api(tui_streams());
     let token = acquire(&api, "s1", "tui");
     api.service.detect(&json!(token), &json!("hey_nexus"), &json!(0.83), &json!("2026-11-28T10:00:00Z")).unwrap();
     let events = api.events.of_kind("wake.detected");
@@ -162,15 +160,10 @@ fn detection_from_holder_publishes_exact_event_and_bad_bodies_fail() {
     assert_eq!(events[0]["id"], Value::Null);
     assert_eq!(events[0]["session_id"], Value::Null);
     // Non-holder or bad body.
-    let other = {
-        let mut streams = FakeStreams::new();
-        streams.attach("s9", "other");
-        let _ = &mut streams;
-        api.streams.attach("s9", "other");
-        acquire(&api, "s9", "other")
-    };
+    api.streams.attach("s9", "other");
+    acquire(&api, "s9", "other");
     assert_eq!(
-        api.service.detect(&json!(other), &json!("nexus"), &json!(0.5), &json!(1.0)).unwrap_err().envelope()["code"],
+        api.service.detect(&json!(token), &json!("nexus"), &json!(0.5), &json!(1.0)).unwrap_err().envelope()["code"],
         "not_holder"
     );
     let holder = acquire(&api, "s1", "tui");
@@ -186,7 +179,10 @@ fn detection_from_holder_publishes_exact_event_and_bad_bodies_fail() {
         let error = api.service.detect(&json!(holder), &phrase, &score, &at).unwrap_err();
         assert_eq!(error.status(), 400, "{phrase} {score} {at}");
     }
-    assert_eq!(api.service.detect(&json!("short"), &json!("nexus"), &json!(0.5), &json!(1.0)).unwrap_err().status(), 400);
+    assert_eq!(
+        api.service.detect(&json!("short"), &json!("nexus"), &json!(0.5), &json!(1.0)).unwrap_err().status(),
+        400
+    );
 }
 
 #[test]

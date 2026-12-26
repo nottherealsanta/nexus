@@ -11,7 +11,7 @@ use super::schedule::{Cron, Schedule, from_local, parse_duration, to_local};
 use super::service::{AutomationService, Options};
 use super::store::{AutomationStore, Set};
 use super::tool;
-use crate::testing::{TestClock, TestCore, TestEvents, TestMcp, TestProvider, provider_lookup, settle};
+use crate::testing::{TestClock, TestCore, TestEvents, TestMcp, TestProvider, provider_lookup};
 
 fn fixture(name: &str) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
@@ -19,7 +19,7 @@ fn fixture(name: &str) -> Value {
 }
 
 fn set_tz(tz: &str) {
-    // SAFETY: only this test touches TZ, and it restores it before returning.
+    // SAFETY: every caller holds a `TzGuard`.
     unsafe {
         std::env::set_var("TZ", tz);
         libc::tzset();
@@ -29,6 +29,7 @@ fn set_tz(tz: &str) {
 #[test]
 fn schedule_matches_python_across_time_zones_and_dst() {
     let data = fixture("schedule.json");
+    let _tz = set_tz_guard("UTC");
     let mut crons: HashMap<String, Cron> = HashMap::new();
     for (tz, zone) in data["zones"].as_object().expect("zones") {
         set_tz(tz);
@@ -105,7 +106,7 @@ fn schedule_matches_python_across_time_zones_and_dst() {
 
 #[test]
 fn durations_and_intervals_keep_their_phase_and_never_replay() {
-    set_tz("UTC");
+    let _tz = set_tz_guard("UTC");
     assert_eq!(parse_duration(&json!("30m")).unwrap(), 1800);
     assert_eq!(parse_duration(&json!("1d")).unwrap(), 86400);
     assert_eq!(parse_duration(&json!(" 90s ")).unwrap(), 90);
@@ -133,8 +134,14 @@ fn cron_fields_steps_and_day_rules() {
     let start = at(2026, 11, 27, 17, 50);
     assert_eq!(cron.next_after(start).unwrap(), at(2026, 11, 30, 9, 0));
     assert_eq!(cron.next_after(at(2026, 11, 30, 9, 0)).unwrap(), at(2026, 11, 30, 9, 15));
-    assert_eq!(Cron::parse(&json!("0 0 29 2 *")).unwrap().next_after(at(2026, 3, 1, 0, 0)).unwrap(), at(2028, 2, 29, 0, 0));
-    assert_eq!(Cron::parse(&json!("0 12 * * 0")).unwrap().next_after(at(2026, 11, 28, 13, 0)).unwrap(), at(2026, 11, 29, 12, 0));
+    assert_eq!(
+        Cron::parse(&json!("0 0 29 2 *")).unwrap().next_after(at(2026, 3, 1, 0, 0)).unwrap(),
+        at(2028, 2, 29, 0, 0)
+    );
+    assert_eq!(
+        Cron::parse(&json!("0 12 * * 0")).unwrap().next_after(at(2026, 11, 28, 13, 0)).unwrap(),
+        at(2026, 11, 29, 12, 0)
+    );
     assert_eq!(Cron::parse(&json!("0 12 * * 7")).unwrap().weekdays(), vec![0]);
     let either = Cron::parse(&json!("0 0 1 * 1")).unwrap();
     assert_eq!(either.next_after(at(2026, 11, 28, 0, 0)).unwrap(), at(2026, 11, 30, 0, 0));
@@ -186,10 +193,7 @@ fn paths_select_and_missing_paths_select_nothing() {
     assert_eq!(ids("$.issues[-1]['id']"), vec![json!("A-3")]);
     assert_eq!(ids("$.meta.*"), vec![json!(3)]);
     assert!(ids("$.nope[*].x").is_empty());
-    assert_eq!(
-        JPath::parse("@.id").unwrap().select(&result, &result["issues"][0]),
-        vec![&json!("A-1")]
-    );
+    assert_eq!(JPath::parse("@.id").unwrap().select(&result, &result["issues"][0]), vec![&json!("A-1")]);
     for bad in ["issues", "$.", "$[", "$..x"] {
         assert!(JPath::parse(bad).is_err(), "{bad}");
     }
@@ -288,13 +292,16 @@ fn a_good_file_and_its_summary() {
 
 static TZ_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-struct TzGuard(Option<String>, std::sync::MutexGuard<'static, ()>);
+struct TzGuard {
+    previous: Option<String>,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
 
 impl Drop for TzGuard {
     fn drop(&mut self) {
         // SAFETY: guarded by TZ_LOCK.
         unsafe {
-            match &self.0 {
+            match &self.previous {
                 Some(value) => std::env::set_var("TZ", value),
                 None => std::env::remove_var("TZ"),
             }
@@ -311,7 +318,7 @@ fn set_tz_guard(tz: &str) -> TzGuard {
         std::env::set_var("TZ", tz);
         libc::tzset();
     }
-    TzGuard(previous, guard)
+    TzGuard { previous, _lock: guard }
 }
 
 #[test]
@@ -352,7 +359,10 @@ fn global_files_need_an_absolute_directory_and_project_files_none() {
 #[test]
 fn repeat_forms() {
     let _tz = set_tz_guard("UTC");
-    assert_eq!(parse(&GOOD.replace("batch: each", "repeat: always"), "project", "triage").unwrap().repeat, files::Repeat::Always);
+    assert_eq!(
+        parse(&GOOD.replace("batch: each", "repeat: always"), "project", "triage").unwrap().repeat,
+        files::Repeat::Always
+    );
     assert_eq!(
         parse(&GOOD.replace("batch: each", "repeat: cooldown 6h"), "project", "triage").unwrap().repeat,
         files::Repeat::Cooldown(21600)
@@ -361,7 +371,9 @@ fn repeat_forms() {
         parse(&GOOD.replace("batch: each", "repeat: {cooldown: 1h}"), "project", "triage").unwrap().repeat,
         files::Repeat::Cooldown(3600)
     );
-    assert!(parse(&GOOD.replace("batch: each", "repeat: sometimes"), "project", "triage").unwrap_err().contains("repeat"));
+    assert!(
+        parse(&GOOD.replace("batch: each", "repeat: sometimes"), "project", "triage").unwrap_err().contains("repeat")
+    );
 }
 
 #[test]
@@ -430,7 +442,6 @@ fn store_claims_once_and_tracks_seen_keys() {
 struct Fixture {
     _home: crate::testing::TestHome,
     core: Arc<TestCore>,
-    events: Arc<TestEvents>,
     mcp: Arc<TestMcp>,
     provider: Arc<TestProvider>,
     project: nx_types::Project,
@@ -461,7 +472,7 @@ impl Fixture {
                 ..Options::default()
             },
         );
-        Self { _home: home, core, events, mcp, provider, project, repo, clock, service }
+        Self { _home: home, core, mcp, provider, project, repo, clock, service }
     }
 
     fn id(&self, name: &str) -> String {
@@ -501,7 +512,8 @@ async fn a_due_check_starts_one_session_per_new_match_and_never_repeats_them() {
     assert_eq!(firing["trigger"], "schedule");
     assert_eq!(firing["sessions"].as_array().unwrap().len(), 2);
     assert_eq!(firing["data"]["matched"], 2);
-    let matches: Vec<&str> = firing["data"]["matches"].as_array().unwrap().iter().map(|m| m["key"].as_str().unwrap()).collect();
+    let matches: Vec<&str> =
+        firing["data"]["matches"].as_array().unwrap().iter().map(|m| m["key"].as_str().unwrap()).collect();
     assert_eq!(matches, vec!["A-1", "A-2"]);
     let session_id = firing["sessions"][0].as_str().unwrap();
     let session = env.core.session(session_id).unwrap();
@@ -511,7 +523,7 @@ async fn a_due_check_starts_one_session_per_new_match_and_never_repeats_them() {
     let body = env.core.session_json(&session, None).unwrap();
     assert_eq!(body["automation"]["id"], aid.as_str());
     assert_eq!(body["automation"]["firing_id"], firing["id"].as_str().unwrap());
-    let prompts = &env.core.state.lock().unwrap().prompts;
+    let prompts = env.core.state.lock().unwrap().prompts.clone();
     let (_, prompt, via) = prompts.iter().find(|(s, _, _)| s == session_id).unwrap();
     assert_eq!(via.as_deref(), Some("automation"));
     assert!(prompt.contains("Triage 1 ticket(s) for triage"));
@@ -526,7 +538,10 @@ async fn a_due_check_starts_one_session_per_new_match_and_never_repeats_them() {
     assert_eq!(again["reason"], "nothing new since the last run");
 
     let mut data = tickets;
-    data["issues"].as_array_mut().unwrap().push(json!({"id": "A-4", "priority": "high", "status": "open", "labels": [], "points": 2}));
+    data["issues"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "A-4", "priority": "high", "status": "open", "labels": [], "points": 2}));
     env.mcp.text_result("tk/tickets", &data.to_string());
     env.clock.advance(1800.0);
     env.service.tick().await.unwrap();
@@ -548,7 +563,10 @@ async fn a_failing_condition_and_a_tool_error_start_nothing() {
     env.due(&env.id("quiet"), 1801.0).await;
     let store = env.service.store().unwrap();
     let quiet = store.last_firing(&env.id("quiet")).unwrap().unwrap();
-    assert_eq!((quiet["status"].as_str(), quiet["reason"].as_str()), (Some("skipped"), Some("the condition did not hold")));
+    assert_eq!(
+        (quiet["status"].as_str(), quiet["reason"].as_str()),
+        (Some("skipped"), Some("the condition did not hold"))
+    );
     assert!(quiet["sessions"].as_array().unwrap().is_empty());
     let down = store.last_firing(&env.id("down")).unwrap().unwrap();
     assert_eq!(down["status"], "error");
@@ -636,8 +654,10 @@ async fn a_plain_words_check_and_auto_batching_are_recorded() {
     let env = Fixture::new().await;
     env.mcp.text_result("tk/tickets", r#"{"issues": []}"#);
     let text = GOOD
-        .replace("  match: \"$.issues[*]\"\n  where: \"@.status != 'done'\"\n  key: \"@.id\"\n",
-                 "  check: a ticket that is not done\n  check_model: scripted/small\n")
+        .replace(
+            "  match: \"$.issues[*]\"\n  where: \"@.status != 'done'\"\n  key: \"@.id\"\n",
+            "  check: a ticket that is not done\n  check_model: scripted/small\n",
+        )
         .replace("batch: each", "batch: auto");
     env.write("words", &text);
     env.provider.set_replies(&[
@@ -659,7 +679,10 @@ async fn a_plain_words_check_and_auto_batching_are_recorded() {
     env.provider.set_replies(&[r#"{"pass": false, "matches": []}"#]);
     env.service.tick().await.unwrap();
     env.service.settle().await;
-    assert_eq!(env.service.store().unwrap().last_firing(&aid).unwrap().unwrap()["reason"], "the condition did not hold");
+    assert_eq!(
+        env.service.store().unwrap().last_firing(&aid).unwrap().unwrap()["reason"],
+        "the condition did not hold"
+    );
 
     env.clock.advance(1800.0);
     env.provider.set_replies(&["I think so!"]);
@@ -669,6 +692,67 @@ async fn a_plain_words_check_and_auto_batching_are_recorded() {
     assert_eq!(bad["status"], "error");
     assert!(bad["reason"].as_str().unwrap().contains("not the JSON"));
     assert_eq!(bad["data"]["check"]["answer"], "I think so!");
+}
+
+#[tokio::test]
+async fn a_claimed_firing_is_not_run_again_after_a_restart() {
+    let env = Fixture::new().await;
+    env.write("hello", "---\nevery: 1h\n---\nSay hello.\n");
+    let aid = env.id("hello");
+    env.service.tick().await.unwrap();
+    let due = env.service.store().unwrap().state(&aid).unwrap().next_due.unwrap();
+    // The process died right after claiming the firing.
+    let path = env._home.dir.path().join("automations.db");
+    let crashed = AutomationStore::open(&path).unwrap().claim(&aid, due, "schedule").unwrap().unwrap();
+    env.clock.advance(3601.0);
+    let restarted = AutomationService::new(
+        env.core.clone(),
+        env.core.store.clone(),
+        Options {
+            path: Some(path),
+            clock: env.clock.clock(),
+            providers: provider_lookup(env.provider.clone()),
+            ..Options::default()
+        },
+    );
+    assert!(restarted.tick().await.unwrap().is_empty());
+    restarted.settle().await;
+    let store = restarted.store().unwrap();
+    let firing = store.firing(&crashed).unwrap().unwrap();
+    assert_eq!(firing["status"], "error");
+    assert_eq!(firing["reason"], "Nexus stopped while this check ran");
+    assert_eq!(store.firings(&aid, 50).unwrap().len(), 1);
+    assert!(env.core.state.lock().unwrap().prompts.is_empty());
+}
+
+#[tokio::test]
+async fn notify_is_capped_and_failures_are_reported() {
+    let env = Fixture::new().await;
+    env.write("chatty", "---\nevery: 1h\n---\nWork.\n");
+    env.write("silent", "---\nevery: 1h\nnotify: off\n---\nWork.\n");
+    env.write("crash", "---\nevery: 1h\nnotify: failures\n---\nWork.\n");
+    env.service.tick().await.unwrap();
+    let mut sessions = Vec::new();
+    for name in ["chatty", "silent", "crash"] {
+        let firing = env.service.run_now(&env.id(name)).await.unwrap();
+        sessions.push(firing["sessions"][0].as_str().unwrap().to_owned());
+    }
+    let (chatty, silent, crash) = (&sessions[0], &sessions[1], &sessions[2]);
+    for i in 0..5 {
+        let sent = env.service.notify(chatty, &json!({"message": format!("note {i}")})).unwrap();
+        assert_eq!(sent, "Notified the user.");
+    }
+    let error = env.service.notify(chatty, &json!({"message": "one more"})).unwrap_err();
+    assert!(error.message().contains("already sent 5 notifications"));
+    assert!(env.service.notify(silent, &json!({"message": "x"})).unwrap_err().message().contains("notify: off"));
+
+    env.service.run_failed(crash, &json!({"message": "provider exploded", "kind": "provider"}));
+    env.service.run_failed(crash, &json!({"message": "stopped", "kind": "interrupted"}));
+    env.service.run_failed(chatty, &json!({"message": "boom", "kind": "provider"}));
+    let notified = env.core.events.of_kind("automation.notified");
+    assert_eq!(notified.len(), 6);
+    assert_eq!(notified[5]["data"]["title"], "crash: run failed");
+    assert_eq!(notified[5]["data"]["message"], "provider exploded");
 }
 
 #[tokio::test]
@@ -731,7 +815,11 @@ async fn listing_writing_deleting_and_tool_text() {
     assert!(error.message().contains("batch"));
     let global = files::global_dir().unwrap();
     std::fs::create_dir_all(&global).unwrap();
-    std::fs::write(global.join("rain.md"), format!("---\nevery: 1h\ndirectory: {}\n---\nCheck the weather.\n", env.repo.display())).unwrap();
+    std::fs::write(
+        global.join("rain.md"),
+        format!("---\nevery: 1h\ndirectory: {}\n---\nCheck the weather.\n", env.repo.display()),
+    )
+    .unwrap();
     std::fs::write(global.join("bad.md"), "---\nevery: never\n---\nx\n").unwrap();
     let service_for_blocking = env.service.clone();
     let listing = tokio::task::spawn_blocking(move || service_for_blocking.listing(None)).await.unwrap().unwrap();
@@ -740,7 +828,8 @@ async fn listing_writing_deleting_and_tool_text() {
     assert!(listing[1]["error"].as_str().unwrap().starts_with("bad duration"));
     let service_for_blocking = env.service.clone();
     let project_id = env.project.id.clone();
-    let listing = tokio::task::spawn_blocking(move || service_for_blocking.listing(Some(&project_id))).await.unwrap().unwrap();
+    let listing =
+        tokio::task::spawn_blocking(move || service_for_blocking.listing(Some(&project_id))).await.unwrap().unwrap();
     let ids: Vec<&str> = listing.iter().map(|i| i["id"].as_str().unwrap()).collect();
     assert_eq!(ids, vec![format!("{}:triage", env.project.id).as_str(), "global:rain"]);
     let service_for_blocking = env.service.clone();

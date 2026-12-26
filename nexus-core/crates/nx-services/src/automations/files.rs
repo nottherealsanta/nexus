@@ -23,8 +23,20 @@ use crate::yaml;
 pub const MAX_FILE_BYTES: usize = 128 * 1024;
 pub const MAX_PROMPT_MATCH_CHARS: usize = 60_000;
 const FIELDS: [&str; 14] = [
-    "agent", "batch", "condition", "cron", "description", "directory", "effort", "enabled", "every", "limits", "model",
-    "notify", "repeat", "run_in",
+    "agent",
+    "batch",
+    "condition",
+    "cron",
+    "description",
+    "directory",
+    "effort",
+    "enabled",
+    "every",
+    "limits",
+    "model",
+    "notify",
+    "repeat",
+    "run_in",
 ];
 const CONDITION_FIELDS: [&str; 7] = ["args", "check", "check_model", "key", "match", "mcp", "where"];
 /// `(name, low, high, default)`; tokens 0: no token cap.
@@ -175,10 +187,8 @@ pub struct Automation {
 
 impl Automation {
     pub fn summary(&self) -> Map<String, Value> {
-        let condition = self
-            .condition
-            .as_ref()
-            .map(|c| json!({"kind": c.kind(), "summary": c.describe(), "mcp": c.target()}));
+        let condition =
+            self.condition.as_ref().map(|c| json!({"kind": c.kind(), "summary": c.describe(), "mcp": c.target()}));
         let value = json!({
             "id": self.id, "name": self.name, "scope": self.scope, "project_id": self.project_id, "path": self.path,
             "directory": self.directory, "description": self.description, "schedule": self.schedule.describe(),
@@ -296,9 +306,7 @@ fn condition(value: &Value) -> Result<Option<Condition>, String> {
         _ => return Err("condition.check_model must be a provider/model ref".into()),
     };
     let selector = match has_match {
-        true => Some(
-            Selector::parse(get("match"), get("where"), get("key")).map_err(|e| format!("condition: {e}"))?,
-        ),
+        true => Some(Selector::parse(get("match"), get("where"), get("key")).map_err(|e| format!("condition: {e}"))?),
         false => None,
     };
     Ok(Some(Condition {

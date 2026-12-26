@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use nx_config::ConfigFile;
-use nx_types::CoreApi;
-
 use super::autoarchive::{AutoArchive, DEFAULT_IDLE_SECONDS, SWEEP_INTERVAL_SECONDS, configured_idle_seconds};
 use crate::testing::{TestClock, TestCore, TestEvents, TestHome, TestMcp};
+use nx_config::ConfigFile;
 
 #[tokio::test]
 async fn configured_idle_seconds_reads_the_config_live() {

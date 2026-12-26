@@ -66,10 +66,8 @@ struct Settings {
 }
 
 fn configured() -> Settings {
-    let values = nx_config::ConfigFile::user()
-        .and_then(|c| c.read())
-        .map(|mut v| v["values"].take())
-        .unwrap_or(Value::Null);
+    let values =
+        nx_config::ConfigFile::user().and_then(|c| c.read()).map(|mut v| v["values"].take()).unwrap_or(Value::Null);
     Settings {
         enabled: values["automations"]["enabled"] != Value::Bool(false),
         check_model: values["automations"]["check_model"].as_str().unwrap_or_default().to_owned(),
@@ -116,9 +114,12 @@ enum Item {
     Broken(files::Problem),
 }
 
+/// Every automation file with its modification time and size.
+type Stamps = (Vec<(String, String)>, Vec<(PathBuf, u128, u64)>);
+
 #[derive(Default)]
 struct Discovery {
-    stamps: Option<(Vec<(String, String)>, Vec<(PathBuf, u128, u64)>)>,
+    stamps: Option<Stamps>,
     found: Found,
 }
 
@@ -205,9 +206,7 @@ impl AutomationService {
 
     async fn blocking<T: Send + 'static>(&self, f: impl FnOnce(&Self) -> Result<T> + Send + 'static) -> Result<T> {
         let this = self.clone();
-        tokio::task::spawn_blocking(move || f(&this))
-            .await
-            .unwrap_or_else(|e| Err(CoreError::Internal(e.to_string())))
+        tokio::task::spawn_blocking(move || f(&this)).await.unwrap_or_else(|e| Err(CoreError::Internal(e.to_string())))
     }
 
     // -- discovery ---------------------------------------------------------------------------------------------------
@@ -707,8 +706,7 @@ impl AutomationService {
         let skipped = |reason: &str| Ok(("skipped", Some(reason.to_owned()), Vec::new()));
         let id = automation.id.clone();
         let runs: Vec<Run> = self.blocking(move |s| s.store()?.runs(Some(&id), Some(0.0))).await?;
-        let busy: Vec<String> =
-            runs.into_iter().map(|r| r.session_id).filter(|s| self.0.core.is_running(s)).collect();
+        let busy: Vec<String> = runs.into_iter().map(|r| r.session_id).filter(|s| self.0.core.is_running(s)).collect();
         if !busy.is_empty() {
             data.insert("working".into(), busy.into());
             return skipped("the previous run is still working");
@@ -797,10 +795,7 @@ impl AutomationService {
             None => {
                 let global = core.mcp();
                 if !global.names(false).contains(&condition.server) {
-                    return Err(failed(format!(
-                        "no MCP server named {}",
-                        nx_base::compat::py_repr(&condition.server)
-                    )));
+                    return Err(failed(format!("no MCP server named {}", nx_base::compat::py_repr(&condition.server))));
                 }
                 global.connect_all(server).await?;
                 global
@@ -899,9 +894,8 @@ impl AutomationService {
             other => py_dumps(other, &PyOptions::default().unicode().indented(1)),
         };
         let fenced = nx_mcp::bridge::fence(&body, &condition.target(), "tool-result", MAX_CHECK_INPUT_CHARS);
-        let (text, record) = self
-            .ask_model(self.check_refs(automation), check_instruction(check, &fenced), "condition check")
-            .await?;
+        let (text, record) =
+            self.ask_model(self.check_refs(automation), check_instruction(check, &fenced), "condition check").await?;
         data.insert("check".into(), record);
         let reply = json_reply(&text).ok_or_else(not_json)?;
         let passed = reply["pass"].as_bool().ok_or_else(not_json)?;

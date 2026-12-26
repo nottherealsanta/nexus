@@ -69,10 +69,65 @@ pub fn link(url: &str, token: &str, name: &str) -> String {
     format!("nexus://pair?{}", parts.join("&"))
 }
 
+/// The data codewords `segno` writes for one byte-mode segment, or None when they do not fit. Unlike ISO 18004 (and the
+/// `qrcode` crate), segno adds a zero codeword after the terminator, which already ends on a byte boundary here.
+pub(crate) fn data_codewords(data: &[u8], version: i16, level: qrcode::EcLevel) -> Option<Vec<u8>> {
+    use qrcode::{Version, bits::Bits};
+    let capacity = Bits::new(Version::Normal(version)).max_len(level).ok()? / 8;
+    let count_bits: u32 = if version <= 9 { 8 } else { 16 };
+    let needed = 4 + count_bits as usize + 8 * data.len();
+    if needed > capacity * 8 || (count_bits == 8 && data.len() > 255) {
+        return None;
+    }
+    // Mode 0100, the count, the bytes, then the 0000 terminator: a whole number of bytes.
+    let mut out = Vec::with_capacity(capacity + 2);
+    let mut pending: u32 = 0b0100;
+    let mut bits: u32 = 4;
+    let count = u16::try_from(data.len()).ok()?;
+    let header = count.to_be_bytes();
+    let header = if count_bits == 8 { &header[1..] } else { &header[..] };
+    for &byte in header.iter().chain(data) {
+        pending = (pending << 8) | u32::from(byte);
+        out.push((pending >> bits) as u8);
+        pending &= (1 << bits) - 1;
+    }
+    bits = 8 - bits;
+    out.push((pending << bits) as u8);
+    out.push(0);
+    out.extend([236, 17].into_iter().cycle().take(capacity.saturating_sub(out.len())));
+    out.truncate(capacity);
+    Some(out)
+}
+
+/// The version and level `segno.make(text, error="m")` picks: the smallest version holding the text at level M, then
+/// the highest level that still fits it.
+fn qr_canvas(text: &str) -> Result<(qrcode::canvas::Canvas, usize), String> {
+    use qrcode::{EcLevel, Version, canvas::Canvas, ec};
+    let data = text.as_bytes();
+    let version = (1..=40)
+        .find(|v| data_codewords(data, *v, EcLevel::M).is_some())
+        .ok_or("the link is too long for a QR code")?;
+    let (level, codewords) = [EcLevel::H, EcLevel::Q, EcLevel::M]
+        .into_iter()
+        .find_map(|level| data_codewords(data, version, level).map(|c| (level, c)))
+        .ok_or("the link is too long for a QR code")?;
+    let version = Version::Normal(version);
+    let (blocks, correction) = ec::construct_codewords(&codewords, version, level).map_err(|e| e.to_string())?;
+    let mut canvas = Canvas::new(version, level);
+    canvas.draw_all_functional_patterns();
+    canvas.draw_data(&blocks, &correction);
+    let width = usize::try_from(version.width()).map_err(|e| e.to_string())?;
+    Ok((canvas, width))
+}
+
+/// Half blocks as segno's compact terminal output draws them: dark modules are blank.
 pub fn qr_lines(text: &str) -> Result<Vec<String>, String> {
-    use qrcode::{Color, EcLevel, QrCode};
-    let code = QrCode::with_error_correction_level(text.as_bytes(), EcLevel::M).map_err(|e| e.to_string())?;
-    let width = code.width();
+    let (canvas, width) = qr_canvas(text)?;
+    let colors = canvas.apply_best_mask().into_colors();
+    Ok(half_blocks(width, |x, y| colors[y * width + x] == qrcode::Color::Dark))
+}
+
+pub(crate) fn half_blocks(width: usize, dark: impl Fn(usize, usize) -> bool) -> Vec<String> {
     let border = 2usize;
     let size = width + 2 * border;
     let grid: Vec<Vec<bool>> = (0..size)
@@ -80,9 +135,7 @@ pub fn qr_lines(text: &str) -> Result<Vec<String>, String> {
             (0..size)
                 .map(|x| {
                     let (y, x) = (y.wrapping_sub(border), x.wrapping_sub(border));
-                    (border..border + width).contains(&y)
-                        && (border..border + width).contains(&x)
-                        && code[(x - border, y - border)] == Color::Dark
+                    y < width && x < width && dark(x, y)
                 })
                 .collect()
         })
@@ -95,18 +148,18 @@ pub fn qr_lines(text: &str) -> Result<Vec<String>, String> {
         let mut line = String::new();
         for x in 0..size {
             let dark_top = top[x];
-            let dark_bottom = bottom.is_some_and(|row| row[x]);
+            let dark_bottom = bottom.is_none_or(|row| row[x]);
             line.push(match (dark_top, dark_bottom) {
-                (false, false) => ' ',
-                (true, false) => '▀',
-                (false, true) => '▄',
-                (true, true) => '█',
+                (true, true) => ' ',
+                (false, true) => '▀',
+                (true, false) => '▄',
+                (false, false) => '█',
             });
         }
         lines.push(line);
         y += 2;
     }
-    Ok(lines)
+    lines
 }
 
 /// Whether `host` is the loopback interface (the token stays required there).
@@ -119,7 +172,11 @@ pub fn is_loopback(host: &str) -> bool {
 
 /// The interface Core binds: `$NEXUS_HOST`, then all IPv4 interfaces.
 pub fn host_from_env() -> String {
-    std::env::var("NEXUS_HOST").ok().map(|h| h.trim().to_owned()).filter(|h| !h.is_empty()).unwrap_or_else(|| "0.0.0.0".into())
+    std::env::var("NEXUS_HOST")
+        .ok()
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "0.0.0.0".into())
 }
 
 /// What to show: the running Core's port and token, the addresses and the link of the best one.
@@ -188,7 +245,8 @@ pub fn render(info: &Value, qr: bool) -> Result<String, String> {
         lines.extend(qr_lines(link)?);
         lines.push(String::new());
     }
-    lines.push("In Nexus on the phone: Connect, scan this code or paste the link. Use only on a trusted network.".into());
+    lines.push(
+        "In Nexus on the phone: Connect, scan this code or paste the link. Use only on a trusted network.".into(),
+    );
     Ok(lines.join("\n"))
 }
-

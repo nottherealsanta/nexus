@@ -221,7 +221,9 @@ impl ScheduledSendStore {
     pub fn fail_interrupted(&self, now: f64, older_than: f64, skip: &HashSet<String>) -> Result<Vec<Value>> {
         let failed = self.db.transaction(|db| {
             let ids: Vec<String> = db
-                .prepare("select id from scheduled_send where state = 'firing' and coalesce(firing_at, created_at) < ?")?
+                .prepare(
+                    "select id from scheduled_send where state = 'firing' and coalesce(firing_at, created_at) < ?",
+                )?
                 .query_map([now - older_than], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             let ids: Vec<String> = ids.into_iter().filter(|id| !skip.contains(id)).collect();

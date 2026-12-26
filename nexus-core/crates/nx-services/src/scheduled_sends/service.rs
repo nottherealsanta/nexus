@@ -149,7 +149,14 @@ impl ScheduledSendService {
         let Some(model) = model.filter(|m| !py_strip(m).is_empty()) else {
             return Err(invalid("choose a model first".into()));
         };
-        (self.0.providers)(&model).map_err(|e| CoreError::Upstream(e.message))?;
+        (self.0.providers)(&model).map_err(|e| {
+            // An unknown provider is Python's `ValueError` (400); a broken account or sign-in is 502.
+            if nx_llm::hub::split_ref(&model).is_err() {
+                CoreError::Invalid(e.message)
+            } else {
+                CoreError::Upstream(e.message)
+            }
+        })?;
         let record = self.0.store.create(&NewSend {
             project: target.id,
             project_name: Some(target.name),
@@ -227,7 +234,11 @@ impl ScheduledSendService {
         let options = PromptOptions { via: Some("scheduled".into()), ..PromptOptions::default() };
         if let Err(error) = core.prompt(&session.id, record["text"].as_str().unwrap_or_default(), options) {
             if let Err(failed) = core.delete_session(&session.id, false).await {
-                tracing::error!("scheduled send {} could not remove its session {}: {failed}", record["id"], session.id);
+                tracing::error!(
+                    "scheduled send {} could not remove its session {}: {failed}",
+                    record["id"],
+                    session.id
+                );
             }
             return Err(refused(error.to_string()));
         }

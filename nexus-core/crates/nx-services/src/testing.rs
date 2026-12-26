@@ -8,10 +8,9 @@ use async_trait::async_trait;
 use futures::stream;
 use nx_store::Store;
 use nx_types::{
-    Approval, BeforeCreate, CancellationToken, CoreApi, CoreError, CoreResult, Event, EventSink,
-    EventStream, McpApi, Message, NewSession as CoreNewSession, Observer, Part, Project, PromptOptions, Provider,
-    ProviderError, Publish, ReplyOptions, Request, RetryPolicy, Role, Session, StoredMessage, Text, ToolCall,
-    ToolOutput, Usage,
+    Approval, BeforeCreate, CoreApi, CoreError, CoreResult, Event, EventSink, EventStream, McpApi, Message,
+    NewSession as CoreNewSession, Observer, Part, Project, PromptOptions, Provider, ProviderError, Publish,
+    ReplyOptions, Request, RetryPolicy, Role, Session, StoredMessage, Text, ToolCall, ToolOutput,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -33,11 +32,6 @@ pub struct TestHome {
 impl TestHome {
     pub async fn new() -> Self {
         let guard = ENV_LOCK.clone().lock_owned().await;
-        Self::locked(guard)
-    }
-
-    pub fn blocking() -> Self {
-        let guard = ENV_LOCK.clone().blocking_lock_owned();
         Self::locked(guard)
     }
 
@@ -77,10 +71,6 @@ impl TestEvents {
         Arc::new(Self::default())
     }
 
-    pub fn kinds(&self) -> Vec<String> {
-        lock(&self.events).iter().map(|e| e["type"].as_str().unwrap_or_default().to_owned()).collect()
-    }
-
     pub fn of_kind(&self, kind: &str) -> Vec<Value> {
         lock(&self.events).iter().filter(|e| e["type"] == kind).cloned().collect()
     }
@@ -106,11 +96,7 @@ impl EventSink for TestEvents {
     }
 
     fn deliver_stored(&self, event: Value) {
-        self.fire(
-            event["type"].as_str().unwrap_or_default(),
-            event["session_id"].as_str(),
-            event["data"].clone(),
-        );
+        self.fire(event["type"].as_str().unwrap_or_default(), event["session_id"].as_str(), event["data"].clone());
     }
 
     fn subscribe(&self) -> futures::stream::BoxStream<'static, Value> {
@@ -243,6 +229,7 @@ impl TestCore {
         if let Some(model) = fields.model {
             new.model = model;
         }
+        new.effort = fields.effort;
         if let Some(parent) = fields.parent {
             new.parent = Some(parent);
         }
@@ -285,7 +272,11 @@ impl CoreApi for TestCore {
     }
 
     fn check_agent(&self, _project_path: Option<&str>, name: &str, _child: Option<bool>) -> CoreResult<()> {
-        if lock(&self.state).agents.contains(name) { Ok(()) } else { Err(CoreError::Invalid(format!("no agent {name}"))) }
+        if lock(&self.state).agents.contains(name) {
+            Ok(())
+        } else {
+            Err(CoreError::Invalid(format!("no agent {name}")))
+        }
     }
 
     fn snapshot_for(&self, session: &Session) -> CoreResult<Value> {
@@ -331,10 +322,7 @@ impl CoreApi for TestCore {
     }
 
     fn archive_session(&self, session_id: &str, archived: bool, _drop_inputs: bool) -> CoreResult<Session> {
-        self.store
-            .db()
-            .set_tree_archived(session_id, archived)
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        self.store.db().set_tree_archived(session_id, archived).map_err(|e| CoreError::Internal(e.to_string()))?;
         self.session(session_id)
     }
 
@@ -402,7 +390,13 @@ impl CoreApi for TestCore {
         3600.0
     }
 
-    async fn approve(&self, _session_id: &str, _call: &ToolCall, _args: &Value, _builtin_lsp: bool) -> CoreResult<bool> {
+    async fn approve(
+        &self,
+        _session_id: &str,
+        _call: &ToolCall,
+        _args: &Value,
+        _builtin_lsp: bool,
+    ) -> CoreResult<bool> {
         Ok(false)
     }
 
@@ -542,18 +536,3 @@ impl TestClock {
         Arc::new(move || *lock(&now))
     }
 }
-
-/// `tokio::time` is never slept on in tests; `yield_now` only drains ready tasks.
-pub async fn settle() {
-    for _ in 0..200 {
-        tokio::task::yield_now().await;
-    }
-}
-
-#[allow(dead_code)]
-pub fn usage_text(_: Usage) -> String {
-    String::new()
-}
-
-#[allow(dead_code)]
-pub fn unused(_: CancellationToken) {}

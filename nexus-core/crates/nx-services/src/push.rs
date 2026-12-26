@@ -30,7 +30,7 @@ use sha2::Sha256;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
-use crate::util::{Clock, head, lock, py_value_repr};
+use crate::util::{Clock, head, lock};
 
 /// Apple's push service rejects some VAPID subjects. A real-looking mailto is accepted; deployments can override it
 /// with an explicit contact URL.
@@ -160,10 +160,7 @@ impl Vapid {
     }
 
     pub fn private_pem(&self) -> String {
-        self.secret
-            .to_pkcs8_pem(LineEnding::LF)
-            .map(|pem| pem.to_string())
-            .unwrap_or_default()
+        self.secret.to_pkcs8_pem(LineEnding::LF).map(|pem| pem.to_string()).unwrap_or_default()
     }
 
     /// The uncompressed P-256 point (65 bytes, first byte 4).
@@ -178,9 +175,13 @@ impl Vapid {
 
     /// The `Authorization` header of RFC 8292: `vapid t=<jwt>,k=<public key>`.
     pub fn authorization(&self, endpoint: &str, subject: &str, now: f64) -> Result<String> {
-        let origin = origin_of(endpoint).ok_or_else(|| {
-            crate::CoreError::Invalid(format!("push subscription endpoint is not a URL: {endpoint}"))
-        })?;
+        let origin = origin_of(endpoint)
+            .ok_or_else(|| crate::CoreError::Invalid(format!("push subscription endpoint is not a URL: {endpoint}")))?;
+        if !valid_subject(subject) {
+            return Err(crate::CoreError::Invalid(
+                "Missing 'sub' from claims. 'sub' is your admin email as a mailto: link.".into(),
+            ));
+        }
         let claims = json!({"aud": origin, "exp": now as i64 + 12 * 60 * 60, "sub": subject});
         let claims = match claims {
             Value::Object(map) => map,
@@ -191,11 +192,24 @@ impl Vapid {
 
     fn token(&self, claims: &Map<String, Value>) -> String {
         let header = b64(br#"{"typ":"JWT","alg":"ES256"}"#);
-        let claims = b64(nx_base::json::py_dumps(&Value::Object(claims.clone()), &PyOptions::compact().sorted()).as_bytes());
+        let claims =
+            b64(nx_base::json::py_dumps(&Value::Object(claims.clone()), &PyOptions::compact().sorted()).as_bytes());
         let token = format!("{header}.{claims}");
         let signature: Signature = self.signing.sign(token.as_bytes());
         format!("vapid t={}.{},k={}", token, b64(&signature.to_bytes()), b64(&self.public_bytes()))
     }
+}
+
+/// `py_vapid`'s check of the contact subject.
+fn valid_subject(subject: &str) -> bool {
+    static PATTERN: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)^(?:(mailto:.+@((localhost|[%\w-]+(\.[%\w-]+)+|([0-9a-f]{1,4}):+([0-9a-f]{1,4})?)))",
+            r"|https://(localhost|[\w-]+\.[\w\.-]+|([0-9a-f]{1,4}:+)+([0-9a-f]{1,4})?)$)",
+        ))
+        .ok()
+    });
+    PATTERN.as_ref().is_some_and(|p| p.is_match(subject))
 }
 
 /// `scheme://host[:port]` of an endpoint.
@@ -208,7 +222,7 @@ fn origin_of(endpoint: &str) -> Option<String> {
     if authority.is_empty() {
         return None;
     }
-    Some(format!("{scheme}://{}", authority.to_ascii_lowercase()))
+    Some(format!("{scheme}://{authority}"))
 }
 
 fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
@@ -287,15 +301,13 @@ fn encrypt_inner(
     let as_public = ephemeral.public_key().to_sec1_point(false);
     let shared = p256::ecdh::diffie_hellman(ephemeral.to_nonzero_scalar(), peer.as_affine());
     let ecdh = shared.raw_secret_bytes();
-    let prk_key = hmac_sha256(auth_secret, &ecdh);
     let mut key_info = Vec::with_capacity(19 + receiver_public.len() + as_public.as_bytes().len());
     key_info.extend(b"WebPush: info\0");
     key_info.extend(receiver_public);
     key_info.extend(as_public.as_bytes());
-    let ikm = hkdf(&prk_key, &[], &[&key_info], 32);
-    let prk = hmac_sha256(&salt, &ikm);
-    let cek = hkdf(&prk, &[], &[b"Content-Encoding: aes128gcm\0"], 16);
-    let nonce: [u8; 12] = hkdf(&prk, &[], &[b"Content-Encoding: nonce\0"], 12).try_into().map_err(|_| "bad nonce")?;
+    let ikm = hkdf(auth_secret, ecdh, &[&key_info], 32);
+    let cek = hkdf(&salt, &ikm, &[b"Content-Encoding: aes128gcm\0"], 16);
+    let nonce: [u8; 12] = hkdf(&salt, &ikm, &[b"Content-Encoding: nonce\0"], 12).try_into().map_err(|_| "bad nonce")?;
     let key = LessSafeKey::new(UnboundKey::new(&AES_128_GCM, &cek).map_err(|e| e.to_string())?);
     const RS: usize = 4096;
     const OVERHEAD: usize = 17;
@@ -311,12 +323,8 @@ fn encrypt_inner(
         let mut record_nonce = nonce;
         let masked = counter ^ u64::from_be_bytes(record_nonce[4..12].try_into().unwrap_or([0; 8]));
         record_nonce[4..12].copy_from_slice(&masked.to_be_bytes());
-        key.seal_in_place_append_tag(
-            Nonce::assume_unique_for_key(record_nonce),
-            Aad::empty(),
-            &mut record,
-        )
-        .map_err(|e| e.to_string())?;
+        key.seal_in_place_append_tag(Nonce::assume_unique_for_key(record_nonce), Aad::empty(), &mut record)
+            .map_err(|e| e.to_string())?;
         body.extend(record);
         offset = end;
         counter += 1;
@@ -335,7 +343,11 @@ fn encrypt_inner(
 }
 
 /// Decrypt an `aes128gcm` body with the receiver's private key (tests and debugging).
-pub fn decrypt(body: &[u8], receiver_private: &p256::SecretKey, auth_secret: &[u8]) -> std::result::Result<Vec<u8>, String> {
+pub fn decrypt(
+    body: &[u8],
+    receiver_private: &p256::SecretKey,
+    auth_secret: &[u8],
+) -> std::result::Result<Vec<u8>, String> {
     if body.len() < 21 {
         return Err("body too short".into());
     }
@@ -348,23 +360,22 @@ pub fn decrypt(body: &[u8], receiver_private: &p256::SecretKey, auth_secret: &[u
     let shared = p256::ecdh::diffie_hellman(receiver_private.to_nonzero_scalar(), peer.as_affine());
     let ecdh = shared.raw_secret_bytes();
     let receiver_public = receiver_private.public_key().to_sec1_point(false);
-    let prk_key = hmac_sha256(auth_secret, &ecdh);
     let mut key_info = Vec::new();
     key_info.extend(b"WebPush: info\0");
     key_info.extend(receiver_public.as_bytes());
     key_info.extend(keyid);
-    let ikm = hkdf(&prk_key, &[], &[&key_info], 32);
-    let prk = hmac_sha256(salt, &ikm);
-    let cek = hkdf(&prk, &[], &[b"Content-Encoding: aes128gcm\0"], 16);
-    let nonce: [u8; 12] = hkdf(&prk, &[], &[b"Content-Encoding: nonce\0"], 12).try_into().map_err(|_| "bad nonce")?;
+    let ikm = hkdf(auth_secret, ecdh, &[&key_info], 32);
+    let cek = hkdf(salt, &ikm, &[b"Content-Encoding: aes128gcm\0"], 16);
+    let nonce: [u8; 12] = hkdf(salt, &ikm, &[b"Content-Encoding: nonce\0"], 12).try_into().map_err(|_| "bad nonce")?;
     let key = LessSafeKey::new(UnboundKey::new(&AES_128_GCM, &cek).map_err(|e| e.to_string())?);
-    let overhead = 17;
-    let chunk = rs.checked_sub(overhead).ok_or("record size too small")?;
+    if rs < 18 {
+        return Err("record size too small".into());
+    }
     let mut out = Vec::new();
     let mut counter: u64 = 0;
     let mut offset = 0;
     while offset < records.len() {
-        let end = (offset + chunk + 16).min(records.len());
+        let end = (offset + rs).min(records.len());
         let mut record = records[offset..end].to_vec();
         let mut record_nonce = nonce;
         let masked = counter ^ u64::from_be_bytes(record_nonce[4..12].try_into().unwrap_or([0; 8]));
@@ -388,26 +399,29 @@ fn one_line(value: &Value, limit: usize) -> String {
     let text = match value {
         Value::String(text) => text.clone(),
         Value::Null => return String::new(),
-        other => py_value_repr(other)
-            .strip_prefix('\'')
-            .and_then(|t| t.strip_suffix('\''))
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                nx_base::json::py_dumps(other, &PyOptions::default().unicode())
-            }),
+        other => nx_base::json::py_dumps(other, &PyOptions::default().unicode()),
     };
-    let lines: Vec<&str> = text.split(['\n', '\r'].as_slice()).map(nx_base::compat::py_strip).filter(|l| !l.is_empty()).collect();
+    // The line breaks of `str.splitlines`.
+    let lines: Vec<&str> = text
+        .split(['\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}'])
+        .map(nx_base::compat::py_strip)
+        .filter(|l| !l.is_empty())
+        .collect();
     let Some(line) = lines.first() else { return String::new() };
-    if line.chars().count() > limit {
-        format!("{}…", head(line, limit - 1).trim_end())
-    } else {
-        (*line).to_owned()
-    }
+    if line.chars().count() > limit { format!("{}…", head(line, limit - 1).trim_end()) } else { (*line).to_owned() }
 }
 
 /// One line for an approval notification: the reason (as the clients show it), else the command, file, URL or first
 /// argument the tool asks about.
 pub fn compact_approval(request: &Value) -> String {
+    let truthy = |value: &Value| match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    };
     let empty = Map::new();
     let args = request["args"].as_object().unwrap_or(&empty);
     let arg = |key: &str| args.get(key).unwrap_or(&Value::Null);
@@ -420,11 +434,7 @@ pub fn compact_approval(request: &Value) -> String {
     }
     let tool = request["tool"].as_str().unwrap_or_default();
     if tool == "bash" {
-        let command = if !arg("command").is_null() && *arg("command") != Value::Bool(false) {
-            arg("command")
-        } else {
-            arg("cmd")
-        };
+        let command = if truthy(arg("command")) { arg("command") } else { arg("cmd") };
         line = one_line(command, MAX_BODY);
     } else if tool == "patch" {
         let patch = if args.contains_key("patch") { arg("patch") } else { arg("input") };
@@ -521,7 +531,12 @@ pub struct WebPushSender {
 
 impl Default for WebPushSender {
     fn default() -> Self {
-        Self { client: reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().unwrap_or_else(|_| reqwest::Client::new()) }
+        Self {
+            client: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new()),
+        }
     }
 }
 
@@ -661,15 +676,12 @@ impl PushService {
         }
         let path = self.vapid_path()?;
         let data = read_json(&path);
-        let mut vapid = data
-            .as_ref()
-            .and_then(|v| v["private_key"].as_str())
-            .and_then(|pem| {
-                // A damaged file is replaced rather than breaking every send.
-                Vapid::from_pem(pem.as_bytes())
-                    .map_err(|_| tracing::warn!("push: {} is not a usable VAPID key; generating a new one", path.display()))
-                    .ok()
-            });
+        let mut vapid = data.as_ref().and_then(|v| v["private_key"].as_str()).and_then(|pem| {
+            // A damaged file is replaced rather than breaking every send.
+            Vapid::from_pem(pem.as_bytes())
+                .map_err(|_| tracing::warn!("push: {} is not a usable VAPID key; generating a new one", path.display()))
+                .ok()
+        });
         if vapid.is_none() {
             let generated = Vapid::generate().map_err(crate::CoreError::Internal)?;
             write_json(&path, &json!({"private_key": generated.private_pem(), "public_key": generated.public_key()}))
@@ -828,10 +840,9 @@ impl PushService {
         if kind == "session.error" && sid.is_some() {
             if let Some(info) = session(sid) {
                 let message = one_line(&data["message"], MAX_BODY);
-                lock(&self.0.stored).turn_errors.insert(
-                    info.root_id.clone(),
-                    if message.is_empty() { "Unknown error".into() } else { message },
-                );
+                lock(&self.0.stored)
+                    .turn_errors
+                    .insert(info.root_id.clone(), if message.is_empty() { "Unknown error".into() } else { message });
             }
             return Ok(());
         }
@@ -897,7 +908,8 @@ impl PushService {
             .unwrap_or_default();
         let error = one_line(&record["error"], MAX_BODY);
         let error = if error.is_empty() { "Unknown error".into() } else { error };
-        let body = if project.is_empty() { error } else { one_line(&Value::String(format!("{project}: {error}")), MAX_BODY) };
+        let body =
+            if project.is_empty() { error } else { one_line(&Value::String(format!("{project}: {error}")), MAX_BODY) };
         let session_id = record["session_id"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
         self.submit(Notification {
             kind: "scheduled".into(),
@@ -964,10 +976,10 @@ impl PushService {
         let worker = lock(&self.0.worker).take();
         let Some(worker) = worker else { return };
         let queue = lock(&self.0.queue).take();
-        if let Some(queue) = queue {
-            if queue.sender.try_send(None).is_err() {
-                worker.abort();
-            }
+        if let Some(queue) = queue
+            && queue.sender.try_send(None).is_err()
+        {
+            worker.abort();
         }
         let _ = worker.await;
     }

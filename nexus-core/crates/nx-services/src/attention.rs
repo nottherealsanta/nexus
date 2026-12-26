@@ -120,6 +120,8 @@ struct State {
     /// Sessions whose turn ended: recheck the worktree.
     turned: HashSet<String>,
     turned_all: bool,
+    /// Turns that ended in events that do not name their session.
+    turns: HashSet<String>,
     flusher: bool,
     reviewing: HashMap<String, ReviewSlot>,
     review_again: HashSet<String>,
@@ -128,7 +130,7 @@ struct State {
 
 impl State {
     fn has_work(&self) -> bool {
-        self.full || self.turned_all || !self.dirty.is_empty() || !self.turned.is_empty()
+        self.full || self.turned_all || !self.dirty.is_empty() || !self.turned.is_empty() || !self.turns.is_empty()
     }
 }
 
@@ -140,6 +142,8 @@ struct Inner {
     /// Woken when a write or flush round finishes.
     settled: Notify,
     git_slots: Arc<Semaphore>,
+    /// The serving runtime: bus observers run on a thread of their own.
+    handle: Mutex<Option<tokio::runtime::Handle>>,
 }
 
 /// Which sessions need the user.
@@ -187,6 +191,7 @@ impl Attention {
                 full: false,
                 turned: HashSet::new(),
                 turned_all: false,
+                turns: HashSet::new(),
                 flusher: false,
                 reviewing: HashMap::new(),
                 review_again: HashSet::new(),
@@ -194,6 +199,7 @@ impl Attention {
             }),
             settled: Notify::new(),
             git_slots: Arc::new(Semaphore::new(4)),
+            handle: Mutex::new(tokio::runtime::Handle::try_current().ok()),
         })));
         let weak = Arc::downgrade(&attention.0);
         events.observe(Arc::new(move |kind, data| {
@@ -209,6 +215,14 @@ impl Attention {
         }));
         attention.load()?;
         Ok(attention)
+    }
+
+    fn handle(&self) -> Option<tokio::runtime::Handle> {
+        let mut stored = lock(&self.0.handle);
+        if let Ok(current) = tokio::runtime::Handle::try_current() {
+            *stored = Some(current);
+        }
+        stored.clone()
     }
 
     fn weak(&self) -> Weak<Inner> {
@@ -252,6 +266,7 @@ impl Attention {
         state.review_dirs.clear();
         state.dirty.clear();
         state.turned.clear();
+        state.turns.clear();
         state.full = false;
         state.turned_all = false;
         for row in roots {
@@ -278,6 +293,7 @@ impl Attention {
 
     /// On the serving loop: recheck the worktrees that may have changed while Core was stopped.
     pub fn start(&self) {
+        self.handle();
         let roots: Vec<String> = lock(&self.0.state).review_dirs.keys().cloned().collect();
         for root in roots {
             self.schedule_review(&root, false);
@@ -368,15 +384,17 @@ impl Attention {
                                     "agent": session.agent, "attention": attention}));
                 }
                 out.sort_by(|a, b| {
-                    let rank = |v: &Value| {
-                        STATES.iter().position(|s| *s == string(&v["attention"]["state"])).unwrap_or(0)
-                    };
+                    let rank =
+                        |v: &Value| STATES.iter().position(|s| *s == string(&v["attention"]["state"])).unwrap_or(0);
                     let since = |v: &Value| {
                         let s = v["attention"]["since"].as_f64().unwrap_or(0.0);
                         if string(&v["attention"]["state"]) == "waiting" { s } else { -s }
                     };
                     let order = since(a).partial_cmp(&since(b)).unwrap_or(std::cmp::Ordering::Equal);
-                    rank(a).cmp(&rank(b)).then(order).then_with(|| string(&a["session_id"]).cmp(&string(&b["session_id"])))
+                    rank(a)
+                        .cmp(&rank(b))
+                        .then(order)
+                        .then_with(|| string(&a["session_id"]).cmp(&string(&b["session_id"])))
                 });
                 Ok(out)
             })
@@ -440,7 +458,7 @@ impl Attention {
             }
             Ok(())
         };
-        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        let Some(handle) = self.handle() else {
             if let Err(error) = self.0.db.with(job) {
                 tracing::error!("cannot record seen sessions: {error}");
             }
@@ -478,7 +496,7 @@ impl Attention {
     // -- computing ---------------------------------------------------------------------------------------------------
 
     fn start_flush(&self) {
-        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let Some(handle) = self.handle() else { return };
         let weak = self.weak();
         {
             let mut state = lock(&self.0.state);
@@ -490,8 +508,8 @@ impl Attention {
         handle.spawn(async move {
             loop {
                 let Some(inner) = weak.upgrade() else { return };
-            let this = Attention(inner);
-                let (dirty, full, turned, turned_all, previous_current, live) = {
+                let this = Attention(inner);
+                let (dirty, full, turned, turned_all, turns, previous_current) = {
                     let mut state = lock(&this.0.state);
                     if !state.has_work() {
                         state.flusher = false;
@@ -503,11 +521,11 @@ impl Attention {
                     let turned = std::mem::take(&mut state.turned);
                     let full = std::mem::replace(&mut state.full, false);
                     let turned_all = std::mem::replace(&mut state.turned_all, false);
-                    (dirty, full, turned, turned_all, state.current.keys().cloned().collect::<HashSet<_>>(), ())
+                    let turns = std::mem::take(&mut state.turns);
+                    (dirty, full, turned, turned_all, turns, state.current.keys().cloned().collect::<HashSet<_>>())
                 };
-                let _ = live;
                 let live = this.live_raw();
-                let evaluation = this.evaluate(dirty.clone(), turned.clone(), full, turned_all, &previous_current, &live);
+                let evaluation = this.evaluate(dirty, turned, turns, full, turned_all, &previous_current, &live);
                 let (values, ended) = match evaluation {
                     Ok(evaluation) => evaluation,
                     Err(error) => {
@@ -538,11 +556,8 @@ impl Attention {
                         };
                     }
                     let data = json!({"id": root, "attention": value});
-                    if let Err(error) = this
-                        .0
-                        .events
-                        .apublish("session.attention", data, Publish::session(root.clone()))
-                        .await
+                    if let Err(error) =
+                        this.0.events.apublish("session.attention", data, Publish::session(root.clone())).await
                     {
                         tracing::error!("cannot publish session.attention: {error}");
                     }
@@ -555,10 +570,12 @@ impl Attention {
     }
 
     /// Reader thread: the values of the trees these sessions belong to.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn evaluate(
         &self,
         dirty: HashSet<String>,
-        turned: HashSet<String>,
+        mut turned: HashSet<String>,
+        turns: HashSet<String>,
         full: bool,
         turned_all: bool,
         current: &HashSet<String>,
@@ -568,6 +585,21 @@ impl Attention {
         self.0.db.with(|db| {
             let mut roots: HashSet<String> = HashSet::new();
             let mut ended: HashSet<String> = HashSet::new();
+            for turn in &turns {
+                let sid: Option<String> =
+                    db.query_row("select session_id from turn where id = ?", [turn], |r| r.get(0)).optional()?;
+                turned.extend(sid);
+            }
+            // An id that names no session: the event meant something we cannot place, so look everywhere.
+            let mut full = full;
+            for sid in &dirty {
+                full |= session_row(db, sid)?.is_none();
+            }
+            for sid in &turned {
+                if let Some(root) = root_of(db, sid)? {
+                    ended.insert(root);
+                }
+            }
             if full {
                 let all = rows(
                     db,
@@ -587,9 +619,6 @@ impl Attention {
                 for sid in &sids {
                     let root = root_of(db, sid)?;
                     let Some(root) = root else { continue };
-                    if turned.contains(sid) {
-                        ended.insert(root.clone());
-                    }
                     roots.insert(root.clone());
                     let mut previous = session_row(db, &root)?;
                     let mut chain = HashSet::from([root.clone()]);
@@ -639,10 +668,12 @@ impl Attention {
             state.review_dirs.remove(gone);
             return;
         }
-        let sid = [data["session_id"].as_str(), data["root"].as_str(), data["id"].as_str()]
-            .into_iter()
-            .flatten()
-            .next()
+        // Observers see `data` only, not the event's `session_id`. Where the data does not name the session (the `id` of a
+        // permission or question is its own), every root is recomputed.
+        let sid = data["session_id"]
+            .as_str()
+            .or_else(|| data["root"].as_str())
+            .or_else(|| data["id"].as_str().filter(|_| kind.starts_with("session.")))
             .map(str::to_owned);
         let ended = kind == "session.status"
             && !data["turn_id"].is_null()
@@ -660,7 +691,12 @@ impl Attention {
                 None => {
                     state.full = true;
                     if ended {
-                        state.turned_all = true;
+                        match data["turn_id"].as_str() {
+                            Some(turn) => {
+                                state.turns.insert(turn.to_owned());
+                            }
+                            None => state.turned_all = true,
+                        }
                     }
                 }
             }
@@ -670,8 +706,7 @@ impl Attention {
 
     fn note_git(&self, kind: &str, data: &Value) {
         let keys: &[&str] = if kind == "worktree.integrated" { &["worktree"] } else { &["workspace", "worktree"] };
-        let roots: Vec<PathBuf> =
-            keys.iter().filter_map(|k| data[*k].as_str()).map(|p| resolve(p.as_ref())).collect();
+        let roots: Vec<PathBuf> = keys.iter().filter_map(|k| data[*k].as_str()).map(|p| resolve(p.as_ref())).collect();
         let candidates: Vec<String> = {
             let state = lock(&self.0.state);
             state
@@ -732,7 +767,7 @@ impl Attention {
     // -- review ------------------------------------------------------------------------------------------------------
 
     pub fn schedule_review(&self, root: &str, merged: bool) {
-        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let Some(handle) = self.handle() else { return };
         let weak = self.weak();
         let root = root.to_owned();
         Self::schedule_review_on(&handle, &weak, root, merged);
@@ -769,9 +804,13 @@ impl Attention {
                 if let Err(error) = this.check(&root, merged).await {
                     tracing::error!("review check failed for {root}: {error}");
                 }
-                let again = lock(&this.0.state).review_again.contains(&root);
-                if !again {
-                    break;
+                // Under one lock, so a request arriving now either sees `finished` or is seen here.
+                {
+                    let state = lock(&this.0.state);
+                    if !state.review_again.contains(&root) {
+                        let _ = tx.send(true);
+                        break;
+                    }
                 }
             }
             let _ = tx.send(true);
@@ -785,9 +824,10 @@ impl Attention {
             db.with(|db| {
                 let merged_head = db
                     .query_row("select merged_head from session_review where session_id = ?", [&root_owned], |r| {
-                        r.get(0)
+                        r.get::<_, Option<String>>(0)
                     })
-                    .optional()?;
+                    .optional()?
+                    .flatten();
                 Ok((session_row(db, &root_owned)?, merged_head))
             })
         })
@@ -803,7 +843,7 @@ impl Attention {
         let outcome = self.probe(&directory, root, merged, &mut merged_head).await;
         let (linked, reason, head) = match outcome {
             Ok(Some(result)) => result,
-            Ok(None) => return Ok(()), // not read yet
+            Ok(None) => return Ok(()),     // not read yet
             Err(_) => (false, None, None), // not a repository, or the worktree is gone
         };
         let job_root = root.to_owned();
@@ -862,8 +902,7 @@ impl Attention {
         if !linked {
             return Ok(Some((false, None, None)));
         }
-        let head =
-            worktrees::git(&["rev-parse", "HEAD"], &top).await.map_err(|_| ())?.trim().to_owned();
+        let head = worktrees::git(&["rev-parse", "HEAD"], &top).await.map_err(|_| ())?.trim().to_owned();
         let base = main.get("branch").or_else(|| main.get("HEAD")).ok_or(())?.clone();
         let count: i64 = worktrees::git(&["rev-list", "--count", &format!("{base}..HEAD")], &top)
             .await
@@ -873,7 +912,7 @@ impl Attention {
             .map_err(|_| ())?;
         // The listing's cache: a turn may have changed files without a watch, so ask for a new read.
         // A slow one is served as last known, and `notify` brings us back when it differs.
-        worktrees::invalidate(&[top.clone()]);
+        worktrees::invalidate(std::slice::from_ref(&top));
         let handle = tokio::runtime::Handle::try_current().map_err(|_| ())?;
         let weak = self.weak();
         let root_owned = root.to_owned();
@@ -883,7 +922,7 @@ impl Attention {
                 Self::schedule_review_on(&handle, &weak, root_owned.clone(), false);
             }),
         );
-        let statuses = worktrees::cached_statuses(&[top.clone()], Some(&notify)).await;
+        let statuses = worktrees::cached_statuses(std::slice::from_ref(&top), Some(&notify)).await;
         let (dirty, changes) = statuses.get(&top).copied().ok_or(())?;
         // A squash merge leaves the branch ahead: remember the head that was integrated.
         if merged {
@@ -913,7 +952,6 @@ impl Attention {
         }
         self.settle().await;
     }
-
 }
 
 fn root_of(db: &Connection, session_id: &str) -> rusqlite::Result<Option<String>> {
@@ -949,7 +987,10 @@ fn value(
         && !waits.is_empty()
     {
         let (since, reason, cause) = waits.iter().min_by(|a, b| {
-            a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2))
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
         })?;
         return Some(result("waiting", *since, reason.clone(), cause));
     }
@@ -965,10 +1006,8 @@ fn value(
             }
         };
         if unseen {
-            let error: Value = turn["error"]
-                .as_str()
-                .and_then(|t| nx_base::json::loads(t).ok())
-                .unwrap_or_else(|| json!({}));
+            let error: Value =
+                turn["error"].as_str().and_then(|t| nx_base::json::loads(t).ok()).unwrap_or_else(|| json!({}));
             let message = error["message"].as_str().unwrap_or_default();
             let stopped = string(&turn["status"]) == "interrupted" && NOT_FAILURES.contains(&message);
             if string(&turn["status"]) != "completed" && !stopped {
@@ -1008,12 +1047,10 @@ fn compute(
             crate::db::row_map,
         )
         .optional()?;
-    let seen = db
-        .query_row("select * from session_seen where session_id = ?", [root], crate::db::row_map)
-        .optional()?;
-    let review = db
-        .query_row("select * from session_review where session_id = ?", [root], crate::db::row_map)
-        .optional()?;
+    let seen =
+        db.query_row("select * from session_seen where session_id = ?", [root], crate::db::row_map).optional()?;
+    let review =
+        db.query_row("select * from session_review where session_id = ?", [root], crate::db::row_map).optional()?;
     Ok(value(
         root,
         session.archived,

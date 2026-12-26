@@ -55,7 +55,11 @@ fn printable(value: &str, min: usize, max: usize) -> bool {
 }
 
 fn identifier<'a>(value: &'a str, name: &str) -> Result<&'a str> {
-    if printable(value, 1, 128) { Ok(value) } else { Err(invalid(format!("{name} must be 1-128 printable ASCII characters"))) }
+    if printable(value, 1, 128) {
+        Ok(value)
+    } else {
+        Err(invalid(format!("{name} must be 1-128 printable ASCII characters")))
+    }
 }
 
 fn token(value: &Value) -> Result<&str> {
@@ -181,11 +185,7 @@ impl WakeService {
     }
 
     fn holder<'a>(state: &'a mut State, value: &str, message: &str) -> Result<&'a mut Listener> {
-        state
-            .listener
-            .as_mut()
-            .filter(|l| matches(value, &l.token_hash))
-            .ok_or_else(|| conflict(message, "not_holder"))
+        state.listener.as_mut().filter(|l| matches(value, &l.token_hash)).ok_or_else(|| conflict(message, "not_holder"))
     }
 
     pub fn heartbeat(&self, value: &Value) -> Result<Value> {

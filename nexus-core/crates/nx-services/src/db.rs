@@ -48,7 +48,8 @@ impl Sqlite {
     /// Python's `with db:`.
     pub fn transaction<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, CoreError> {
         let conn = lock(&self.0);
-        let tx = rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+        let tx =
+            rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate).map_err(error)?;
         let out = f(&tx).map_err(error)?;
         tx.commit().map_err(error)?;
         Ok(out)

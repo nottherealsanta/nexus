@@ -15,7 +15,6 @@ struct Fixture {
     core: Arc<TestCore>,
     events: Arc<TestEvents>,
     project: nx_types::Project,
-    repo: std::path::PathBuf,
     clock: TestClock,
     store_path: std::path::PathBuf,
     service: ScheduledSendService,
@@ -27,6 +26,7 @@ impl Fixture {
         let store = nx_store::Store::open(home.dir.path().join("nexus.db")).unwrap();
         let events = TestEvents::new();
         let core = TestCore::new(store, events.clone(), Arc::new(TestMcp::default()));
+        core.state.lock().unwrap().agents.insert("build".into());
         let repo = home.dir.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         let project = core.open_project(&repo.to_string_lossy()).unwrap();
@@ -38,7 +38,7 @@ impl Fixture {
             ScheduledSendStore::open(&store_path).unwrap(),
             Options { clock: clock.clock(), providers: provider_lookup(provider), ..Options::default() },
         );
-        Self { _home: home, core, events, project, repo, clock, store_path, service }
+        Self { _home: home, core, events, project, clock, store_path, service }
     }
 
     fn at(&self, seconds: f64) -> String {
@@ -113,8 +113,7 @@ async fn create_list_cancel_and_publish_events() {
     assert_eq!(record["session_id"], Value::Null);
     assert_eq!(record["late"], false);
     assert_eq!(record["error"], Value::Null);
-    assert!(record["deliver_at"].as_str().unwrap().ends_with('+') == false);
-    assert!(record["deliver_at"].as_str().unwrap().ends_with("+00:00"));
+    assert!(record["deliver_at"].as_str().unwrap().ends_with('Z'));
     let events = env.events.of_kind("scheduled_send.updated");
     assert_eq!(events.last().unwrap()["data"]["scheduled_send"]["id"], record["id"]);
     let id = record["id"].as_str().unwrap();
@@ -139,15 +138,71 @@ async fn validation_errors() {
     let good = env.body("hi");
     let mut no_model = good.clone();
     no_model["model"] = json!("");
-    for (mut body, _status) in [
-        ({ let mut b = good.clone(); b["text"] = json!(""); b }, 400),
-        ({ let mut b = good.clone(); b["text"] = json!("   "); b }, 400),
-        ({ let mut b = good.clone(); b["deliver_at"] = json!("not a time"); b }, 400),
-        ({ let mut b = good.clone(); b["deliver_at"] = json!(env.at(60.0).split('+').next().unwrap()); b }, 400),
-        ({ let mut b = good.clone(); b["deliver_at"] = json!(env.at(-61.0)); b }, 400),
-        ({ let mut b = good.clone(); b["worktree"] = json!("yes"); b }, 400),
-        ({ let mut b = good.clone(); b["project"] = json!("nope"); b }, 400),
-        ({ let mut b = good.clone(); b["agent"] = json!("ghost"); b }, 400),
+    for (body, _status) in [
+        (
+            {
+                let mut b = good.clone();
+                b["text"] = json!("");
+                b
+            },
+            400,
+        ),
+        (
+            {
+                let mut b = good.clone();
+                b["text"] = json!("   ");
+                b
+            },
+            400,
+        ),
+        (
+            {
+                let mut b = good.clone();
+                b["deliver_at"] = json!("not a time");
+                b
+            },
+            400,
+        ),
+        (
+            {
+                let mut b = good.clone();
+                b["deliver_at"] = json!(env.at(60.0).split('+').next().unwrap());
+                b
+            },
+            400,
+        ),
+        (
+            {
+                let mut b = good.clone();
+                b["deliver_at"] = json!(env.at(-61.0));
+                b
+            },
+            400,
+        ),
+        (
+            {
+                let mut b = good.clone();
+                b["worktree"] = json!("yes");
+                b
+            },
+            400,
+        ),
+        (
+            {
+                let mut b = good.clone();
+                b["project"] = json!("nope");
+                b
+            },
+            400,
+        ),
+        (
+            {
+                let mut b = good.clone();
+                b["agent"] = json!("ghost");
+                b
+            },
+            400,
+        ),
         (no_model, 400),
     ] {
         let error = env.service.create(&body).unwrap_err();
@@ -237,7 +292,9 @@ async fn failure_sets_failed_and_publishes_and_dismissing_hides_it() {
     assert_eq!(fired.len(), 1);
     assert_eq!(fired[0]["state"], "failed");
     assert!(fired[0]["error"].as_str().unwrap().contains("session creation failed"));
-    assert!(env.events.of_kind("scheduled_send.updated").iter().any(|e| e["data"]["scheduled_send"]["state"] == "failed"));
+    assert!(
+        env.events.of_kind("scheduled_send.updated").iter().any(|e| e["data"]["scheduled_send"]["state"] == "failed")
+    );
     assert_eq!(env.service.listing(false).unwrap().len(), 1);
     let id = record["id"].as_str().unwrap();
     let dismissed = env.service.cancel(id).unwrap();
@@ -292,7 +349,10 @@ async fn create_from_directory_and_fire_time_failures() {
                         "deliver_at": env.at(60.0)}))
         .unwrap();
     assert_eq!(record["directory"], other.to_string_lossy().as_ref());
-    assert_eq!(env.core.project(record["project"].as_str().unwrap()).unwrap().path, other.canonicalize().unwrap().to_string_lossy().as_ref());
+    assert_eq!(
+        env.core.project(record["project"].as_str().unwrap()).unwrap().path,
+        other.canonicalize().unwrap().to_string_lossy().as_ref()
+    );
     assert_eq!(record["agent"], Value::Null);
     assert_eq!(record["model"], MODEL);
     assert_eq!(record["effort"], Value::Null);
@@ -301,11 +361,6 @@ async fn create_from_directory_and_fire_time_failures() {
     // The model becomes invalid before firing.
     let mut bad = env.body("bad model");
     bad["model"] = json!("nope/x");
-    let service = ScheduledSendService::new(
-        env.core.clone(),
-        ScheduledSendStore::open(env._home.dir.path().join("s2.db")).unwrap(),
-        Options { clock: env.clock.clock(), providers: Arc::new(|_| Err(nx_types::ProviderError::new("gone"))), ..Options::default() },
-    );
     // Creation already checks the model, so claim a valid record then change the provider.
     let valid = ScheduledSendService::new(
         env.core.clone(),
@@ -316,7 +371,11 @@ async fn create_from_directory_and_fire_time_failures() {
     let failing = ScheduledSendService::new(
         env.core.clone(),
         ScheduledSendStore::open(env._home.dir.path().join("s3.db")).unwrap(),
-        Options { clock: env.clock.clock(), providers: Arc::new(|_| Err(nx_types::ProviderError::new("gone"))), ..Options::default() },
+        Options {
+            clock: env.clock.clock(),
+            providers: Arc::new(|_| Err(nx_types::ProviderError::new("gone"))),
+            ..Options::default()
+        },
     );
     env.clock.advance(61.0);
     let fired = failing.tick(None).await.unwrap();
@@ -324,8 +383,6 @@ async fn create_from_directory_and_fire_time_failures() {
     assert!(fired[0]["error"].as_str().unwrap().contains("is no longer valid"));
     assert!(env.core.state.lock().unwrap().prompts.iter().all(|(_, t, _)| t != "later"));
     let _ = record;
-    let _ = service;
-    let _ = bad;
 }
 
 #[tokio::test]
@@ -345,7 +402,9 @@ async fn a_refused_prompt_deletes_the_session_and_fails_the_record() {
 async fn project_missing_at_fire_time_fails_without_a_session() {
     let env = Fixture::new().await;
     let record = env.service.create(&env.body("gone")).unwrap();
-    env.core.store.db().unregister_project(&env.project.id).unwrap();
+    let db = rusqlite::Connection::open(&env.store_path).unwrap();
+    db.execute("update scheduled_send set project = 'prj_gone' where id = ?", [record["id"].as_str().unwrap()])
+        .unwrap();
     env.clock.advance(61.0);
     let fired = env.service.tick(None).await.unwrap();
     assert_eq!(fired[0]["state"], "failed");

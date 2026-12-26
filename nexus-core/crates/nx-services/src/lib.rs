@@ -8,9 +8,9 @@ use nx_types::{Provider, ProviderError};
 
 pub use nx_types::CoreError;
 
+pub mod attention;
 #[cfg(test)]
 mod attention_tests;
-pub mod attention;
 pub mod autoarchive;
 #[cfg(test)]
 mod autoarchive_tests;

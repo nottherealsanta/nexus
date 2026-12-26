@@ -154,12 +154,7 @@ impl Path {
             })
             .collect();
         let comma = if steps.len() == 1 { "," } else { "" };
-        format!(
-            "Path(root='{}', steps=({}{comma}), text={})",
-            self.root,
-            steps.join(", "),
-            py_repr(&self.text)
-        )
+        format!("Path(root='{}', steps=({}{comma}), text={})", self.root, steps.join(", "), py_repr(&self.text))
     }
 }
 
@@ -521,11 +516,9 @@ fn truth(node: &Node, root: &Value, current: &Value) -> bool {
         Node::And(nodes) => nodes.iter().all(|n| truth(n, root, current)),
         Node::Not(inner) => !truth(inner, root, current),
         Node::Group(inner) => truth(inner, root, current),
-        Node::Compare(op, a, b) => compare(
-            op,
-            operand_value(a, root, current).as_deref(),
-            operand_value(b, root, current).as_deref(),
-        ),
+        Node::Compare(op, a, b) => {
+            compare(op, operand_value(a, root, current).as_deref(), operand_value(b, root, current).as_deref())
+        }
         Node::Truthy(inner) => operand_value(inner, root, current).is_some_and(|v| truthy(&v)),
         Node::Lit(_) | Node::Path(_) => operand_value(node, root, current).is_some_and(|v| truthy(&v)),
     }
