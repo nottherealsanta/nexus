@@ -2090,6 +2090,7 @@ dependencies = [
  "libc",
  "nx-base",
  "nx-config",
+ "nx-llm",
  "nx-types",
  "regex",
  "reqwest",

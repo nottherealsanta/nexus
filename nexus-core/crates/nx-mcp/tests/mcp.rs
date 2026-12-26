@@ -276,6 +276,22 @@ async fn the_older_sse_transport_answers_on_its_event_stream() {
     manager.close().await;
 }
 
+#[test]
+fn sign_ins_live_in_the_providers_file_under_their_lock() {
+    LazyLock::force(&HOME);
+    let providers = nx_llm::auth::CredentialStore::new();
+    let held = providers.locked().unwrap();
+    let writer = std::thread::spawn(|| {
+        oauth_store::update("mcp-oauth:test:lock:0", serde_json::Map::from_iter([("a".into(), 1.into())])).unwrap();
+    });
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(!writer.is_finished(), "a sign-in is written only under auth.lock");
+    drop(held);
+    writer.join().unwrap();
+    assert_eq!(providers.read("mcp-oauth:test:lock:0").unwrap().unwrap()["a"], 1);
+    oauth_store::clear("mcp-oauth:test:lock:0").unwrap();
+}
+
 // -- entries and project files ------------------------------------------------
 
 #[test]
