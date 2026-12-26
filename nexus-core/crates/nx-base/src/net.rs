@@ -13,6 +13,9 @@ use reqwest::header::{HeaderMap, LOCATION};
 pub const MAX_REDIRECTS: usize = 5;
 pub const MAX_BODY_BYTES: usize = 2_000_000;
 pub const USER_AGENT: &str = "Nexus/0.10 (+web_fetch)";
+/// What httpx sends for Python when no header names another. GitHub and hosts behind bot filters refuse a request
+/// without a `user-agent`, and a plain reqwest client sends none.
+pub const DEFAULT_USER_AGENT: &str = "python-httpx/0.28.1";
 
 /// A fetch that was refused or failed; the message is safe to show the model.
 #[derive(Debug, thiserror::Error)]

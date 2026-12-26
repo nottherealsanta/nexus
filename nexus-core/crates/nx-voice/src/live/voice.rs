@@ -8,7 +8,9 @@ use super::media::{AudioCallback, Peer, PeerCallbacks, StateCallback};
 use super::prompt::{INSTRUCTIONS, RECONNECT_NOTICE, with_context, with_status};
 use super::protocol::{LiveError, LiveEvent, LiveSession, outbound, resolve_voice};
 use super::recorder::{Recorder, recording_enabled};
-use super::transport::{CallAnswer, ClosedHandler, CodexLiveTransport, EventHandler, LiveAuth, safe_detail};
+use super::transport::{
+    CallAnswer, ClosedHandler, CodexLiveTransport, EventHandler, LiveAuth, safe_detail, signaling_client,
+};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, VecDeque};
@@ -172,10 +174,8 @@ pub struct LiveVoice {
 impl LiveVoice {
     pub fn new(host: Arc<dyn LiveHost>, auth: Arc<dyn LiveAuth>, peer_factory: PeerFactory) -> Arc<Self> {
         let auth_for_factory = Arc::clone(&auth);
-        let factory: TransportFactory = Arc::new(move || {
-            let client = reqwest::Client::new();
-            Box::new(CodexLiveTransport::new(Arc::clone(&auth_for_factory), client))
-        });
+        let factory: TransportFactory =
+            Arc::new(move || Box::new(CodexLiveTransport::new(Arc::clone(&auth_for_factory), signaling_client())));
         Self::with_factories(host, auth, peer_factory, factory, None)
     }
 

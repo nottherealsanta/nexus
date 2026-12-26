@@ -533,6 +533,8 @@ impl Default for WebPushSender {
     fn default() -> Self {
         Self {
             client: reqwest::Client::builder()
+                // pywebpush sends through `requests`.
+                .user_agent("python-requests/2.34.2")
                 .timeout(std::time::Duration::from_secs(10))
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),

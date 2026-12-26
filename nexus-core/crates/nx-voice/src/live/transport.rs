@@ -298,6 +298,16 @@ pub struct CodexLiveTransport {
     reader: Option<JoinHandle<()>>,
 }
 
+/// The HTTP client of the call signalling, as Python's httpx one: its `user-agent` unless the sign-in names one, and no
+/// redirect, so the sign-in headers reach only the host they were made for.
+pub fn signaling_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(nx_base::net::DEFAULT_USER_AGENT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap_or_default()
+}
+
 impl CodexLiveTransport {
     pub fn new(auth: Arc<dyn LiveAuth>, client: Client) -> Self {
         Self::with_urls(auth, client, CALLS_URL, SIDEBAND_URL)
@@ -849,5 +859,30 @@ mod tests {
         assert_eq!(error.error.code, "live_sideband");
         assert_eq!(error.error.message, "sideband upgrade rejected (410); the call is unavailable; not retrying");
         server.await.expect("server task");
+    }
+}
+
+#[cfg(test)]
+mod user_agent_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn signalling_names_itself() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut stream = listener.accept().unwrap().0;
+            let mut head = Vec::new();
+            let mut chunk = [0; 1024];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).unwrap();
+                head.extend_from_slice(&chunk[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            String::from_utf8(head).unwrap()
+        });
+        let _ = signaling_client().get(url).send().await;
+        assert!(server.join().unwrap().contains("user-agent: python-httpx/0.28.1\r\n"));
     }
 }

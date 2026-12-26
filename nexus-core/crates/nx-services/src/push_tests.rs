@@ -488,3 +488,23 @@ fn approval_and_question_lines() {
         json!({"title": "Nexus", "body": "Test notification", "sessionId": null, "tag": "test", "kind": "test"})
     );
 }
+
+#[tokio::test]
+async fn web_push_names_itself() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let mut stream = listener.accept().unwrap().0;
+        let mut head = Vec::new();
+        let mut chunk = [0; 1024];
+        while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut chunk).unwrap();
+            head.extend_from_slice(&chunk[..n]);
+        }
+        stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+        String::from_utf8(head).unwrap()
+    });
+    let _ = super::push::WebPushSender::default().client.get(url).send().await;
+    assert!(server.join().unwrap().contains("user-agent: python-requests/2.34.2\r\n"));
+}

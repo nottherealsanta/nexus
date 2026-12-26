@@ -20,7 +20,7 @@ use nx_voice::live::duplex::{DuplexClient, DuplexHost, DuplexMessage, DuplexOpti
 use nx_voice::live::media::{Peer, PeerCallbacks, WebrtcPeer};
 use nx_voice::live::models::{Sidecar, SidecarBackchannel, SidecarDetector};
 use nx_voice::live::protocol::LiveError;
-use nx_voice::live::transport::{CodexLiveTransport, LiveAuth};
+use nx_voice::live::transport::{CodexLiveTransport, LiveAuth, signaling_client};
 use nx_voice::live::voice::{CallInfo, LiveHost, LiveVoice, PcmSink, PeerFactory, TransportFactory, VoiceContext};
 use nx_voice::live::warm::{WarmHost, WarmPeer, WarmPeerPool, WarmSettings};
 use nx_voice::speech::SpeechService;
@@ -64,7 +64,7 @@ impl Seams {
         let (speech, transcriber) = (app.clone(), app.clone());
         Self {
             peer: Arc::new(|| Ok(Box::new(WebrtcPeer::new()) as Box<dyn Peer>)),
-            transport: Arc::new(|| Box::new(CodexLiveTransport::new(Arc::new(CodexLiveAuth), reqwest::Client::new()))),
+            transport: Arc::new(|| Box::new(CodexLiveTransport::new(Arc::new(CodexLiveAuth), signaling_client()))),
             duplex: Arc::new(DuplexOptions::default),
             cascade: Arc::new(move |config| {
                 let sidecar = Sidecar { interpreter: crate::voice::interpreter(), endpoint: crate::voice::endpoint() };

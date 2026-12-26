@@ -48,9 +48,8 @@ pub(crate) fn response_headers(response: &reqwest::Response) -> Map<String, Valu
     redacted(&joined)
 }
 
-/// What httpx sends for Python when no header names another. Sign-in hosts (GitHub, and those behind bot
-/// filters) may refuse a request without one; a request's own `user-agent` replaces it.
-pub const DEFAULT_USER_AGENT: &str = "python-httpx/0.28.1";
+/// A request's own `user-agent` replaces it.
+pub use nx_base::net::DEFAULT_USER_AGENT;
 
 /// Redirects are never followed. `read` bounds each read, as httpx's `Timeout` does.
 pub(crate) fn client(read: Duration, connect: Duration) -> Result<reqwest::Client, reqwest::Error> {

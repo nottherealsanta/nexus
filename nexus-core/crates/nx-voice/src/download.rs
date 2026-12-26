@@ -32,7 +32,11 @@ pub async fn download_snapshot(
     files: &[String],
 ) -> Result<PathBuf, VoiceError> {
     let repo_root = cache_repo(cache, repo)?;
-    let client = reqwest::Client::new();
+    // The shape `huggingface_hub` sends for the Python Core.
+    let client = reqwest::Client::builder()
+        .user_agent("unknown/None; hf_hub/2.3.0; python/3.13")
+        .build()
+        .map_err(|e| err(format!("Hugging Face API request failed: {e}")))?;
     let api = format!("{}/api/models/{}/revision/{}", endpoint.trim_end_matches('/'), repo, revision);
     let response = client.get(api).send().await.map_err(|e| err(format!("Hugging Face API request failed: {e}")))?;
     if !response.status().is_success() {
@@ -267,5 +271,31 @@ mod tests {
         assert!(!repo_root.join("blobs").join(format!("{config_hash}.incomplete")).exists());
         assert_eq!(std::fs::read_to_string(repo_root.join("refs").join("main")).expect("ref"), commit);
         assert!(repo_root.join("snapshots").join(&commit).is_dir());
+    }
+}
+
+#[cfg(test)]
+mod user_agent_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn model_download_names_itself() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut stream = listener.accept().unwrap().0;
+            let mut head = Vec::new();
+            let mut chunk = [0; 1024];
+            while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).unwrap();
+                head.extend_from_slice(&chunk[..n]);
+            }
+            stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            String::from_utf8(head).unwrap()
+        });
+        let cache = std::env::temp_dir().join("nx-voice-ua");
+        assert!(download_snapshot(&url, &cache, "a/b", "main", &[]).await.is_err());
+        assert!(server.join().unwrap().contains("user-agent: unknown/None; hf_hub/2.3.0; python/3.13\r\n"));
     }
 }
