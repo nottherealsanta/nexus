@@ -405,7 +405,10 @@ impl App {
                             let spec = *spec;
                             async move { app.dispatch(spec, ctx, trace).await }
                         });
-                        task.await.unwrap_or_else(|error| error_response(&CoreError::Internal(error.to_string())))
+                        task.await.unwrap_or_else(|error| {
+                            tracing::error!("request handler panicked: {error}");
+                            HttpResponse::plain(500, "Internal Server Error")
+                        })
                     };
                     return gzip_wrap(accept_gzip, response);
                 }

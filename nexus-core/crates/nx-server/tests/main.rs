@@ -2,20 +2,29 @@
 //! recent files, ported from the HTTP tests in `nexus-core/tests` (`test_server.py`, `test_fs_api.py`,
 //! `test_eventlog.py`, `test_mutations.py`) plus the route-table check from `parity/routes.py`.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use futures::StreamExt;
 use nx_runtime::Runtime;
+use nx_runtime::prompt::Prompt;
 use nx_server::app::{Config, publish};
 use nx_server::http::{Body, BodySource, HttpRequest, HttpResponse};
 use nx_server::{App, build_app, build_app_with, routes};
 use nx_store::bus::{Bus, QUEUE_MAX};
 use nx_store::eventlog::{Stream as EventStream, format_cursor, parse_cursor};
 use nx_store::{NewSession, Store};
-use nx_types::{CoreError, EventSink, Publish};
+use nx_types::{
+    CoreError, Event, EventSink, EventStream as ProviderEvents, Part, Provider, ProviderError, Publish, Request,
+    Stop, Text, Usage,
+};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";
@@ -1592,6 +1601,180 @@ async fn a_mutation_survives_a_client_that_disconnects() {
     drop(guard);
     env.app.shutdown().await;
     assert!(root.join("made.txt").exists());
+}
+
+struct GatedProvider {
+    calls: AtomicUsize,
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
+impl Provider for GatedProvider {
+    fn name(&self) -> &str {
+        "gated"
+    }
+
+    fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+        Ok(json!({}))
+    }
+
+    fn stream(&self, _: Request) -> ProviderEvents {
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        let events = |text: &str| {
+            vec![
+                Ok(Event::TextDelta { text: text.to_owned() }),
+                Ok(Event::PartDone(Part::Text(Text::new(text)))),
+                Ok(Event::Usage(Usage { input_tokens: 1, output_tokens: 1, ..Usage::default() })),
+                Ok(Event::Done { stop: Stop::EndTurn, response_id: None, detail: None }),
+            ]
+        };
+        if call == 1 {
+            let (entered, release) = (self.entered.clone(), self.release.clone());
+            let wait = async move {
+                entered.notify_one();
+                release.notified().await;
+                futures::stream::iter(events("## Goal\ncontinue"))
+            };
+            return Box::pin(futures::stream::once(wait).flatten());
+        }
+        Box::pin(futures::stream::iter(events("done")))
+    }
+}
+
+async fn wait_no_turn(runtime: &Runtime, session_id: &str) {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while runtime.has_turn(session_id) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("session {session_id} did not become idle"));
+}
+
+async fn raw_post(addr: SocketAddr, target: &str, body: &str) -> (u16, String) {
+    let mut stream = TcpStream::connect(addr).await.expect("connect");
+    let request = format!(
+        "POST {target} HTTP/1.1\r\nhost: {addr}\r\nauthorization: Bearer {TOKEN}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.expect("write");
+    stream.flush().await.expect("flush");
+    let mut response = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut response))
+        .await
+        .expect("response timed out")
+        .expect("read response");
+    let text = String::from_utf8_lossy(&response).into_owned();
+    let status = text.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+    (status, text)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropped_recording_upload_ends_the_request() {
+    let _guard = recorder_lock().lock().await;
+    let env = env();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let app = env.app.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, nx_server::router(app).into_make_service()).await.expect("serve");
+    });
+    let mut client = TcpStream::connect(addr).await.expect("connect");
+    let body = r#"{"client_id":"client-a""#;
+    let request = format!(
+        "POST /api/recordings HTTP/1.1\r\nhost: {addr}\r\nauthorization: Bearer {TOKEN}\r\ncontent-type: application/json\r\ncontent-length: 100000\r\n\r\n{body}"
+    );
+    client.write_all(request.as_bytes()).await.expect("write upload");
+    client.flush().await.expect("flush upload");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    drop(client);
+    tokio::time::timeout(Duration::from_secs(10), env.app.shutdown())
+        .await
+        .expect("a dropped streaming request body did not end");
+    server.abort();
+    let _ = server.await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn real_socket_drop_finishes_handoff_clears_state_and_accepts_a_prompt() {
+    let env = env();
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::write(root.path().join("hello.txt"), "hello\n").expect("write");
+    env.runtime.set_background_requests(false);
+    let provider = Arc::new(GatedProvider {
+        calls: AtomicUsize::new(0),
+        entered: Arc::new(Notify::new()),
+        release: Arc::new(Notify::new()),
+    });
+    let installed: Arc<dyn Provider> = provider.clone();
+    env.runtime.set_providers(Arc::new(move |_| Some((installed.clone(), "m".to_owned()))));
+    let project = env.runtime.open_project(&root.path().to_string_lossy(), None, false).expect("project");
+    let session = env
+        .runtime
+        .create_session(
+            &project,
+            &nx_types::NewSession {
+                title: Some("Work".into()),
+                model: Some("claude/m".into()),
+                permission: Some("allow".into()),
+                ..nx_types::NewSession::default()
+            },
+            None,
+            None,
+        )
+        .expect("session");
+    let sid = session.id.clone();
+    env.runtime.prompt(&sid, Prompt { text: "go".into(), ..Prompt::default() }).expect("prompt");
+    wait_no_turn(&env.runtime, &sid).await;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let app = env.app.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, nx_server::router(app).into_make_service()).await.expect("serve");
+    });
+
+    let mut client = TcpStream::connect(addr).await.expect("connect");
+    let target = format!("/api/session/{sid}/handoff");
+    let request = format!(
+        "POST {target} HTTP/1.1\r\nhost: {addr}\r\nauthorization: Bearer {TOKEN}\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{{}}"
+    );
+    client.write_all(request.as_bytes()).await.expect("write handoff");
+    client.flush().await.expect("flush handoff");
+    tokio::time::timeout(Duration::from_secs(10), provider.entered.notified())
+        .await
+        .expect("the handoff did not reach the provider");
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    provider.release.notify_one();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut continued_to = None;
+    while tokio::time::Instant::now() < deadline {
+        let json = env.runtime.session_json(&env.runtime.session(&sid).expect("session")).expect("json");
+        if json["handing_off"] == json!(false) && json["state"] == "handed_off" && json["continued_to"].is_string() {
+            assert!(json["handoff"].is_null(), "the handoff state was not cleared: {json}");
+            continued_to = json["continued_to"].as_str().map(str::to_owned);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let continued_to = continued_to.expect("the disconnected handoff did not finish");
+    assert!(env.store.peek(|db| db.active_handoff(&sid)).expect("active handoff").is_none());
+    assert!(env.store.peek(|db| db.session(&continued_to)).expect("new session").is_some());
+    wait_no_turn(&env.runtime, &continued_to).await;
+
+    let (status, response) =
+        raw_post(addr, &format!("/api/session/{sid}/prompt"), r#"{"text":"again"}"#).await;
+    assert_eq!(status, 202, "{response}");
+    wait_no_turn(&env.runtime, &sid).await;
+    let json = env.runtime.session_json(&env.runtime.session(&sid).expect("session")).expect("json");
+    assert_eq!(json["handing_off"], json!(false));
+    assert_eq!(json["continued_to"], json!(continued_to));
+
+    env.app.shutdown().await;
+    server.abort();
+    let _ = server.await;
 }
 
 #[tokio::test]
