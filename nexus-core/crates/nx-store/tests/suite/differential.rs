@@ -104,8 +104,12 @@ fn search_export_inspector_and_retention_agree() {
         assert_json(&ours["wire"][key], &theirs["wire"][key], key);
     }
     let compacted = |summary: &Value| {
-        let mut list: Vec<String> =
-            summary["compacted"].as_array().unwrap().iter().map(|c| format!("{} {}", c["session_id"], c["removed"])).collect();
+        let mut list: Vec<String> = summary["compacted"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| format!("{} {}", c["session_id"], c["removed"]))
+            .collect();
         list.sort();
         list
     };
