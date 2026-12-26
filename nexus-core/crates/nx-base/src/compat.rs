@@ -88,8 +88,38 @@ pub fn py_repr(text: &str) -> String {
     out
 }
 
+/// Python's `sum` of floats (3.12 and later): rounding errors are carried along (Neumaier), so prices that add up to
+/// `0.018228` do not become `0.018227999999999998`.
+pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
+    let (mut total, mut lost) = (0.0_f64, 0.0_f64);
+    for value in values {
+        let next = total + value;
+        lost += if total.abs() >= value.abs() { (total - next) + value } else { (value - next) + total };
+        total = next;
+    }
+    if lost != 0.0 && lost.is_finite() { total + lost } else { total }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sums_match_python() {
+        let cases: &[(&[f64], f64)] = &[
+            (&[0.01012, 0.008008, 0.0001], 0.018228),
+            (&[0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], 1.0),
+            (&[1e+16, 1.0, -1e+16], 1.0),
+            (&[], 0.0),
+            (&[1.0, 1e+100, 1.0, -1e+100], 2.0),
+            (&[0.134364, 0.847434, 0.763775, 0.255069, 0.495435], 2.496077),
+            (&[0.449491, 0.651593, 0.788723, 0.09386, 0.028347], 2.0120139999999997),
+            (&[0.835765, 0.432767, 0.76228, 0.002106, 0.445387], 2.4783049999999998),
+            (&[0.72154, 0.228762, 0.945271, 0.901427, 0.03059], 2.82759),
+        ];
+        for (values, sum) in cases {
+            assert_eq!(super::py_sum(values.iter().copied()), *sum, "{values:?}");
+        }
+    }
+
     #[test]
     fn fnmatch_matches_python_vectors() {
         let vectors: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/vectors.json")).unwrap();

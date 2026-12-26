@@ -626,8 +626,8 @@ pub fn ledger_totals(data: &Value, models: &Map<String, Value>) -> Value {
         output += int_or_zero(row.get("output")) as f64 * price_out / 1e6;
     }
     let mut out: Map<String, Value> = keys.iter().zip(total).map(|(k, v)| ((*k).to_string(), v.into())).collect();
-    let cost =
-        known.then(|| json!({"input": input, "cached": cached, "output": output, "total": input + cached + output}));
+    let sum = nx_base::compat::py_sum([input, cached, output]);
+    let cost = known.then(|| json!({"input": input, "cached": cached, "output": output, "total": sum}));
     out.insert("cost".into(), cost.into());
     out.into()
 }

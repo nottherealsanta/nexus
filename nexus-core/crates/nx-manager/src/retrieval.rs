@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use nx_base::compat::{py_repr, py_strip};
+use nx_base::compat::{py_repr, py_strip, py_sum};
 use nx_store::Store;
 use nx_types::{Project, Session};
 use regex::Regex;
@@ -377,7 +377,7 @@ fn field_similarity(query: &[String], value: Option<&str>, min_similarity: f64) 
     if (matched as f64 / query.len() as f64) < FUZZY_FIELD_COVERAGE {
         return none;
     }
-    let strength = scores.iter().map(|s| s.0).sum::<f64>() / query.len() as f64;
+    let strength = py_sum(scores.iter().map(|s| s.0)) / query.len() as f64;
     let fuzzy = scores.iter().any(|s| matches!(s.1, "edit" | "trigram" | "phonetic"));
     (strength, true, fuzzy)
 }
@@ -723,7 +723,7 @@ impl FtsHit {
         if tokens.is_empty() {
             return 0.0;
         }
-        tokens.iter().map(|t| self.credit.get(t).copied().unwrap_or(0.0)).sum::<f64>() / tokens.len() as f64
+        py_sum(tokens.iter().map(|t| self.credit.get(t).copied().unwrap_or(0.0))) / tokens.len() as f64
     }
 }
 
@@ -1156,7 +1156,7 @@ impl Retriever {
             let mut extra: Vec<f64> = evidence.iter().map(|e| e.0).collect();
             extra.sort_by(|a, b| b.total_cmp(a));
             let text_score = match extra.split_first() {
-                Some((primary, rest)) => (primary + 0.12 * rest.iter().sum::<f64>()).min(1.0),
+                Some((primary, rest)) => (primary + 0.12 * py_sum(rest.iter().copied())).min(1.0),
                 None => 0.0,
             };
             let mut seen = HashSet::new();
