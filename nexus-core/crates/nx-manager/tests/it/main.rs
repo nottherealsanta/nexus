@@ -11,6 +11,7 @@ mod redteam;
 mod retrieval;
 mod service;
 mod stage;
+mod store;
 mod support;
 mod tier1;
 mod topics;
