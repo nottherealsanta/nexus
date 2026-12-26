@@ -708,7 +708,8 @@ def manager(c: Ctx) -> None:
     c.post("/api/manager/consent", {"accept": True, "version": version})
     stream = c.main.items[0]["data"]["stream_id"]
     c.post("/api/manager/start", {"stream_id": stream, "client_id": "c1", "audio": False})
-    c.fake.add(Reply(text="Nothing is running."))
+    # Paced past the preview throttle, so that a slow machine publishes the same previews as a fast one.
+    c.fake.add(Reply(text="Nothing is running.", delay=PACED))
     c.post("/api/manager/say", {"stream_id": stream, "text": "what is going on?", "source": "typed"})
     c.wait("reply", lambda: c.fake.requests)
     c.main.quiet(2.0)
