@@ -2299,7 +2299,6 @@ dependencies = [
  "getrandom 0.3.4",
  "nx-base",
  "nx-config",
- "nx-llm",
  "nx-types",
  "regex",
  "reqwest",
