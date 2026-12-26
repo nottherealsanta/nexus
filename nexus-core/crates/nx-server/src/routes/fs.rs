@@ -15,12 +15,12 @@ use crate::app::{App, BoxFuture, Ctx};
 use crate::http::{HttpResponse, response, stream_response};
 use crate::local;
 
-fn join(error: tokio::task::JoinError) -> CoreError {
+pub(super) fn join(error: tokio::task::JoinError) -> CoreError {
     CoreError::Internal(error.to_string())
 }
 
 /// `fs_api._fs_error` / `_not_text` for a handler that catches `FsError`.
-fn file_error(error: FileError) -> Result<HttpResponse, CoreError> {
+pub(super) fn file_error(error: FileError) -> Result<HttpResponse, CoreError> {
     match error {
         FileError::Value(message) => Err(CoreError::Invalid(message)),
         FileError::Stale { message, revision } => Err(CoreError::Conflict {
@@ -161,30 +161,33 @@ pub fn fs_raw(app: Arc<App>, ctx: Ctx) -> BoxFuture<Result<HttpResponse, CoreErr
         if plan.status == 416 {
             return Ok(response(416, Vec::new(), None, plan.headers));
         }
-        if plan.length == 0 {
-            return Ok(response(plan.status, Vec::new(), Some(&plan.content_type), plan.headers));
-        }
-        let mut file = tokio::fs::File::from_std(file);
-        file.seek(std::io::SeekFrom::Start(plan.start))
-            .await
-            .map_err(|error| CoreError::Internal(error.to_string()))?;
-        let stream = futures::stream::unfold((file, plan.length), |(mut file, remaining)| async move {
-            if remaining == 0 {
-                return None;
-            }
-            let mut buffer = vec![0u8; (65536u64).min(remaining) as usize];
-            match file.read(&mut buffer).await {
-                Ok(0) => None,
-                Ok(read) => {
-                    buffer.truncate(read);
-                    let left = remaining.saturating_sub(read as u64);
-                    Some((Ok(bytes::Bytes::from(buffer)), (file, left)))
-                }
-                Err(error) => Some((Err(error), (file, 0))),
-            }
-        });
-        Ok(stream_response(plan.status, Box::pin(stream), Some(&plan.content_type), plan.headers))
+        send_file(file, plan).await
     })
+}
+
+/// Stream the planned byte range of an open file.
+pub(super) async fn send_file(file: std::fs::File, plan: fs_api::RawPlan) -> Result<HttpResponse, CoreError> {
+    if plan.length == 0 {
+        return Ok(response(plan.status, Vec::new(), Some(&plan.content_type), plan.headers));
+    }
+    let mut file = tokio::fs::File::from_std(file);
+    file.seek(std::io::SeekFrom::Start(plan.start)).await.map_err(|error| CoreError::Internal(error.to_string()))?;
+    let stream = futures::stream::unfold((file, plan.length), |(mut file, remaining)| async move {
+        if remaining == 0 {
+            return None;
+        }
+        let mut buffer = vec![0u8; (65536u64).min(remaining) as usize];
+        match file.read(&mut buffer).await {
+            Ok(0) => None,
+            Ok(read) => {
+                buffer.truncate(read);
+                let left = remaining.saturating_sub(read as u64);
+                Some((Ok(bytes::Bytes::from(buffer)), (file, left)))
+            }
+            Err(error) => Some((Err(error), (file, 0))),
+        }
+    });
+    Ok(stream_response(plan.status, Box::pin(stream), Some(&plan.content_type), plan.headers))
 }
 
 pub fn fs_open(app: Arc<App>, mut ctx: Ctx) -> BoxFuture<Result<HttpResponse, CoreError>> {

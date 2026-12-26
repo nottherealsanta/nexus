@@ -1,19 +1,22 @@
 //! The application layer of `server.py`: routing, token check, error envelope, idempotency keys,
 //! request timing, GZip and body limits.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use futures::{Stream, StreamExt};
 use nx_base::json::{self, PyOptions};
+use nx_files::file_watch::FileWatches;
 use nx_runtime::Runtime;
-use nx_types::{CoreError, Publish};
+use nx_types::{CoreError, EventSink, Publish};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::client_views::ClientViews;
 use crate::http::{Body, BodySource, HttpRequest, HttpResponse, Query, error_response, json_object};
@@ -35,6 +38,7 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 pub type Handler = fn(Arc<App>, Ctx) -> BoxFuture<Result<HttpResponse, CoreError>>;
 
 /// One `starlette.routing.Route`: a path pattern, the methods it answers and its handler.
+#[derive(Clone, Copy)]
 pub struct RouteSpec {
     pub methods: &'static [&'static str],
     pub pattern: &'static str,
@@ -68,6 +72,13 @@ pub struct App {
     pub shutdown: CancellationToken,
     pub open_streams: AtomicUsize,
     pub started: f64,
+    /// Requests that change something run here, so a client that disconnects cannot cancel them.
+    pub owned: TaskTracker,
+    /// Held while the native folder picker is open.
+    pub picker_lock: tokio::sync::Mutex<()>,
+    pub file_watches: FileWatches,
+    /// The running file grep per (project, session or worktree, root); a newer one cancels it.
+    pub greps: Mutex<HashMap<(String, String, String), CancellationToken>>,
     timings: Mutex<Vec<Value>>,
 }
 
@@ -76,6 +87,15 @@ pub fn build_app(runtime: Arc<Runtime>, token: &str, url: &str) -> Arc<App> {
 }
 
 pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
+    let weak = Arc::downgrade(&runtime);
+    let file_watches = FileWatches::new(Arc::new(move |kind: &str, data: Value| {
+        if let Some(runtime) = weak.upgrade() {
+            nx_files::worktrees::invalidate_event(kind, &data);
+            if let Err(error) = runtime.bus.publish(kind, data, Publish::default()) {
+                tracing::warn!("publishing {kind} failed: {}", error.message());
+            }
+        }
+    }));
     Arc::new(App {
         runtime,
         token: config.token,
@@ -87,6 +107,10 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         shutdown: CancellationToken::new(),
         open_streams: AtomicUsize::new(0),
         started: nx_base::time::now(),
+        owned: TaskTracker::new(),
+        picker_lock: Default::default(),
+        file_watches,
+        greps: Default::default(),
         timings: Mutex::new(Vec::new()),
     })
 }
@@ -99,7 +123,8 @@ pub struct Ctx {
     pub path: String,
     pub headers: Vec<(String, String)>,
     pub peer: Option<IpAddr>,
-    body: BodySource,
+    /// In a mutex only so that `&Ctx` can be held across an await.
+    body: Mutex<BodySource>,
     cached: Option<Vec<u8>>,
 }
 
@@ -131,7 +156,8 @@ impl Ctx {
     /// The raw body, refusing anything over `limit` with `message` (`request.body()` plus a length check).
     pub async fn raw_body(&mut self, limit: usize, message: &str) -> Result<&[u8], CoreError> {
         if self.cached.is_none() {
-            let bytes = match std::mem::replace(&mut self.body, BodySource::Bytes(Vec::new())) {
+            let body = self.body.get_mut().unwrap_or_else(PoisonError::into_inner);
+            let bytes = match std::mem::replace(body, BodySource::Bytes(Vec::new())) {
                 BodySource::Bytes(bytes) => {
                     if bytes.len() > limit {
                         return Err(CoreError::Invalid(message.to_owned()));
@@ -288,16 +314,18 @@ impl App {
                         path: req.path.clone(),
                         headers: req.headers.clone(),
                         peer: req.peer,
-                        body: req.body,
+                        body: Mutex::new(req.body),
                         cached: None,
                     };
-                    let response = if spec.wrapped {
-                        self.run_wrapped(spec, ctx, trace.as_deref()).await
+                    let response = if matches!(req.method.as_str(), "GET" | "HEAD") {
+                        self.clone().dispatch(*spec, ctx, trace).await
                     } else {
-                        match (spec.handler)(self.clone(), ctx).await {
-                            Ok(response) => response,
-                            Err(error) => error_response(&error),
-                        }
+                        let app = self.clone();
+                        let task = self.owned.spawn({
+                            let spec = *spec;
+                            async move { app.dispatch(spec, ctx, trace).await }
+                        });
+                        task.await.unwrap_or_else(|error| error_response(&CoreError::Internal(error.to_string())))
                     };
                     return gzip_wrap(accept_gzip, response);
                 }
@@ -335,6 +363,16 @@ impl App {
         }
         let response = HttpResponse::plain(404, "Not Found");
         gzip_wrap(accept_gzip, response)
+    }
+
+    async fn dispatch(self: Arc<Self>, spec: RouteSpec, ctx: Ctx, trace: Option<String>) -> HttpResponse {
+        if spec.wrapped {
+            return self.run_wrapped(&spec, ctx, trace.as_deref()).await;
+        }
+        match (spec.handler)(self.clone(), ctx).await {
+            Ok(response) => response,
+            Err(error) => error_response(&error),
+        }
     }
 
     async fn run_wrapped(self: &Arc<Self>, spec: &RouteSpec, ctx: Ctx, trace_header: Option<&str>) -> HttpResponse {
@@ -525,6 +563,8 @@ impl App {
     /// Stop answering: end open event streams (`Stream.close`), then shut the runtime down.
     pub async fn shutdown(&self) {
         self.shutdown.cancel();
+        self.owned.close();
+        self.owned.wait().await;
         self.drain_streams(1000).await;
         self.runtime.shutdown().await;
     }
@@ -698,7 +738,6 @@ fn gzip_wrap(accepts_gzip: bool, mut response: HttpResponse) -> HttpResponse {
 
 /// Publish a durable event (`runtime.bus.publish`).
 pub async fn publish(runtime: &Runtime, kind: &str, data: Value) -> Result<Value, CoreError> {
-    use nx_types::EventSink;
     runtime.bus.publish(kind, data, Publish::default())
 }
 

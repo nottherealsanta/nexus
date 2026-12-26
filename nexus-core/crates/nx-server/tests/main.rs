@@ -329,7 +329,10 @@ async fn info_contract_and_stale_code() {
     assert_eq!(info["code_disk"], info["code"]);
     assert_eq!(info["stale"], false);
     assert_eq!(info["url"], URL);
-    assert_eq!(info["retention"]["wire_success_seconds"].as_f64(), Some(3600.0));
+    // The types a Python daemon sends (`Settings.from_env`): floats, the unset debug window an integer 0.
+    assert_eq!(info["retention"]["wire_success_seconds"], json!(3600.0));
+    assert_eq!(info["retention"]["wire_debug_seconds"], json!(0));
+    assert_eq!(info["retention"]["event_bytes"], json!(256 * 1024 * 1024));
     assert!(info["retention_status"]["storage"]["events"].as_i64().unwrap() >= 0);
     assert_eq!(info["retry"], json!({"max_attempts": 3, "base_delay": 1.0, "max_wait": 30.0, "max_elapsed": 60.0}));
     assert_eq!(info["idempotency"]["header"], "Idempotency-Key");
@@ -1324,4 +1327,203 @@ fn local_check_details() {
     ));
     assert!(!nx_server::local::is_local_for_test(URL, "127.0.0.1", "127.0.0.1:4747", Some("http://127.0.0.1:1"), &[]));
     let _ = (CoreError::NotFound, Path::new("/"));
+}
+
+// -- projects and their checkouts -------------------------------------------------------------
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git");
+    assert!(status.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&status.stderr));
+}
+
+/// An environment with one registered Git project: `(env, project id, root)`.
+fn project_env() -> (Env, String, PathBuf, tempfile::TempDir) {
+    let env = env();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical").join("repo");
+    std::fs::create_dir(&root).expect("mkdir");
+    git(&root, &["init", "-q", "-b", "main"]);
+    std::fs::write(root.join("a.txt"), "one\ntwo\n").expect("write");
+    git(&root, &["add", "a.txt"]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    let (project, _) = env.store.db().project_for_path(&root.to_string_lossy(), None, false).expect("project");
+    (env, project.id, root, dir)
+}
+
+async fn send(app: &Arc<App>, method: &str, target: &str, body: Value) -> (u16, Value) {
+    let response = call(app, method, target, auth(), body.to_string().into_bytes()).await;
+    (response.status, json_body(&response))
+}
+
+#[tokio::test]
+async fn project_listing_and_unknown_ids() {
+    let (env, id, root, _dir) = project_env();
+    let (status, response) = get(&env.app, "/api/project").await;
+    assert_eq!(status, 200);
+    let list = json_body(&response);
+    assert_eq!(list[0]["path"], root.to_string_lossy().as_ref());
+    let keys: Vec<&str> = list[0].as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["id", "path", "name", "created", "updated", "revision", "position", "status"]);
+    assert_eq!(json_body(&get(&env.app, &format!("/api/project/{id}")).await.1)["id"], id.as_str());
+    let (status, response) = get(&env.app, "/api/project/nope/git").await;
+    assert_eq!((status, json_body(&response)), (404, json!({"error": "no project nope"})));
+    let (status, response) = get(&env.app, "/api/session/nope/git").await;
+    assert_eq!((status, json_body(&response)), (404, json!({"error": "no session nope"})));
+    let (status, body) = send(&env.app, "POST", "/api/project/pick", json!({"directory": 1})).await;
+    assert_eq!((status, body), (400, json!({"error": "directory must be a string"})));
+}
+
+#[tokio::test]
+async fn project_files_confinement_and_revisions() {
+    let (env, id, root, _dir) = project_env();
+    let app = &env.app;
+    let base = format!("/api/project/{id}");
+    for path in ["..%2Fsecret", "%2Fetc%2Fpasswd"] {
+        for route in ["file", "file/raw", "files"] {
+            let (status, response) = get(app, &format!("{base}/{route}?path={path}")).await;
+            assert_eq!(status, 400, "{route} {path}");
+            assert_eq!(json_body(&response), json!({"error": "path must stay within the workspace"}));
+        }
+    }
+    std::os::unix::fs::symlink("/etc", root.join("out")).unwrap();
+    assert_eq!(get(app, &format!("{base}/file?path=out%2Fhosts")).await.0, 400);
+    assert_eq!(get(app, &format!("{base}/file?path=missing")).await.0, 404);
+    let (status, response) = get(app, &format!("{base}/file?path=a.txt")).await;
+    assert_eq!(status, 200);
+    let revision = json_body(&response)["revision"].as_str().unwrap().to_owned();
+    let target = format!("{base}/file?path=a.txt");
+    let (status, body) = send(app, "PUT", &target, json!({"content": "x\n", "expected_revision": "old"})).await;
+    assert_eq!((status, &body["code"], &body["current_revision"]), (409, &json!("stale_file"), &json!(revision)));
+    let (status, _) = send(app, "PUT", &target, json!({"content": "x\n", "expected_revision": revision})).await;
+    assert_eq!(status, 200);
+    assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "x\n");
+    let (status, _) = send(app, "PUT", &target, json!({"content": "x"})).await;
+    assert_eq!(status, 400);
+
+    let range = [auth(), vec![("range".into(), "bytes=1-".into())]].concat();
+    let raw = call(app, "GET", &format!("{base}/file/raw?path=a.txt"), range, Vec::new()).await;
+    let (status, headers, bytes) = body_bytes(raw).await;
+    assert_eq!((status, bytes.as_slice()), (206, b"\n".as_slice()));
+    assert!(headers.contains(&("content-security-policy".into(), "sandbox".into())));
+    assert!(headers.contains(&("content-range".into(), "bytes 1-1/2".into())));
+
+    let (status, body) =
+        send(app, "POST", &format!("{base}/files/exists"), json!({"paths": ["a.txt", "no", "../x"]})).await;
+    assert_eq!((status, body), (200, json!({"paths": {"a.txt": "file", "no": "missing", "../x": "missing"}})));
+    let (status, response) = get(app, &format!("{base}/files/search?q=a.t")).await;
+    assert_eq!((status, &json_body(&response)["paths"]), (200, &json!(["a.txt"])));
+    assert_eq!(get(app, &format!("{base}/files/search?q=a&limit=x")).await.0, 400);
+    assert_eq!(get(app, &format!("{base}/files/grep?q=x")).await.0, 200);
+    let (status, response) = get(app, &format!("{base}/files/grep?q=x&worktree=%2Ftmp")).await;
+    assert_eq!(status, 400, "{:?}", json_body(&response));
+    assert_eq!(json_body(&get(app, &format!("{base}/prompts")).await.1), json!({"prompts": []}));
+    assert!(json_body(&get(app, &format!("{base}/files?path=&count=true")).await.1)["count"].as_u64() > Some(1));
+    let (status, body) = send(app, "POST", &format!("{base}/watch"), json!({"action": "stop"})).await;
+    assert_eq!((status, body), (400, json!({"error": "watch action must be renew or release"})));
+
+    // Open with system is only for a direct local peer.
+    let forwarded = [auth(), vec![("x-forwarded-for".into(), "1.2.3.4".into())]].concat();
+    let response = call(app, "POST", &format!("{base}/file/open?path=a.txt"), forwarded, Vec::new()).await;
+    assert_eq!(response.status, 400);
+    let target = format!("{base}/file/open?path=a.txt");
+    let response = call_from(app, "10.0.0.2", "POST", &target, auth(), Vec::new()).await;
+    assert_eq!(response.status, 400);
+}
+
+#[tokio::test]
+async fn a_mutation_survives_a_client_that_disconnects() {
+    let (env, id, root, _dir) = project_env();
+    let guard = env.runtime.file_lock.lock().await;
+    let body = json!({"action": "create_file", "path": "made.txt"}).to_string().into_bytes();
+    let target = format!("/api/project/{id}/files");
+    let mut request = Box::pin(call(&env.app, "POST", &target, auth(), body));
+    // Poll once so the request starts, then drop it while it waits for the file lock.
+    assert!(futures::poll!(request.as_mut()).is_pending());
+    drop(request);
+    drop(guard);
+    env.app.shutdown().await;
+    assert!(root.join("made.txt").exists());
+}
+
+#[tokio::test]
+async fn project_git_routes_and_confirmation() {
+    let (env, id, root, _dir) = project_env();
+    let app = &env.app;
+    let base = format!("/api/project/{id}");
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    for route in [
+        "git",
+        "git/diff?path=a.txt",
+        "git/file?path=a.txt",
+        "git/live",
+        "git/log",
+        "git/stash",
+        "git/output",
+        "git/blame?path=a.txt",
+        "worktrees",
+    ] {
+        let (status, response) = get(app, &format!("{base}/{route}")).await;
+        assert_eq!(status, 200, "{route}: {:?}", json_body(&response));
+    }
+    let sha =
+        json_body(&get(app, &format!("{base}/git/log")).await.1)["commits"][0]["sha"].as_str().unwrap().to_owned();
+    assert_eq!(get(app, &format!("{base}/git/commit?sha={sha}")).await.0, 200);
+    assert_eq!(get(app, &format!("{base}/git/commit/diff?sha={sha}&path=a.txt")).await.0, 200);
+    assert_eq!(get(app, &format!("{base}/git/commit")).await.0, 400);
+    assert_eq!(get(app, &format!("{base}/worktree/review")).await.0, 400);
+    assert_eq!(get(app, &format!("{base}/git?worktree=%2Ftmp")).await.0, 400);
+
+    let action = format!("{base}/git/action");
+    let (status, body) = send(app, "POST", &action, json!({"action": "stage"})).await;
+    assert_eq!((status, body), (400, json!({"error": "Idempotency-Key is required for Git actions"})));
+    let keyed = |key: &str| [auth(), vec![("idempotency-key".into(), key.to_owned())]].concat();
+    let post = |key: &str, body: Value| call(app, "POST", &action, keyed(key), body.to_string().into_bytes());
+    let staged = post("k1", json!({"action": "stage", "paths": ["a.txt"]})).await;
+    assert_eq!(staged.status, 200, "{:?}", json_body(&staged));
+    let replay = post("k1", json!({"action": "stage", "paths": ["a.txt"]})).await;
+    assert_eq!(header(&replay, "idempotent-replayed"), Some("true"));
+    let refused = post("k2", json!({"action": "discard", "paths": ["a.txt"]})).await;
+    assert_eq!(json_body(&refused), json!({"error": "confirmed_live must be an array of session IDs"}));
+    assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "changed\n");
+
+    // A session that is working in the checkout (here: a live job) has to be confirmed.
+    let session = {
+        let db = env.store.db();
+        let project = db.project(&id).expect("read").expect("project");
+        db.create_session(&project, NewSession::new("work", "build")).expect("session")
+    };
+    let job = env
+        .runtime
+        .jobs
+        .start(
+            nx_tools::bash_jobs::Start {
+                session_id: session.id.clone(),
+                root: session.id.clone(),
+                command: "sleep 30".into(),
+                directory: root.clone(),
+                env: Vec::new(),
+                timeout: None,
+                turn_id: None,
+                tool_call_id: None,
+            },
+            Arc::new(|_| Box::pin(async {})),
+        )
+        .expect("job");
+    let live = json_body(&get(app, &format!("{base}/git/live")).await.1);
+    assert_eq!(live["working"][0]["id"], session.id.as_str());
+    let refused = post("k3", json!({"action": "discard", "paths": ["a.txt"], "confirmed_live": []})).await;
+    let body = json_body(&refused);
+    assert_eq!((refused.status, &body["code"]), (409, &json!("worktree_live")));
+    assert_eq!(body["working"][0]["id"], session.id.as_str());
+    env.runtime.jobs.kill(&job.id, None, true).await.expect("kill");
+
+    assert_eq!(get(app, &format!("/api/session/{}/git", session.id)).await.0, 200);
+    assert_eq!(get(app, &format!("/api/session/{}/git/diff?path=a.txt", session.id)).await.0, 200);
+    let listed = json_body(&get(app, &format!("/api/session/{}/worktrees", session.id)).await.1);
+    assert_eq!(listed["session_directory"], root.to_string_lossy().as_ref());
 }
