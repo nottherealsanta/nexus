@@ -49,6 +49,17 @@ This replaces the `nx-runtime` and `nx-server` rows above.
 - Decided: Rust stays 0.26.0 and the harness masks the version; headers are compared sorted, without `connection` and `host`.
 - Build folders are 24 GB (limit 15), 74 GB free. To be pruned when a lane is idle.
 
+## Update (2026-12-26, 14:20)
+
+- `nx-voice`: ported, 157 tests pass. Not verified: real models, microphone, WebRTC with a real provider. Peers use host
+  candidates only (no STUN or TURN). Ledger rows are still to be written.
+- `nx-manager`: ported, 72 tests pass. Not accepted until the red-team, authority and consent cases are ported.
+- `nx-runtime`: `CoreApi`, titles, `/btw`, handoff, recovery and shutdown order match Python.
+- Found in review: a dropped connection could end a mutation halfway (a handoff stayed marked as running). To be fixed once,
+  in the server's dispatch, with a real-socket test.
+- In progress: sub agents, MCP, skills and browser in a session; services and session routes; Manager safety tests;
+  the Manager connected to runtime, server and voice.
+
 ## Log
 
 - 2026-12-26 00:00 to 00:55: phase 0 landed; the leaf crates started.
