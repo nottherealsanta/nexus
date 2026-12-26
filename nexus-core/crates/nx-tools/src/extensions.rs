@@ -8,9 +8,10 @@
 //! The session snapshot stores each tool's source as it was when the session started, so a running session keeps
 //! running the code it started with. When the file on disk has changed since, the result says so.
 
-use std::collections::{BTreeMap, HashSet};
-use std::io::Write;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use nx_types::{MAX_OUTPUT_CHARS, ToolError, clip};
 use serde_json::{Value, json};
@@ -20,6 +21,8 @@ use crate::bash::{Group, new_session, return_code};
 use crate::read::sha256_hex;
 
 const DEFAULT_TIMEOUT: f64 = 60.0;
+/// The parser's own limit (`extension.py`).
+const MAX_SOURCE_BYTES: u64 = 256 * 1024;
 const DEFAULT_MEMORY_MB: i64 = 2048;
 const SAFE_ENV: [&str; 6] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TZ"];
 
@@ -106,6 +109,54 @@ fn parse(files: &[PathBuf], python: Result<PathBuf, String>) -> Result<Vec<Value
     reply["files"].as_array().cloned().ok_or_else(|| "the Python sidecar failed: no result".into())
 }
 
+/// What the sidecar said about a file, by the hash of the content it read. Session creation discovers every
+/// time, so an unchanged file must not cost a process.
+static PARSED: LazyLock<Mutex<HashMap<PathBuf, (String, Value)>>> = LazyLock::new(Mutex::default);
+
+/// The hash of as much of a file as the parser would accept.
+fn content_key(path: &Path) -> Option<String> {
+    let mut data = Vec::new();
+    std::fs::File::open(path).ok()?.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut data).ok()?;
+    Some(sha256_hex(&data))
+}
+
+/// The entry of every file, asking the sidecar (once, for all of them) only about new or changed content.
+fn parsed_entries(files: &[PathBuf], python: Result<PathBuf, String>) -> Vec<Value> {
+    let keys: Vec<Option<String>> = files.iter().map(|f| content_key(f)).collect();
+    let cache = || PARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut entries: Vec<Option<Value>> = {
+        let cache = cache();
+        files
+            .iter()
+            .zip(&keys)
+            .map(|(file, key)| cache.get(file).filter(|c| Some(&c.0) == key.as_ref()).map(|c| c.1.clone()))
+            .collect()
+    };
+    let missing: Vec<PathBuf> =
+        files.iter().zip(&entries).filter(|(_, e)| e.is_none()).map(|(f, _)| f.clone()).collect();
+    if !missing.is_empty() {
+        let parsed = parse(&missing, python);
+        let mut answers = parsed.as_ref().map(|p| p.iter()).unwrap_or_default();
+        for ((file, key), entry) in files.iter().zip(&keys).zip(&mut entries) {
+            if entry.is_some() {
+                continue;
+            }
+            *entry = Some(match &parsed {
+                Err(error) => json!({"error": error}),
+                Ok(_) => {
+                    let answer = answers.next().cloned().unwrap_or_default();
+                    // A file that changed while it was parsed is asked about again next time.
+                    if let Some(key) = key.as_ref().filter(|k| content_key(file).as_ref() == Some(k)) {
+                        cache().insert(file.clone(), (key.clone(), answer.clone()));
+                    }
+                    answer
+                }
+            });
+        }
+    }
+    entries.into_iter().map(Option::unwrap_or_default).collect()
+}
+
 /// Every valid user tool; the project's replaces the global one of the same name. A bad file is a problem.
 /// Blocks: call from `spawn_blocking`.
 pub fn discover(project_path: Option<&str>, reserved: &HashSet<String>) -> ExtensionSet {
@@ -127,13 +178,9 @@ pub(crate) fn discover_in(
         return result;
     }
     let paths: Vec<PathBuf> = files.iter().map(|f| f.1.clone()).collect();
-    let parsed = parse(&paths, python);
-    for (index, (scope, path)) in files.iter().enumerate() {
+    let entries = parsed_entries(&paths, python);
+    for ((scope, path), entry) in files.iter().zip(entries) {
         let shown = path.display().to_string();
-        let entry = match &parsed {
-            Ok(entries) => entries.get(index).cloned().unwrap_or_default(),
-            Err(e) => json!({"error": e}),
-        };
         let tool = &entry["tool"];
         let name = tool["name"].as_str().unwrap_or_default().to_owned();
         let error = if let Some(error) = entry["error"].as_str() {

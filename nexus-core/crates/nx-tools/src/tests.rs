@@ -442,6 +442,36 @@ async fn user_tools_run_in_the_sidecar() {
     assert!(error.0.contains("KeyError"), "{error}");
 }
 
+#[test]
+fn discovery_starts_a_process_only_for_new_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = [("global", dir.path().join("tools"))];
+    let broken = || Ok(PathBuf::from("/nonexistent/python"));
+    let measure = |python: Result<PathBuf, String>| {
+        let start = std::time::Instant::now();
+        let found = extensions::discover_in(&dirs, &HashSet::new(), python);
+        (found, start.elapsed())
+    };
+    // No tool files: the interpreter is never touched, with or without the folder.
+    let (found, absent) = measure(broken());
+    assert!(found.problems.is_empty());
+    std::fs::create_dir(&dirs[0].1).unwrap();
+    let (found, empty) = measure(broken());
+    assert!(found.problems.is_empty());
+    for n in 0..5 {
+        let source = format!("DESCRIPTION = 'Tool {n}.'\ndef run(args):\n    return ''\n");
+        std::fs::write(dirs[0].1.join(format!("t{n}.py")), source).unwrap();
+    }
+    let (found, cold) = measure(nx_base::sidecar::sidecar_python());
+    assert_eq!(found.tools.len(), 5, "{:?}", found.problems);
+    let (again, warm) = measure(broken());
+    assert_eq!(again.tools, found.tools);
+    eprintln!("discovery: no folder {absent:?}, empty {empty:?}, 5 new files {cold:?}, 5 unchanged {warm:?}");
+    std::fs::write(dirs[0].1.join("t0.py"), "DESCRIPTION = 'Changed.'\ndef run(args):\n    return ''\n").unwrap();
+    let (changed, _) = measure(broken());
+    assert_eq!((changed.tools.len(), changed.problems.len()), (4, 1), "{:?}", changed.problems);
+}
+
 #[tokio::test]
 async fn user_tools_can_import_what_they_could_in_python_core() {
     let (dir, ctx) = temp();
