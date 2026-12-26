@@ -347,6 +347,36 @@ impl Runtime {
                         }
                     })
                 }
+                name if nx_mcp::MCP_TOOLS.contains(&name) => {
+                    let (weak, session_id, call) =
+                        (weak.clone(), session.id.clone(), name == nx_mcp::MCP_CALL);
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let output = if call {
+                                runtime.mcp_call(&session_id, &args).await
+                            } else {
+                                runtime.mcp_search(&session_id, &args).await
+                            }
+                            .map_err(|error| ToolError::new(error.message().to_owned()))?;
+                            Ok(output)
+                        }
+                    })
+                }
+                name if name == nx_tools::skills::SKILL_TOOL => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let text = runtime.load_skill(&session_id, &args)?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
                 name if !frozen[name].is_null() => {
                     let record = frozen[name].clone();
                     bound(spec, move |args, ctx| {
@@ -454,14 +484,12 @@ impl Runtime {
     }
 
     fn save_media(&self, session_id: &str) -> nx_types::SaveMedia {
-        let (store, session_id) = (self.store.clone(), session_id.to_owned());
+        let (runtime, session_id) = (self.shared(), session_id.to_owned());
         Arc::new(move |data: &[u8], mime: &str, name: &str| {
-            let failed = |e: nx_store::Error| ToolError(e.to_string());
-            let sha = nx_store::artifacts::write_blob(data).map_err(failed)?;
             let source = format!("read:{name}");
-            let record =
-                store.db().add_artifact(&session_id, &sha, mime, name, data.len() as i64, &source).map_err(failed)?;
-            Ok(record["id"].as_str().unwrap_or_default().to_owned())
+            runtime
+                .save_artifact(&session_id, data, Some(mime), name, &source)
+                .map_err(|error| ToolError::new(error.message().to_owned()))
         })
     }
 
