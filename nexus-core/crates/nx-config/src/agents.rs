@@ -50,17 +50,22 @@ use crate::{permissions, yaml};
 
 pub use nx_types::AgentDef;
 
-macro_rules! builtin_dir {
-    () => {
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../nexus/builtin_agents")
-    };
-}
 macro_rules! builtin {
     ($name:literal) => {
         ($name, include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../nexus/builtin_agents/", $name, ".md")))
     };
 }
-pub const BUILTIN_DIR: &str = builtin_dir!();
+
+/// The built-in agent directory, `<core>/nexus/builtin_agents`, without parent-directory segments.
+pub fn builtin_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .map_or_else(
+            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nexus/builtin_agents"),
+            |root| root.join("nexus").join("builtin_agents"),
+        )
+}
 /// `(name, file contents)`, sorted by file name.
 pub const BUILTINS: [(&str, &str); 4] =
     [builtin!("build"), builtin!("orchestrate"), builtin!("quick"), builtin!("scout")];
@@ -348,7 +353,7 @@ pub fn parse(path: &Path, source: &str) -> Result<AgentDef, String> {
 
 /// `(source, directory)` in precedence order.
 pub fn directories(project_path: Option<&str>) -> Result<Vec<(&'static str, PathBuf)>, ConfigError> {
-    let mut dirs = vec![("builtin", PathBuf::from(BUILTIN_DIR)), ("global", nexus_home()?.join("agents"))];
+    let mut dirs = vec![("builtin", builtin_dir()), ("global", nexus_home()?.join("agents"))];
     if let Some(project) = project_path.filter(|p| !p.is_empty()) {
         dirs.push(("project", Path::new(project).join(".agents").join("agents")));
     }

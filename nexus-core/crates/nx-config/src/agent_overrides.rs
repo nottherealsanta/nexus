@@ -22,7 +22,7 @@ use nx_base::json::{PyOptions, py_dumps};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::agents::{BUILTIN_DIR, BUILTINS, markdown};
+use crate::agents::{BUILTINS, builtin_dir, markdown};
 use crate::config::nexus_home;
 
 pub const MANIFEST_NAME: &str = ".overrides.json";
@@ -82,7 +82,7 @@ fn builtin(name: &str) -> Option<&'static str> {
 
 /// The built-in agent file for `name`, if there is one.
 pub fn builtin_path(name: &str) -> Option<PathBuf> {
-    builtin(name).map(|_| Path::new(BUILTIN_DIR).join(format!("{name}.md")))
+    builtin(name).map(|_| builtin_dir().join(format!("{name}.md")))
 }
 
 /// File names (`build.md`) of the built-ins.

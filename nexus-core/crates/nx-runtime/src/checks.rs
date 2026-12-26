@@ -1054,21 +1054,21 @@ fn save(db: &Connection, row: &Row, outcome: &Outcome) -> rusqlite::Result<()> {
 }
 
 const SCHEMA: &str = "
-create table if not exists check_run (
-  id text primary key, session_id text not null references session(id) on delete cascade,
-  root text not null, turn_id text, call_id text, kind text not null, name text not null,
-  items text not null, command text not null, directory text not null, started real not null,
-  finished real, result text not null, exit_code integer, reason text, commit_oid text,
-  dirty integer, fingerprint text
-);
-create index if not exists check_run_root on check_run(root, started);
-create index if not exists check_run_session on check_run(session_id);
-create table if not exists check_turn (
-  turn_id text primary key, session_id text not null references session(id) on delete cascade,
-  directory text not null, started real not null, request integer not null, before text, changed integer
-);
-create index if not exists check_turn_session on check_turn(session_id);
-";
+        create table if not exists check_run (
+          id text primary key, session_id text not null references session(id) on delete cascade,
+          root text not null, turn_id text, call_id text, kind text not null, name text not null,
+          items text not null, command text not null, directory text not null, started real not null,
+          finished real, result text not null, exit_code integer, reason text, commit_oid text,
+          dirty integer, fingerprint text
+        );
+        create index if not exists check_run_root on check_run(root, started);
+        create index if not exists check_run_session on check_run(session_id);
+        create table if not exists check_turn (
+          turn_id text primary key, session_id text not null references session(id) on delete cascade,
+          directory text not null, started real not null, request integer not null, before text, changed integer
+        );
+        create index if not exists check_turn_session on check_turn(session_id);
+        ";
 
 struct RunRow {
     name: String,

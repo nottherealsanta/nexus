@@ -130,7 +130,7 @@ impl Runtime {
     pub async fn restart_project_mcp(&self, project: &Project, name: &str) -> CoreResult<Value> {
         let manager = self.project_mcp(project);
         manager.refresh();
-        let row = manager.restart(name).await.map_err(CoreError::from)?;
+        let row = manager.restart(name).await.map_err(|error| CoreError::NotFound(error.0))?;
         manager.emit("mcp.changed", json!({"file": manager.definition().file}));
         Ok(row)
     }

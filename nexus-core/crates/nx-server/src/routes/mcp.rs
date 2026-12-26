@@ -291,7 +291,7 @@ pub fn project_restart(app: Arc<App>, ctx: Ctx) -> Reply {
     Box::pin(async move {
         let (_project, scope) = project_scope(&app, ctx.param("id"))?;
         scope.refresh();
-        let row = scope.restart(ctx.param("name")).await.map_err(unavailable)?;
+        let row = scope.restart(ctx.param("name")).await?;
         scope.emit("mcp.changed", json!({"file": scope.definition().file}));
         ok(&row)
     })
