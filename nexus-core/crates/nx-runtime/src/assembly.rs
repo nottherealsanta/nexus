@@ -198,7 +198,7 @@ impl Runtime {
     /// The agent of a session, without its history (`refresh_call` keeps the running one's).
     pub(crate) fn agent(&self, session: &Session, live: &LiveMessages) -> CoreResult<Built> {
         if session.kind == "manager" {
-            return Err(CoreError::Invalid("the Manager is not available in this build of Nexus yet".into()));
+            return crate::manager_turn::build(self, session, live);
         }
         let snapshot = self.snapshot_for(session)?;
         let spec = &snapshot["agent"];

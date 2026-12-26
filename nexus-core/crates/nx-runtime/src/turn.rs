@@ -109,6 +109,8 @@ struct Progress {
     reasoning_effort: Option<String>,
     fallback_from: Option<String>,
     builtin_lsp: bool,
+    /// A Manager turn: its tools enforce their own authority and never ask the approval dialog.
+    manager: bool,
 }
 
 struct TurnRun {
@@ -654,7 +656,13 @@ impl Host for TurnRun {
     }
 
     async fn approve(&self, call: &ToolCall, args: &Value) -> Result<bool, ToolError> {
-        let builtin_lsp = lock(&self.progress).builtin_lsp;
+        let (builtin_lsp, manager) = {
+            let p = lock(&self.progress);
+            (p.builtin_lsp, p.manager)
+        };
+        if manager {
+            return Ok(true);
+        }
         self.runtime.approve(&self.session_id, call, args, builtin_lsp).await
     }
 
@@ -767,6 +775,7 @@ impl Progress {
             reasoning_effort: None,
             fallback_from: None,
             builtin_lsp: false,
+            manager: false,
         }
     }
 }
@@ -835,6 +844,7 @@ impl TurnRun {
                 && !(reference.is_empty() || reference.starts_with("mock/"));
             p.reasoning_effort = built.agent.reasoning_effort.clone();
             p.builtin_lsp = built.builtin_lsp;
+            p.manager = session.kind == "manager";
             p.turn_started = Some(start.started_at);
             let scheduling = run_started.saturating_duration_since(start.started_at).as_secs_f64() * 1000.0;
             p.phases.insert("scheduling".into(), scheduling.max(0.0));

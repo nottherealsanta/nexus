@@ -23,6 +23,7 @@ pub mod handoff;
 pub mod handoff_tail;
 pub mod idempotency;
 pub mod mcp_skills;
+pub(crate) mod manager_turn;
 pub mod models;
 pub mod oneshot;
 pub mod perf;
