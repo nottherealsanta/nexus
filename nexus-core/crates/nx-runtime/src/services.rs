@@ -24,6 +24,11 @@ pub trait Services: Send + Sync {
     fn attention_peek(&self, session_id: &str) -> Option<serde_json::Value>;
     /// `attention.held`: root sessions with an unseen result.
     fn attention_held(&self) -> std::collections::HashSet<String>;
+    /// `attention.finished`: root sessions whose result is finished and unseen. `None` when attention has not
+    /// loaded, never "nothing unread".
+    fn attention_finished(&self) -> Option<Vec<String>> {
+        None
+    }
     /// `attention.seen`: the user has seen this root's results.
     fn attention_seen(&self, _root_id: &str) {}
     /// `automations.run_failed`: a turn of this session failed.
