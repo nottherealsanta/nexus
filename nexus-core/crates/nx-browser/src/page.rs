@@ -258,9 +258,16 @@ impl AnimationPause {
             "pause" => {
                 call(&*self.cdp, &session, "Animation.enable", json!({}), ten).await?;
                 let mut guard = ReleaseGuard(Some((self.cdp.clone(), session.clone())));
-                call(&*self.cdp, &session, "Animation.setPlaybackRate", json!({"playbackRate": 0}), ten).await?;
-                let page = self.main(&session, "pause").await?;
+                let frozen = async {
+                    call(&*self.cdp, &session, "Animation.setPlaybackRate", json!({"playbackRate": 0}), ten).await?;
+                    self.main(&session, "pause").await
+                }
+                .await;
+                if frozen.is_err() {
+                    release(&*self.cdp, &session).await;
+                }
                 guard.0 = None;
+                let page = frozen?;
                 let params = json!({"expression": "document.getAnimations().length", "returnByValue": true});
                 let counted = call(&*self.cdp, &session, "Runtime.evaluate", params, ten).await?;
                 let animations = counted["result"]["value"].as_f64().unwrap_or(0.0) as i64;
@@ -276,9 +283,10 @@ impl AnimationPause {
             }
             _ => {
                 let mut counts = lock(&self.held).remove(target).unwrap_or_default();
-                let guard = ReleaseGuard(Some((self.cdp.clone(), session.clone())));
+                let mut guard = ReleaseGuard(Some((self.cdp.clone(), session.clone())));
                 let page = self.main(&session, "resume").await;
-                drop(guard);
+                release(&*self.cdp, &session).await;
+                guard.0 = None;
                 counts.insert("timers".into(), page?["timers"].clone());
                 Ok(reply(false, Some(&counts)))
             }
