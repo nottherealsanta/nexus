@@ -39,11 +39,15 @@ const RECLAIM_STEP_PAGES: i64 = 100;
 macro_rules! settings {
     ($($name:ident: $type:ty = $default:expr),* $(,)?) => {
         #[derive(Clone, Debug, PartialEq)]
-        pub struct Settings { $(pub $name: $type),* }
+        pub struct Settings {
+            $(pub $name: $type,)*
+            /// Read from the environment, which changes how Python writes some of the numbers.
+            pub from_env: bool,
+        }
 
         impl Default for Settings {
             fn default() -> Self {
-                Self { $($name: $default),* }
+                Self { $($name: $default,)* from_env: false }
             }
         }
 
@@ -51,7 +55,10 @@ macro_rules! settings {
             /// `asdict`, in field order.
             pub fn to_json(&self) -> Value {
                 let mut out = serde_json::Map::new();
-                $(out.insert(stringify!($name).into(), self.$name.into());)*
+                $(
+                    let value = Value::from(self.$name);
+                    out.insert(stringify!($name).into(), self.as_python(stringify!($name), value));
+                )*
                 Value::Object(out)
             }
         }
@@ -82,6 +89,30 @@ settings! {
 }
 
 impl Settings {
+    /// Python keeps whichever type made the value: the dataclass defaults written as integers stay integers,
+    /// `from_env` reads floats, and its `max(floor, value)` returns an integer floor when the value is at it.
+    fn as_python(&self, name: &str, value: Value) -> Value {
+        let Some(number) = value.as_f64().filter(|n| value.is_f64() && n.fract() == 0.0) else { return value };
+        let integer = if self.from_env {
+            match name {
+                "session_idle_seconds" | "startup_delay_seconds" => false,
+                "interval_seconds" => number == 1.0,
+                _ => number == 0.0,
+            }
+        } else {
+            matches!(
+                name,
+                "event_age_seconds"
+                    | "wire_success_seconds"
+                    | "wire_failure_seconds"
+                    | "turn_age_seconds"
+                    | "mutation_lifetime"
+                    | "session_idle_seconds"
+            )
+        };
+        if integer { Value::from(number as i64) } else { value }
+    }
+
     pub fn from_env() -> Settings {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
@@ -97,6 +128,7 @@ impl Settings {
         let day = 24.0 * 3600.0;
         let mib = MIB as f64;
         Settings {
+            from_env: true,
             event_age_seconds: number("NEXUS10_EVENT_RETENTION_DAYS", 14.0, 0.0) * day,
             event_bytes: number("NEXUS10_EVENT_RETENTION_BYTES", 256.0 * mib, 0.0) as i64,
             wire_success_seconds: number("NEXUS10_WIRE_SUCCESS_RETENTION_SECONDS", 3600.0, 0.0),

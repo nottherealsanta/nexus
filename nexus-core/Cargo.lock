@@ -2130,6 +2130,7 @@ name = "nx-runtime"
 version = "0.26.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "futures",
  "indexmap",
  "nx-base",
@@ -2139,15 +2140,20 @@ dependencies = [
  "nx-llm",
  "nx-lsp",
  "nx-mcp",
+ "nx-services",
  "nx-store",
  "nx-tools",
  "nx-types",
  "nx-workers",
  "parking_lot",
+ "regex",
+ "rusqlite",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tokio-util",
+ "toml_edit",
  "tracing",
 ]
 
@@ -2178,6 +2184,7 @@ dependencies = [
  "nx-types",
  "nx-voice",
  "nx-workers",
+ "rusqlite",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",

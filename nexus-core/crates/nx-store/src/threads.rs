@@ -218,9 +218,15 @@ impl Store {
         Self::wait(self.read_job(f)?).await
     }
 
-    /// `r` for a synchronous caller that is not on an async thread.
+    /// `r` for a synchronous caller. It waits on this thread, so async code should use [`Store::r`].
     pub fn read_blocking<T: Send + 'static>(&self, f: impl FnOnce(&Db) -> Result<T> + Send + 'static) -> Result<T> {
-        self.read_job(f)?.blocking_recv().unwrap_or_else(|_| Err(Error::Store("a store job failed".into())))
+        let (reply, result) = channel();
+        // `blocking_recv` on the job's own channel would panic inside an async runtime.
+        drop(self.read_job(move |db| {
+            let _ = reply.send(f(db));
+            Ok(())
+        })?);
+        result.recv().unwrap_or_else(|_| Err(Error::Store("a store job failed".into())))
     }
 
     /// A quick synchronous read that never waits for the writer: uncontended (or re-entered on this thread) it

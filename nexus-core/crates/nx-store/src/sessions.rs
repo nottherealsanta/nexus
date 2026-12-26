@@ -525,6 +525,17 @@ impl Db {
         self.session(session_id)
     }
 
+    /// The running turn whose tool call this is.
+    pub fn running_tool_turn(&self, session_id: &str, call_id: &str) -> Result<Option<String>> {
+        self.rows(
+            "select x.turn_id from turn_tool x join turn t on t.id = x.turn_id \
+             where x.session_id = ? and x.call_id = ? and t.status = 'running' order by x.started desc limit 1",
+            (session_id, call_id),
+            |row| row.get(0),
+        )
+        .map(|rows| rows.into_iter().next())
+    }
+
     /// A fork's facts, rewritten as its budget is used.
     pub fn set_fork_info(&self, session_id: &str, fork: &Value) -> Result<()> {
         let fork = nx_base::json::py_dumps(fork, &nx_base::json::PyOptions::default());

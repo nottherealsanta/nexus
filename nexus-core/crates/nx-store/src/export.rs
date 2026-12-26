@@ -90,6 +90,9 @@ pub struct ExportView {
     event_bytes: usize,
     opened: Instant,
     clipped: HashMap<String, Value>,
+    /// The event budget and how long the read snapshot may be held: [`MAX_EVENT_BYTES`], [`MAX_HOLD_SECONDS`].
+    pub max_event_bytes: usize,
+    pub max_hold_seconds: f64,
 }
 
 impl ExportView {
@@ -115,6 +118,8 @@ impl ExportView {
             event_bytes: 0,
             opened: Instant::now(),
             clipped: HashMap::new(),
+            max_event_bytes: MAX_EVENT_BYTES,
+            max_hold_seconds: MAX_HOLD_SECONDS,
         };
         view.sessions = view.session_rows()?;
         view.boundary = view.read_boundary()?;
@@ -310,10 +315,10 @@ impl ExportView {
             )?;
             let count = rows.len();
             for (columns, bytes, seq, time, kind, session, data_len) in rows {
-                let reason = if self.event_bytes >= MAX_EVENT_BYTES {
-                    Some(format!("the export reached its {MAX_EVENT_BYTES} byte event budget"))
-                } else if self.opened.elapsed().as_secs_f64() > MAX_HOLD_SECONDS {
-                    Some(format!("the export held its read snapshot for more than {MAX_HOLD_SECONDS} s"))
+                let reason = if self.event_bytes >= self.max_event_bytes {
+                    Some(format!("the export reached its {} byte event budget", self.max_event_bytes))
+                } else if self.opened.elapsed().as_secs_f64() > self.max_hold_seconds {
+                    Some(format!("the export held its read snapshot for more than {} s", self.max_hold_seconds))
                 } else {
                     None
                 };
