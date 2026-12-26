@@ -1,7 +1,7 @@
 //! The application layer of `server.py`: routing, token check, error envelope, idempotency keys,
 //! request timing, GZip and body limits.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
@@ -79,6 +79,13 @@ pub struct App {
     pub file_watches: FileWatches,
     /// The running file grep per (project, session or worktree, root); a newer one cancels it.
     pub greps: Mutex<HashMap<(String, String, String), CancellationToken>>,
+    /// Serializes settings writes.
+    pub config_lock: tokio::sync::Mutex<()>,
+    /// MCP sign-ins removed since start (`scope:name`): their state reads `signed_out`, not `idle`.
+    pub signed_out: Mutex<HashSet<String>>,
+    /// MCP sign-ins in progress.
+    pub logins: Arc<nx_mcp::oauth::Logins>,
+    pub providers: crate::routes::providers::State,
     timings: Mutex<Vec<Value>>,
 }
 
@@ -96,6 +103,15 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
             }
         }
     }));
+    let providers = crate::routes::providers::State::new(runtime.store.db().path().to_path_buf());
+    let weak = Arc::downgrade(&runtime);
+    let logins = Arc::new(nx_mcp::oauth::Logins::new(move |kind: &str, data: Value| {
+        if let Some(runtime) = weak.upgrade()
+            && let Err(error) = runtime.bus.publish(kind, data, Publish::default())
+        {
+            tracing::warn!("publishing {kind} failed: {}", error.message());
+        }
+    }));
     Arc::new(App {
         runtime,
         token: config.token,
@@ -111,6 +127,10 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         picker_lock: Default::default(),
         file_watches,
         greps: Default::default(),
+        config_lock: Default::default(),
+        signed_out: Default::default(),
+        providers,
+        logins,
         timings: Mutex::new(Vec::new()),
     })
 }
@@ -566,6 +586,7 @@ impl App {
         self.owned.close();
         self.owned.wait().await;
         self.drain_streams(1000).await;
+        self.providers.close().await;
         self.runtime.shutdown().await;
     }
 }

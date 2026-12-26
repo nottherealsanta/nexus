@@ -61,7 +61,23 @@ async fn axum_handler(State(app): State<Arc<App>>, request: axum::extract::Reque
 /// Serve `app` on `listener` until [`App::shutdown`] cancels its token.
 pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io::Result<()> {
     let shutdown = app.shutdown.clone();
+    // Sign-ins a restart interrupted.
+    if let Ok(Err(error)) = tokio::task::spawn_blocking(nx_llm::accounts::purge_pending).await {
+        tracing::error!("could not drop unfinished accounts ({error}); continuing");
+    }
+    // Parse or download the catalog off the first turn; readiness is not delayed.
+    app.owned.spawn(background(shutdown.clone(), async { nx_llm::catalog::warm().await }));
+    app.owned.spawn(background(shutdown.clone(), app.providers.usage.clone().run()));
+    app.providers.workers.warm_agy_models();
     axum::serve(listener, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move { shutdown.cancelled().await })
         .await
+}
+
+/// A task that ends with the server.
+async fn background(shutdown: tokio_util::sync::CancellationToken, task: impl std::future::Future<Output = ()>) {
+    tokio::select! {
+        () = shutdown.cancelled() => {}
+        () = task => {}
+    }
 }

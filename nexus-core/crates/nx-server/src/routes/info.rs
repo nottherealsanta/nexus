@@ -64,7 +64,7 @@ pub fn info(app: Arc<App>, ctx: Ctx) -> BoxFuture<Result<HttpResponse, CoreError
         log.insert("floor".into(), json!(floor));
         log.insert("floor_cursor".into(), json!(format_cursor(&generation, floor)));
         out.insert("log".into(), Value::Object(log));
-        out.insert("retention".into(), retention_json(app.runtime.retention.settings.to_json()));
+        out.insert("retention".into(), app.runtime.retention.settings.to_json());
         out.insert("retention_status".into(), retention_status);
         out.insert(
             "retry".into(),
@@ -82,15 +82,4 @@ pub fn info(app: Arc<App>, ctx: Ctx) -> BoxFuture<Result<HttpResponse, CoreError
         );
         Ok(HttpResponse::json(200, &Value::Object(out)))
     })
-}
-
-/// `Settings.from_env` yields floats, except that a value clamped to its floor of 0 stays the integer
-/// `0` (`wire_debug_seconds` by default).
-fn retention_json(mut settings: Value) -> Value {
-    for value in settings.as_object_mut().into_iter().flat_map(|map| map.values_mut()) {
-        if value.as_f64() == Some(0.0) {
-            *value = 0.into();
-        }
-    }
-    settings
 }

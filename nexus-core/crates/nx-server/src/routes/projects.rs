@@ -88,7 +88,7 @@ fn py_int(text: &str) -> Option<i64> {
     text.replace('_', "").parse().ok()
 }
 
-fn publish(app: &App, kind: &str, data: Value) -> Result<(), CoreError> {
+pub(crate) fn publish(app: &App, kind: &str, data: Value) -> Result<(), CoreError> {
     worktrees::invalidate_event(kind, &data);
     app.runtime.bus.publish(kind, data, Publish::default())?;
     Ok(())
@@ -96,7 +96,7 @@ fn publish(app: &App, kind: &str, data: Value) -> Result<(), CoreError> {
 
 // -- projects ----------------------------------------------------------------------------------
 
-fn project_json(p: &Project) -> Value {
+pub(crate) fn project_json(p: &Project) -> Value {
     json!({"id": p.id, "path": p.path, "name": p.name, "created": p.created, "updated": p.updated,
            "revision": p.revision, "position": p.position, "status": p.status})
 }

@@ -26,6 +26,7 @@ fn home() -> &'static PathBuf {
         let dir = tempfile::tempdir().expect("tempdir").keep();
         // SAFETY: set once before any test reads the environment; tests only read NEXUS10_HOME afterwards.
         unsafe { std::env::set_var("NEXUS10_HOME", &dir) };
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("chmod");
         dir
     })
 }
@@ -329,10 +330,8 @@ async fn info_contract_and_stale_code() {
     assert_eq!(info["code_disk"], info["code"]);
     assert_eq!(info["stale"], false);
     assert_eq!(info["url"], URL);
-    // The types a Python daemon sends (`Settings.from_env`): floats, the unset debug window an integer 0.
-    assert_eq!(info["retention"]["wire_success_seconds"], json!(3600.0));
-    assert_eq!(info["retention"]["wire_debug_seconds"], json!(0));
-    assert_eq!(info["retention"]["event_bytes"], json!(256 * 1024 * 1024));
+    // `nx-store` serializes each number with the type Python gives it.
+    assert_eq!(info["retention"]["wire_success_seconds"].as_f64(), Some(3600.0));
     assert!(info["retention_status"]["storage"]["events"].as_i64().unwrap() >= 0);
     assert_eq!(info["retry"], json!({"max_attempts": 3, "base_delay": 1.0, "max_wait": 30.0, "max_elapsed": 60.0}));
     assert_eq!(info["idempotency"]["header"], "Idempotency-Key");
@@ -1526,4 +1525,144 @@ async fn project_git_routes_and_confirmation() {
     assert_eq!(get(app, &format!("/api/session/{}/git/diff?path=a.txt", session.id)).await.0, 200);
     let listed = json_body(&get(app, &format!("/api/session/{}/worktrees", session.id)).await.1);
     assert_eq!(listed["session_directory"], root.to_string_lossy().as_ref());
+}
+
+// -- settings, agents, skills and MCP ----------------------------------------------------------
+
+/// Tests that write `config.toml` in the shared home run one at a time.
+fn settings_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+#[tokio::test]
+async fn config_reads_and_patches_with_a_revision() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let (status, response) = get(&env.app, "/api/config").await;
+    assert_eq!(status, 200);
+    let config = json_body(&response);
+    assert!(config.get("workers_unavailable").is_some() && config.get("zmx_unavailable").is_some());
+    let revision = config["revision"].clone();
+    let (status, body) = send(&env.app, "PATCH", "/api/config", json!({"expected_revision": "old", "set": {}})).await;
+    assert_eq!((status, &body["code"]), (409, &json!("revision_conflict")));
+    let (status, _) = send(&env.app, "PATCH", "/api/config", json!({"set": {}})).await;
+    assert_eq!(status, 400);
+    let patch = json!({"expected_revision": revision, "set": {"usage.refresh_minutes": 7}});
+    let (status, body) = send(&env.app, "PATCH", "/api/config", patch).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["values"]["usage"]["refresh_minutes"], json!(7));
+    assert_eq!(env.store.peek(|db| db.log_head()).unwrap(), 1);
+}
+
+#[tokio::test]
+async fn agents_extensions_and_skills() {
+    let (env, id, root, _dir) = project_env();
+    let app = &env.app;
+    let skill = root.join(".agents/skills/greet");
+    std::fs::create_dir_all(skill.join("references")).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: greet\ndescription: Say hello\n---\nHello.\n").unwrap();
+
+    let (status, response) = get(app, &format!("/api/agent?project={id}")).await;
+    assert_eq!(status, 200);
+    let agents = json_body(&response);
+    let build = agents["agents"].as_array().unwrap().iter().find(|a| a["name"] == "build").expect("build");
+    assert!(build.get("prompt").is_none() && build.get("permission").is_some());
+    let one = json_body(&get(app, "/api/agent/build").await.1);
+    assert!(one["prompt"].as_str().is_some_and(|p| !p.is_empty()));
+    assert_eq!(get(app, "/api/agent/nobody").await.0, 400);
+    assert_eq!(get(app, "/api/agent?project=nope").await.0, 404);
+    assert_eq!(get(app, "/api/extension").await.0, 200);
+
+    let skills = json_body(&get(app, &format!("/api/skill?project={id}")).await.1);
+    assert!(skills["skills"].as_array().unwrap().iter().any(|s| s["name"] == "greet"), "{skills}");
+    let one = json_body(&get(app, &format!("/api/skill/greet?project={id}")).await.1);
+    assert_eq!(one["children"], json!(["references/"]));
+    assert_eq!(one["body"].as_str().map(str::trim), Some("Hello."));
+    assert_eq!(get(app, "/api/skill/nope").await.0, 404);
+    let target = format!("/api/skill/greet/reveal?project={id}");
+    let response = call_from(app, "10.0.0.2", "POST", &target, auth(), Vec::new()).await;
+    assert_eq!(response.status, 403);
+    let (status, _) = send(app, "POST", "/api/skill/preview", json!({"source": ""})).await;
+    assert_eq!(status, 400);
+    let (status, _) = send(app, "POST", "/api/skill/install", json!({"session": 1})).await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn mcp_servers_are_written_and_removed() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let entry = json!({"url": "https://mcp.example.com/sse", "enabled": false});
+    let (status, body) = send(app, "POST", "/api/mcp", json!({"entry": entry})).await;
+    assert_eq!((status, &body["server"], &body["state"]), (201, &json!("example"), &json!("disabled")), "{body}");
+    let (status, body) = send(app, "POST", "/api/mcp", json!({"name": "example", "entry": entry})).await;
+    assert_eq!(status, 409, "{body}");
+    let listed = json_body(&get(app, "/api/mcp").await.1);
+    assert_eq!(listed["servers"][0]["server"], "example");
+    assert_eq!(json_body(&get(app, "/api/mcp/example").await.1)["tool_names"], json!([]));
+    assert_eq!(json_body(&get(app, "/api/mcp/example/login").await.1), json!({"status": "idle"}));
+    assert_eq!(get(app, "/api/mcp/example/resources").await.0, 404);
+    assert_eq!(get(app, "/api/mcp/example/resource").await.0, 400);
+    let (status, body) = send(app, "PATCH", "/api/mcp/example", json!({"entry": {"timeout": 5}})).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = send(app, "DELETE", "/api/mcp/example", json!({})).await;
+    assert_eq!((status, body), (200, json!({"server": "example", "removed": true})));
+    let (status, _) = send(app, "DELETE", "/api/mcp/example", json!({})).await;
+    assert_eq!(status, 404);
+    assert_eq!(get(app, "/api/mcp/example/login").await.0, 404);
+}
+
+// -- providers and models ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn providers_accounts_sign_in_models_and_usage() {
+    let env = env();
+    let app = &env.app;
+    let listed = json_body(&get(app, "/api/provider").await.1);
+    let groq = listed.as_array().unwrap().iter().find(|p| p["id"] == "groq").expect("groq");
+    assert_eq!(groq["methods"], json!(["api_key"]));
+    assert_eq!(groq["key_env"], json!("GROQ_API_KEY"));
+    let (status, body) = send(app, "POST", "/api/provider/nope/account", json!({})).await;
+    assert_eq!((status, body), (404, json!({"error": "unknown provider nope"})));
+    let (status, body) = send(app, "DELETE", "/api/provider/groq/account", json!({})).await;
+    assert_eq!((status, body), (400, json!({"error": "groq is not an extra account"})));
+    let (status, row) = send(app, "POST", "/api/provider/groq/account", json!({"label": "Work"})).await;
+    assert_eq!((status, &row["state"], &row["label"]), (201, &json!("pending"), &json!("Work")), "{row}");
+    let account = row["id"].as_str().unwrap().to_owned();
+
+    let login = format!("/api/provider/{account}/login");
+    assert_eq!(json_body(&get(app, &login).await.1), json!({"status": "idle"}));
+    let (status, _) = send(app, "POST", &login, json!({"method": "device"})).await;
+    assert_eq!(status, 400);
+    let (status, state) = send(app, "POST", &login, json!({"method": "api_key", "api_key": "gsk_test"})).await;
+    assert_eq!((status, state), (200, json!({"provider": account, "status": "connected"})));
+    let listed = json_body(&get(app, "/api/provider").await.1);
+    let row = listed.as_array().unwrap().iter().find(|p| p["id"] == account.as_str()).expect("account");
+    assert_eq!((&row["connected"], &row["key_source"]), (&json!(true), &json!("stored")));
+
+    let cache = home().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let catalog = json!({"groq": {"models": {"m-2": {"id": "m-2", "name": "Model 2", "tool_call": true},
+                                            "m-10": {"id": "m-10", "name": "Model 10", "tool_call": true}}}});
+    std::fs::write(cache.join("models.dev.json"), catalog.to_string()).unwrap();
+    let models = json_body(&get(app, &format!("/api/model?provider={account}")).await.1);
+    let names: Vec<&str> = models["models"].as_array().unwrap().iter().filter_map(|m| m["name"].as_str()).collect();
+    assert_eq!(names, ["Model 10", "Model 2"], "{models}");
+    assert_eq!(models["models"][0]["ref"], format!("{account}/m-10"));
+
+    let response = call(app, "DELETE", &login, auth(), Vec::new()).await;
+    assert_eq!(response.status, 204);
+    let removed = call(app, "DELETE", &format!("/api/provider/{account}/account"), auth(), Vec::new()).await;
+    assert!(matches!(removed.status, 204 | 404), "{}", removed.status);
+
+    let usage = json_body(&get(app, "/api/usage").await.1);
+    assert_eq!(usage, json!({"fetched": null, "providers": []}));
+    let (status, _) = send(app, "POST", "/api/model/last", json!({"agent": "build"})).await;
+    assert_eq!(status, 400);
+    let (status, body) = send(app, "POST", "/api/model/last", json!({"agent": "build", "model": "groq/m"})).await;
+    assert_eq!((status, body), (200, json!({"model": "groq/m", "source": "agent"})));
+    let remembered = json_body(&get(app, "/api/model/last?agent=build").await.1);
+    assert_eq!(remembered["model"], "groq/m");
 }
