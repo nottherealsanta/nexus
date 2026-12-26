@@ -525,6 +525,13 @@ impl Db {
         self.session(session_id)
     }
 
+    /// A fork's facts, rewritten as its budget is used.
+    pub fn set_fork_info(&self, session_id: &str, fork: &Value) -> Result<()> {
+        let fork = nx_base::json::py_dumps(fork, &nx_base::json::PyOptions::default());
+        self.exec("update session set fork = ? where id = ?", (fork, session_id))?;
+        Ok(())
+    }
+
     pub fn add_artifact(
         &self,
         session_id: &str,

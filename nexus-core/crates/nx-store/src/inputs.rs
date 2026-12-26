@@ -270,6 +270,20 @@ impl Inputs {
         })
     }
 
+    /// Give a still-pending input back when the turn that claimed it ended without delivering it.
+    pub fn unclaim(&self, input_id: &str) -> Result<()> {
+        let sql = "update pending_input set turn_id = null where id = ? and state = 'pending'";
+        self.store.db().exec(sql, [input_id])?;
+        Ok(())
+    }
+
+    /// A steer that reached the end of its turn waits as a queued message.
+    pub fn requeue(&self, input_id: &str) -> Result<()> {
+        let sql = "update pending_input set mode = 'queue', turn_id = null where id = ?";
+        self.store.db().exec(sql, [input_id])?;
+        Ok(())
+    }
+
     pub fn link_event(&self, input_id: &str, event_id: i64) -> Result<()> {
         self.store.db().exec("update pending_input set event_id = ? where id = ?", (event_id, input_id))?;
         Ok(())
