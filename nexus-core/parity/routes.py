@@ -36,7 +36,8 @@ def main() -> None:
     for scenario, hits in reached.items():
         for hit in hits:
             method, path = hit.split(" ", 1)
-            scope = {"type": "http", "method": method, "path": path, "root_path": "", "headers": []}
+            scope = {"type": "websocket" if method == "WS" else "http", "method": method, "path": path,
+                     "root_path": "", "headers": []}
             for route in table:
                 if route.matches(scope)[0] == Match.FULL:
                     found[(method, route.path)].add(scenario)

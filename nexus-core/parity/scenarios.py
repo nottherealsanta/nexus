@@ -4,6 +4,7 @@ Keep them deterministic: script every model reply, wait for a state before the n
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -889,3 +890,265 @@ def recorder(c: Ctx) -> None:
     c.get(f"/api/recordings/{rid}/transcript.txt")
     c.delete(f"/api/recordings/{rid}")
     c.get("/api/voice", show=False)
+
+
+# A proxied request is not from this machine: the routes that open something on it refuse before doing anything.
+PROXIED = {"x-forwarded-for": "203.0.113.9"}
+# Holding the wake listener warms the Manager's voice model, whose default address is a machine on the network.
+UNREACHABLE_BRAIN = {"manager.cascade_url": "http://127.0.0.1:9/v1"}
+
+
+@scenario
+def open_on_machine(c: Ctx) -> None:
+    """Skill reveal, folder picker, file open and fs open, refusals only: a success would open an app or a dialog."""
+    folder = c.work / ".agents" / "skills" / "greet"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: greet\ndescription: How to greet.\n---\nSay hello.\n")
+    pid = project(c)
+    c.post(f"/api/skill/greet/reveal?project={pid}", headers=PROXIED)
+    c.post(f"/api/skill/nope/reveal?project={pid}")
+    c.post("/api/project/pick", {"directory": 1})
+    c.post("/api/project/pick", content=b"{not json", headers={"content-type": "application/json"})
+    base = f"/api/project/{pid}/file/open"
+    c.post(f"{base}?path=hello.txt", headers=PROXIED)
+    for query in ("path=missing.txt", "path=missing.txt&reveal=1", "path=../outside", "path=%2Fetc%2Fhosts&reveal=true"):
+        c.post(f"{base}?{query}")
+    c.post("/api/project/prj_0000000000000000000/file/open?path=hello.txt")
+    c.post("/api/fs/open", {"path": str(c.work / "hello.txt"), "action": "open"}, headers=PROXIED)
+    c.post("/api/fs/open", {"path": str(c.work / "hello.txt"), "action": "delete"})
+    c.post("/api/fs/open", {"action": "open"})
+    for path in (str(c.work / "missing.txt"), "relative.txt"):
+        c.post("/api/fs/open", {"path": path, "action": "reveal"})
+
+
+@scenario
+def accounts(c: Ctx) -> None:
+    """Sign-in refusals, an extra account's life and signing out of the fake key. Nothing signs in, and Claude is
+    left alone because its sign-out can reach the system keychain."""
+    c.get("/api/provider/openai/login")
+    c.post("/api/provider/openai/login", {"method": "carrier-pigeon"})
+    for method in ("GET", "POST", "DELETE"):
+        c.call(method, "/api/provider/nobody/login")
+    c.post("/api/provider/nobody/account", {"label": "x"})
+    c.post("/api/provider/mock/account", {"label": "x"})
+    c.post("/api/provider/openai/account", {"label": 1})
+    made = c.post("/api/provider/openai/account", {"label": "second"})
+    account = made["id"]
+    c.post(f"/api/provider/{account}/account", {})
+    c.patch(f"/api/provider/{account}/account", {"label": "renamed"})
+    c.patch(f"/api/provider/{account}/account", {})
+    c.patch("/api/provider/openai/account", {"label": "x"})
+    c.get(f"/api/provider/{account}/login")
+    c.post(f"/api/provider/{account}/login", {"method": "carrier-pigeon"})
+    c.delete(f"/api/provider/{account}/account")
+    c.delete(f"/api/provider/{account}/account")
+    c.delete("/api/provider/openai/login")
+    c.get("/api/provider/openai/login")
+    c.post("/api/usage", {}, show=False)
+
+
+@scenario(env={"HF_HUB_OFFLINE": "1", "HF_ENDPOINT": "http://127.0.0.1:9"})
+def voice(c: Ctx) -> None:
+    """Voice without the extra and without any model: nothing is loaded, fetched or played."""
+    c.post("/api/voice/transcribe", content=b"not a wav", headers={"content-type": "audio/wav"})
+    c.post("/api/voice/stt/prepare", {})
+    c.delete("/api/voice/nothing")
+    for target in ("stt", "tts"):
+        c.delete(f"/api/voice/{target}")
+    sid = c.session()
+    c.post("/api/voice/speak", {"session_id": sid})
+    c.post("/api/voice/speak", {"session_id": "ses_0000000000000000000"})
+    c.post("/api/voice/speak", {"text": "hello", "stream_id": "nobody"})
+    c.post("/api/voice/speak/stop", {})
+    c.post("/api/push/test", {})
+
+
+@scenario
+def wake(c: Ctx) -> None:
+    current = c.get("/api/config", show=False)
+    c.patch("/api/config", {"expected_revision": current["revision"], "set": {"wake.acknowledgements": [], **UNREACHABLE_BRAIN}}, show=False)
+    stream = c.main.items[0]["data"]["stream_id"]
+    holder = {"client_id": "c1", "stream_id": stream}
+    c.post("/api/wake/listener", holder)
+    c.post("/api/wake/listener", {"client_id": "c1", "stream_id": "stream_gone"})
+    c.post("/api/client/view", {**holder, "project": None, "session": None, "panel": None})
+    c.post("/api/wake/listener", {"client_id": "other", "stream_id": stream})
+    token = c.post("/api/wake/listener", holder)["token"]
+    c.ids.append(("wake", token))
+    c.get("/api/wake/listener")
+    for body in ({"token": "wrong"}, {}, {"token": token}):
+        c.post("/api/wake/listener/heartbeat", body)
+    c.post("/api/wake", {"token": token, "phrase": "hey_nexus", "score": 0.9, "at": 1})
+    c.post("/api/wake", {"token": token, "phrase": 1})
+    c.post("/api/wake", {"token": "wrong", "phrase": "hey_nexus", "score": 0.9, "at": 1})
+    c.post("/api/wake/acknowledge", {})
+    c.post("/api/wake/acknowledge", {"token": token})
+    c.post("/api/wake/acknowledge", {"token": "wrong"})
+    c.post("/api/voice/playback", {**holder, "playing": "yes"})
+    c.post("/api/voice/playback", {**holder, "playing": True})
+    c.get("/api/voice/playback")
+    c.post("/api/voice/playback", {**holder, "playing": False})
+    c.post("/api/wake/listener/release", {"token": "wrong"})
+    c.post("/api/wake/listener/release", {"token": token})
+    c.get("/api/wake/listener")
+
+
+@scenario
+def recording_recovery(c: Ctx) -> None:
+    """A recording moved to another event stream, then stopped short and completed from the client's spool."""
+    def view(stream: str) -> None:
+        c.post("/api/client/view", {"client_id": "c1", "stream_id": stream, "project": None, "session": None, "panel": None})
+
+    stream = c.main.items[0]["data"]["stream_id"]
+    view(stream)
+    recovery = {"x-recorder-recovery": "r" * 48}
+    made = c.post("/api/recordings", {"stream_id": stream, "client_id": "c1", "title": "memo"},
+                  headers={**recovery, "idempotency-key": "rec-1"})
+    rid = (made.get("recording") or made).get("id")
+    lease = made.get("lease") or made.get("lease_token")
+    c.ids += [("recording", rid), ("lease", lease)]
+    second = c.subscribe("/api/event")
+    other = second.items[0]["data"]["stream_id"]
+    view(other)
+    rebind = f"/api/recordings/{rid}/rebind"
+    c.post(rebind, {"stream_id": other, "client_id": "c1"}, headers={"x-recorder-lease": "wrong" * 10})
+    c.post(rebind, {"stream_id": "stream_gone", "client_id": "c1"}, headers={"x-recorder-lease": lease})
+    c.post(rebind, {"stream_id": other, "client_id": "c1"}, headers={"x-recorder-lease": lease})
+    octets = {"content-type": "application/octet-stream"}
+    audio = b"\0\0" * 16000
+    octets["x-content-sha256"] = hashlib.sha256(audio).hexdigest()
+    c.put(f"/api/recordings/{rid}/chunks/0", content=audio, headers={
+        **octets, "x-recorder-lease": lease, "x-recorder-stream": other, "x-recorder-client": "c1", "x-sample-start": "0"})
+    recover, chunk = f"/api/recordings/{rid}/recover", f"/api/recordings/{rid}/recover/chunks/1"
+    spool = {**recovery, **octets, "x-recorder-client": "c1", "x-sample-start": "16000"}
+    c.put(chunk, content=b"\0\0" * 16000, headers=spool)  # still recording
+    c.main.quiet(2.0)  # transcription says it is unavailable on its own clock
+    c.post(f"/api/recordings/{rid}/stop", {"final_sample_count": 32000}, headers={"x-recorder-lease": lease})
+    c.main.quiet(2.0)
+    second.close()
+    c.post(recover, {"client_id": "c1", "final_sample_count": 32000}, headers={"x-recorder-recovery": "w" * 48})
+    c.post(recover, {"client_id": "c1"}, headers={})
+    c.post(recover, {"client_id": "c1", "final_sample_count": 32000}, headers=recovery)
+    c.put(chunk, content=b"\0\0" * 16000, headers={**spool, "x-recorder-recovery": "w" * 48})
+    c.put(chunk, content=b"\0\0" * 16000, headers=spool)
+    c.put(chunk, content=b"\0\0" * 16000, headers=spool)
+    c.main.quiet(2.0)
+    c.get(f"/api/recordings/{rid}")
+    c.get(f"/api/recordings/{rid}/transcript.json")
+    c.post(f"/api/recordings/{rid}/transcript/retry", {"scope": "nonsense"})
+    c.post(f"/api/recordings/{rid}/transcript/retry", {})
+    c.main.quiet(2.0)
+    missing = "0" * 32
+    c.post(f"/api/recordings/{missing}/transcript/retry", {})
+    c.get(f"/api/recordings/{missing}/transcript.json")
+
+
+@scenario
+def terminal_stream(c: Ctx) -> None:
+    c.get("/api/terminal/term_missing/stream")
+    c.get("/api/terminal/term_missing/stream?attachment_id=none")
+    pid = project(c)
+    made = c.post("/api/terminal", {"project_id": pid, "workspace": str(c.work), "cols": 80, "rows": 24, "client_id": "c1"},
+                  show=False)
+    tid = made["id"]
+    c.ids.append(("terminal", tid))
+    c.get(f"/api/terminal/{tid}/stream")
+    c.get(f"/api/terminal/{tid}/stream?attachment_id=none")
+    attached = c.post(f"/api/terminal/{tid}/attach", {"client_id": "c1"}, show=False)
+    aid = attached["attachment_id"]
+    c.ids.append(("attachment", aid))
+    # What the shell prints varies, so only the answer's head is compared.
+    stream = c.subscribe(f"/api/terminal/{tid}/stream?attachment_id={aid}")
+    c.note("stream", {"status": stream.status, "type": stream.headers.get("content-type")})
+    c.delete(f"/api/terminal/{tid}", show=False)
+
+
+@scenario
+def image(c: Ctx) -> None:
+    """An image a message names by path, and every refusal."""
+    (c.work / "dot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 16)
+    (c.work / "note.txt").write_text("x")
+    sid = c.session()
+    c.prompt(sid, "show me", Reply(text="![a](dot.png) ![b](note.txt) ![c](gone.png)"))
+    base = f"/api/session/{sid}/image"
+    for query in ("", "?src=dot.png", "?src=note.txt", "?src=gone.png", "?src=other.png", "?src=https://a.example/x.png"):
+        c.get(base + query)
+
+
+@scenario(env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"})
+def services_refused(c: Ctx) -> None:
+    """The configured search URL is not local, so starting is refused before any container runtime is asked."""
+    c.post("/api/search/service/start", {})
+    c.post("/api/services/search/start", {})
+    c.post("/api/services/nothing/start", {})
+
+
+@scenario
+def mcp_login(c: Ctx) -> None:
+    """Sign-in state and refusals. No OAuth flow starts: it would open a browser."""
+    pid = project(c)
+    server = c.root / "mcp_server.py"
+    server.write_text(MCP_SERVER)
+    # Disabled: when a server connects, and so where its events land, varies.
+    entry = {"command": "python3", "args": [str(server)], "enabled": False}
+    c.post("/api/mcp", {"name": "echo", "entry": entry})
+    c.post(f"/api/project/{pid}/mcp", {"name": "local", "entry": entry})
+    c.main.quiet()
+    for base in ("/api/mcp/echo", f"/api/project/{pid}/mcp/local", "/api/mcp/nothing", f"/api/project/{pid}/mcp/nothing"):
+        c.get(f"{base}/login")
+        c.post(f"{base}/login", {})
+        c.delete(f"{base}/login")
+        c.main.quiet()
+        c.get(f"{base}/login")
+
+
+@scenario
+def browser_refused(c: Ctx) -> None:
+    """The Nexus browser is never started: what each route says without it, and without the extension's token."""
+    sid = c.session()
+    c.get("/api/browser", show=False)
+    c.post("/api/browser/clear", {})
+    c.post("/api/browser/show", {"tab": 1})
+    c.post("/api/browser/show", {"tab": "none"})
+    c.post("/api/browser/show", {})
+    c.post("/api/browser/hide", {})
+    c.get("/api/browser/viewer")
+    c.get("/api/browser/viewer", headers=PROXIED)
+    stream = c.main.items[0]["data"]["stream_id"]
+    c.post("/api/browser/client", {})
+    c.post("/api/browser/client", {"stream_id": "stream_gone"})
+    c.post("/api/browser/client", {"stream_id": stream}, headers=PROXIED)
+    c.post("/api/browser/client", {"stream_id": stream})
+    for headers in ({}, {"authorization": "Bearer wrong"}):
+        c.get("/api/browser/ext/state", headers=headers)  # the main token is not accepted here
+        c.post("/api/browser/ext/comment", {}, headers=headers)
+        c.post("/api/browser/ext/transcribe", content=b"x", headers=headers)
+    c.websocket("/api/browser/ext/connect")
+    for body in ({}, {"session_id": sid, "url": "file:///etc/hosts"}, {"session_id": "ses_0000000000000000000", "url": "https://a.example/"}):
+        c.post("/api/browser/tabs", body)
+    tab = "/api/browser/tabs/none"
+    c.post(f"{tab}/input", {})
+    c.post(f"{tab}/comment", {"pins": []})
+    c.post(f"{tab}/inspect", {})
+    c.post(f"{tab}/hit-test/point", {"x": 1, "y": 2})
+    c.post(f"{tab}/hit-test/point", {"x": "a"})
+    c.post(f"{tab}/hit-test/rect", {"x": 1, "y": 2, "w": 3, "h": 4})
+    c.post(f"{tab}/hit-test/rect", {"x": 1, "y": 2, "w": 0, "h": 4})
+    c.post(f"{tab}/selection", {})
+    c.post(f"{tab}/selection", {"start": {"x": 1, "y": 1}})
+    c.post(f"{tab}/animations", {"action": "pause"})
+    c.post(f"{tab}/animations", {"action": "rewind"})
+    for path in ("input", "inspect", "hit-test/point"):
+        c.post(f"{tab}/{path}", {"x": 1, "y": 2}, headers=PROXIED)
+
+
+@scenario
+def restart_refused(c: Ctx) -> None:
+    """`/api/restart` while a turn waits for permission: refused. A restart itself would detach a new process."""
+    sid = c.session(permission="ask")
+    c.fake.add(Reply(tools=[call("bash", command="echo held")]), Reply(text="done"))
+    c.post(f"/api/session/{sid}/prompt", {"text": "go"})
+    request = pending(c, f"/api/session/{sid}/permission")[0]
+    c.post("/api/restart", {})
+    c.post(f"/api/session/{sid}/permission/{request['id']}", {"reply": "allow"})
+    c.idle(sid)

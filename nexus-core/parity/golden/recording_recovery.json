@@ -1,0 +1,1862 @@
+{
+ "scenario": "recording_recovery",
+ "observations": [
+  {
+   "request": "POST /api/client/view",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "client_id": "c1",
+    "project": null,
+    "session": null,
+    "panel": null,
+    "updated": "<time>"
+   }
+  },
+  {
+   "request": "POST /api/recordings",
+   "status": 201,
+   "type": "application/json",
+   "body": {
+    "id": "<recording>",
+    "created_at": "<datetime>",
+    "owner": {
+     "client_id": "c1"
+    },
+    "generation": 1,
+    "format": {
+     "rate": 16000,
+     "channels": 1,
+     "bits": 16
+    },
+    "capture_state": "recording",
+    "final_sample_count": null,
+    "sealed": false,
+    "title": "memo",
+    "revision": 1,
+    "durable_offset": 0,
+    "durable_bytes": 0,
+    "chunks": 0,
+    "next_sequence": 0,
+    "holes": [],
+    "problems": [],
+    "active": true,
+    "stream_detached": false,
+    "lease_expires_in": "<measured>",
+    "event_revision": 1,
+    "transcription_state": "unavailable",
+    "transcription": {
+     "state": "unavailable",
+     "progress": {}
+    },
+    "transcription_progress": {},
+    "transcript_revision": null,
+    "complete": false,
+    "missing_samples": null,
+    "lease_token": "<lease>",
+    "lease": "<lease>",
+    "recovery_token": null,
+    "recovery": "client",
+    "idempotent": false,
+    "replay_state": "active",
+    "recoverable": false,
+    "tokens_reissued": false,
+    "free_seconds": "<free_seconds>"
+   }
+  },
+  {
+   "request": "POST /api/client/view",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "client_id": "c1",
+    "project": null,
+    "session": null,
+    "panel": null,
+    "updated": "<time>"
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/rebind",
+   "status": 403,
+   "type": "application/json",
+   "body": {
+    "error": "the capture lease is invalid",
+    "code": "invalid_lease"
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/rebind",
+   "status": 409,
+   "type": "application/json",
+   "body": {
+    "error": "the event stream is not connected; reconnect first",
+    "code": "stream_closed"
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/rebind",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "id": "<recording>",
+    "created_at": "<datetime>",
+    "owner": {
+     "client_id": "c1"
+    },
+    "generation": 1,
+    "format": {
+     "bits": 16,
+     "channels": 1,
+     "rate": 16000
+    },
+    "capture_state": "recording",
+    "final_sample_count": null,
+    "sealed": false,
+    "title": "memo",
+    "revision": 1,
+    "durable_offset": 0,
+    "durable_bytes": 0,
+    "chunks": 0,
+    "next_sequence": 0,
+    "holes": [],
+    "problems": [],
+    "active": true,
+    "stream_detached": false,
+    "lease_expires_in": "<measured>",
+    "event_revision": 2,
+    "transcription_state": "unavailable",
+    "transcription": {
+     "state": "unavailable",
+     "progress": {}
+    },
+    "transcription_progress": {},
+    "transcript_revision": null,
+    "complete": false,
+    "missing_samples": null
+   }
+  },
+  {
+   "request": "PUT /api/recordings/<recording>/chunks/0",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "recording": {
+     "id": "<recording>",
+     "created_at": "<datetime>",
+     "owner": {
+      "client_id": "c1"
+     },
+     "generation": 1,
+     "format": {
+      "bits": 16,
+      "channels": 1,
+      "rate": 16000
+     },
+     "capture_state": "recording",
+     "final_sample_count": null,
+     "sealed": false,
+     "title": "memo",
+     "revision": 1,
+     "durable_offset": 16000,
+     "durable_bytes": 32000,
+     "chunks": 1,
+     "next_sequence": 1,
+     "holes": [],
+     "problems": [],
+     "active": true,
+     "stream_detached": false,
+     "lease_expires_in": "<measured>",
+     "event_revision": 2,
+     "transcription_state": "unavailable",
+     "transcription": {
+      "state": "unavailable",
+      "progress": {}
+     },
+     "transcription_progress": {},
+     "transcript_revision": null,
+     "complete": false,
+     "missing_samples": null
+    },
+    "chunk": {
+     "id": "<recording>",
+     "sequence": 0,
+     "start": 0,
+     "samples": 16000,
+     "sha256": "0c92bddb4e96f3ea9ec9f0f64a668255a6c15527ac09f6f119cafde60c7c4a39",
+     "durable_offset": 16000,
+     "durable_bytes": 32000,
+     "chunks": 1,
+     "next_sequence": 1,
+     "duplicate": false
+    }
+   }
+  },
+  {
+   "request": "PUT /api/recordings/<recording>/recover/chunks/1",
+   "status": 409,
+   "type": "application/json",
+   "body": {
+    "error": "the recording is still active; use its lease",
+    "code": "recording_active"
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/stop",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "id": "<recording>",
+    "created_at": "<datetime>",
+    "owner": {
+     "client_id": "c1"
+    },
+    "generation": 1,
+    "format": {
+     "bits": 16,
+     "channels": 1,
+     "rate": 16000
+    },
+    "capture_state": "stopped",
+    "final_sample_count": 32000,
+    "sealed": true,
+    "title": "memo",
+    "revision": 2,
+    "durable_offset": 16000,
+    "durable_bytes": 32000,
+    "chunks": 1,
+    "next_sequence": 1,
+    "holes": [
+     {
+      "start": 16000,
+      "end": 32000
+     }
+    ],
+    "problems": [],
+    "active": false,
+    "stream_detached": false,
+    "lease_expires_in": "<measured>",
+    "event_revision": 4,
+    "transcription_state": "unavailable",
+    "transcription": {
+     "state": "unavailable",
+     "progress": {
+      "processed_through": 16000,
+      "lag_samples": 0,
+      "preview_through": 0,
+      "pending_finals": 0,
+      "failed": 0,
+      "transcript_revision": 0,
+      "reason": "dependency_missing"
+     }
+    },
+    "transcription_progress": {
+     "processed_through": 16000,
+     "lag_samples": 0,
+     "preview_through": 0,
+     "pending_finals": 0,
+     "failed": 0,
+     "transcript_revision": 0,
+     "reason": "dependency_missing"
+    },
+    "transcript_revision": 0,
+    "complete": false,
+    "missing_samples": 16000
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/recover",
+   "status": 403,
+   "type": "application/json",
+   "body": {
+    "error": "the recovery token is invalid",
+    "code": "invalid_lease"
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/recover",
+   "status": 403,
+   "type": "application/json",
+   "body": {
+    "error": "the recovery token is missing or invalid",
+    "code": "invalid_lease"
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/recover",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "id": "<recording>",
+    "created_at": "<datetime>",
+    "owner": {
+     "client_id": "c1"
+    },
+    "generation": 1,
+    "format": {
+     "bits": 16,
+     "channels": 1,
+     "rate": 16000
+    },
+    "capture_state": "stopped",
+    "final_sample_count": 32000,
+    "sealed": true,
+    "title": "memo",
+    "revision": 2,
+    "durable_offset": 16000,
+    "durable_bytes": 32000,
+    "chunks": 1,
+    "next_sequence": 1,
+    "holes": [
+     {
+      "start": 16000,
+      "end": 32000
+     }
+    ],
+    "problems": [],
+    "active": false,
+    "stream_detached": false,
+    "lease_expires_in": "<measured>",
+    "event_revision": 5,
+    "transcription_state": "unavailable",
+    "transcription": {
+     "state": "unavailable",
+     "progress": {
+      "processed_through": 16000,
+      "lag_samples": 0,
+      "preview_through": 0,
+      "pending_finals": 0,
+      "failed": 0,
+      "transcript_revision": 0,
+      "reason": "dependency_missing"
+     }
+    },
+    "transcription_progress": {
+     "processed_through": 16000,
+     "lag_samples": 0,
+     "preview_through": 0,
+     "pending_finals": 0,
+     "failed": 0,
+     "transcript_revision": 0,
+     "reason": "dependency_missing"
+    },
+    "transcript_revision": 0,
+    "complete": false,
+    "missing_samples": 16000
+   }
+  },
+  {
+   "request": "PUT /api/recordings/<recording>/recover/chunks/1",
+   "status": 403,
+   "type": "application/json",
+   "body": {
+    "error": "the recovery token is invalid",
+    "code": "invalid_lease"
+   }
+  },
+  {
+   "request": "PUT /api/recordings/<recording>/recover/chunks/1",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "recording": {
+     "id": "<recording>",
+     "created_at": "<datetime>",
+     "owner": {
+      "client_id": "c1"
+     },
+     "generation": 1,
+     "format": {
+      "bits": 16,
+      "channels": 1,
+      "rate": 16000
+     },
+     "capture_state": "stopped",
+     "final_sample_count": 32000,
+     "sealed": true,
+     "title": "memo",
+     "revision": 2,
+     "durable_offset": 32000,
+     "durable_bytes": 64000,
+     "chunks": 2,
+     "next_sequence": 2,
+     "holes": [],
+     "problems": [],
+     "active": false,
+     "stream_detached": false,
+     "lease_expires_in": "<measured>",
+     "event_revision": 6,
+     "transcription_state": "unavailable",
+     "transcription": {
+      "state": "unavailable",
+      "progress": {
+       "processed_through": 16000,
+       "lag_samples": 0,
+       "preview_through": 0,
+       "pending_finals": 0,
+       "failed": 0,
+       "transcript_revision": 0,
+       "reason": "dependency_missing"
+      }
+     },
+     "transcription_progress": {
+      "processed_through": 16000,
+      "lag_samples": 0,
+      "preview_through": 0,
+      "pending_finals": 0,
+      "failed": 0,
+      "transcript_revision": 0,
+      "reason": "dependency_missing"
+     },
+     "transcript_revision": 0,
+     "complete": true,
+     "missing_samples": 0
+    },
+    "chunk": {
+     "id": "<recording>",
+     "sequence": 1,
+     "start": 16000,
+     "samples": 16000,
+     "sha256": "0c92bddb4e96f3ea9ec9f0f64a668255a6c15527ac09f6f119cafde60c7c4a39",
+     "durable_offset": 32000,
+     "durable_bytes": 64000,
+     "chunks": 2,
+     "next_sequence": 2,
+     "duplicate": false
+    }
+   }
+  },
+  {
+   "request": "PUT /api/recordings/<recording>/recover/chunks/1",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "recording": {
+     "id": "<recording>",
+     "created_at": "<datetime>",
+     "owner": {
+      "client_id": "c1"
+     },
+     "generation": 1,
+     "format": {
+      "bits": 16,
+      "channels": 1,
+      "rate": 16000
+     },
+     "capture_state": "stopped",
+     "final_sample_count": 32000,
+     "sealed": true,
+     "title": "memo",
+     "revision": 2,
+     "durable_offset": 32000,
+     "durable_bytes": 64000,
+     "chunks": 2,
+     "next_sequence": 2,
+     "holes": [],
+     "problems": [],
+     "active": false,
+     "stream_detached": false,
+     "lease_expires_in": "<measured>",
+     "event_revision": 6,
+     "transcription_state": "unavailable",
+     "transcription": {
+      "state": "unavailable",
+      "progress": {
+       "processed_through": 16000,
+       "lag_samples": 0,
+       "preview_through": 0,
+       "pending_finals": 0,
+       "failed": 0,
+       "transcript_revision": 0,
+       "reason": "dependency_missing"
+      }
+     },
+     "transcription_progress": {
+      "processed_through": 16000,
+      "lag_samples": 0,
+      "preview_through": 0,
+      "pending_finals": 0,
+      "failed": 0,
+      "transcript_revision": 0,
+      "reason": "dependency_missing"
+     },
+     "transcript_revision": 0,
+     "complete": true,
+     "missing_samples": 0
+    },
+    "chunk": {
+     "id": "<recording>",
+     "sequence": 1,
+     "start": 16000,
+     "samples": 16000,
+     "sha256": "0c92bddb4e96f3ea9ec9f0f64a668255a6c15527ac09f6f119cafde60c7c4a39",
+     "durable_offset": 32000,
+     "durable_bytes": 64000,
+     "chunks": 2,
+     "next_sequence": 2,
+     "duplicate": true
+    }
+   }
+  },
+  {
+   "request": "GET /api/recordings/<recording>",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "id": "<recording>",
+    "created_at": "<datetime>",
+    "owner": {
+     "client_id": "c1"
+    },
+    "generation": 1,
+    "format": {
+     "bits": 16,
+     "channels": 1,
+     "rate": 16000
+    },
+    "capture_state": "stopped",
+    "final_sample_count": 32000,
+    "sealed": true,
+    "title": "memo",
+    "revision": 2,
+    "durable_offset": 32000,
+    "durable_bytes": 64000,
+    "chunks": 2,
+    "next_sequence": 2,
+    "holes": [],
+    "problems": [],
+    "active": false,
+    "stream_detached": false,
+    "lease_expires_in": "<measured>",
+    "event_revision": 8,
+    "transcription_state": "unavailable",
+    "transcription": {
+     "state": "unavailable",
+     "progress": {
+      "processed_through": 32000,
+      "lag_samples": 0,
+      "preview_through": 0,
+      "pending_finals": 0,
+      "failed": 0,
+      "transcript_revision": 0,
+      "reason": "dependency_missing"
+     }
+    },
+    "transcription_progress": {
+     "processed_through": 32000,
+     "lag_samples": 0,
+     "preview_through": 0,
+     "pending_finals": 0,
+     "failed": 0,
+     "transcript_revision": 0,
+     "reason": "dependency_missing"
+    },
+    "transcript_revision": 0,
+    "complete": true,
+    "missing_samples": 0
+   }
+  },
+  {
+   "request": "GET /api/recordings/<recording>/transcript.json",
+   "status": 200,
+   "type": "application/json",
+   "body": {
+    "segments": [],
+    "complete": false
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/transcript/retry",
+   "status": 400,
+   "type": "application/json",
+   "body": {
+    "error": "scope must be 'failed', 'all' or a list of segment ids",
+    "code": "bad_request"
+   }
+  },
+  {
+   "request": "POST /api/recordings/<recording>/transcript/retry",
+   "status": 202,
+   "type": "application/json",
+   "body": {
+    "accepted": 0,
+    "scope": "failed"
+   }
+  },
+  {
+   "request": "POST /api/recordings/00000000000000000000000000000000/transcript/retry",
+   "status": 404,
+   "type": "application/json",
+   "body": {
+    "error": "no such recording: 00000000000000000000000000000000",
+    "code": "recording_not_found"
+   }
+  },
+  {
+   "request": "GET /api/recordings/00000000000000000000000000000000/transcript.json",
+   "status": 404,
+   "type": "application/json",
+   "body": {
+    "error": "no such recording: 00000000000000000000000000000000",
+    "code": "recording_not_found"
+   }
+  },
+  {
+   "events": [
+    {
+     "event": "server.connected",
+     "data": {
+      "version": "<version>",
+      "generation": "<log:1>",
+      "head": 0,
+      "head_cursor": "<log:1>:0",
+      "resumed_from": null,
+      "session": null,
+      "floor": 0,
+      "stream_id": "<stream:1>"
+     }
+    },
+    {
+     "id": "<log:1>:1",
+     "event": "recorder.state",
+     "data": {
+      "seq": 1,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 1,
+       "capture_state": "recording",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {}
+       },
+       "transcription_progress": {},
+       "transcript_revision": null,
+       "active": true,
+       "durable_offset": 0,
+       "durable_bytes": 0,
+       "chunks": 0,
+       "final_sample_count": null,
+       "title": "memo",
+       "complete": false,
+       "holes": 0,
+       "lag_seconds": null,
+       "reason": "created"
+      },
+      "id": 1,
+      "cursor": "<log:1>:1"
+     }
+    },
+    {
+     "id": "<log:1>:2",
+     "event": "recorder.state",
+     "data": {
+      "seq": 2,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 2,
+       "capture_state": "recording",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {}
+       },
+       "transcription_progress": {},
+       "transcript_revision": null,
+       "active": true,
+       "durable_offset": 0,
+       "durable_bytes": 0,
+       "chunks": 0,
+       "final_sample_count": null,
+       "title": "memo",
+       "complete": false,
+       "holes": 0,
+       "lag_seconds": null,
+       "reason": "rebound"
+      },
+      "id": 2,
+      "cursor": "<log:1>:2"
+     }
+    },
+    {
+     "id": "<log:1>:3",
+     "event": "recorder.state",
+     "data": {
+      "seq": 3,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 3,
+       "capture_state": "recording",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {
+         "processed_through": 16000,
+         "lag_samples": 0,
+         "preview_through": 0,
+         "pending_finals": 0,
+         "failed": 0,
+         "transcript_revision": 0,
+         "reason": "dependency_missing"
+        }
+       },
+       "transcription_progress": {
+        "processed_through": 16000,
+        "lag_samples": 0,
+        "preview_through": 0,
+        "pending_finals": 0,
+        "failed": 0,
+        "transcript_revision": 0,
+        "reason": "dependency_missing"
+       },
+       "transcript_revision": 0,
+       "active": true,
+       "durable_offset": 16000,
+       "durable_bytes": 32000,
+       "chunks": 1,
+       "final_sample_count": null,
+       "title": "memo",
+       "complete": false,
+       "holes": 0,
+       "lag_seconds": null,
+       "reason": "transcription"
+      },
+      "id": 3,
+      "cursor": "<log:1>:3"
+     }
+    },
+    {
+     "id": "<log:1>:4",
+     "event": "recorder.state",
+     "data": {
+      "seq": 4,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 4,
+       "capture_state": "stopped",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {
+         "processed_through": 16000,
+         "lag_samples": 0,
+         "preview_through": 0,
+         "pending_finals": 0,
+         "failed": 0,
+         "transcript_revision": 0,
+         "reason": "dependency_missing"
+        }
+       },
+       "transcription_progress": {
+        "processed_through": 16000,
+        "lag_samples": 0,
+        "preview_through": 0,
+        "pending_finals": 0,
+        "failed": 0,
+        "transcript_revision": 0,
+        "reason": "dependency_missing"
+       },
+       "transcript_revision": 0,
+       "active": false,
+       "durable_offset": 16000,
+       "durable_bytes": 32000,
+       "chunks": 1,
+       "final_sample_count": 32000,
+       "title": "memo",
+       "complete": false,
+       "holes": 1,
+       "lag_seconds": null,
+       "reason": "stopped"
+      },
+      "id": 4,
+      "cursor": "<log:1>:4"
+     }
+    },
+    {
+     "id": "<log:1>:5",
+     "event": "recorder.state",
+     "data": {
+      "seq": 5,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 5,
+       "capture_state": "stopped",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {
+         "processed_through": 16000,
+         "lag_samples": 0,
+         "preview_through": 0,
+         "pending_finals": 0,
+         "failed": 0,
+         "transcript_revision": 0,
+         "reason": "dependency_missing"
+        }
+       },
+       "transcription_progress": {
+        "processed_through": 16000,
+        "lag_samples": 0,
+        "preview_through": 0,
+        "pending_finals": 0,
+        "failed": 0,
+        "transcript_revision": 0,
+        "reason": "dependency_missing"
+       },
+       "transcript_revision": 0,
+       "active": false,
+       "durable_offset": 16000,
+       "durable_bytes": 32000,
+       "chunks": 1,
+       "final_sample_count": 32000,
+       "title": "memo",
+       "complete": false,
+       "holes": 1,
+       "lag_seconds": null,
+       "reason": "transcription"
+      },
+      "id": 5,
+      "cursor": "<log:1>:5"
+     }
+    },
+    {
+     "id": "<log:1>:6",
+     "event": "recorder.state",
+     "data": {
+      "seq": 6,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 6,
+       "capture_state": "stopped",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {
+         "processed_through": 16000,
+         "lag_samples": 0,
+         "preview_through": 0,
+         "pending_finals": 0,
+         "failed": 0,
+         "transcript_revision": 0,
+         "reason": "dependency_missing"
+        }
+       },
+       "transcription_progress": {
+        "processed_through": 16000,
+        "lag_samples": 0,
+        "preview_through": 0,
+        "pending_finals": 0,
+        "failed": 0,
+        "transcript_revision": 0,
+        "reason": "dependency_missing"
+       },
+       "transcript_revision": 0,
+       "active": false,
+       "durable_offset": 16000,
+       "durable_bytes": 32000,
+       "chunks": 1,
+       "final_sample_count": 32000,
+       "title": "memo",
+       "complete": false,
+       "holes": 1,
+       "lag_seconds": null,
+       "reason": "transcription"
+      },
+      "id": 6,
+      "cursor": "<log:1>:6"
+     }
+    },
+    {
+     "id": "<log:1>:7",
+     "event": "recorder.state",
+     "data": {
+      "seq": 7,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 7,
+       "capture_state": "stopped",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {
+         "processed_through": 16000,
+         "lag_samples": 0,
+         "preview_through": 0,
+         "pending_finals": 0,
+         "failed": 0,
+         "transcript_revision": 0,
+         "reason": "dependency_missing"
+        }
+       },
+       "transcription_progress": {
+        "processed_through": 16000,
+        "lag_samples": 0,
+        "preview_through": 0,
+        "pending_finals": 0,
+        "failed": 0,
+        "transcript_revision": 0,
+        "reason": "dependency_missing"
+       },
+       "transcript_revision": 0,
+       "active": false,
+       "durable_offset": 32000,
+       "durable_bytes": 64000,
+       "chunks": 2,
+       "final_sample_count": 32000,
+       "title": "memo",
+       "complete": true,
+       "holes": 0,
+       "lag_seconds": null,
+       "reason": "recovered_chunk"
+      },
+      "id": 7,
+      "cursor": "<log:1>:7"
+     }
+    },
+    {
+     "id": "<log:1>:8",
+     "event": "recorder.state",
+     "data": {
+      "seq": 8,
+      "time": "<time>",
+      "type": "recorder.state",
+      "session_id": null,
+      "data": {
+       "id": "<recording>",
+       "generation": 1,
+       "revision": 8,
+       "capture_state": "stopped",
+       "transcription_state": "unavailable",
+       "transcription": {
+        "state": "unavailable",
+        "progress": {
+         "processed_through": 32000,
+         "lag_samples": 0,
+         "preview_through": 0,
+         "pending_finals": 0,
+         "failed": 0,
+         "transcript_revision": 0,
+         "reason": "dependency_missing"
+        }
+       },
+       "transcription_progress": {
+        "processed_through": 32000,
+        "lag_samples": 0,
+        "preview_through": 0,
+        "pending_finals": 0,
+        "failed": 0,
+        "transcript_revision": 0,
+        "reason": "dependency_missing"
+       },
+       "transcript_revision": 0,
+       "active": false,
+       "durable_offset": 32000,
+       "durable_bytes": 64000,
+       "chunks": 2,
+       "final_sample_count": 32000,
+       "title": "memo",
+       "complete": true,
+       "holes": 0,
+       "lag_seconds": null,
+       "reason": "transcription"
+      },
+      "id": 8,
+      "cursor": "<log:1>:8"
+     }
+    }
+   ]
+  }
+ ],
+ "provider": [],
+ "escaped": [],
+ "database": {
+  "user_version": 1,
+  "schema": [
+   [
+    "index",
+    "artifact_session",
+    "CREATE INDEX artifact_session on artifact(session_id)"
+   ],
+   [
+    "index",
+    "artifact_sha",
+    "CREATE INDEX artifact_sha on artifact(sha)"
+   ],
+   [
+    "index",
+    "check_run_root",
+    "CREATE INDEX check_run_root on check_run(root, started)"
+   ],
+   [
+    "index",
+    "check_run_session",
+    "CREATE INDEX check_run_session on check_run(session_id)"
+   ],
+   [
+    "index",
+    "check_turn_session",
+    "CREATE INDEX check_turn_session on check_turn(session_id)"
+   ],
+   [
+    "index",
+    "event_body_child_child",
+    "CREATE INDEX event_body_child_child on event_body_child(child)"
+   ],
+   [
+    "index",
+    "event_lifecycle",
+    "CREATE INDEX event_lifecycle on event(session_id, type, id)\n  where type in ('bash.started', 'bash.finished', 'permission.asked', 'permission.replied',\n
+    ⏎                  'question.asked', 'question.replied')"
+   ],
+   [
+    "index",
+    "event_session",
+    "CREATE INDEX event_session on event(session_id, id)"
+   ],
+   [
+    "index",
+    "event_turn",
+    "CREATE INDEX event_turn on event(turn_id) where turn_id is not null"
+   ],
+   [
+    "index",
+    "event_wire_expiry",
+    "CREATE INDEX event_wire_expiry on event(expires, id)\n  where payload_state = 'full' and payload_bytes >= 0\n    and type in ('wire_request', 'wire_response', 'wire_event')"
+   ],
+   [
+    "index",
+    "event_wire_order",
+    "CREATE INDEX event_wire_order on event(id)\n  where payload_state = 'full' and payload_bytes >= 0\n    and type in ('wire_request', 'wire_response', 'wire_event')"
+   ],
+   [
+    "index",
+    "handoff_session",
+    "CREATE INDEX handoff_session on handoff(session_id, started_at)"
+   ],
+   [
+    "index",
+    "handoff_session_status",
+    "CREATE INDEX handoff_session_status on handoff(session_id, status, started_at)"
+   ],
+   [
+    "index",
+    "message_event",
+    "CREATE INDEX message_event on message(event_id)"
+   ],
+   [
+    "index",
+    "message_user_created",
+    "CREATE INDEX message_user_created on message(session_id, created)\n  where role = 'user' and notices is null"
+   ],
+   [
+    "index",
+    "mutation_expiry",
+    "CREATE INDEX mutation_expiry on mutation(expires)"
+   ],
+   [
+    "index",
+    "mutation_turn",
+    "CREATE INDEX mutation_turn on mutation(turn_id)"
+   ],
+   [
+    "index",
+    "pending_input_session",
+    "CREATE INDEX pending_input_session on pending_input(session_id, state, position)"
+   ],
+   [
+    "index",
+    "prompt_history_session",
+    "CREATE INDEX prompt_history_session on prompt_history(session_id, id)"
+   ],
+   [
+    "index",
+    "search_final_answer_session",
+    "CREATE INDEX search_final_answer_session on search_final_answer(session_id)"
+   ],
+   [
+    "index",
+    "search_index_row_session",
+    "CREATE INDEX search_index_row_session on search_index_row(session_id, kind)"
+   ],
+   [
+    "index",
+    "session_continued",
+    "CREATE INDEX session_continued on session(continued_from)"
+   ],
+   [
+    "index",
+    "session_parent",
+    "CREATE INDEX session_parent on session(parent_id)"
+   ],
+   [
+    "index",
+    "session_stale",
+    "CREATE INDEX session_stale on session(updated) where archived = 0 and parent_id is null"
+   ],
+   [
+    "index",
+    "sqlite_autoindex_artifact_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_bash_job_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_check_run_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_check_turn_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_event_body_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_event_body_child_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_handoff_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_input_hold_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_manager_handle_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_manager_handle_2",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_message_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_message_2",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_mutation_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_pending_input_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_preference_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_project_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_project_2",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_search_final_answer_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_session_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_session_compaction_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_session_diagnostics_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_session_review_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_session_seen_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_session_snapshot_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_session_usage_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_terminal_resource_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_turn_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_turn_attempt_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_turn_request_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_turn_tool_1",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_wait_record_1",
+    null
+   ],
+   [
+    "index",
+    "turn_attempt_request",
+    "CREATE INDEX turn_attempt_request on turn_attempt(request_id, attempt)"
+   ],
+   [
+    "index",
+    "turn_attempt_session",
+    "CREATE INDEX turn_attempt_session on turn_attempt(session_id)"
+   ],
+   [
+    "index",
+    "turn_attempt_turn",
+    "CREATE INDEX turn_attempt_turn on turn_attempt(turn_id)"
+   ],
+   [
+    "index",
+    "turn_open",
+    "CREATE INDEX turn_open on turn(status, recovery)"
+   ],
+   [
+    "index",
+    "turn_request_session_time",
+    "CREATE INDEX turn_request_session_time on turn_request(session_id, event_after)"
+   ],
+   [
+    "index",
+    "turn_request_turn",
+    "CREATE INDEX turn_request_turn on turn_request(turn_id, step)"
+   ],
+   [
+    "index",
+    "turn_session",
+    "CREATE INDEX turn_session on turn(session_id, started)"
+   ],
+   [
+    "index",
+    "turn_session_seq",
+    "CREATE INDEX turn_session_seq on turn(session_id, start_seq)"
+   ],
+   [
+    "index",
+    "turn_tool_call",
+    "CREATE INDEX turn_tool_call on turn_tool(session_id, call_id)"
+   ],
+   [
+    "table",
+    "artifact",
+    "CREATE TABLE artifact (\n  id text primary key,\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   sha text not null,\n  mime text not null,\n  name text not null,\n  bytes integer not null,\n  source text not null,\n  created real not null\n)"
+   ],
+   [
+    "table",
+    "bash_job",
+    "CREATE TABLE bash_job (\n  session_id text not null references session(id) on delete cascade,\n  ident text not null,\n  started text,\n  finished text,\n  primary key (session_id, ident)\n)"
+   ],
+   [
+    "table",
+    "check_run",
+    "CREATE TABLE check_run (\n          id text primary key, session_id text not null references session(id) on delete cascade,\n
+    ⏎           root text not null, turn_id text, call_id text, kind text not null, name text not null,\n
+    ⏎           items text not null, command text not null, directory text not null, started real not null,\n
+    ⏎           finished real, result text not null, exit_code integer, reason text, commit_oid text,\n          dirty integer, fingerprint text\n        )"
+   ],
+   [
+    "table",
+    "check_turn",
+    "CREATE TABLE check_turn (\n          turn_id text primary key, session_id text not null references session(id) on delete cascade,\n
+    ⏎           directory text not null, started real not null, request integer not null, before text, changed integer\n        )"
+   ],
+   [
+    "table",
+    "event",
+    "CREATE TABLE event (\n  id integer primary key autoincrement,\n  session_id text references session(id) on delete cascade,\n
+    ⏎   seq integer not null,\n  time real not null,\n  type text not null,\n  data text not null,\n
+    ⏎   payload_bytes integer not null default -1,\n  stored_bytes integer not null default 0,\n
+    ⏎   payload_state text not null default 'full',\n  body_sha text,\n  turn_id text,\n  expires real,\n  turn_link_checked integer not null default 1\n)"
+   ],
+   [
+    "table",
+    "event_body",
+    "CREATE TABLE event_body (\n  sha text primary key,\n  encoding text not null,\n
+    ⏎   body blob not null,\n  raw_bytes integer not null,\n  stored_bytes integer not null,\n  refs integer not null default 0,\n  created real not null\n)"
+   ],
+   [
+    "table",
+    "event_body_child",
+    "CREATE TABLE event_body_child (\n  parent text not null references event_body(sha) on delete cascade,\n  child text not null references event_body(sha),\n  primary key (parent, child)\n)"
+   ],
+   [
+    "table",
+    "handoff",
+    "CREATE TABLE handoff (\n  id text primary key,\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   reason text not null,\n  status text not null,\n  started_at real not null,\n  stopped_at real,\n  finished_at real,\n  to_session_id text,\n  error text\n)"
+   ],
+   [
+    "table",
+    "input_hold",
+    "CREATE TABLE input_hold (\n          session_id text primary key references session(id) on delete cascade\n        )"
+   ],
+   [
+    "table",
+    "log",
+    "CREATE TABLE log (\n  id integer primary key check (id = 1),\n  generation text not null,\n
+    ⏎   created real not null,\n  floor integer not null default 0,\n  head_high integer not null default 0\n)"
+   ],
+   [
+    "table",
+    "manager_audit",
+    "CREATE TABLE manager_audit (\n  id integer primary key autoincrement,\n  time real not null,\n
+    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
+   ],
+   [
+    "table",
+    "manager_handle",
+    "CREATE TABLE manager_handle (\n  session_id text primary key references session(id) on delete cascade,\n  handle text not null unique\n)"
+   ],
+   [
+    "table",
+    "message",
+    "CREATE TABLE message (\n  id text primary key,\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   seq integer not null,\n  role text not null,\n  parts text not null,\n  created real not null,\n
+    ⏎   event_id integer,\n  delivery text,\n  origin text,\n  notices text,\n  unique (session_id, seq)\n)"
+   ],
+   [
+    "table",
+    "mutation",
+    "CREATE TABLE mutation (\n  key text primary key,\n  fingerprint text not null,\n
+    ⏎   operation text not null,\n  target text not null,\n  accepted real not null,\n
+    ⏎   state text not null,\n  status integer,\n  body text,\n  turn_id text,\n  resource text,\n  resolved real,\n  expires real\n)"
+   ],
+   [
+    "table",
+    "pending_input",
+    "CREATE TABLE pending_input (\n          id text primary key, session_id text not null references session(id) on delete cascade,\n
+    ⏎           mode text not null, parts text not null, created real not null,\n          position integer not null, state text not null, message_id text, turn_id text, event_id integer\n
+    ⏎         , origin text)"
+   ],
+   [
+    "table",
+    "preference",
+    "CREATE TABLE preference (\n  name text primary key,\n  value text\n)"
+   ],
+   [
+    "table",
+    "project",
+    "CREATE TABLE project (\n  id text primary key,\n  path text not null unique,\n
+    ⏎   name text not null,\n  created real not null,\n  updated real not null,\n  revision integer not null default 1,\n
+    ⏎   hidden integer not null default 0,\n  position integer not null default 0,\n  status text not null default 'current'\n)"
+   ],
+   [
+    "table",
+    "prompt_history",
+    "CREATE TABLE prompt_history (\n  id integer primary key autoincrement,\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   text text not null,\n  image_count integer not null default 0,\n  created real not null\n)"
+   ],
+   [
+    "table",
+    "provider_usage_cache",
+    "CREATE TABLE provider_usage_cache (id integer primary key, snapshot text not null)"
+   ],
+   [
+    "table",
+    "search_final_answer",
+    "CREATE TABLE search_final_answer (\n  message_id text primary key,\n  session_id text not null references session(id) on delete cascade\n)"
+   ],
+   [
+    "table",
+    "search_index",
+    "CREATE VIRTUAL TABLE search_index using fts5(\n  text, session_id unindexed, message_id unindexed, kind unindexed, tokenize = 'unicode61 remove_diacritics 2'\n)"
+   ],
+   [
+    "table",
+    "search_index_config",
+    "CREATE TABLE 'search_index_config'(k PRIMARY KEY, v) WITHOUT ROWID"
+   ],
+   [
+    "table",
+    "search_index_content",
+    "CREATE TABLE 'search_index_content'(id INTEGER PRIMARY KEY, c0, c1, c2, c3)"
+   ],
+   [
+    "table",
+    "search_index_data",
+    "CREATE TABLE 'search_index_data'(id INTEGER PRIMARY KEY, block BLOB)"
+   ],
+   [
+    "table",
+    "search_index_docsize",
+    "CREATE TABLE 'search_index_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+   ],
+   [
+    "table",
+    "search_index_idx",
+    "CREATE TABLE 'search_index_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+   ],
+   [
+    "table",
+    "search_index_row",
+    "CREATE TABLE search_index_row (\n  rowid integer primary key,\n  session_id text not null,\n  kind text not null,\n  message_id text\n)"
+   ],
+   [
+    "table",
+    "session",
+    "CREATE TABLE session (\n  id text primary key,\n  project_id text not null references project(id) on delete cascade,\n
+    ⏎   directory text not null,\n  title text not null,\n  model text not null,\n
+    ⏎   permission text not null default 'allow',\n  created real not null,\n  updated real not null,\n
+    ⏎   effort text,\n  agent text not null default 'build',\n  parent_id text references session(id) on delete cascade,\n
+    ⏎   parent_call_id text,\n  launched_by text not null default 'user',\n  disabled_tools text not null default '[]',\n
+    ⏎   archived integer not null default 0,\n  revision integer not null default 1,\n
+    ⏎   continued_from text,\n  kind text not null default 'user',\n  topic text,\n
+    ⏎   topic_seq integer not null default 0,\n  fork text,\n  report_to text,\n  report_pending integer not null default 0,\n  carried_to text,\n  resume_marker text\n)"
+   ],
+   [
+    "table",
+    "session_compaction",
+    "CREATE TABLE session_compaction (\n  session_id text primary key references session(id) on delete cascade,\n
+    ⏎   first_id integer not null,\n  last_id integer not null,\n  removed integer not null,\n  time real not null\n)"
+   ],
+   [
+    "table",
+    "session_diagnostics",
+    "CREATE TABLE session_diagnostics (\n  session_id text primary key references session(id) on delete cascade,\n
+    ⏎   code_used integer not null default 0,\n  keep integer not null default 0,\n  migrated integer not null default 0\n)"
+   ],
+   [
+    "table",
+    "session_review",
+    "CREATE TABLE session_review (session_id text primary key references session(id) on delete cascade, since real, reason text, merged_head text)"
+   ],
+   [
+    "table",
+    "session_seen",
+    "CREATE TABLE session_seen (session_id text primary key references session(id) on delete cascade, seen_at real not null, seen_turn text)"
+   ],
+   [
+    "table",
+    "session_snapshot",
+    "CREATE TABLE session_snapshot (\n  session_id text primary key references session(id) on delete cascade,\n  data text not null,\n  created real not null,\n  version integer not null default 0\n)"
+   ],
+   [
+    "table",
+    "session_usage",
+    "CREATE TABLE session_usage (\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   model text not null,\n  requests integer not null default 0,\n  input_tokens integer not null default 0,\n
+    ⏎   cached_input_tokens integer not null default 0,\n  output_tokens integer not null default 0,\n
+    ⏎   reasoning_tokens integer not null default 0,\n  since real not null,\n  primary key (session_id, model)\n)"
+   ],
+   [
+    "table",
+    "sqlite_sequence",
+    "CREATE TABLE sqlite_sequence(name,seq)"
+   ],
+   [
+    "table",
+    "storage_metrics",
+    "CREATE TABLE storage_metrics (\n  id integer primary key check (id = 1),\n  event_count integer not null default 0,\n
+    ⏎   payload_bytes integer not null default 0,\n  expired_bytes integer not null default 0,\n
+    ⏎   wire_bytes integer not null default 0,\n  body_count integer not null default 0,\n
+    ⏎   body_bytes integer not null default 0,\n  event_stored_bytes integer not null default 0,\n
+    ⏎   pending_events integer not null default 0,\n  payload_cursor integer not null default 0,\n
+    ⏎   turn_link_cursor integer not null default 0,\n  indexes_ready integer not null default 0\n
+    ⏎ , search_cursor integer not null default 0, search_coverage_cursor integer not null default 0, search_dedupe_ready integer not null default 0, search_ready integer not null default 0, search_row
+    ⏎ _ready integer not null default 0, tool_output_cursor integer not null default 0, image_cursor integer not null default 0)"
+   ],
+   [
+    "table",
+    "terminal_resource",
+    "CREATE TABLE terminal_resource (id text primary key, metadata text not null)"
+   ],
+   [
+    "table",
+    "turn",
+    "CREATE TABLE turn (\n  id text primary key,\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   status text not null,\n  started real not null,\n  finished real,\n  steps integer not null default 0,\n
+    ⏎   start_seq integer not null default 0,\n  error text,\n  recovery text not null default 'none',\n
+    ⏎   notice_id text,\n  data text not null default '{}',\n  ended text,\n  final_answer_message_id text\n)"
+   ],
+   [
+    "table",
+    "turn_attempt",
+    "CREATE TABLE turn_attempt (\n  id text primary key,\n  turn_id text not null references turn(id) on delete cascade,\n
+    ⏎   request_id text references turn_request(id) on delete cascade,\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   attempt integer not null,\n  status text not null,\n  delay real,\n  started real,\n
+    ⏎   finished real,\n  error text,\n  input_tokens integer,\n  cached_input_tokens integer,\n  output_tokens integer,\n  reasoning_tokens integer\n)"
+   ],
+   [
+    "table",
+    "turn_request",
+    "CREATE TABLE turn_request (\n  id text primary key,\n  turn_id text not null references turn(id) on delete cascade,\n
+    ⏎   session_id text not null references session(id) on delete cascade,\n  step integer not null,\n
+    ⏎   status text not null,\n  started real not null,\n  finished real,\n  event_after integer not null default 0,\n
+    ⏎   message_id text,\n  stop text,\n  response_id text,\n  error text,\n  parts text not null default '[]',\n
+    ⏎   data text not null default '{}',\n  model text,\n  effort text,\n  input_tokens integer,\n
+    ⏎   cached_input_tokens integer,\n  output_tokens integer,\n  reasoning_tokens integer,\n
+    ⏎   reasoning_seconds real,\n  first_output_at real,\n  output_tps real\n, partial text, http_status integer, ttfb real, wire_started real)"
+   ],
+   [
+    "table",
+    "turn_tool",
+    "CREATE TABLE turn_tool (\n  turn_id text not null references turn(id) on delete cascade,\n
+    ⏎   session_id text not null references session(id) on delete cascade,\n  call_id text not null,\n
+    ⏎   name text not null,\n  message_id text,\n  arguments text not null default '',\n
+    ⏎   state text not null,\n  started real,\n  finished real,\n  output text,\n  is_error integer not null default 0,\n
+    ⏎   observations text not null default '[]',\n  media text,\n  diff text,\n  shell text,\n  primary key (turn_id, call_id)\n)"
+   ],
+   [
+    "table",
+    "wait_record",
+    "CREATE TABLE wait_record (\n  session_id text not null references session(id) on delete cascade,\n
+    ⏎   kind text not null,\n  ident text not null,\n  asked text,\n  replied text,\n  asked_at real,\n  replied_at real,\n  primary key (session_id, kind, ident)\n)"
+   ],
+   [
+    "trigger",
+    "body_child_delete",
+    "CREATE TRIGGER body_child_delete after delete on event_body_child begin\n  update event_body set refs = refs - 1 where sha = old.child;\n
+    ⏎   delete from event_body where sha = old.child and refs <= 0;\nend"
+   ],
+   [
+    "trigger",
+    "body_child_insert",
+    "CREATE TRIGGER body_child_insert after insert on event_body_child begin\n  update event_body set refs = refs + 1 where sha = new.child;\nend"
+   ],
+   [
+    "trigger",
+    "event_body_metrics_delete",
+    "CREATE TRIGGER event_body_metrics_delete after delete on event_body begin\n  update storage_metrics set body_count = body_count - 1, body_bytes = body_bytes - old.stored_bytes where id = 1;\nend"
+   ],
+   [
+    "trigger",
+    "event_body_metrics_insert",
+    "CREATE TRIGGER event_body_metrics_insert after insert on event_body begin\n  update storage_metrics set body_count = body_count + 1, body_bytes = body_bytes + new.stored_bytes where id = 1;\nend"
+   ],
+   [
+    "trigger",
+    "event_body_ref_delete",
+    "CREATE TRIGGER event_body_ref_delete after delete on event when old.body_sha is not null begin\n
+    ⏎   update event_body set refs = refs - 1 where sha = old.body_sha;\n  delete from event_body where sha = old.body_sha and refs <= 0;\nend"
+   ],
+   [
+    "trigger",
+    "event_body_ref_insert",
+    "CREATE TRIGGER event_body_ref_insert after insert on event when new.body_sha is not null begin\n  update event_body set refs = refs + 1 where sha = new.body_sha;\nend"
+   ],
+   [
+    "trigger",
+    "event_body_ref_link",
+    "CREATE TRIGGER event_body_ref_link after update of body_sha on event\n  when new.body_sha is not null and old.body_sha is not new.body_sha begin\n
+    ⏎   update event_body set refs = refs + 1 where sha = new.body_sha;\nend"
+   ],
+   [
+    "trigger",
+    "event_body_ref_unlink",
+    "CREATE TRIGGER event_body_ref_unlink after update of body_sha on event\n  when old.body_sha is not null and old.body_sha is not new.body_sha begin\n
+    ⏎   update event_body set refs = refs - 1 where sha = old.body_sha;\n  delete from event_body where sha = old.body_sha and refs <= 0;\nend"
+   ],
+   [
+    "trigger",
+    "event_metrics_delete",
+    "CREATE TRIGGER event_metrics_delete after delete on event begin\n  update storage_metrics set\n
+    ⏎     event_count = event_count - 1,\n    payload_bytes = payload_bytes - case when old.payload_state = 'full' then max(old.payload_bytes, 0) else 0 end,\n
+    ⏎     expired_bytes = expired_bytes - case when old.payload_state = 'expired' then max(old.payload_bytes, 0) else 0 end,\n
+    ⏎     wire_bytes = wire_bytes - case when old.payload_state = 'full'\n      and old.type in ('wire_request', 'wire_response', 'wire_event') then max(old.payload_bytes, 0) else 0 end,\n
+    ⏎     event_stored_bytes = event_stored_bytes - max(old.stored_bytes, 0),\n    pending_events = pending_events - case when old.payload_bytes < 0 then 1 else 0 end\n  where id = 1;\nend"
+   ],
+   [
+    "trigger",
+    "event_metrics_insert",
+    "CREATE TRIGGER event_metrics_insert after insert on event begin\n  update storage_metrics set\n
+    ⏎     event_count = event_count + 1,\n    payload_bytes = payload_bytes + case when new.payload_state = 'full' then max(new.payload_bytes, 0) else 0 end,\n
+    ⏎     expired_bytes = expired_bytes + case when new.payload_state = 'expired' then max(new.payload_bytes, 0) else 0 end,\n
+    ⏎     wire_bytes = wire_bytes + case when new.payload_state = 'full'\n      and new.type in ('wire_request', 'wire_response', 'wire_event') then max(new.payload_bytes, 0) else 0 end,\n
+    ⏎     event_stored_bytes = event_stored_bytes + max(new.stored_bytes, 0),\n    pending_events = pending_events + case when new.payload_bytes < 0 then 1 else 0 end\n  where id = 1;\nend"
+   ],
+   [
+    "trigger",
+    "event_metrics_update",
+    "CREATE TRIGGER event_metrics_update after update of payload_state, payload_bytes, stored_bytes on event begin\n
+    ⏎   update storage_metrics set\n    payload_bytes = payload_bytes\n      - case when old.payload_state = 'full' then max(old.payload_bytes, 0) else 0 end\n
+    ⏎       + case when new.payload_state = 'full' then max(new.payload_bytes, 0) else 0 end,\n
+    ⏎     expired_bytes = expired_bytes\n      - case when old.payload_state = 'expired' then max(old.payload_bytes, 0) else 0 end\n
+    ⏎       + case when new.payload_state = 'expired' then max(new.payload_bytes, 0) else 0 end,\n
+    ⏎     wire_bytes = wire_bytes\n      - case when old.payload_state = 'full'\n          and old.type in ('wire_request', 'wire_response', 'wire_event') then max(old.payload_bytes, 0) else 0 end\n
+    ⏎       + case when new.payload_state = 'full'\n          and new.type in ('wire_request', 'wire_response', 'wire_event') then max(new.payload_bytes, 0) else 0 end,\n
+    ⏎     event_stored_bytes = event_stored_bytes - max(old.stored_bytes, 0) + max(new.stored_bytes, 0),\n
+    ⏎     pending_events = pending_events\n      - case when old.payload_bytes < 0 then 1 else 0 end\n      + case when new.payload_bytes < 0 then 1 else 0 end\n  where id = 1;\nend"
+   ]
+  ],
+  "tables": {
+   "event": [
+    {
+     "id": 1,
+     "session_id": null,
+     "seq": 1,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":1,\"capture_state\":\"recording\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":
+    ⏎ {}},\"transcription_progress\":{},\"transcript_revision\":null,\"active\":true,\"durable_offset\":0,\"durable_bytes\":0,\"chunks\":0,\"final_sample_count\":null,\"title\":\"memo\",\"complete\":f
+    ⏎ alse,\"holes\":0,\"lag_seconds\":<measured>,\"reason\":\"created\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 2,
+     "session_id": null,
+     "seq": 2,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":2,\"capture_state\":\"recording\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":
+    ⏎ {}},\"transcription_progress\":{},\"transcript_revision\":null,\"active\":true,\"durable_offset\":0,\"durable_bytes\":0,\"chunks\":0,\"final_sample_count\":null,\"title\":\"memo\",\"complete\":f
+    ⏎ alse,\"holes\":0,\"lag_seconds\":<measured>,\"reason\":\"rebound\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 3,
+     "session_id": null,
+     "seq": 3,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":3,\"capture_state\":\"recording\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":
+    ⏎ {\"processed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"}},\"transcription_progress\":{\
+    ⏎ "processed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"},\"transcript_revision\":0,\"acti
+    ⏎ ve\":true,\"durable_offset\":16000,\"durable_bytes\":32000,\"chunks\":1,\"final_sample_count\":null,\"title\":\"memo\",\"complete\":false,\"holes\":0,\"lag_seconds\":<measured>,\"reason\":\"tran
+    ⏎ scription\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 4,
+     "session_id": null,
+     "seq": 4,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":4,\"capture_state\":\"stopped\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":{\
+    ⏎ "processed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"}},\"transcription_progress\":{\"p
+    ⏎ rocessed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"},\"transcript_revision\":0,\"active
+    ⏎ \":false,\"durable_offset\":16000,\"durable_bytes\":32000,\"chunks\":1,\"final_sample_count\":32000,\"title\":\"memo\",\"complete\":false,\"holes\":1,\"lag_seconds\":<measured>,\"reason\":\"stop
+    ⏎ ped\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 5,
+     "session_id": null,
+     "seq": 5,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":5,\"capture_state\":\"stopped\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":{\
+    ⏎ "processed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"}},\"transcription_progress\":{\"p
+    ⏎ rocessed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"},\"transcript_revision\":0,\"active
+    ⏎ \":false,\"durable_offset\":16000,\"durable_bytes\":32000,\"chunks\":1,\"final_sample_count\":32000,\"title\":\"memo\",\"complete\":false,\"holes\":1,\"lag_seconds\":<measured>,\"reason\":\"tran
+    ⏎ scription\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 6,
+     "session_id": null,
+     "seq": 6,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":6,\"capture_state\":\"stopped\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":{\
+    ⏎ "processed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"}},\"transcription_progress\":{\"p
+    ⏎ rocessed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"},\"transcript_revision\":0,\"active
+    ⏎ \":false,\"durable_offset\":16000,\"durable_bytes\":32000,\"chunks\":1,\"final_sample_count\":32000,\"title\":\"memo\",\"complete\":false,\"holes\":1,\"lag_seconds\":<measured>,\"reason\":\"tran
+    ⏎ scription\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 7,
+     "session_id": null,
+     "seq": 7,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":7,\"capture_state\":\"stopped\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":{\
+    ⏎ "processed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"}},\"transcription_progress\":{\"p
+    ⏎ rocessed_through\":16000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"},\"transcript_revision\":0,\"active
+    ⏎ \":false,\"durable_offset\":32000,\"durable_bytes\":64000,\"chunks\":2,\"final_sample_count\":32000,\"title\":\"memo\",\"complete\":true,\"holes\":0,\"lag_seconds\":<measured>,\"reason\":\"recov
+    ⏎ ered_chunk\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    },
+    {
+     "id": 8,
+     "session_id": null,
+     "seq": 8,
+     "time": "<time>",
+     "type": "recorder.state",
+     "data": "{\"id\":\"<recording>\",\"generation\":1,\"revision\":8,\"capture_state\":\"stopped\",\"transcription_state\":\"unavailable\",\"transcription\":{\"state\":\"unavailable\",\"progress\":{\
+    ⏎ "processed_through\":32000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"}},\"transcription_progress\":{\"p
+    ⏎ rocessed_through\":32000,\"lag_samples\":0,\"preview_through\":0,\"pending_finals\":0,\"failed\":0,\"transcript_revision\":0,\"reason\":\"dependency_missing\"},\"transcript_revision\":0,\"active
+    ⏎ \":false,\"durable_offset\":32000,\"durable_bytes\":64000,\"chunks\":2,\"final_sample_count\":32000,\"title\":\"memo\",\"complete\":true,\"holes\":0,\"lag_seconds\":<measured>,\"reason\":\"trans
+    ⏎ cription\"}",
+     "payload_bytes": "<bytes>",
+     "stored_bytes": "<bytes>",
+     "payload_state": "full",
+     "body_sha": null,
+     "turn_id": null,
+     "expires": "<expires>",
+     "turn_link_checked": 0
+    }
+   ],
+   "log": [
+    {
+     "id": 1,
+     "generation": "<log:1>",
+     "created": "<time>",
+     "floor": 0,
+     "head_high": 8
+    }
+   ],
+   "provider_usage_cache": [
+    {
+     "id": 1,
+     "snapshot": "{\"fetched\": <epoch>, \"providers\": [{\"id\": \"openai\", \"base\": \"openai\", \"label\": \"OpenAI (API key)\", \"source\": \"\", \"plan\": \"\", \"windows\": [], \"notes\": [\"Pl
+    ⏎ an limits are not exposed here; token usage is in the session totals.\"], \"error\": null, \"dashboard_url\": \"\", \"reset_credits\": null}, {\"id\": \"groq\", \"base\": \"groq\", \"label\": \"
+    ⏎ Groq\", \"source\": \"\", \"plan\": \"\", \"windows\": [], \"notes\": [\"Plan limits are not exposed here; token usage is in the session totals.\"], \"error\": null, \"dashboard_url\": \"\", \"r
+    ⏎ eset_credits\": null}]}"
+    }
+   ],
+   "storage_metrics": [
+    {
+     "id": 1,
+     "event_count": 8,
+     "payload_bytes": "<bytes>",
+     "expired_bytes": 0,
+     "wire_bytes": 0,
+     "body_count": 0,
+     "body_bytes": 0,
+     "event_stored_bytes": "<bytes>",
+     "pending_events": 0,
+     "payload_cursor": "<payload_cursor>",
+     "turn_link_cursor": "<turn_link_cursor>",
+     "indexes_ready": 1,
+     "search_cursor": "<search_cursor>",
+     "search_coverage_cursor": "<search_coverage_cursor>",
+     "search_dedupe_ready": 0,
+     "search_ready": 1,
+     "search_row_ready": 1,
+     "tool_output_cursor": "<tool_output_cursor>",
+     "image_cursor": "<image_cursor>"
+    }
+   ]
+  }
+ },
+ "attention": {}
+}
