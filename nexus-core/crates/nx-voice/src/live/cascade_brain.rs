@@ -151,20 +151,58 @@ impl ClauseSplitter {
         vec![tail]
     }
     fn boundary(&self) -> Option<usize> {
-        let mut comma = None;
+        let mut sentence = None;
         let mut chars = self.buf.char_indices().peekable();
         while let Some((at, ch)) = chars.next() {
-            let space = chars.peek().is_some_and(|(_, c)| c.is_whitespace());
-            if (matches!(ch, '.' | '!' | '?') && space) || ch == '\n' {
-                return Some(comma.map_or(at + 1, |c: usize| c.min(at + 1)));
-            }
-            if ch == ',' && space && self.split_count == 0 && comma.is_none()
-                && WORD_RE.find_iter(&self.buf[..at]).count() >= 4
-            {
-                comma = Some(at + 1);
+            if matches!(ch, '.' | '!' | '?') {
+                let mut end = at + 1;
+                while let Some((next_at, next)) = chars.peek().copied() {
+                    if matches!(next, '.' | '!' | '?') {
+                        end = next_at + 1;
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                if chars.peek().is_some_and(|(_, c)| c.is_whitespace()) {
+                    sentence = Some(end);
+                    break;
+                }
+            } else if ch == '\n' {
+                let mut end = at + 1;
+                while let Some((next_at, next)) = chars.peek().copied() {
+                    if next == '\n' {
+                        end = next_at + 1;
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                sentence = Some(end);
+                break;
             }
         }
-        comma
+        let comma = if self.split_count == 0 {
+            let mut found = None;
+            let mut chars = self.buf.char_indices().peekable();
+            while let Some((at, ch)) = chars.next() {
+                if ch == ',' && chars.peek().is_some_and(|(_, c)| c.is_whitespace())
+                    && WORD_RE.find_iter(&self.buf[..at]).count() >= 4
+                {
+                    found = Some(at + 1);
+                    break;
+                }
+            }
+            found
+        } else {
+            None
+        };
+        match (sentence, comma) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
     }
 }
 
@@ -434,6 +472,8 @@ impl CascadeBrain {
         let client = reqwest::Client::builder().connect_timeout(timeout).read_timeout(timeout).build()
             .map_err(CascadeError::network)?;
         let system_prompt = options.system_prompt.clone().unwrap_or_else(|| SYSTEM_PROMPT.to_owned());
+        let context_tokens = if options.context_tokens == 0 { CTX_BUDGET_TOKENS } else { options.context_tokens.max(1024) };
+        let options = BrainOptions { context_tokens, ..options };
         let mut state = State::default();
         state.push(json!({"role": "system", "content": system_prompt}));
         for message in &options.initial_messages {
@@ -1155,3 +1195,6 @@ impl Drop for Reply {
     fn drop(&mut self) { self.finish(); }
 }
 
+#[cfg(test)]
+#[path = "cascade_brain_tests.rs"]
+mod tests;
