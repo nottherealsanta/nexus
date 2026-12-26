@@ -165,8 +165,7 @@ install_source() {
   download_browser_engine
 
   step "Core"
-  # The bundled Opus CMakeLists predates CMake 4, which refuses it without this floor.
-  (cd "$ROOT/nexus-core" && CMAKE_POLICY_VERSION_MINIMUM="${CMAKE_POLICY_VERSION_MINIMUM:-3.5}" cargo build --release --locked -p nexus)
+  (cd "$ROOT/nexus-core" && cargo build --release --locked -p nexus)
   install_sidecar "$ROOT/nexus-core/sidecar"
   install_core "$ROOT/nexus-core/target/release/nexus" "source $ROOT"
 
