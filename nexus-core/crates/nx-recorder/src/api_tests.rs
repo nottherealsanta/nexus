@@ -104,6 +104,8 @@ fn validation_messages_and_codes_match_python() {
     assert_eq!(sample_start(&bad).unwrap_err().code, "bad_request");
     let bad = headers(&[("x-content-sha256", "abc")]);
     assert_eq!(sha(&bad).unwrap_err().message, "X-Content-SHA256 must be 64 hex characters");
+    assert_eq!(sha(&headers(&[])).unwrap_err().message, "x-content-sha256 is required");
+    assert_eq!(sample_start(&headers(&[])).unwrap_err().message, "x-sample-start is required");
     let bad = headers(&[("idempotency-key", "a b")]);
     assert_eq!(idempotency_key(&bad).unwrap_err().code, "bad_request");
     assert_eq!(idempotency_key(&HashMap::new()).unwrap_err().code, "idempotency_key_required");

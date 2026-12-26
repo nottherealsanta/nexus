@@ -419,7 +419,7 @@ pub fn create_recovery(headers: &HashMap<String, String>) -> Result<String, Http
 }
 
 pub fn stream_header(headers: &HashMap<String, String>) -> Result<String, HttpError> {
-    let value = header(headers, "x-recorder-stream", false)?.unwrap_or("");
+    let value = header(headers, "x-recorder-stream", true)?.unwrap_or("");
     if value.len() > MAX_STREAM_HEADER {
         return Err(HttpError::new(400, "bad_request", "X-Recorder-Stream is too long"));
     }
@@ -427,7 +427,7 @@ pub fn stream_header(headers: &HashMap<String, String>) -> Result<String, HttpEr
 }
 
 pub fn client_header(headers: &HashMap<String, String>) -> Result<String, HttpError> {
-    let value = header(headers, "x-recorder-client", false)?.unwrap_or("");
+    let value = header(headers, "x-recorder-client", true)?.unwrap_or("");
     if value.len() > MAX_CLIENT_HEADER {
         return Err(HttpError::new(400, "bad_request", "X-Recorder-Client is too long"));
     }
@@ -473,7 +473,7 @@ pub fn int_field(data: &Map<String, Value>, name: &str) -> Result<Option<u64>, H
 }
 
 pub fn sample_start(headers: &HashMap<String, String>) -> Result<u64, HttpError> {
-    let raw = header(headers, "x-sample-start", false)?;
+    let raw = header(headers, "x-sample-start", true)?;
     match raw {
         Some(raw) if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) => raw
             .parse::<u64>()
@@ -483,7 +483,7 @@ pub fn sample_start(headers: &HashMap<String, String>) -> Result<u64, HttpError>
 }
 
 pub fn sha(headers: &HashMap<String, String>) -> Result<String, HttpError> {
-    let value = header(headers, "x-content-sha256", false)?.unwrap_or("");
+    let value = header(headers, "x-content-sha256", true)?.unwrap_or("");
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(HttpError::new(400, "bad_request", "X-Content-SHA256 must be 64 hex characters"));
     }
