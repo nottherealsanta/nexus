@@ -8,6 +8,7 @@ mod context;
 mod digest;
 mod essentials;
 mod guards;
+mod memory;
 mod modal;
 mod parity;
 mod pull;

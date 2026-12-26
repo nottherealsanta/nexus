@@ -34,6 +34,39 @@ pub fn test_home() -> &'static std::path::Path {
     })
 }
 
+/// Serializes tests that read or write `<home>/manager/memory.md` or `soul.md` (the test binary shares one home).
+pub async fn lock_home() -> tokio::sync::MutexGuard<'static, ()> {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    LOCK.lock().await
+}
+
+pub fn home_memory_path() -> std::path::PathBuf {
+    test_home().join("manager").join("memory.md")
+}
+
+pub fn home_soul_path() -> std::path::PathBuf {
+    test_home().join("manager").join("soul.md")
+}
+
+pub fn clear_home_files() {
+    let _ = std::fs::remove_file(home_memory_path());
+    let _ = std::fs::remove_file(home_soul_path());
+}
+
+pub fn first_user_text(store: &nx_store::Store, episode_id: &str) -> String {
+    store
+        .db()
+        .messages(episode_id)
+        .unwrap()
+        .into_iter()
+        .find(|message| message.message.role == Role::User)
+        .map(|message| message.message.parts.iter().filter_map(|part| match part {
+            Part::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        }).collect::<String>())
+        .unwrap_or_default()
+}
+
 pub fn project(store: &nx_store::Store, dir: &std::path::Path, name: &str) -> nx_types::Project {
     let path = dir.join(name);
     std::fs::create_dir_all(&path).unwrap();
