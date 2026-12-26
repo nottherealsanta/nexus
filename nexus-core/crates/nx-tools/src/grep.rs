@@ -14,7 +14,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::walk::{glob_match, pattern_error, prefix_of, search_base, walk};
-use crate::{blocking, py, suggest};
+use crate::{blocking, py, suggest, truthy};
 
 const DEFAULT_MATCHES: i64 = 100;
 const MAX_MATCHES: i64 = 2000;
@@ -37,15 +37,6 @@ struct Search {
 
 /// `(path, line number or -1 for "more in this file", text)`, and whether the limit stopped the search.
 type Matches = (Vec<(String, i64, String)>, bool);
-
-fn flag(args: &Value, key: &str) -> bool {
-    match args.get(key) {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(v) => v.as_f64() != Some(0.0),
-    }
-}
 
 fn compile(pattern: &str, regex: bool, ignore_case: bool) -> Result<fancy_regex::Regex, ToolError> {
     let body = if regex { pattern.to_owned() } else { regex::escape(pattern) };
@@ -97,8 +88,8 @@ pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>)
             .ok_or_else(|| ToolError::new("max_matches must be a positive integer"))?,
     }
     .min(MAX_MATCHES) as usize;
-    let path = match args.get("path") {
-        None | Some(Value::Null) => None,
+    let path = match args.get("path").filter(|v| truthy(Some(v))) {
+        None => None,
         Some(v) => Some(v.as_str().ok_or_else(|| ToolError::new("path must be a non-empty string"))?),
     };
     // A directory or a single file. Like `read`, it may leave the workspace; permission rules gate that.
@@ -114,8 +105,8 @@ pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>)
     let search = Search {
         pattern: pattern.to_owned(),
         regex,
-        ignore_case: flag(&args, "case_insensitive"),
-        hidden: flag(&args, "include_hidden"),
+        ignore_case: truthy(args.get("case_insensitive")),
+        hidden: truthy(args.get("include_hidden")),
         glob,
         per_file: mode == "content" && !single,
         limit,

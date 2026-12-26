@@ -137,6 +137,18 @@ pub fn bash_job_tools(settings: Arc<dyn Settings>) -> Vec<Arc<dyn Tool>> {
     build(&["bash_output", "bash_kill"], &settings)
 }
 
+/// Python's `bool(value)`, for the flags the tools read that way.
+pub(crate) fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+    }
+}
+
 /// Run blocking file work off the async threads.
 pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ToolError> + Send + 'static,

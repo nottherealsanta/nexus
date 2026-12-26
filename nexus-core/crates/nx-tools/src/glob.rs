@@ -4,6 +4,7 @@
 use nx_types::{MAX_OUTPUT_CHARS, ToolContext, ToolError, ToolOutput, arguments, clip, resolve_path};
 use serde_json::Value;
 
+use crate::truthy;
 use crate::walk::{glob_match, pattern_error, prefix_of, resolve_dir, search_base, walk};
 
 const MAX_MATCHES: usize = 200;
@@ -42,8 +43,8 @@ pub async fn run(args: Value, ctx: ToolContext) -> Result<ToolOutput, ToolError>
         return Err(ToolError(format!("pattern {problem}")));
     }
     // Reads may leave the workspace; permission rules gate them.
-    let path = match args.get("path") {
-        None | Some(Value::Null) => None,
+    let path = match args.get("path").filter(|v| truthy(Some(v))) {
+        None => None,
         Some(v) => Some(v.as_str().ok_or_else(|| ToolError::new("path must be a non-empty string"))?),
     };
     let root = resolve_dir(&ctx, path, true)?;
@@ -71,7 +72,7 @@ pub async fn run(args: Value, ctx: ToolContext) -> Result<ToolOutput, ToolError>
         patterns = expanded;
     }
     let prefix = prefix_of(&base, &root);
-    let hidden = args.get("include_hidden").is_some_and(|v| v.as_bool() == Some(true));
+    let hidden = truthy(args.get("include_hidden"));
     let (entries, cut) = walk(&base, &root, hidden).await?;
     let matches: Vec<String> = entries
         .iter()

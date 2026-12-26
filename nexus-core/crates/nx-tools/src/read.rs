@@ -51,7 +51,12 @@ fn integer(value: Option<&Value>, default: i64) -> Result<i64, ToolError> {
                 Ok(if v == 0.0 { default } else { v.trunc() as i64 })
             }
         }
-        Some(Value::String(s)) => s.trim().parse().map_err(|_| bad()),
+        // `int()` also takes single underscores between digits.
+        Some(Value::String(s)) => {
+            let digits = s.trim();
+            let grouped = !digits.split('_').any(|part| part.trim_start_matches(['+', '-']).is_empty());
+            if grouped { digits.replace('_', "").parse().map_err(|_| bad()) } else { Err(bad()) }
+        }
         Some(_) => Err(bad()),
     }
 }

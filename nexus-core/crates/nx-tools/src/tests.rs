@@ -14,6 +14,7 @@ use crate::{DefaultSettings, bash, edit, extensions, glob, grep, patch, read, sk
 const SPECS: &str = include_str!("../tests/fixtures/specs.jsonl");
 const MATCHING: &str = include_str!("../tests/fixtures/matching.jsonl");
 const PURE: &str = include_str!("../tests/fixtures/pure.json");
+const ARGUMENTS: &str = include_str!("../tests/fixtures/args.jsonl");
 
 fn temp() -> (tempfile::TempDir, ToolContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -49,6 +50,113 @@ fn specs_are_byte_identical() {
         assert_eq!(mine, python);
     }
     assert_eq!(mine.len(), SPECS.lines().count());
+}
+
+/// Settings whose search server is a closed port, as in `fixtures/args.py`.
+struct ClosedSearch;
+
+impl crate::Settings for ClosedSearch {
+    fn web_fetch_timeout_s(&self) -> f64 {
+        20.0
+    }
+    fn web_search_url(&self) -> String {
+        "http://127.0.0.1:1/search".into()
+    }
+    fn cargo_env(&self, _: &Path) -> Vec<(String, String)> {
+        Vec::new()
+    }
+}
+
+fn argument_workspace(root: &Path) {
+    let files = [
+        ("a.txt", "alpha\nbeta\nalpha\n"),
+        (".hidden/h.txt", "alpha\n"),
+        ("sub/b.py", "x = 1\n"),
+        ("skill/SKILL.md", "---\nname: skill\ndescription: d\n---\nBody\n"),
+        ("skill/references/r.md", "ref\n"),
+    ];
+    let mtime = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let mut touched = vec![root.to_owned()];
+    for (name, content) in files {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, content).unwrap();
+        touched.extend(path.ancestors().take_while(|p| *p != root).map(Path::to_owned));
+    }
+    for path in touched {
+        std::fs::File::open(path).unwrap().set_modified(mtime).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn wrong_and_missing_arguments_answer_as_python_does() {
+    let tools = crate::default_tools(Arc::new(ClosedSearch));
+    let kernels = Kernels::new(None);
+    let jobs = Jobs::new();
+    let fake = tempfile::tempdir().unwrap();
+    let python = nx_base::sidecar::sidecar_python().unwrap();
+    let binary = script(fake.path(), "firecrawl-local", &format!("#!{}\n{FAKE_FIRECRAWL}", python.display()));
+    let server: &'static crate::firecrawl::Server =
+        Box::leak(Box::new(crate::firecrawl::Server::with_binary(binary, fake.path().join("home"))));
+    let job = jobs.archive("s", "s", Path::new("/"), "true", nx_base::time::now() - 1.0, "hello\n", 0, false, "").unwrap();
+    let duration = regex::Regex::new(r"· \d+\.\ds ·").unwrap();
+    let ids = regex::Regex::new(r"\b(job|krn)_[0-9a-f]+").unwrap();
+    let (mut failures, mut total) = (Vec::new(), 0);
+    for line in ARGUMENTS.lines() {
+        total += 1;
+        let case: Value = serde_json::from_str(line).unwrap();
+        let (dir, ctx) = temp();
+        argument_workspace(&ctx.workspace);
+        let root = ctx.workspace.display().to_string();
+        let name = case["tool"].as_str().unwrap();
+        let mut args = case["args"].clone();
+        if args["version"] == "VERSION" {
+            args["version"] = crate::read::file_version(b"alpha\nbeta\nalpha\n").into();
+        }
+        let result = match name {
+            "bash_output" => bash::read_job(&job, args, &ctx, None, false).await,
+            "firecrawl" => crate::firecrawl_tool::run_with(server, args).await,
+            "skill" => {
+                let skill = ctx.workspace.join("skill");
+                let record = json!({"name": "skill", "path": skill.join("SKILL.md"), "sha256": "", "scope": "project",
+                                    "directory": skill});
+                skills::invoke(&record, args["resource"].as_str()).map(Into::into).map_err(ToolError)
+            }
+            "code" => {
+                let run = Run {
+                    root: "s".into(),
+                    caller: "s".into(),
+                    ctx: ctx.clone(),
+                    tools: Vec::new(),
+                    approve: Arc::new(|_, _| Box::pin(async { Ok(true) })),
+                    publish: Arc::new(|_, _| {}),
+                    isolated: false,
+                    kernel_tools: Vec::new(),
+                };
+                kernels.run(args, run).await
+            }
+            _ => tools.iter().find(|t| t.spec().name == name).unwrap().run(args, ctx.clone()).await,
+        };
+        let (kind, text) = match result {
+            Ok(o) => ("ok", o.text),
+            Err(e) => ("err", e.0),
+        };
+        let normal = |s: &str| ids.replace_all(&duration.replace_all(s, "· 1.0s ·"), "${1}_1").into_owned();
+        let text = normal(&text.replace(&root, "W"));
+        let wanted = case[kind].as_str().map(normal);
+        // What the unreachable search server's message says about containers depends on the machine.
+        let same = wanted.as_deref() == Some(&text)
+            || name == "web_search" && kind == "err" && text.starts_with("web_search: ") && wanted.is_some_and(|w| w.starts_with("web_search: "));
+        if !same {
+            failures.push(format!("{name} {}\n  python {}\n  rust   {kind}: {text}", case["args"], case.get("ok").map_or_else(|| format!("err: {}", case["err"]), |o| format!("ok: {o}"))));
+        }
+        drop(dir);
+    }
+    server.close().await;
+    kernels.shutdown().await;
+    assert!(total > 1500);
+    let shown: Vec<String> = failures.iter().map(|f| f.chars().take(500).collect()).collect();
+    assert!(failures.is_empty(), "{} of {total} differ:\n{}", failures.len(), shown.join("\n"));
 }
 
 #[tokio::test]
@@ -453,6 +561,12 @@ async fn firecrawl_starts_its_server_and_scrapes() {
     let page = text(crate::firecrawl_tool::run_with(server, args).await);
     server.close().await;
     assert!(page.contains("# Fake https://example.com/"), "{page}");
+}
+
+#[test]
+fn packaged_search_settings_match_nexus_search() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../nexus-search/searxng/settings.yml");
+    assert_eq!(include_str!("../assets/searxng-settings.yml"), std::fs::read_to_string(source).unwrap());
 }
 
 #[tokio::test]

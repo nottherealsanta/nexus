@@ -25,7 +25,7 @@ const CONTAINER_PORT: u16 = 8080;
 const START_WAIT: Duration = Duration::from_secs(90);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 const PULL_TIMEOUT: Duration = Duration::from_secs(1800);
-const SETTINGS: &str = include_str!("../../../nexus/search/settings.yml");
+const SETTINGS: &str = include_str!("../assets/searxng-settings.yml");
 /// The runtime and container probes spawn `container`/`docker` and clients poll status: answers are reused this
 /// long, and concurrent pollers share one probe. Starting clears them.
 const PROBE_TTL: Duration = Duration::from_secs(5);
