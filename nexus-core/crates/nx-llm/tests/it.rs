@@ -603,6 +603,35 @@ async fn warmer_repeats_until_a_miss_an_age_cap_or_expiry() {
 }
 
 #[test]
+fn plan_usage_parses_as_in_python() {
+    use nx_llm::provider_usage::*;
+    let fixtures: Value = serde_json::from_str(include_str!("fixtures/usage.json")).unwrap();
+    for case in fixtures.as_array().unwrap() {
+        let name = case["fn"].as_str().unwrap();
+        let args = case["args"].as_array().unwrap();
+        let data = &args[0];
+        let text = |at: usize| args[at].as_str().unwrap();
+        let got = match name {
+            "parse_codex" => Ok(parse_codex(data)),
+            "parse_copilot" => Ok(parse_copilot(data)),
+            "parse_opencode" => parse_opencode(data, args[1].as_f64()),
+            "parse_xai" => parse_xai(data, text(1), args[2].as_f64()),
+            "parse_claude" => parse_claude(text(0), args[1].as_f64()),
+            "parse_claude_oauth" => Ok(parse_claude_oauth(data, text(1))),
+            "parse_opendesign" => Ok(parse_opendesign(data)),
+            "parse_agy" => parse_agy(data),
+            "parse_codex_monthly" => parse_codex_monthly(data).map(|v| v.unwrap_or_default()),
+            other => panic!("{other}"),
+        };
+        let got = match got {
+            Ok(out) => json!({"fn": name, "args": args, "out": out}),
+            Err(e) => json!({"fn": name, "args": args, "error": e.0}),
+        };
+        assert_eq!(got.to_string(), case.to_string(), "{name}");
+    }
+}
+
+#[test]
 fn context_estimates_price_opaque_payloads_flat() {
     use nx_llm::counting::budget;
     let used = |body: Value| budget(&body, None, None)["used"].as_u64().unwrap();

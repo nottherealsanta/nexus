@@ -15,6 +15,7 @@ os.environ.pop("NEXUS10_DEV", None)
 import httpx
 from PIL import Image as Pillow
 
+from nexus import provider_usage
 from nexus.llmhub import anthropic, anthropic_images, image_prep, providers, types
 from nexus.mock.provider import MockProvider
 from nexus.mock.scenarios import CATALOG
@@ -390,6 +391,200 @@ async def mocks():
     print(len(CATALOG), "scenarios", len(runs), "runs", sum(len(r["steps"]) for r in runs), "steps")
 
 
+def object_of(**properties):
+    return {"type": "object", "additionalProperties": False, "properties": properties}
+
+
+def schemas():
+    """The tool schemas of test_anthropic_strict, test_anthropic_schema and the root combinator tests."""
+    a = {"type": "object", "properties": {"kind": {"const": "a"}, "a": {"type": "string"}},
+         "required": ["kind", "a"], "additionalProperties": False}
+    b = {"type": "object", "properties": {"kind": {"const": "b"}, "b": {"type": "number"}},
+         "required": ["kind", "b"], "additionalProperties": False}
+    optional = lambda n: object_of(**{f"p{i}": {"type": "string"} for i in range(n)})
+    union = lambda n: object_of(**{f"u{i}": {"anyOf": [{"type": "string"}, {"type": "null"}]} for i in range(n)})
+    yield "literals", [object_of(patternProperties={"type": "string", "enum": ["$ref", "oneOf"]})]
+    for name, schema in (("open", {"type": "object"}), ("true", {"type": "object", "additionalProperties": True}),
+                         ("typed", {"type": "object", "additionalProperties": {"type": "string"}}),
+                         ("infer", {"additionalProperties": False, "properties": {"m": {"properties": {}}}})):
+        yield name, [schema]
+    for name, value in (("refs", {"$ref": "#/$defs/x"}), ("oneof", {"oneOf": [{"type": "string"}]}),
+                        ("pattern", {"type": "string", "pattern": "a", "default": {"minimum": 4}}),
+                        ("enum", {"enum": [{"pattern": "literal"}]}),
+                        ("array", {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": "integer", "minimum": 1},
+                                   "prefixItems": [{"oneOf": [{"type": "string"}, {"type": "number"}]}]}),
+                        ("map", {"type": "object", "additionalProperties": {"type": "string", "maxLength": 4}}),
+                        ("nullable", {"type": ["string", "null"], "format": "email"}),
+                        ("items", {"type": "array", "minItems": 1, "items": {"type": "string"}})):
+        yield name, [object_of(v=value)]
+    yield "defs", [{**object_of(), "$defs": {"item": {"type": "number", "maximum": 5}},
+                    "definitions": {"other": {"type": "string", "format": "unsupported"}}}]
+    for name, root in (("anyof", {"type": "object", "anyOf": [a, b]}), ("allof", {"type": "object", "allOf": [a, b]}),
+                       ("open-oneof", {"type": "object", "oneOf": [{"properties": {"a": {"type": "string"}}},
+                                                                   {"properties": {"b": {"type": "number"}}}]}),
+                       ("bare-anyof", {"anyOf": [a, b], "description": "d"})):
+        yield name, [root]
+    yield "optional-budget", [optional(20), optional(5), optional(4)]
+    yield "union-budget", [union(10), union(7), union(6)]
+    yield "tool-budget", [object_of() for _ in range(21)]
+    shared = {"type": "object", "additionalProperties": False, "properties": {"o": {"type": "string"}}}
+    yield "repeated", [object_of(**{f"k{i}": shared for i in range(25)})]
+
+
+async def behaviours(add, none, simple):
+    """Cases ported from Core's adapter tests."""
+    def spec(model="claude-haiku-4-5", tools=None, messages=None, instructions="", effort=None, **direct):
+        return {**simple, "model": model, "instructions": instructions, "reasoning_effort": effort,
+                "tools": [{"name": "probe", "description": "", "parameters": {"type": "object"}}]
+                if tools is None else tools,
+                "messages": [user(text("go"))] if messages is None else messages,
+                "direct": {**none, **direct} if direct else None}
+
+    for name, values in schemas():
+        tools = [{"name": f"t{i}", "description": "d", "parameters": s} for i, s in enumerate(values)]
+        options = {"strict_tools": [t["name"] for t in tools]}
+        await add(f"schema/{name}", "claude", spec(tools=tools), options=options)
+        await add(f"schema/{name}-eager", "claude", spec(tools=tools), options={**options, "eager_tools": ["t0"]})
+        for other in ("codex", "groq"):
+            await add(f"schema/{name}", other, spec(model="m-1", tools=tools), keep=False)
+    for name, instructions, boundary, retention in (
+            ("a", "stable\nvolatile A", 7, "long"), ("zero", "abc", 0, "long"), ("end", "abc", 3, "long"),
+            ("unicode", "こんにちは suffix", 5, "none"), ("past", "abc", 4, "long")):
+        await add(f"boundary/{name}", "claude",
+                  spec(instructions=instructions, stable_system_chars=boundary, cache_retention=retention))
+    for name, model, extra in (
+            ("invalid", "claude-haiku-4-5", {"tool_choice": "invalid"}), ("unnamed", "claude-haiku-4-5", {"tool_choice": "tool"}),
+            ("missing", "claude-haiku-4-5", {"forced_tool": "missing"}),
+            ("conflict", "claude-haiku-4-5", {"forced_tool": "probe", "tool_choice": "none"}),
+            ("thinking", "claude-haiku-4-5", {"forced_tool": "probe", "effort": "low"}),
+            ("prewarm", "claude-haiku-4-5", {"tool_choice": "any", "prewarm": True}),
+            ("adaptive", "claude-sonnet-4-6", {"tool_choice": "any", "effort": "low"}),
+            ("off", "claude-sonnet-5-5", {"tool_choice": "any", "effort": "off"}),
+            ("fable", "claude-fable-5", {"tool_choice": "any"}), ("mythos", "claude-mythos-5-1", {"tool_choice": "any"}),
+            ("no-tools", "claude-haiku-4-5", {"tool_choice": "any", "tools": []})):
+        await add(f"choice/{name}", "claude", spec(model, **extra))
+    signed = [{"role": "assistant", "parts": [{"kind": "reasoning", "summary": "thought", "origin": "claude",
+              "raw": {"type": "thinking", "thinking": "thought", "signature": "signed"}}]}]
+    for total, remaining in ((100, None), (100, 0), (100, 100), (0, None), (-1, None), (100, -1), (100, 101)):
+        await add(f"budget/{total}-{remaining}", "claude",
+                  spec("claude-sonnet-4-6", tools=[], task_budget={"total": total, "remaining": remaining}))
+    for name, remaining in (("signed", 50), ("signed-whole", None)):
+        await add(f"budget/{name}", "claude", spec("claude-sonnet-4-6", tools=[], messages=signed,
+                                                   task_budget={"total": 100, "remaining": remaining}))
+    for model in ("claude-haiku-4-5", "claude-opus-4-5", "unknown", "claude-opus-6"):
+        await add(f"budget/{model}", "claude", spec(model, tools=[], task_budget={"total": 1000, "remaining": None}))
+    for model in ("claude-3-5-haiku-20241022", "claude-haiku-4-5-20251001", "claude-sonnet-4-6", "claude-mythos-5-1",
+                  "claude-opus-5", "claude-unknown-9", "claude-sonnet-5-5"):
+        for effort in (None, "off", "low", "max"):
+            await add(f"model/{model}-{effort}", "claude", spec(model, effort=effort), keep=False)
+    image = {"kind": "image", "data_url": PIXEL, "name": "a.png"}
+    for count, model in ((21, "claude-haiku-4-5"), (101, "claude-haiku-4-5"), (101, "claude-sonnet-4-6"),
+                         (601, "claude-sonnet-4-6")):
+        await add(f"images/{count}-{model}", "claude", spec(model, messages=[user(*[image] * count)]), keep=False)
+    for i, url in enumerate(("https://x/y.png", "data:image/bmp;base64,AAAA", "data:image/png;base64,AAAA")):
+        await add(f"images/bad-{i}", "claude",
+                  spec(messages=[user({"kind": "image", "data_url": url, "name": "a"})]))
+    for name, arguments in (("array", "[1]"),):  # unparsable text is a ValueError here, a ProviderError in Rust
+        await add(f"replay/{name}", "claude", spec(messages=[{"role": "assistant", "parts": [
+            {"kind": "tool_call", "id": "c", "name": "probe", "arguments": arguments, "origin": "other", "raw": None}]}]))
+    for kind in ("server_tool_use", "mystery"):
+        await add(f"replay/{kind}", "claude", spec(messages=[{"role": "assistant", "parts": [
+            {"kind": "reasoning", "summary": "", "origin": "claude", "raw": {"type": kind}}]}]))
+
+    def start(**message):
+        return ("message_start", {"type": "message_start", "message": {"id": "msg", "usage": {"input_tokens": 10},
+                                                                      **message}})
+
+    def message_delta(delta_value, **usage_values):
+        return ("message_delta", {"type": "message_delta", "delta": delta_value,
+                                  **({"usage": usage_values} if usage_values else {})})
+
+    finished = ("message_stop", {"type": "message_stop"})
+    hello = {"type": "text", "text": "hello"}
+    streams = {
+        "usage-only": [start(), message_delta({"stop_reason": "end_turn"}, output_tokens=2),
+                       message_delta({}, output_tokens=3), finished],
+        "twice": [start(), start()],
+        "reused": [start(), block(0, hello), stop(0), block(0, hello)],
+        "unknown-delta": [start(), delta(0, {"type": "text_delta", "text": "x"})],
+        "unknown-stop": [start(), stop(0)],
+        "conflicting-stops": [start(), message_delta({"stop_reason": "tool_use"}),
+                              message_delta({"stop_reason": "end_turn"})],
+        "initial-content": [start(content=[hello])],
+        "no-start": [message_delta({"stop_reason": "end_turn"}), finished],
+        "tool-input-twice": [start(), block(0, {"type": "tool_use", "id": "c", "name": "probe", "input": {"o": True}}),
+                             delta(0, {"type": "input_json_delta", "partial_json": "{}"})],
+        "tool-input-whole": [start(), block(0, {"type": "tool_use", "id": "c", "name": "probe", "input": {"o": 1.0}}),
+                             stop(0), *end("tool_use")],
+        "tool-input-array": [start(), block(0, {"type": "tool_use", "id": "c", "name": "probe", "input": {}}),
+                             delta(0, {"type": "input_json_delta", "partial_json": "[1]"}), stop(0)],
+        "mismatched": [start(), block(0, hello), delta(0, {"type": "thinking_delta", "thinking": "x"})],
+        "mystery-block": [start(), block(0, {"type": "mystery"})],
+        "mystery-delta": [start(), block(0, hello), delta(0, {"type": "mystery"})],
+        "open-block": [start(), block(0, hello), *end("end_turn")],
+    }
+    for i, index in enumerate((-1, True, "0", 1.5)):
+        streams[f"index-{i}"] = [start(), block(index, hello)]
+    for i, value in enumerate((-1, True, "1", 1.5)):
+        streams[f"usage-{i}"] = [start(), message_delta({}, output_tokens=value)]
+    for reason in ("refusal", "sensitive", "pause_turn", "compaction", "future_reason"):
+        streams[reason] = [start(), message_delta({"stop_reason": reason}), finished]
+    for i, message in enumerate(([], None, {}, {"id": ""}, {"id": 1})):
+        streams[f"envelope-{i}"] = [("message_start", {"type": "message_start", "message": message})]
+    for name, events in streams.items():
+        await add(f"integrity/{name}", "claude", spec(), (200, {"content-type": "text/event-stream"}, sse(*events)))
+    warm = json.loads(WARM)
+    for name, value in (("content", {**warm, "content": [{"type": "text", "text": "x"}]}),
+                        ("tokens", {**warm, "usage": {"output_tokens": 1}}),
+                        ("negative", {**warm, "usage": {"input_tokens": -1, "output_tokens": 0}}),
+                        ("list", [1]), ("big", {**warm, "pad": "x" * 70000})):
+        await add(f"prewarm/{name}", "claude", spec(prewarm=True), (200, {}, json.dumps(value)))
+    await add("prewarm/garbage", "claude", spec(prewarm=True), (200, {}, "{"))
+
+
+def usage():
+    """Every plan-usage parser on the payloads of test_provider_usage and a few odd ones."""
+    codex = {"plan_type": "plus", "rate_limit": {"limit_reached": True,
+             "primary_window": {"used_percent": 42, "reset_at": 1_700_000_000, "limit_window_seconds": 18_000},
+             "secondary_window": {"used_percent": 80.55, "reset_at": 1_700_100_000, "limit_window_seconds": 604_800}},
+             "credits": {"has_credits": True, "balance": "12.5"},
+             "rate_limit_reset_credits": {"available_count": 2}}
+    copilot = {"copilot_plan": "pro", "quota_reset_date_utc": "2026-12-01T00:00:00Z", "quota_snapshots": {
+        "premium_interactions": {"percent_remaining": 75, "entitlement": 300, "remaining": 225},
+        "chat": {"unlimited": True}}}
+    xai = {"config": {"creditUsagePercent": 12.5, "currentPeriod": {"start": 1_700_000_000, "end": 1_700_604_800},
+                      "prepaidBalance": {"val": 250}, "productUsage": [{"product": "GrokChat", "usagePercent": 1}]}}
+    opencode = {"usage": {"rolling": {"usagePercent": 7, "resetInSec": 600},
+                          "weekly": {"usagePercent": 101.2, "resetInSec": 5}, "monthly": {"usagePercent": 0}}}
+    panel = ("Current session: 59% used · resets Oct 15 at 8:30pm (UTC)\n"
+             "Current week (Sonnet only): 31% used · resets Oct 20 at 12pm (UTC)\n"
+             "Current week (all models): 3% used · resets 9am (America/New_York)\n")
+    at = 1_700_000_000.0
+    oauth = {"five_hour": {"utilization": 12.3, "resets_at": "2026-12-01T00:00:00+00:00"},
+             "seven_day": {"utilization": 0, "resets_at": None}, "seven_day_opus": None,
+             "extra_usage": {"is_enabled": True, "used_credits": 150, "monthly_limit": 2000}}
+    calls = [("parse_codex", [codex]), ("parse_codex", [{}]), ("parse_copilot", [copilot]), ("parse_copilot", [{}]),
+             ("parse_opencode", [opencode, at]), ("parse_opencode", [{}, at]),
+             ("parse_xai", [xai, "SuperGrok", at]), ("parse_xai", [{}, "", at]),
+             ("parse_claude", [panel, at]), ("parse_claude", ["nothing here", at]),
+             ("parse_claude_oauth", [oauth, "max"]), ("parse_claude_oauth", [{}, ""]), ("parse_opendesign", [{}]),
+             ("parse_agy", [{}]), ("parse_codex_monthly", [{}])]
+    out = []
+    for name, args in calls:
+        positional, keywords = args, {}
+        if name in ("parse_opencode", "parse_claude"):
+            positional, keywords = args[:1], {"now": args[1]}
+        elif name == "parse_xai":
+            positional, keywords = args[:1], {"plan": args[1], "now": args[2]}
+        elif name == "parse_claude_oauth":
+            positional, keywords = args[:1], {"plan": args[1]}
+        try:
+            out.append({"fn": name, "args": args, "out": getattr(provider_usage, name)(*positional, **keywords)})
+        except Exception as exc:  # noqa: BLE001 - the message is what Rust must repeat
+            out.append({"fn": name, "args": args, "error": str(exc)})
+    (HERE / "usage.json").write_text(json.dumps(out, ensure_ascii=True, separators=(",", ":")))
+
+
 async def main():
     cases = []
 
@@ -448,9 +643,11 @@ async def main():
             response = (200, {"content-type": "application/json"}, WARM) if name == "prewarm" else (200, {}, "")
             await add(f"direct/{model}/{name}", "claude", spec, response)
 
+    await behaviours(add, none, simple)
     (HERE / "adapters.json").write_text(json.dumps({"cases": cases, "images": images()}, ensure_ascii=True,
                                                    separators=(",", ":")))
     await mocks()
+    usage()
     print(len(cases), "cases", sum(c["error"] is not None for c in cases), "errors")
 
 
