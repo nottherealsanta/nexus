@@ -1,8 +1,6 @@
 //! Standard OAuth 2.0 device authorization (RFC 8628), shared by Copilot and grok (`auth/device.py`).
 //! Responses are bounded and errors carry no token material.
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use super::{AuthError, Notify, auth_client};
@@ -14,7 +12,7 @@ const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 pub(crate) async fn post_form(url: &str, form: &[(&str, &str)], label: &str) -> Result<(u16, Value), AuthError> {
     let failed = |_| AuthError::new(format!("{label}: sign-in request failed; check connectivity"));
     let response = auth_client()?
-        .post(url)
+        .post(crate::util::endpoint(url).as_ref())
         .header("accept", "application/json")
         .form(form)
         .send()
@@ -57,7 +55,7 @@ pub(crate) async fn device_flow(
     let mut form = poll_form.to_vec();
     form.push(("device_code", device));
     while now() < deadline {
-        tokio::time::sleep(Duration::from_secs_f64(interval + extra_wait)).await;
+        crate::util::pause(interval + extra_wait).await;
         let (status, result) = post_form(token_url, &form, label).await?;
         let error = some(&result, "error").map(py_str);
         match error.as_deref() {

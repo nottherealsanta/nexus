@@ -16,7 +16,8 @@ use crate::util::{blocking, now, some};
 
 const ISSUER: &str = "https://auth.openai.com";
 const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
-const REDIRECT_URI: &str = "http://localhost:1455/auth/callback";
+/// The registered loopback callback; unit tests take any free port.
+const CALLBACK_PORT: u16 = if cfg!(test) { 0 } else { 1455 };
 const SCOPES: &str = "openid profile email offline_access";
 const ENTRY: &str = "codex";
 const AUTH_CLAIM: &str = "https://api.openai.com/auth";
@@ -114,8 +115,9 @@ impl CodexAuth {
         let failed = |_| AuthError::new("codex: token request failed; check connectivity");
         let mut form = data.to_vec();
         form.push(("client_id", CLIENT_ID));
+        let url = format!("{}/oauth/token", self.issuer);
         let response =
-            auth_client()?.post(format!("{}/oauth/token", self.issuer)).form(&form).send().await.map_err(failed)?;
+            auth_client()?.post(crate::util::endpoint(&url).as_ref()).form(&form).send().await.map_err(failed)?;
         let status = response.status().as_u16();
         if status >= 400 {
             return Err(AuthError::new(format!("codex: token request failed (HTTP {status}); log in again")));
@@ -189,11 +191,12 @@ impl CodexAuth {
     async fn browser_login(&self, notify: Notify, open: Option<BrowserOpen>) -> Result<(), AuthError> {
         let (verifier, challenge) = pkce();
         let state = random_urlsafe(32);
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:1455").await?;
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", CALLBACK_PORT)).await?;
+        let redirect = format!("http://localhost:{}/auth/callback", listener.local_addr()?.port());
         let params = urlencode(&[
             ("response_type", "code"),
             ("client_id", CLIENT_ID),
-            ("redirect_uri", REDIRECT_URI),
+            ("redirect_uri", &redirect),
             ("scope", SCOPES),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
@@ -239,7 +242,7 @@ impl CodexAuth {
                 ("grant_type", "authorization_code"),
                 ("code", &code),
                 ("code_verifier", &verifier),
-                ("redirect_uri", REDIRECT_URI),
+                ("redirect_uri", &redirect),
             ])
             .await?;
         self.persist(&token).await
@@ -248,7 +251,7 @@ impl CodexAuth {
     async fn post_json(&self, path: &str, body: Value) -> Result<(u16, Value), AuthError> {
         let failed = |_| AuthError::new("codex: device login request failed");
         let response = auth_client()?
-            .post(format!("{}{path}", self.issuer))
+            .post(crate::util::endpoint(&format!("{}{path}", self.issuer)).as_ref())
             .header("content-type", "application/json")
             .body(nx_base::json::py_dumps(&body, &nx_base::json::PyOptions::compact().unicode()))
             .send()
@@ -277,7 +280,7 @@ impl CodexAuth {
         let deadline = now() + 900.0;
         while now() < deadline {
             // Ask slightly less often than the server allows, so polling never trips `slow_down`.
-            tokio::time::sleep(Duration::from_secs_f64(interval + 3.0)).await;
+            crate::util::pause(interval + 3.0).await;
             let (status, result) = self
                 .post_json("/api/accounts/deviceauth/token", json!({"device_auth_id": device, "user_code": code}))
                 .await?;

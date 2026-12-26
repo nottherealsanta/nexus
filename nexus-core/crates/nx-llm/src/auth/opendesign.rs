@@ -3,7 +3,6 @@
 //! On approval it stores the runtime key (used for chat like a pasted key) and the control key (used by
 //! `/api/usage`), plus account metadata. The device secret is never stored or logged.
 
-use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -134,7 +133,7 @@ impl OpenDesignAuth {
             segments.push(&device).push("token");
         }
         while now() < deadline {
-            tokio::time::sleep(Duration::from_secs_f64(interval)).await;
+            crate::util::pause(interval).await;
             let (status, result) = self.post(poll.as_str(), json!({"deviceSecret": secret})).await?;
             if RETRYABLE.contains(&status) {
                 transient += 1;

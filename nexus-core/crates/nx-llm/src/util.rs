@@ -143,5 +143,57 @@ pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send 
 }
 
 pub(crate) fn now() -> f64 {
-    nx_base::time::now()
+    nx_base::time::now() + test_skew()
+}
+
+#[cfg(not(test))]
+fn test_skew() -> f64 {
+    0.0
+}
+
+/// Wait between two polls of a sign-in service.
+#[cfg(not(test))]
+pub(crate) async fn pause(seconds: f64) {
+    tokio::time::sleep(std::time::Duration::from_secs_f64(seconds)).await;
+}
+
+/// The address a sign-in or usage service is reached at. Release builds have no way to change it.
+#[cfg(not(test))]
+pub(crate) fn endpoint(url: &str) -> std::borrow::Cow<'_, str> {
+    url.into()
+}
+
+#[cfg(test)]
+fn test_skew() -> f64 {
+    seam::SKEW.get()
+}
+
+#[cfg(test)]
+pub(crate) async fn pause(seconds: f64) {
+    seam::WAITS.with_borrow_mut(|w| w.push(seconds));
+    seam::SKEW.set(seam::SKEW.get() + seconds);
+    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+}
+
+/// `https://host/path` becomes `<fake>/host/path`; with no fake set, nothing is reachable.
+#[cfg(test)]
+pub(crate) fn endpoint(url: &str) -> std::borrow::Cow<'_, str> {
+    let base = seam::BASE.with_borrow(Clone::clone);
+    let base = if base.is_empty() { "http://127.0.0.1:1".into() } else { base };
+    match url.strip_prefix("https://") {
+        Some(rest) => format!("{base}/{rest}").into(),
+        None => url.into(),
+    }
+}
+
+/// Unit tests only: a fake service in place of every such host, and a clock that waits are added to.
+#[cfg(test)]
+pub(crate) mod seam {
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        pub static BASE: RefCell<String> = const { RefCell::new(String::new()) };
+        pub static SKEW: Cell<f64> = const { Cell::new(0.0) };
+        pub static WAITS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    }
 }

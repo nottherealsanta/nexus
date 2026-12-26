@@ -74,7 +74,7 @@ impl SignIn for CopilotAuth {
         )
         .await?;
         let token = py_str(&result["access_token"]);
-        let mut check = auth_client()?.get(format!("{API_BASE}/models"));
+        let mut check = auth_client()?.get(crate::util::endpoint(&format!("{API_BASE}/models")).as_ref());
         for (key, value) in copilot_headers(&token) {
             check = check.header(key, value);
         }

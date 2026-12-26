@@ -205,7 +205,7 @@ fn shrink(mime: &str, format: ImageFormat, data: &str) -> Option<String> {
         let current = if size == (width, height) {
             &image
         } else {
-            resized = image.resize_exact(size.0, size.1, FilterType::Lanczos3);
+            resized = resize(&image, size.0, size.1);
             &resized
         };
         let png_first = transparent || u64::from(size.0) * u64::from(size.1) <= SMALL_PNG_MAX_PIXELS;
@@ -236,6 +236,32 @@ fn eight_bit(image: &DynamicImage) -> DynamicImage {
     } else {
         DynamicImage::ImageRgb8(image.to_rgb8())
     }
+}
+
+/// Lanczos, with colors premultiplied by alpha as Pillow resizes them, so the color of a transparent pixel
+/// does not bleed into its neighbours. The arithmetic is Pillow's.
+fn resize(image: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    if !image.color().has_alpha() {
+        return image.resize_exact(width, height, FilterType::Lanczos3);
+    }
+    let mut source = image.to_rgba8();
+    for pixel in source.pixels_mut() {
+        let alpha = u32::from(pixel.0[3]);
+        for color in &mut pixel.0[..3] {
+            let product = u32::from(*color) * alpha + 128;
+            *color = (((product >> 8) + product) >> 8) as u8;
+        }
+    }
+    let mut out = image::imageops::resize(&source, width, height, FilterType::Lanczos3);
+    for pixel in out.pixels_mut() {
+        let alpha = u32::from(pixel.0[3]);
+        if alpha != 0 && alpha != 255 {
+            for color in &mut pixel.0[..3] {
+                *color = (u32::from(*color) * 255 / alpha).min(255) as u8;
+            }
+        }
+    }
+    DynamicImage::ImageRgba8(out)
 }
 
 /// Pillow's `Image.thumbnail` size for a square box.
@@ -282,7 +308,7 @@ pub fn prepare_claude_image(url: &str, dimension_limit: u32) -> Result<(String, 
     let image = if (width, height) == (image.width(), image.height()) {
         image
     } else {
-        image.resize_exact(width, height, FilterType::Lanczos3)
+        resize(&image, width, height)
     };
     let mut image = if is_jpeg {
         DynamicImage::ImageRgb8(image.to_rgb8())
@@ -302,6 +328,81 @@ pub fn prepare_claude_image(url: &str, dimension_limit: u32) -> Result<(String, 
         }
         let scale = ((IMAGE_BASE64_LIMIT as f64 / encoded.len() as f64).sqrt() * 0.95).min(0.85);
         let shrunk = |side: u32| ((f64::from(side) * scale) as u32).max(1);
-        image = image.resize_exact(shrunk(image.width()), shrunk(image.height()), FilterType::Lanczos3);
+        image = resize(&image, shrunk(image.width()), shrunk(image.height()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    /// A PNG of zero pixels, one bit each, whose header declares these dimensions.
+    fn bomb(width: u32, height: u32, rows: u32) -> String {
+        let chunk = |kind: &[u8], data: &[u8]| {
+            let mut crc = flate2::Crc::new();
+            crc.update(kind);
+            crc.update(data);
+            let length = (data.len() as u32).to_be_bytes();
+            [&length[..], kind, data, &crc.sum().to_be_bytes()].concat()
+        };
+        let mut pixels = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        let row = vec![0u8; width.div_ceil(8) as usize + 1];
+        for _ in 0..rows {
+            pixels.write_all(&row).unwrap();
+        }
+        let header = [&width.to_be_bytes()[..], &height.to_be_bytes(), &[1, 0, 0, 0, 0]].concat();
+        let png = [
+            b"\x89PNG\r\n\x1a\n".to_vec(),
+            chunk(b"IHDR", &header),
+            chunk(b"IDAT", &pixels.finish().unwrap()),
+            chunk(b"IEND", b""),
+        ]
+        .concat();
+        data_url("image/png", &png)
+    }
+
+    #[test]
+    fn decompression_bombs_are_refused_from_their_header() {
+        // One is a complete image just over Pillow's pixel limit, one only claims 40 gigapixels.
+        for url in [bomb(10_000, 9_000, 9_000), bomb(200_000, 200_000, 1)] {
+            assert!(open(url.split_once(',').unwrap().1).is_none());
+            assert_eq!(prepare_wire_image(&url), url);
+            let refused = prepare_claude_image(&url, IMAGE_DIMENSION_LIMIT).unwrap_err();
+            assert_eq!(refused.message, "claude: image cannot be decoded safely");
+        }
+        assert!(open(bomb(9_000, 9_900, 1).split_once(',').unwrap().1).is_some());
+    }
+
+    #[test]
+    fn the_cache_is_byte_bounded_and_drops_the_least_recently_used() {
+        let mut cache = Cache::new();
+        let value = "x".repeat(CACHE_BYTE_LIMIT / 3);
+        let key = |n| ([n; 32], 0);
+        for n in 1..=3 {
+            cache.put(key(n), &value);
+        }
+        assert!(cache.get(&key(1)).is_some());
+        cache.put(key(4), &value);
+        assert_eq!([1, 2, 3, 4].map(|n| cache.get(&key(n)).is_some()), [true, false, true, true]);
+        cache.put(key(5), &"x".repeat(CACHE_BYTE_LIMIT + 1));
+        assert!(cache.get(&key(5)).is_none() && cache.bytes <= CACHE_BYTE_LIMIT);
+    }
+
+    #[test]
+    fn transparent_colors_do_not_bleed_into_a_resized_image() {
+        // Fully transparent red beside opaque blue.
+        let source = image::RgbaImage::from_fn(2500, 20, |x, _| {
+            image::Rgba(if x < 1250 { [255, 0, 0, 0] } else { [0, 0, 255, 255] })
+        });
+        let raw = png(&DynamicImage::ImageRgba8(source), CompressionType::Default).unwrap();
+        let out = prepare_wire_image(&data_url("image/png", &raw));
+        let bytes = STANDARD.decode(out.strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+        let resized = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(resized.dimensions(), (2000, 16));
+        let edge: Vec<_> = (990..1010).map(|x| resized.get_pixel(x, 8).0).filter(|p| p[3] > 0).collect();
+        assert!(edge.iter().any(|p| p[3] < 255));
+        assert!(edge.iter().all(|p| p[0] == 0 && p[2] >= 254), "{edge:?}");
     }
 }

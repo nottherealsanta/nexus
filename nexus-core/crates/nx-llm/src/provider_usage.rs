@@ -738,7 +738,7 @@ struct Reply {
 }
 
 async fn send(client: &reqwest::Client, url: &str, headers: &[(&str, &str)]) -> Result<Reply, Fail> {
-    let mut request = client.get(url);
+    let mut request = client.get(crate::util::endpoint(url).as_ref());
     for (key, value) in headers {
         request = request.header(*key, *value);
     }

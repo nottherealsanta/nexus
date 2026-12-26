@@ -67,10 +67,21 @@ impl From<std::io::Error> for AuthError {
     }
 }
 
+/// The class a sign-in failure carries through a provider stream.
+const SIGN_IN_KIND: &str = "AuthError";
+
+/// Whether a stream failed for the sign-in: Python's `AuthError`/`CredentialError`, which a turn records
+/// with kind `auth` instead of `provider`.
+pub fn is_sign_in_failure(error: &ProviderError) -> bool {
+    error.network_kind.as_deref() == Some(SIGN_IN_KIND)
+}
+
 /// Inside a provider stream a sign-in failure is terminal: its phase is never retryable.
 impl From<AuthError> for ProviderError {
     fn from(error: AuthError) -> Self {
-        ProviderError::new(error.message)
+        let mut failure = ProviderError::new(error.message);
+        failure.network_kind = Some(SIGN_IN_KIND.into());
+        failure
     }
 }
 

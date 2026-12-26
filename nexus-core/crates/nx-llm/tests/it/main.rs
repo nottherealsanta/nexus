@@ -662,6 +662,8 @@ fn copilot_routes_gpt_models_to_responses() {
     use nx_llm::providers::copilot_uses_responses as responses;
     assert!(responses(Some("gpt-6-luna")) && !responses(Some("claude-sonnet-5")) && !responses(None));
     let path = nx_llm::catalog::cache_path().unwrap();
+    // Other tests keep credentials here, which needs the home to stay private.
+    nx_base::files::private_dir(path.parent().unwrap().parent().unwrap()).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     for (npm, expected) in [("@ai-sdk/openai", true), ("@ai-sdk/openai-compatible", false)] {
         let catalog = json!({"github-copilot": {"models": {"routing-probe": {"provider": {"npm": npm}}}}});
