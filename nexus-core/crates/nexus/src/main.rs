@@ -11,6 +11,7 @@ mod error;
 mod flows;
 mod migrate;
 mod pair;
+mod perf;
 mod render;
 #[cfg(test)]
 mod test_support;

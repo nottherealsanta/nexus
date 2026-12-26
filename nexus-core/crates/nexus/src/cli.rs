@@ -783,11 +783,9 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
 fn dispatch(command: &str, typed: &str, args: &Matches, parser: &Parser, sub_parser: &Parser) -> Result<i32> {
     match command {
         "web" => {
-            Err(Error::Expected(
-                "`nexus web` (the installed NSH web client host) is served by nx-server's web module, which is not \
-                 ported to the Rust Core yet"
-                    .into(),
-            ))
+            crate::daemon::ensure()?;
+            let port = args.int("port").and_then(|port| u16::try_from(port).ok());
+            nx_server::web::run(port, &args.list("allow_host"), args.flag("open")).map_err(Error::Expected)
         }
         "db" => cmd_db(args),
         "config" => cmd_config(args),
@@ -1230,23 +1228,39 @@ async fn cmd_doctor(args: &Matches) -> Result<i32> {
     Ok(if rows.iter().any(|r| crate::doctor::row_status(r) == "fail") { 1 } else { 0 })
 }
 
-async fn cmd_perf(_args: &Matches) -> Result<i32> {
-    Err(Error::expected(
-        "`nexus perf` needs the perf module (perf.py: read_client_log and render), which nx-runtime has not ported \
-         yet",
-    ))
+/// Core's `/api/debug/perf` next to the TUI's `logs/tui-perf.jsonl` (docs/api.md#performance). Starts nothing.
+async fn cmd_perf(args: &Matches) -> Result<i32> {
+    let found = tokio::task::spawn_blocking(crate::daemon::discover).await.map_err(|e| Error::expected(e.to_string()))?;
+    let core = match found {
+        None => None,
+        Some(found) => {
+            let client = Client::new(field(&found, "url"), field(&found, "token"));
+            match client.get("/api/debug/perf", &[]).await {
+                Ok(core) => Some(core),
+                Err(error) => {
+                    let error = flows::display_err(error);
+                    eprintln!("{YELLOW}Core did not answer /api/debug/perf ({error}){RESET}");
+                    None
+                }
+            }
+        }
+    };
+    let tui = crate::perf::read_client_log(&nx_base::paths::home()?.join("logs").join("tui-perf.jsonl"), 2000);
+    if args.flag("json") {
+        println!("{}", pretty(&json!({"core": core, "tui": tui})));
+    } else {
+        let top = args.int("top").and_then(|top| usize::try_from(top).ok()).unwrap_or(12);
+        println!("{}", crate::perf::render(core.as_ref(), &tui, top));
+    }
+    Ok(0)
 }
 
-fn cmd_bench(args: &Matches, sub_parser: &Parser) -> Result<i32> {
-    let action = args.str("action").unwrap_or("");
-    if action == "fixture" && args.str("out").is_none() {
+/// Python drove its own server in process, to measure its event loop. The replacement drives any Core over HTTP.
+fn cmd_bench(args: &Matches, _sub_parser: &Parser) -> Result<i32> {
+    if args.str("action") == Some("fixture") && args.str("out").is_none() {
         return Err(Error::Exit(2, "bench fixture needs --out PATH".into()));
     }
-    let _ = sub_parser;
-    Err(Error::expected(
-        "`nexus bench` (the synthetic fixture writer and the in-process driver) is not ported to the Rust binary \
-         yet: it needs the in-process app from nx-server, which has no server yet",
-    ))
+    Err(Error::expected("the benchmark is a development tool now: in nexus-core, uv run python parity/bench.py --help"))
 }
 
 async fn cmd_voice(args: &Matches) -> Result<i32> {

@@ -8,6 +8,7 @@ pub mod idempotency;
 pub mod local;
 pub mod manager;
 pub mod manager_live;
+pub mod perf;
 pub mod pwa;
 pub mod recorder;
 pub mod routes;
@@ -98,6 +99,8 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
     // Parse or download the catalog off the first turn; readiness is not delayed.
     app.owned.spawn(background(shutdown.clone(), async { nx_llm::catalog::warm().await }));
     app.owned.spawn(background(shutdown.clone(), app.providers.usage.clone().run()));
+    let measured = app.clone();
+    app.owned.spawn(background(shutdown.clone(), async move { measured.perf.watch().await }));
     app.providers.workers.warm_agy_models();
     wake::start(&app);
     watch::start(&app);

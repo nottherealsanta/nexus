@@ -7,7 +7,6 @@ use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
 
 use futures::{Stream, StreamExt};
 use nx_base::json::{self, PyOptions};
@@ -109,7 +108,7 @@ pub struct App {
     pub pwa: PwaHost,
     pub search: Arc<nx_tools::searchservice::Service>,
     recorder: Mutex<Option<Arc<Recorder>>>,
-    timings: Mutex<Vec<Value>>,
+    pub perf: crate::perf::Perf,
     /// The Nexus Browser download; settable before first use (tests with a local archive).
     pub browser_install: std::sync::OnceLock<Arc<Installer>>,
     /// The WebRTC offer prepared ahead of a GPT-Live call; `serve` runs it.
@@ -185,7 +184,7 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         pwa,
         search: Arc::new(nx_tools::searchservice::Service::new(crate::search_url)),
         recorder: Default::default(),
-        timings: Mutex::new(Vec::new()),
+        perf: Default::default(),
         browser_install: Default::default(),
         live_pool: Default::default(),
     });
@@ -380,17 +379,6 @@ pub(crate) fn constant_time_eq(given: &str, expected: &str) -> bool {
     std::hint::black_box(diff) == 0
 }
 
-fn thread_cpu() -> f64 {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: `ts` is plain data the call fills; CLOCK_THREAD_CPUTIME_ID is always available on the targets here.
-    let ok = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } == 0;
-    if ok { ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9 } else { 0.0 }
-}
-
-fn round1(value: f64) -> f64 {
-    (value * 10.0).round_ties_even() / 10.0
-}
-
 /// Path fragments of a URL, percent-decoded. Every route path is ASCII.
 fn path_only(target: &str) -> &str {
     target.split_once('?').map_or(target, |(path, _)| path)
@@ -487,31 +475,17 @@ impl App {
     }
 
     async fn run_wrapped(self: &Arc<Self>, spec: &RouteSpec, ctx: Ctx, trace_header: Option<&str>) -> HttpResponse {
-        let started = Instant::now();
-        let cpu0 = thread_cpu();
-        let method = ctx.method.clone();
         let trace: Option<String> =
             trace_header.map(|text| text.chars().take(64).collect::<String>()).filter(|text| !text.is_empty());
+        let request = self.perf.begin(format!("{} {}", ctx.method, spec.pattern), trace.clone());
         let mut response = self.wrapped_route(spec, ctx).await;
-        let wall = started.elapsed().as_secs_f64() * 1000.0;
-        let cpu = (thread_cpu() - cpu0) * 1000.0;
-        let (ms, cpu_ms) = (round1(wall), round1(cpu));
-        let body_len = match &response.body {
+        let bytes = match &response.body {
             Body::Bytes(bytes) => Some(bytes.len()),
             Body::Stream(_) => None,
         };
-        let entry = json!({
-            "at": round3(nx_base::time::now()), "route": format!("{method} {}", spec.pattern),
-            "status": response.status, "ms": ms, "cpu_ms": cpu_ms, "bytes": body_len, "trace": trace,
-        });
-        if let Ok(mut timings) = self.timings.lock() {
-            if timings.len() >= 1000 {
-                timings.remove(0);
-            }
-            timings.push(entry);
-        }
-        let header = format!("app;dur={}, cpu;dur={}", json::py_float_repr(ms), json::py_float_repr(cpu_ms));
-        response.set_header("server-timing", header);
+        let timing = self.perf.end(request, response.status, bytes);
+        let (ms, cpu_ms) = (json::py_float_repr(timing.ms), json::py_float_repr(timing.cpu_ms));
+        response.set_header("server-timing", format!("app;dur={ms}, cpu;dur={cpu_ms}"));
         if let Some(trace) = &trace {
             response.set_header("x-nexus-trace", trace.clone());
         }
@@ -705,37 +679,9 @@ impl App {
         })
     }
 
-    /// `Perf.json` over the last 1000 requests. Loop stalls and turn starts are not measured.
+    /// `GET /api/debug/perf`.
     pub fn perf_report(&self) -> Value {
-        let entries = self.timings.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let slow_ms = std::env::var("NEXUS_PERF_SLOW_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(250.0_f64);
-        let mut routes: std::collections::BTreeMap<&str, Vec<&Value>> = Default::default();
-        for entry in &entries {
-            routes.entry(entry["route"].as_str().unwrap_or_default()).or_default().push(entry);
-        }
-        let mut rows: Vec<(f64, Value)> = routes
-            .into_iter()
-            .map(|(route, found)| {
-                let mut times: Vec<f64> = found.iter().filter_map(|e| e["ms"].as_f64()).collect();
-                times.sort_by(f64::total_cmp);
-                let total: f64 = times.iter().sum();
-                let pct = |q: f64| times.get(((q * times.len() as f64) as usize).min(times.len().saturating_sub(1)));
-                let bytes: u64 = found.iter().filter_map(|e| e["bytes"].as_u64()).sum();
-                let row = json!({"route": route, "count": found.len(),
-                    "errors": found.iter().filter(|e| e["status"].as_u64() >= Some(500)).count(),
-                    "mean_ms": round1(total / found.len() as f64), "p50_ms": pct(0.5), "p95_ms": pct(0.95),
-                    "max_ms": times.last(), "mean_bytes": bytes / found.len() as u64});
-                (total, row)
-            })
-            .collect();
-        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let slow: Vec<&Value> = entries.iter().filter(|e| e["ms"].as_f64() >= Some(slow_ms)).collect();
-        let slow = &slow[slow.len().saturating_sub(200)..];
-        json!({"since": round3(self.started), "pid": std::process::id(), "slow_ms": slow_ms,
-            "turn_start_slow_ms": 500.0, "cpu_percent": 0.0,
-            "loop": {"ticks": 0, "max_late_ms": 0.0, "late": {"100ms": 0, "250ms": 0, "1s": 0}, "tasks": null},
-            "routes": rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>(), "slow": slow, "stalls": [],
-            "slow_turn_starts": [], "inflight": []})
+        self.perf.json(self.started, &self.runtime.perf)
     }
 
     pub fn speech(&self) -> &SpeechService {
@@ -777,10 +723,6 @@ impl App {
         self.terminals.shutdown().await;
         self.runtime.shutdown().await;
     }
-}
-
-fn round3(value: f64) -> f64 {
-    (value * 1000.0).round_ties_even() / 1000.0
 }
 
 /// `_json_payload(response)`: the decoded response body, or None when it is empty or not JSON.
