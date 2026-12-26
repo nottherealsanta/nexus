@@ -101,7 +101,17 @@ pub fn origin(url: &Url) -> String {
 /// The parsed URL, when this tool may fetch it.
 pub fn check_url(url: &str) -> Result<Url, FetchError> {
     let text = url.trim();
-    let parsed = Url::parse(text).map_err(|_| refused("URL is not valid"))?;
+    // As Python's `urlsplit`: only a bad port or bracketed address is invalid; anything else unparsed is
+    // missing its scheme or host, or has characters a URL cannot hold.
+    let parsed = Url::parse(text).map_err(|e| {
+        refused(match e.to_string().as_str() {
+            "invalid port number" | "invalid IPv6 address" => "URL is not valid",
+            _ if text.contains("://") && text.chars().any(|c| (c as u32) < 33 || c == '\x7f') => {
+                "URL contains spaces or control characters"
+            }
+            _ => "URL must be an absolute http or https URL",
+        })
+    })?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() || !text.contains("://") {
         return Err(refused("URL must be an absolute http or https URL"));
     }
