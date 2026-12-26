@@ -1186,8 +1186,8 @@ async fn cmd_models(args: &Matches) -> Result<i32> {
                 left(&m.id, width),
                 right(&tokens_text(m.context), 5),
                 right(&tokens_text(m.max_output), 5),
-                price_text(m.input_cost),
-                price_text(m.output_cost),
+                price_text(m.input_cost_f64()),
+                price_text(m.output_cost_f64()),
                 m.released.as_deref().unwrap_or("")
             );
         }

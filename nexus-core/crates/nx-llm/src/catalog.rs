@@ -47,10 +47,10 @@ pub struct ModelInfo {
     pub max_output: Option<i64>,
     pub reasoning: bool,
     pub efforts: Vec<String>,
-    /// USD per million tokens.
-    pub input_cost: Option<f64>,
-    pub output_cost: Option<f64>,
-    pub cache_read_cost: Option<f64>,
+    /// USD per million tokens, kept as catalog JSON so whole numbers stay integers as Python serializes them.
+    pub input_cost: Option<Value>,
+    pub output_cost: Option<Value>,
+    pub cache_read_cost: Option<Value>,
     pub released: Option<String>,
     /// Prompt sizes where the input price rises (models.dev `cost.tiers`), ascending.
     pub tiers: Vec<i64>,
@@ -63,9 +63,22 @@ impl ModelInfo {
         format!("{}/{}", self.provider, self.id)
     }
 
+    fn price(value: &Option<Value>) -> Option<f64> {
+        value.as_ref().and_then(Value::as_f64)
+    }
+
+    pub fn input_cost_f64(&self) -> Option<f64> {
+        Self::price(&self.input_cost)
+    }
+
+    pub fn output_cost_f64(&self) -> Option<f64> {
+        Self::price(&self.output_cost)
+    }
+
     /// The dataclass as a dict, in field order.
     pub fn to_json(&self) -> Value {
-        json!({"provider": self.provider, "id": self.id, "name": self.name, "context": self.context,
+        json!({"type": "model_info", "provider": self.provider, "id": self.id, "name": self.name,
+               "context": self.context,
                "max_output": self.max_output, "reasoning": self.reasoning, "efforts": self.efforts,
                "input_cost": self.input_cost, "output_cost": self.output_cost,
                "cache_read_cost": self.cache_read_cost, "released": self.released, "tiers": self.tiers,
@@ -315,9 +328,9 @@ pub fn models_for(catalog: &Value, provider_id: &str) -> Vec<ModelInfo> {
                 max_output: Some(8192),
                 reasoning: true,
                 efforts: ["low", "medium", "high"].map(String::from).to_vec(),
-                input_cost: Some(0.0),
-                output_cost: Some(0.0),
-                cache_read_cost: Some(0.0),
+                input_cost: Some(json!(0.0)),
+                output_cost: Some(json!(0.0)),
+                cache_read_cost: Some(json!(0.0)),
                 ..ModelInfo::default()
             })
             .collect();
@@ -348,9 +361,9 @@ pub fn models_for(catalog: &Value, provider_id: &str) -> Vec<ModelInfo> {
             } else {
                 efforts(entry)
             },
-            input_cost: cost["input"].as_f64(),
-            output_cost: cost["output"].as_f64(),
-            cache_read_cost: cost["cache_read"].as_f64(),
+            input_cost: cost.get("input").filter(|v| !v.is_null()).cloned(),
+            output_cost: cost.get("output").filter(|v| !v.is_null()).cloned(),
+            cache_read_cost: cost.get("cache_read").filter(|v| !v.is_null()).cloned(),
             released: scalar(entry, "release_date"),
             tiers: tiers(entry),
             image_input: modality(entry, "input", &[], "image"),
@@ -486,9 +499,9 @@ pub async fn discover_opendesign(api_key: &str, base_url: Option<&str>, catalog:
             max_output: max_output.or_else(|| limit["output"].as_i64()),
             reasoning,
             efforts: choices,
-            input_cost: cost["input"].as_f64(),
-            output_cost: cost["output"].as_f64(),
-            cache_read_cost: cost["cache_read"].as_f64(),
+            input_cost: cost.get("input").filter(|v| !v.is_null()).cloned(),
+            output_cost: cost.get("output").filter(|v| !v.is_null()).cloned(),
+            cache_read_cost: cost.get("cache_read").filter(|v| !v.is_null()).cloned(),
             released: scalar(found, "release_date"),
             tiers: if truthy(found) { tiers(found) } else { Vec::new() },
             image_input,
@@ -604,8 +617,9 @@ pub fn ledger_totals(data: &Value, models: &Map<String, Value>) -> Value {
         let info = crate::hub::split_ref(model_ref)
             .ok()
             .and_then(|(provider, model)| models_for(data, &provider).into_iter().find(|m| m.id == model));
-        let Some((price_in, price_out, price_read)) =
-            info.and_then(|i| Some((i.input_cost?, i.output_cost?, i.cache_read_cost)))
+        let Some((price_in, price_out, price_read)) = info.and_then(|i| {
+            Some((i.input_cost_f64()?, i.output_cost_f64()?, ModelInfo::price(&i.cache_read_cost)))
+        })
         else {
             known = false;
             continue;
