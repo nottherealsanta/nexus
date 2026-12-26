@@ -8,7 +8,7 @@ use std::future::Future;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -134,6 +134,22 @@ impl AcpOptions {
     }
 }
 
+/// Counts one inbound request until dropped.
+struct Unanswered(Arc<AtomicUsize>);
+
+impl Unanswered {
+    fn new(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for Unanswered {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 struct Pending {
     method: String,
     reply: oneshot::Sender<Result<Value, AcpError>>,
@@ -148,6 +164,9 @@ struct Inner {
     notes: Mutex<Vec<String>>,
     stderr: Mutex<Vec<u8>>,
     inbound: Mutex<JoinSet<()>>,
+    /// Inbound requests with no answer yet. Not the size of `inbound`: its task is still writing an answer when the
+    /// agent may already have read it and finished the prompt.
+    unanswered: Arc<AtomicUsize>,
     closed: AtomicBool,
     stop: CancellationToken,
     exit: watch::Sender<Option<i32>>,
@@ -264,7 +283,7 @@ impl Inner {
         }
     }
 
-    async fn answer_request(self: Arc<Self>, method: String, id: Value, params: Value) {
+    async fn answer_request(self: Arc<Self>, method: String, id: Value, params: Value, open: Unanswered) {
         let result = if let Some(handler) = self.options.request_handlers.get(&method) {
             handler(params).await
         } else if !params.is_object() {
@@ -278,6 +297,8 @@ impl Inner {
             Ok(permission_outcome(None))
         };
         let name = py_repr(&safe_text(&method, 100));
+        // Before the write: the agent can act on the answer as soon as its last byte is in the pipe.
+        drop(open);
         let failure = match result {
             Ok(result) => match self.write(&json!({"jsonrpc": "2.0", "id": id, "result": result})).await {
                 Ok(()) => None,
@@ -303,17 +324,22 @@ impl Inner {
         let mut inbound = lock(&self.inbound);
         while inbound.try_join_next().is_some() {}
         let inner = Arc::clone(self);
+        let open = Unanswered::new(&self.unanswered);
         let name = safe_text(method, 100);
         if method != "session/request_permission" && !self.options.request_handlers.contains_key(method) {
             self.note(format!("unsupported client request {} was answered with method not found", py_repr(&name)));
             let text = format!("method {method} is not supported");
-            inbound.spawn(async move { inner.answer_error(id, METHOD_NOT_FOUND, &text).await });
+            inbound.spawn(async move {
+                drop(open);
+                inner.answer_error(id, METHOD_NOT_FOUND, &text).await;
+            });
         } else if inbound.len() >= self.options.max_inbound_requests {
             inbound.spawn(async move {
+                drop(open);
                 inner.answer_error(id, INTERNAL_ERROR, "client inbound request limit reached").await;
             });
         } else {
-            inbound.spawn(inner.answer_request(method.to_owned(), id, params));
+            inbound.spawn(inner.answer_request(method.to_owned(), id, params, open));
         }
     }
 
@@ -547,6 +573,7 @@ impl AcpClient {
             notes: Mutex::default(),
             stderr: Mutex::default(),
             inbound: Mutex::default(),
+            unanswered: Arc::default(),
             closed: AtomicBool::new(false),
             stop: CancellationToken::new(),
             exit: watch::Sender::new(None),
@@ -580,9 +607,7 @@ impl AcpClient {
 
     /// Inbound requests (permission, fs, terminal) that have not been answered yet.
     pub fn pending_inbound(&self) -> usize {
-        let mut inbound = lock(&self.inner.inbound);
-        while inbound.try_join_next().is_some() {}
-        inbound.len()
+        self.inner.unanswered.load(Ordering::SeqCst)
     }
 
     pub fn notes(&self) -> Vec<String> {

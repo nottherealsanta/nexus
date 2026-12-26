@@ -163,6 +163,33 @@ fn client_options(dir: &Path, scenario: &str) -> AcpOptions {
 }
 
 #[tokio::test]
+async fn a_request_is_answered_once_its_answer_is_on_the_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = dir.path().join("agent");
+    // Ends the prompt after the first bytes of an answer too big for the pipe: the client is still writing it.
+    script(
+        &agent,
+        "import json, os, time\n\
+         def send(message):\n os.write(1, (json.dumps(message) + '\\n').encode())\n\
+         prompt = b''\n\
+         while not prompt.endswith(b'\\n'):\n\x20prompt += os.read(0, 1)\n\
+         send({'jsonrpc': '2.0', 'id': 100, 'method': 'session/request_permission', 'params': {}})\n\
+         os.read(0, 10)\n\
+         send({'jsonrpc': '2.0', 'id': json.loads(prompt)['id'], 'result': {}})\n\
+         time.sleep(60)\n",
+    );
+    let mut options = AcpOptions::new(agent.to_str().unwrap(), &[], dir.path());
+    options.environ = Some(environ(dir.path()));
+    options.on_permission = Some(Arc::new(|_| {
+        Box::pin(async { Ok(Some(json!({"outcome": {"outcome": "x".repeat(512 * 1024)}}))) })
+    }));
+    let client = AcpClient::start(options).unwrap();
+    client.request("session/prompt", json!({}), Some(Duration::from_secs(8))).await.unwrap();
+    assert_eq!(client.pending_inbound(), 0);
+    client.close().await;
+}
+
+#[tokio::test]
 async fn acp_client_correlates_cancels_and_reports_bad_agents() {
     let dir = tempfile::tempdir().unwrap();
     let start = |scenario: &str| AcpClient::start(client_options(dir.path(), scenario)).unwrap();
