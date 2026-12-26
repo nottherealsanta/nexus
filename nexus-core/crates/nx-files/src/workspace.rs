@@ -166,8 +166,7 @@ pub fn worktree_text(action: &str, data: &Value) -> String {
                 if item["exists"] == false {
                     flags.push("missing");
                 }
-                let suffix =
-                    if flags.is_empty() { String::new() } else { format!(" [{}]", flags.join(" ")) };
+                let suffix = if flags.is_empty() { String::new() } else { format!(" [{}]", flags.join(" ")) };
                 let state = if item["dirty"] == true {
                     format!("{} uncommitted change(s)", item["changes"].as_u64().unwrap_or(0))
                 } else if item["dirty"] == false {

@@ -177,8 +177,7 @@ pub(crate) fn random_urlsafe(bytes: usize) -> String {
 pub(crate) fn pkce() -> (String, String) {
     use sha2::{Digest, Sha256};
     let verifier = random_urlsafe(48);
-    let challenge =
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     (verifier, challenge)
 }
 
@@ -222,9 +221,7 @@ pub(crate) async fn serve_callback(
     loop {
         let (mut stream, _) = listener.accept().await?;
         let mut line = Vec::new();
-        let read = async {
-            BufReader::new((&mut stream).take(65536)).read_until(b'\n', &mut line).await
-        };
+        let read = async { BufReader::new((&mut stream).take(65536)).read_until(b'\n', &mut line).await };
         if tokio::time::timeout(std::time::Duration::from_secs(5), read).await.is_err() {
             continue;
         }

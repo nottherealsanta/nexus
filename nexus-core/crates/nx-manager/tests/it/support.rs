@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
 use std::sync::OnceLock;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -60,10 +60,17 @@ pub fn first_user_text(store: &nx_store::Store, episode_id: &str) -> String {
         .unwrap()
         .into_iter()
         .find(|message| message.message.role == Role::User)
-        .map(|message| message.message.parts.iter().filter_map(|part| match part {
-            Part::Text(text) => Some(text.text.as_str()),
-            _ => None,
-        }).collect::<String>())
+        .map(|message| {
+            message
+                .message
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    Part::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect::<String>()
+        })
         .unwrap_or_default()
 }
 
@@ -220,17 +227,12 @@ pub fn plan_script(plan: Plan) -> Script {
                     .map_err(|error| json!({"kind": "internal", "message": error.to_string()}))?;
                 let mut index = None;
                 for (i, stored) in messages.iter().enumerate() {
-                    if stored.message.role == Role::User
-                        && plan_message_text(&stored.message).contains("<user_said")
-                    {
+                    if stored.message.role == Role::User && plan_message_text(&stored.message).contains("<user_said") {
                         index = Some(i);
                     }
                 }
                 match index {
-                    Some(i) => messages[i + 1..]
-                        .iter()
-                        .filter(|stored| stored.message.role == Role::Assistant)
-                        .count(),
+                    Some(i) => messages[i + 1..].iter().filter(|stored| stored.message.role == Role::Assistant).count(),
                     None => 0,
                 }
             };
@@ -509,15 +511,8 @@ impl CoreApi for FakeRuntime {
         Ok(Vec::new())
     }
     fn prompt(&self, session_id: &str, text: &str, options: PromptOptions) -> CoreResult<Value> {
-        let kind = self
-            .shared
-            .store
-            .db()
-            .session(session_id)
-            .ok()
-            .flatten()
-            .map(|session| session.kind)
-            .unwrap_or_default();
+        let kind =
+            self.shared.store.db().session(session_id).ok().flatten().map(|session| session.kind).unwrap_or_default();
         let script = if kind == "manager" {
             let mut state = self.state();
             state.scripts.pop_front().or_else(|| state.plan.clone().map(plan_script))
@@ -554,11 +549,7 @@ impl CoreApi for FakeRuntime {
                     let _ = shared.store.db().finish_turn(&tid, "failed", 1, Some(&error));
                 }
             }
-            let _ = shared.emit(
-                &sid,
-                "turn.ended",
-                json!({"turn_id": tid, "status": "completed"}),
-            );
+            let _ = shared.emit(&sid, "turn.ended", json!({"turn_id": tid, "status": "completed"}));
             let mut state = shared.state.lock().unwrap();
             state.running.remove(&sid);
             state.turn_aborts.remove(&sid);
@@ -638,12 +629,7 @@ impl CoreApi for FakeRuntime {
     async fn approve(&self, session_id: &str, call: &ToolCall, args: &Value, builtin_lsp: bool) -> CoreResult<bool> {
         let result = {
             let mut state = self.state();
-            state.approve_calls.push((
-                session_id.to_owned(),
-                call.name.clone(),
-                args.clone(),
-                builtin_lsp,
-            ));
+            state.approve_calls.push((session_id.to_owned(), call.name.clone(), args.clone(), builtin_lsp));
             state.approve_result.unwrap_or(true)
         };
         Ok(result)
@@ -693,7 +679,14 @@ impl CoreApi for FakeRuntime {
             .cloned()
             .collect()
     }
-    fn reply_question(&self, session_id: &str, question_id: &str, answers: &Value, via: Option<&str>, heard: Option<&str>) -> CoreResult<()> {
+    fn reply_question(
+        &self,
+        session_id: &str,
+        question_id: &str,
+        answers: &Value,
+        via: Option<&str>,
+        heard: Option<&str>,
+    ) -> CoreResult<()> {
         let state = self.state();
         let request = state
             .questions
@@ -752,15 +745,16 @@ impl CoreApi for FakeRuntime {
     async fn mcp_call(&self, _s: &str, _a: &Value) -> CoreResult<ToolOutput> {
         Err(no())
     }
-    async fn browser_call(&self, session_id: &str, tool: &str, args: Value, call_id: Option<&str>) -> CoreResult<ToolOutput> {
+    async fn browser_call(
+        &self,
+        session_id: &str,
+        tool: &str,
+        args: Value,
+        call_id: Option<&str>,
+    ) -> CoreResult<ToolOutput> {
         let output = {
             let mut state = self.state();
-            state.browser_calls.push((
-                session_id.to_owned(),
-                tool.to_owned(),
-                args,
-                call_id.map(str::to_owned),
-            ));
+            state.browser_calls.push((session_id.to_owned(), tool.to_owned(), args, call_id.map(str::to_owned)));
             state.browser_text.clone()
         };
         match output {
@@ -812,7 +806,10 @@ impl FakeViews {
         Arc::new(Self { streams: Mutex::default(), detach: Mutex::default() })
     }
     pub fn attach(&self, stream_id: &str) {
-        self.streams.lock().unwrap().insert(stream_id.to_owned(), json!({"project": null, "session": null, "panel": null}));
+        self.streams
+            .lock()
+            .unwrap()
+            .insert(stream_id.to_owned(), json!({"project": null, "session": null, "panel": null}));
     }
     pub fn detach(&self, stream_id: &str) {
         self.streams.lock().unwrap().remove(stream_id);
@@ -944,14 +941,9 @@ pub fn make_service(
     let config = nx_config::ConfigFile::new(dir.join("config.toml"));
     let base = std::time::Instant::now();
     let clock: Clock = Arc::new(move || 1_780_000_000.0 + base.elapsed().as_secs_f64());
-    let service = ManagerService::new_details(
-        runtime.clone(),
-        store,
-        config,
-        clock,
-        views.map(|v| v as Arc<dyn ViewSource>),
-    )
-    .unwrap();
+    let service =
+        ManagerService::new_details(runtime.clone(), store, config, clock, views.map(|v| v as Arc<dyn ViewSource>))
+            .unwrap();
     runtime.attach(&service);
     service
 }
@@ -999,16 +991,7 @@ impl TestRig {
         )
         .unwrap();
         runtime.attach(&service);
-        Self {
-            _dir: dir,
-            store,
-            runtime,
-            sink,
-            views,
-            service,
-            stream,
-            clock_offset,
-        }
+        Self { _dir: dir, store, runtime, sink, views, service, stream, clock_offset }
     }
 
     pub fn project(&self, name: &str) -> nx_types::Project {
@@ -1069,11 +1052,7 @@ impl TestRig {
             "id": id, "session_id": session.id, "tool": "bash", "call_id": "c1",
             "args": {"command": command}, "grant": format!("bash: {command}"),
         });
-        self.runtime.state().approvals.push(Approval {
-            id: id.clone(),
-            session_id: session.id.clone(),
-            request,
-        });
+        self.runtime.state().approvals.push(Approval { id: id.clone(), session_id: session.id.clone(), request });
         id
     }
 
@@ -1090,10 +1069,7 @@ impl TestRig {
 
     pub fn add_question(&self, session: &Session, questions: Value) -> String {
         let id = nx_store::new_id("qst");
-        self.runtime
-            .state()
-            .questions
-            .push(json!({"id": id, "session_id": session.id, "questions": questions}));
+        self.runtime.state().questions.push(json!({"id": id, "session_id": session.id, "questions": questions}));
         id
     }
 

@@ -136,8 +136,19 @@ fn agents_parse_like_python() {
         fs::write(&path, case["text"].as_str().unwrap()).unwrap();
         match nx_config::agents::parse(&path, "project") {
             Ok(a) => assert_eq!(
-                json!([a.description, a.prompt, a.mode, a.model, a.effort, a.tools, a.control, a.steps, a.permission,
-                       a.color, a.delegates]),
+                json!([
+                    a.description,
+                    a.prompt,
+                    a.mode,
+                    a.model,
+                    a.effort,
+                    a.tools,
+                    a.control,
+                    a.steps,
+                    a.permission,
+                    a.color,
+                    a.delegates
+                ]),
                 case["agent"],
                 "{}",
                 case["text"]

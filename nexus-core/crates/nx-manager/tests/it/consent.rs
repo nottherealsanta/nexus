@@ -76,10 +76,7 @@ async fn switching_provider_or_bumping_the_notice_asks_again() {
     // A notice bump makes the stored acknowledgement an older version; NOTICE_VERSION is a constant here, so
     // age the stored record directly to the same state the bump produces.
     let old = json!({"version": NOTICE_VERSION - 1, "accepted_at": 1_780_000_000.0});
-    rig.store
-        .db()
-        .set_preference("manager.consent.copilot", Some(&old.to_string()))
-        .unwrap();
+    rig.store.db().set_preference("manager.consent.copilot", Some(&old.to_string())).unwrap();
     assert_eq!(rig.service.status()["consent"]["required"], json!(true));
 }
 

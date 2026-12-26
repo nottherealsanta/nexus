@@ -530,12 +530,7 @@ pub fn snapshot(app: Arc<App>, ctx: Ctx) -> Reply {
             .filter(|id| !id.is_empty())
             .map(str::to_owned)
             .collect();
-        let held = app
-            .runtime
-            .store
-            .r(|db| db.held_sessions())
-            .await
-            .map_err(CoreError::from)?;
+        let held = app.runtime.store.r(|db| db.held_sessions()).await.map_err(CoreError::from)?;
         let inputs = app.runtime.inputs.list(None, None).map_err(CoreError::from)?;
         let approvals: Vec<Value> = app.runtime.all_approvals().into_iter().map(|approval| approval.request).collect();
         let questions = app.runtime.pending_questions(None);

@@ -2,9 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::support::*;
 use nx_manager::topics::{self, Topics, Writer};
 use nx_types::{Message, Part, Role, Session, Text};
-use crate::support::*;
 
 fn seed(dir: &std::path::Path, title: &str, user: &str, answer: &str) -> (nx_store::Store, Session) {
     test_home();
@@ -69,7 +69,10 @@ async fn a_missing_topic_is_written_once_by_the_injected_writer() {
     });
     let topics = Topics::new(store.clone(), Some(writer), None);
     assert_eq!(topics.ensure(&session.id, false).await.as_deref(), Some("Fixing clipped rail tooltips."));
-    assert_eq!(store.db().session(&session.id).unwrap().unwrap().topic.as_deref(), Some("Fixing clipped rail tooltips."));
+    assert_eq!(
+        store.db().session(&session.id).unwrap().unwrap().topic.as_deref(),
+        Some("Fixing clipped rail tooltips.")
+    );
     let first = calls.lock().unwrap()[0].1.clone();
     assert!(first.contains("Title: Rail tooltips") && first.contains("Latest answer: clamped them"));
     assert_eq!(topics.ensure(&session.id, false).await.as_deref(), Some("Fixing clipped rail tooltips."));
@@ -84,7 +87,8 @@ async fn a_moved_topic_is_rewritten_and_a_force_always_is() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let topics = Topics::new(store.clone(), Some(memo_writer(calls.clone(), "Migrating the database schema.")), None);
     assert_eq!(topics.ensure(&session.id, false).await.as_deref(), Some("Fixing sidebar tooltips."));
-    let message = Message::new(Role::User, vec![Part::Text(Text::new("now migrate the postgres database schema please"))]);
+    let message =
+        Message::new(Role::User, vec![Part::Text(Text::new("now migrate the postgres database schema please"))]);
     store.db().append_message(&session.id, &message, None, &[]).unwrap();
     assert_eq!(topics.ensure(&session.id, false).await.as_deref(), Some("Migrating the database schema."));
     assert_eq!(calls.lock().unwrap().len(), 1);
@@ -99,7 +103,11 @@ async fn a_failing_writer_never_breaks_anything_and_is_retried_later() {
     let errors = Arc::new(Mutex::new(Vec::new()));
     let broken: Writer = Arc::new(|_session: &Session, _body: String| Box::pin(async { Err("model down".to_owned()) }));
     let errs = errors.clone();
-    let topics = Topics::new(store.clone(), Some(broken), Some(Arc::new(move |_session, error| errs.lock().unwrap().push(error))));
+    let topics = Topics::new(
+        store.clone(),
+        Some(broken),
+        Some(Arc::new(move |_session, error| errs.lock().unwrap().push(error))),
+    );
     assert!(topics.ensure(&session.id, false).await.is_none());
     assert_eq!(*errors.lock().unwrap(), vec!["model down".to_owned()]);
     let topics = Topics::new(store.clone(), Some(memo_writer(Arc::new(Mutex::new(Vec::new())), "Back online.")), None);
@@ -163,7 +171,11 @@ async fn a_new_topic_makes_a_paraphrase_findable() {
     let retriever = nx_manager::retrieval::Retriever::new(store.clone(), None, None);
     let find = nx_manager::retrieval::Find { query: "sidebar tooltips".into(), ..Default::default() };
     assert!(retriever.find_sessions(&find).unwrap().results.is_empty());
-    let topics = Topics::new(store.clone(), Some(memo_writer(Arc::new(Mutex::new(Vec::new())), "Making the sidebar tooltips stop clipping.")), None);
+    let topics = Topics::new(
+        store.clone(),
+        Some(memo_writer(Arc::new(Mutex::new(Vec::new())), "Making the sidebar tooltips stop clipping.")),
+        None,
+    );
     topics.ensure(&session.id, false).await;
     let result = retriever.find_sessions(&find).unwrap();
     assert_eq!(result.best().map(|b| b.session_id.as_str()), Some(session.id.as_str()));
@@ -207,14 +219,9 @@ async fn after_a_turn_the_manager_schedules_a_topic_only_when_it_is_on() {
         }
         let config = nx_config::ConfigFile::new(dir2.join("config.toml"));
         let clock: nx_manager::retrieval::Clock = Arc::new(|| 1_780_000_000.0);
-        let service = nx_manager::service::ManagerService::new_details(
-            runtime.clone(),
-            store.clone(),
-            config,
-            clock,
-            None,
-        )
-        .unwrap();
+        let service =
+            nx_manager::service::ManagerService::new_details(runtime.clone(), store.clone(), config, clock, None)
+                .unwrap();
         let project = project(&store, &dir2, "p");
         let mut new = nx_store::NewSession::new("Work", "build");
         new.directory = Some(project.path.clone());

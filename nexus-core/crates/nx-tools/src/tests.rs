@@ -103,7 +103,8 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
     let binary = script(fake.path(), "firecrawl-local", &format!("#!{}\n{FAKE_FIRECRAWL}", python.display()));
     let server: &'static crate::firecrawl::Server =
         Box::leak(Box::new(crate::firecrawl::Server::with_binary(binary, fake.path().join("home"))));
-    let job = jobs.archive("s", "s", Path::new("/"), "true", nx_base::time::now() - 1.0, "hello\n", 0, false, "").unwrap();
+    let job =
+        jobs.archive("s", "s", Path::new("/"), "true", nx_base::time::now() - 1.0, "hello\n", 0, false, "").unwrap();
     let duration = regex::Regex::new(r"· \d+\.\ds ·").unwrap();
     let ids = regex::Regex::new(r"\b(job|krn)_[0-9a-f]+").unwrap();
     let (mut failures, mut total) = (Vec::new(), 0);
@@ -151,9 +152,16 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
         let wanted = case[kind].as_str().map(normal);
         // What the unreachable search server's message says about containers depends on the machine.
         let same = wanted.as_deref() == Some(&text)
-            || name == "web_search" && kind == "err" && text.starts_with("web_search: ") && wanted.is_some_and(|w| w.starts_with("web_search: "));
+            || name == "web_search"
+                && kind == "err"
+                && text.starts_with("web_search: ")
+                && wanted.is_some_and(|w| w.starts_with("web_search: "));
         if !same {
-            failures.push(format!("{name} {}\n  python {}\n  rust   {kind}: {text}", case["args"], case.get("ok").map_or_else(|| format!("err: {}", case["err"]), |o| format!("ok: {o}"))));
+            failures.push(format!(
+                "{name} {}\n  python {}\n  rust   {kind}: {text}",
+                case["args"],
+                case.get("ok").map_or_else(|| format!("err: {}", case["err"]), |o| format!("ok: {o}"))
+            ));
         }
         drop(dir);
     }

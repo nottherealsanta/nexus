@@ -26,7 +26,9 @@ static CURSOR_FORWARD: LazyLock<Regex> = LazyLock::new(|| re(r"\x1b\[([0-9]*)C")
 static ANSI: LazyLock<Regex> =
     LazyLock::new(|| re(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]"));
 static SECRET: LazyLock<Regex> = LazyLock::new(|| {
-    re(r#"(?i)(\bauthorization\s*:\s*bearer\s+|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token)["']?\s*[=:]\s*["']?)[^\s,;"']+"#)
+    re(
+        r#"(?i)(\bauthorization\s*:\s*bearer\s+|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token)["']?\s*[=:]\s*["']?)[^\s,;"']+"#,
+    )
 });
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"\b(?:sk|gh[pousr]|xox[bap])[-_][A-Za-z0-9_-]{16,}"));
 
@@ -132,8 +134,7 @@ impl WorkerEvent {
 }
 
 /// An event consumer; its failure stops the worker.
-pub type Emit =
-    Arc<dyn Fn(WorkerEvent) -> Pin<Box<dyn Future<Output = Result<(), WorkerError>> + Send>> + Send + Sync>;
+pub type Emit = Arc<dyn Fn(WorkerEvent) -> Pin<Box<dyn Future<Output = Result<(), WorkerError>> + Send>> + Send + Sync>;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkerResult {
@@ -155,8 +156,18 @@ pub struct WorkerResult {
 /// The allowlisted environment of an external CLI; `None` reads this process's environment.
 pub fn child_env(environ: Option<&HashMap<String, String>>) -> HashMap<String, String> {
     const KEEP: [&str; 12] = [
-        "HOME", "PATH", "USER", "LOGNAME", "LANG", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "HTTPS_PROXY",
-        "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE",
+        "HOME",
+        "PATH",
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "TMPDIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
     ];
     KEEP.iter()
         .filter_map(|&key| {

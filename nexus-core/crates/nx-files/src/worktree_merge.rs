@@ -45,8 +45,9 @@ pub async fn review(project: &Path, target: &Path, base: Option<&str>) -> Result
         return Err(GitError::new("the worktree is on a detached HEAD; check out a branch first"));
     };
     let base = match base {
-        None => branch_of(main)
-            .ok_or_else(|| GitError::new("the main checkout is not on a branch; name a base branch"))?,
+        None => {
+            branch_of(main).ok_or_else(|| GitError::new("the main checkout is not on a branch; name a base branch"))?
+        }
         Some(base) => {
             worktrees::check_branch(&main_root, base).await?;
             base.to_string()
@@ -91,12 +92,8 @@ pub async fn review(project: &Path, target: &Path, base: Option<&str>) -> Result
     let status = git(&["diff", "--name-status", "-z", "--no-renames", &range], &root).await?;
     let numstat = git(&["diff", "--numstat", "-z", "--no-renames", &range], &root).await?;
     let fields: Vec<&str> = status.split('\0').collect();
-    let kinds: HashMap<&str, String> = fields
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|[code, path]| (*path, code.chars().take(1).collect()))
-        .collect();
+    let kinds: HashMap<&str, String> =
+        fields.as_chunks::<2>().0.iter().map(|[code, path]| (*path, code.chars().take(1).collect())).collect();
     let mut files: Vec<Value> = numstat
         .split('\0')
         .filter_map(|record| {

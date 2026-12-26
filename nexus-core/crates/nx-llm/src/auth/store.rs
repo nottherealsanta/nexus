@@ -94,10 +94,7 @@ impl CredentialStore {
         nx_base::files::private_dir(parent)?;
         let info = std::fs::symlink_metadata(parent)?;
         if !info.is_dir() || info.uid() != uid() || info.mode() & 0o077 != 0 {
-            return Err(AuthError::credential(format!(
-                "{} must be a private directory (chmod 700)",
-                parent.display()
-            )));
+            return Err(AuthError::credential(format!("{} must be a private directory (chmod 700)", parent.display())));
         }
         Ok(())
     }
@@ -175,12 +172,8 @@ impl CredentialStore {
     pub async fn alocked(&self) -> Result<AsyncLock, AuthError> {
         let path = self.path()?.to_path_buf();
         // The map guard is dropped before the await.
-        let slot = ASYNC_LOCKS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(path)
-            .or_default()
-            .clone();
+        let slot =
+            ASYNC_LOCKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(path).or_default().clone();
         let queue = slot.lock_owned().await;
         let store = self.clone();
         // A cancelled wait still finishes on its thread and releases the lock when its result is dropped.

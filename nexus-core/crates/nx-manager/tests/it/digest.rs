@@ -1,7 +1,7 @@
 //! The Concierge's status digest: content, order and the clause-boundary cap.
 
 use nx_manager::context::WorldRow;
-use nx_manager::digest::{build_digest, MAX_CHARS};
+use nx_manager::digest::{MAX_CHARS, build_digest};
 
 fn row(id: &str, title: &str, state: &str, updated: f64) -> WorldRow {
     WorldRow {

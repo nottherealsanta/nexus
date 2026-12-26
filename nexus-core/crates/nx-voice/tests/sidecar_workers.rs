@@ -17,14 +17,18 @@ fn sidecar_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sidecar").canonicalize().expect("sidecar root")
 }
 fn write_file(path: &Path, content: &str) {
-    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).expect("dir"); }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).expect("dir");
+    }
     std::fs::write(path, content).expect("write fixture");
 }
 fn fake_dir(root: &Path) -> PathBuf {
     let fake = root.join("fake");
     std::fs::create_dir_all(&fake).expect("fake dir");
     write_file(&fake.join("mlx_audio/__init__.py"), "");
-    write_file(&fake.join("mlx_audio/stt.py"), r#"
+    write_file(
+        &fake.join("mlx_audio/stt.py"),
+        r#"
 import os, socket, time
 import numpy as np
 PID_FILE = os.path.join(os.path.dirname(__file__), "stt_pid")
@@ -46,8 +50,11 @@ class Model:
 def load(path):
     with open(PID_FILE, "w") as f: f.write(str(os.getpid()))
     return Model()
-"#);
-    write_file(&fake.join("ptts.py"), r#"
+"#,
+    );
+    write_file(
+        &fake.join("ptts.py"),
+        r#"
 import os, time
 import numpy as np
 PID_FILE = os.path.join(os.path.dirname(__file__), "tts_pid")
@@ -61,8 +68,11 @@ class TTS:
         if "slow" in chunk:
             time.sleep(0.1)
         return np.full(240, 0.25, dtype=np.float32)
-"#);
-    write_file(&fake.join("onnxruntime.py"), r#"
+"#,
+    );
+    write_file(
+        &fake.join("onnxruntime.py"),
+        r#"
 import time
 import numpy as np
 class ExecutionMode: ORT_SEQUENTIAL = 0
@@ -93,7 +103,8 @@ class InferenceSession:
         if peak > 1000: raise RuntimeError("fake backchannel model failure")
         if peak > 100: time.sleep(0.4)
         return [np.array([[[0.6, 0.1, 0.2, 0.1]]], dtype=np.float32), np.array([[0.8]], dtype=np.float32)]
-"#);
+"#,
+    );
     fake
 }
 fn command(module: &str, fake: &Path) -> StdCommand {
@@ -105,26 +116,37 @@ fn command(module: &str, fake: &Path) -> StdCommand {
 fn shell_command(module: &str, fake: &Path) -> Vec<OsString> {
     let script = format!(
         "PYTHONPATH='{}:{}' exec '{}' -m nexus_sidecar.voice.{}",
-        fake.display(), sidecar_root().display(), python(), module
+        fake.display(),
+        sidecar_root().display(),
+        python(),
+        module
     );
     vec![OsString::from("/bin/sh"), OsString::from("-c"), OsString::from(script)]
 }
 fn pcm_wav(sample: i16, samples: usize) -> Vec<u8> {
     let mut pcm = Vec::with_capacity(samples * 2);
-    for _ in 0..samples { pcm.extend_from_slice(&sample.to_le_bytes()); }
+    for _ in 0..samples {
+        pcm.extend_from_slice(&sample.to_le_bytes());
+    }
     audio::pcm_wav(&pcm).expect("wav")
 }
 fn pid(file: &Path) -> u32 {
     std::fs::read_to_string(file).expect("pid file").trim().parse().expect("pid")
 }
 fn alive(pid: u32) -> bool {
-    std::process::Command::new("kill").args(["-0", &pid.to_string()])
-        .stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 async fn until(mut condition: impl FnMut() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(4);
     while !condition() {
-        if Instant::now() > deadline { panic!("timed out waiting for {what}"); }
+        if Instant::now() > deadline {
+            panic!("timed out waiting for {what}");
+        }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -142,8 +164,7 @@ async fn stt_real_worker_offline_guard_request_cancel_crash_and_unload() {
     engine.load().await.expect("load");
     assert_eq!(engine.device().await, "mps");
     let normal = pcm_wav(1000, 6400);
-    assert_eq!(engine.transcribe(&normal).await.expect("transcribe"),
-        "fake cohere transcript network blocked");
+    assert_eq!(engine.transcribe(&normal).await.expect("transcribe"), "fake cohere transcript network blocked");
     let first_pid = pid(&fake.join("mlx_audio/stt_pid"));
     assert!(alive(first_pid));
 
@@ -190,7 +211,10 @@ async fn tts_real_worker_streams_stop_crash_recovers_and_unloads() {
     assert_eq!(frames.next().await, Some(wav_header(24_000)));
     assert!(service.stop().await);
     let mut payloads = 0;
-    while let Some(payload) = frames.next().await { payloads += 1; assert_eq!(payload.len(), 480); }
+    while let Some(payload) = frames.next().await {
+        payloads += 1;
+        assert_eq!(payload.len(), 480);
+    }
     assert!((1..3).contains(&payloads), "stop bounded streamed chunks: {payloads}");
     assert!(!service.busy());
 
@@ -223,25 +247,35 @@ async fn turn_real_worker_streams_audio_resets_cancels_and_surfaces_crash() {
     write_file(&smart, "smart");
     let mut detector = TurnDetector::spawn(turn_command(&fake, &vad, &smart)).await.expect("spawn");
     let started = detector.feed(&vec![1.0f32; 512 * 6]).await.expect("speech start");
-    assert!(started.iter().any(|event| matches!(event, TurnEvent::SpeechStarted { t } if *t > 0.0)),
-        "{started:?}");
+    assert!(started.iter().any(|event| matches!(event, TurnEvent::SpeechStarted { t } if *t > 0.0)), "{started:?}");
     let progress = detector.feed(&vec![1.0f32; 512 * 25]).await.expect("stream progress");
-    assert!(progress.iter().any(|event| matches!(event, TurnEvent::SpeechProgress { audio, .. } if !audio.is_empty())),
-        "{progress:?}");
+    assert!(
+        progress.iter().any(|event| matches!(event, TurnEvent::SpeechProgress { audio, .. } if !audio.is_empty())),
+        "{progress:?}"
+    );
     let ended = detector.feed(&vec![0.0f32; 512 * 45]).await.expect("turn end");
-    assert!(ended.iter().any(|event| matches!(event, TurnEvent::SpeechPaused { audio, .. } if !audio.is_empty())),
-        "{ended:?}");
-    assert!(ended.iter().any(|event| matches!(event,
+    assert!(
+        ended.iter().any(|event| matches!(event, TurnEvent::SpeechPaused { audio, .. } if !audio.is_empty())),
+        "{ended:?}"
+    );
+    assert!(
+        ended.iter().any(|event| matches!(event,
         TurnEvent::TurnEnded { audio, p_complete, reason, .. }
-        if !audio.is_empty() && *p_complete < 0.5 && reason == "timeout")), "{ended:?}");
+        if !audio.is_empty() && *p_complete < 0.5 && reason == "timeout")),
+        "{ended:?}"
+    );
     detector.reset().await.expect("reset");
     assert!(!detector.in_speech());
     assert_eq!(detector.speech_prob(), 0.0);
     detector.close().await;
 
     let mut cancelling = TurnDetector::spawn_with_timeouts(
-        turn_command(&fake, &vad, &smart), Duration::from_secs(2), Duration::from_millis(60),
-    ).await.expect("spawn cancel");
+        turn_command(&fake, &vad, &smart),
+        Duration::from_secs(2),
+        Duration::from_millis(60),
+    )
+    .await
+    .expect("spawn cancel");
     let error = cancelling.feed(&vec![999.0f32; 512]).await.err().unwrap();
     assert!(error.0.contains("did not respond in time"), "{}", error.0);
     assert!(cancelling.feed(&vec![0.0f32; 512]).await.is_err());
@@ -277,15 +311,20 @@ async fn backchannel_real_worker_decision_reset_cancels_crashes_and_restarts() {
     assert!(decision.is_backchannel() && !decision.is_floor());
     let latest = model.feed(&[], [0.0; 8]).await.expect("empty feed").expect("latest");
     assert_eq!(latest, decision);
-    let streamed = model.feed(&vec![1.0f32; CHUNK_SAMPLES * 2], [0.0; 8]).await.expect("streamed feed").expect("decision");
+    let streamed =
+        model.feed(&vec![1.0f32; CHUNK_SAMPLES * 2], [0.0; 8]).await.expect("streamed feed").expect("decision");
     assert!(streamed.is_backchannel());
     model.reset().await.expect("reset");
     assert_eq!(model.feed(&[], [0.0; 8]).await.expect("empty after reset"), None);
     model.close().await;
 
     let mut cancelling = BackchannelModel::spawn_with_timeouts(
-        backchannel_command(&fake, &model_path), Duration::from_secs(2), Duration::from_millis(60),
-    ).await.expect("spawn cancel");
+        backchannel_command(&fake, &model_path),
+        Duration::from_secs(2),
+        Duration::from_millis(60),
+    )
+    .await
+    .expect("spawn cancel");
     let error = cancelling.feed(&vec![999.0f32; CHUNK_SAMPLES], [0.0; 8]).await.err().unwrap();
     assert!(error.0.contains("did not respond in time"), "{}", error.0);
     assert!(cancelling.feed(&vec![0.0f32; CHUNK_SAMPLES], [0.0; 8]).await.is_err());
@@ -296,7 +335,8 @@ async fn backchannel_real_worker_decision_reset_cancels_crashes_and_restarts() {
     assert!(error.0.contains("model_failed"), "{}", error.0);
     assert!(crashing.feed(&vec![0.0f32; CHUNK_SAMPLES], [0.0; 8]).await.is_err());
     crashing.restart(backchannel_command(&fake, &model_path)).await.expect("restart");
-    let recovered = crashing.feed(&vec![1.0f32; CHUNK_SAMPLES], [0.0; 8]).await.expect("after restart").expect("decision");
+    let recovered =
+        crashing.feed(&vec![1.0f32; CHUNK_SAMPLES], [0.0; 8]).await.expect("after restart").expect("decision");
     assert!(recovered.is_backchannel());
     crashing.close().await;
 }
@@ -304,14 +344,20 @@ async fn backchannel_real_worker_decision_reset_cancels_crashes_and_restarts() {
 #[tokio::test]
 async fn sidecar_worker_exits_on_parent_watchdog_and_stdin_eof() {
     let mut watched = tokio::process::Command::new(python());
-    watched.args(["-m", "nexus_sidecar.voice.tts"])
+    watched
+        .args(["-m", "nexus_sidecar.voice.tts"])
         .env("PYTHONPATH", sidecar_root())
         .env("NEXUS_SIDECAR_PARENT_PID", "999999")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     let mut child = watched.spawn().expect("spawn watched");
     let _held_stdin = child.stdin.take().expect("stdin");
-    let status = timeout(Duration::from_millis(2_500), child.wait()).await
-        .expect("watchdog should exit a worker whose parent PID is gone").expect("wait");
+    let status = timeout(Duration::from_millis(2_500), child.wait())
+        .await
+        .expect("watchdog should exit a worker whose parent PID is gone")
+        .expect("wait");
     assert!(status.success());
     drop(_held_stdin);
 
@@ -319,10 +365,15 @@ async fn sidecar_worker_exits_on_parent_watchdog_and_stdin_eof() {
     eof.args(["-m", "nexus_sidecar.voice.tts"])
         .env("PYTHONPATH", sidecar_root())
         .env("NEXUS_SIDECAR_PARENT_PID", std::process::id().to_string())
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     let mut child = eof.spawn().expect("spawn eof");
     drop(child.stdin.take());
-    let status = timeout(Duration::from_millis(1_500), child.wait()).await
-        .expect("stdin EOF should exit the worker").expect("wait");
+    let status = timeout(Duration::from_millis(1_500), child.wait())
+        .await
+        .expect("stdin EOF should exit the worker")
+        .expect("wait");
     assert!(status.success());
 }

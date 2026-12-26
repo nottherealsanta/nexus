@@ -387,8 +387,7 @@ fn path_only(target: &str) -> &str {
 impl App {
     /// Record the revision a settings write just produced, before announcing it.
     pub fn note_config_revision(&self, revision: &Value) {
-        *self.config_revision.lock().unwrap_or_else(PoisonError::into_inner) =
-            revision.as_str().map(str::to_owned);
+        *self.config_revision.lock().unwrap_or_else(PoisonError::into_inner) = revision.as_str().map(str::to_owned);
     }
 
     /// Answer one request as the Starlette app would: routing order, auth, idempotency, the error

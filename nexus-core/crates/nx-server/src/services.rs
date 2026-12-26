@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use async_trait::async_trait;
-use nx_runtime::services::Services;
 use nx_runtime::Runtime;
+use nx_runtime::services::Services;
 use nx_services::attention::Attention;
 use nx_services::autoarchive::AutoArchive;
 use nx_services::automations::service::{AutomationService, Options as AutomationOptions};
@@ -81,10 +81,7 @@ impl Services for ServerServices {
         Ok(self.manager.session_json(session))
     }
 
-    fn manager_agent(
-        &self,
-        session: &Session,
-    ) -> Result<Option<nx_types::AgentSpec>, CoreError> {
+    fn manager_agent(&self, session: &Session) -> Result<Option<nx_types::AgentSpec>, CoreError> {
         self.manager.build_agent(session).map(Some).map_err(CoreError::Invalid)
     }
 
@@ -142,8 +139,7 @@ impl Services for ServerServices {
                 state.turn.as_ref().filter(|turn| turn.episode_id.as_deref() == Some(session_id))?;
                 let processed = call.preview_at != before
                     && call.preview.as_ref().is_some_and(|preview| {
-                        expected.is_empty()
-                            || preview.get("text").and_then(Value::as_str) == Some(expected.as_str())
+                        expected.is_empty() || preview.get("text").and_then(Value::as_str) == Some(expected.as_str())
                     });
                 (!processed).then_some(())
             });
@@ -193,14 +189,7 @@ pub(crate) fn install(runtime: &Arc<Runtime>) -> Result<Arc<ServerServices>, Cor
     let attention = Attention::new(core, runtime.store.clone(), events)?;
     let views = crate::manager::SharedViews::new();
     let manager = crate::manager::install(runtime, views.clone())?;
-    let installed = Arc::new(ServerServices {
-        attention,
-        autoarchive,
-        automations,
-        scheduled_sends,
-        views,
-        manager,
-    });
+    let installed = Arc::new(ServerServices { attention, autoarchive, automations, scheduled_sends, views, manager });
     {
         let mut table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         table.retain(|_, weak| weak.strong_count() > 0);

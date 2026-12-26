@@ -6,24 +6,33 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
 use tokio::sync::Notify;
 use tokio::time::timeout;
+use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
 
-struct Inbox<T> { items: Mutex<VecDeque<T>>, notify: Notify }
+struct Inbox<T> {
+    items: Mutex<VecDeque<T>>,
+    notify: Notify,
+}
 impl<T> Inbox<T> {
-    fn new() -> Self { Self { items: Mutex::new(VecDeque::new()), notify: Notify::new() } }
+    fn new() -> Self {
+        Self { items: Mutex::new(VecDeque::new()), notify: Notify::new() }
+    }
     fn push(&self, item: T) {
         lock_mutex(&self.items).push_back(item);
         self.notify.notify_waiters();
     }
     async fn pop(&self) -> Option<T> {
         loop {
-            if let Some(item) = lock_mutex(&self.items).pop_front() { return Some(item); }
+            if let Some(item) = lock_mutex(&self.items).pop_front() {
+                return Some(item);
+            }
             let notified = self.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if let Some(item) = lock_mutex(&self.items).pop_front() { return Some(item); }
+            if let Some(item) = lock_mutex(&self.items).pop_front() {
+                return Some(item);
+            }
             notified.await;
         }
     }
@@ -32,12 +41,18 @@ impl<T> Inbox<T> {
 async fn until(mut condition: impl FnMut() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(2);
     while !condition() {
-        if Instant::now() > deadline { panic!("timed out waiting for {what}"); }
+        if Instant::now() > deadline {
+            panic!("timed out waiting for {what}");
+        }
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
 }
 
-enum ServiceItem { Message(DuplexMessage), Eof, Error(String) }
+enum ServiceItem {
+    Message(DuplexMessage),
+    Eof,
+    Error(String),
+}
 struct ServiceState {
     sent: Vec<Vec<u8>>,
     sent_text: Vec<String>,
@@ -46,13 +61,23 @@ struct ServiceState {
     close_calls: usize,
     send_error: Option<String>,
 }
-struct FakeServiceSocket { inbox: Inbox<ServiceItem>, state: Mutex<ServiceState> }
+struct FakeServiceSocket {
+    inbox: Inbox<ServiceItem>,
+    state: Mutex<ServiceState>,
+}
 impl FakeServiceSocket {
     fn new() -> Arc<Self> {
-        Arc::new(Self { inbox: Inbox::new(), state: Mutex::new(ServiceState {
-            sent: Vec::new(), sent_text: Vec::new(), results: Vec::new(), closed: false,
-            close_calls: 0, send_error: None,
-        }) })
+        Arc::new(Self {
+            inbox: Inbox::new(),
+            state: Mutex::new(ServiceState {
+                sent: Vec::new(),
+                sent_text: Vec::new(),
+                results: Vec::new(),
+                closed: false,
+                close_calls: 0,
+                send_error: None,
+            }),
+        })
     }
     fn feed_json(&self, event: Value) {
         self.inbox.push(ServiceItem::Message(DuplexMessage::Text(event.to_string())));
@@ -63,12 +88,24 @@ impl FakeServiceSocket {
     fn feed_binary(&self, data: Vec<u8>) {
         self.inbox.push(ServiceItem::Message(DuplexMessage::Binary(data)));
     }
-    fn feed_eof(&self) { self.inbox.push(ServiceItem::Eof); }
-    fn fail_sends(&self, error: &str) { lock_mutex(&self.state).send_error = Some(error.to_owned()); }
-    fn sent(&self) -> Vec<Vec<u8>> { lock_mutex(&self.state).sent.clone() }
-    fn sent_text(&self) -> Vec<String> { lock_mutex(&self.state).sent_text.clone() }
-    fn results(&self) -> Vec<Value> { lock_mutex(&self.state).results.clone() }
-    fn closed(&self) -> bool { lock_mutex(&self.state).closed }
+    fn feed_eof(&self) {
+        self.inbox.push(ServiceItem::Eof);
+    }
+    fn fail_sends(&self, error: &str) {
+        lock_mutex(&self.state).send_error = Some(error.to_owned());
+    }
+    fn sent(&self) -> Vec<Vec<u8>> {
+        lock_mutex(&self.state).sent.clone()
+    }
+    fn sent_text(&self) -> Vec<String> {
+        lock_mutex(&self.state).sent_text.clone()
+    }
+    fn results(&self) -> Vec<Value> {
+        lock_mutex(&self.state).results.clone()
+    }
+    fn closed(&self) -> bool {
+        lock_mutex(&self.state).closed
+    }
 }
 #[async_trait]
 impl DuplexSocket for FakeServiceSocket {
@@ -83,13 +120,19 @@ impl DuplexSocket for FakeServiceSocket {
     async fn send(&self, message: DuplexMessage) -> Result<(), String> {
         {
             let mut state = lock_mutex(&self.state);
-            if state.closed { return Err("closed".into()); }
-            if let Some(error) = state.send_error.clone() { return Err(error); }
+            if state.closed {
+                return Err("closed".into());
+            }
+            if let Some(error) = state.send_error.clone() {
+                return Err(error);
+            }
             match message {
                 DuplexMessage::Binary(data) => state.sent.push(data),
                 DuplexMessage::Text(text) => {
                     if let Ok(payload) = serde_json::from_str::<Value>(&text) {
-                        if let Some(result) = payload.get("result") { state.results.push(result.clone()); }
+                        if let Some(result) = payload.get("result") {
+                            state.results.push(result.clone());
+                        }
                     }
                     state.sent_text.push(text);
                 }
@@ -105,8 +148,16 @@ impl DuplexSocket for FakeServiceSocket {
     }
 }
 
-enum ClientItem { Message(DuplexMessage), Disconnect, Error(String) }
-struct ClientState { sent_bytes: Vec<Vec<u8>>, sent_text: Vec<String>, closed: Option<u16> }
+enum ClientItem {
+    Message(DuplexMessage),
+    Disconnect,
+    Error(String),
+}
+struct ClientState {
+    sent_bytes: Vec<Vec<u8>>,
+    sent_text: Vec<String>,
+    closed: Option<u16>,
+}
 struct FakeSocket {
     inbox: Inbox<ClientItem>,
     state: Mutex<ClientState>,
@@ -117,18 +168,20 @@ struct FakeSocket {
 impl FakeSocket {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            inbox: Inbox::new(), state: Mutex::new(ClientState {
-                sent_bytes: Vec::new(), sent_text: Vec::new(), closed: None,
-            }),
-            gate: None, first_started: Event::new(false), first: AtomicBool::new(true),
+            inbox: Inbox::new(),
+            state: Mutex::new(ClientState { sent_bytes: Vec::new(), sent_text: Vec::new(), closed: None }),
+            gate: None,
+            first_started: Event::new(false),
+            first: AtomicBool::new(true),
         })
     }
     fn gated(gate: Arc<Event>) -> Arc<Self> {
         Arc::new(Self {
-            inbox: Inbox::new(), state: Mutex::new(ClientState {
-                sent_bytes: Vec::new(), sent_text: Vec::new(), closed: None,
-            }),
-            gate: Some(gate), first_started: Event::new(false), first: AtomicBool::new(true),
+            inbox: Inbox::new(),
+            state: Mutex::new(ClientState { sent_bytes: Vec::new(), sent_text: Vec::new(), closed: None }),
+            gate: Some(gate),
+            first_started: Event::new(false),
+            first: AtomicBool::new(true),
         })
     }
     fn feed_bytes(&self, data: Vec<u8>) {
@@ -137,10 +190,18 @@ impl FakeSocket {
     fn feed_text(&self, text: &str) {
         self.inbox.push(ClientItem::Message(DuplexMessage::Text(text.to_owned())));
     }
-    fn feed_disconnect(&self) { self.inbox.push(ClientItem::Disconnect); }
-    fn sent_bytes(&self) -> Vec<Vec<u8>> { lock_mutex(&self.state).sent_bytes.clone() }
-    fn sent_text(&self) -> Vec<String> { lock_mutex(&self.state).sent_text.clone() }
-    fn closed_code(&self) -> Option<u16> { lock_mutex(&self.state).closed }
+    fn feed_disconnect(&self) {
+        self.inbox.push(ClientItem::Disconnect);
+    }
+    fn sent_bytes(&self) -> Vec<Vec<u8>> {
+        lock_mutex(&self.state).sent_bytes.clone()
+    }
+    fn sent_text(&self) -> Vec<String> {
+        lock_mutex(&self.state).sent_text.clone()
+    }
+    fn closed_code(&self) -> Option<u16> {
+        lock_mutex(&self.state).closed
+    }
 }
 #[async_trait]
 impl DuplexClient for FakeSocket {
@@ -155,7 +216,9 @@ impl DuplexClient for FakeSocket {
     async fn send(&self, message: DuplexMessage) -> Result<(), String> {
         if self.first.swap(false, Ordering::SeqCst) && self.gate.is_some() {
             self.first_started.set();
-            if let Some(gate) = &self.gate { gate.wait().await; }
+            if let Some(gate) = &self.gate {
+                gate.wait().await;
+            }
         }
         let mut state = lock_mutex(&self.state);
         match message {
@@ -187,11 +250,18 @@ struct FakeHost {
 impl FakeHost {
     fn raw() -> Self {
         Self {
-            call_active: AtomicBool::new(true), is_current: AtomicBool::new(true),
-            notes: AtomicUsize::new(0), live_ended: AtomicUsize::new(0), errors: Mutex::new(Vec::new()),
-            transcribe_calls: Mutex::new(Vec::new()), transcribe_results: Mutex::new(VecDeque::new()),
-            utterances: Mutex::new(Vec::new()), utterance_ok: AtomicBool::new(true), transcribe_gate: None,
-            transcribe_started: AtomicUsize::new(0), transcribe_cancelled: Arc::new(AtomicUsize::new(0)),
+            call_active: AtomicBool::new(true),
+            is_current: AtomicBool::new(true),
+            notes: AtomicUsize::new(0),
+            live_ended: AtomicUsize::new(0),
+            errors: Mutex::new(Vec::new()),
+            transcribe_calls: Mutex::new(Vec::new()),
+            transcribe_results: Mutex::new(VecDeque::new()),
+            utterances: Mutex::new(Vec::new()),
+            utterance_ok: AtomicBool::new(true),
+            transcribe_gate: None,
+            transcribe_started: AtomicUsize::new(0),
+            transcribe_cancelled: Arc::new(AtomicUsize::new(0)),
         }
     }
     fn new() -> Arc<Self> {
@@ -203,36 +273,74 @@ impl FakeHost {
     fn with_transcripts(results: Vec<Result<String, String>>) -> Arc<Self> {
         Arc::new(Self { transcribe_results: Mutex::new(results.into()), ..Self::raw() })
     }
-    fn set_call_active(&self, active: bool) { self.call_active.store(active, Ordering::SeqCst); }
-    fn set_utterance_ok(&self, ok: bool) { self.utterance_ok.store(ok, Ordering::SeqCst); }
-    fn notes(&self) -> usize { self.notes.load(Ordering::SeqCst) }
-    fn live_ended(&self) -> usize { self.live_ended.load(Ordering::SeqCst) }
-    fn errors(&self) -> Vec<(String, String, String)> { lock_mutex(&self.errors).clone() }
-    fn transcribe_calls(&self) -> Vec<Vec<u8>> { lock_mutex(&self.transcribe_calls).clone() }
-    fn utterances(&self) -> Vec<(String, String)> { lock_mutex(&self.utterances).clone() }
-    fn transcribe_started(&self) -> usize { self.transcribe_started.load(Ordering::SeqCst) }
-    fn transcribe_cancelled(&self) -> usize { self.transcribe_cancelled.load(Ordering::SeqCst) }
+    fn set_call_active(&self, active: bool) {
+        self.call_active.store(active, Ordering::SeqCst);
+    }
+    fn set_utterance_ok(&self, ok: bool) {
+        self.utterance_ok.store(ok, Ordering::SeqCst);
+    }
+    fn notes(&self) -> usize {
+        self.notes.load(Ordering::SeqCst)
+    }
+    fn live_ended(&self) -> usize {
+        self.live_ended.load(Ordering::SeqCst)
+    }
+    fn errors(&self) -> Vec<(String, String, String)> {
+        lock_mutex(&self.errors).clone()
+    }
+    fn transcribe_calls(&self) -> Vec<Vec<u8>> {
+        lock_mutex(&self.transcribe_calls).clone()
+    }
+    fn utterances(&self) -> Vec<(String, String)> {
+        lock_mutex(&self.utterances).clone()
+    }
+    fn transcribe_started(&self) -> usize {
+        self.transcribe_started.load(Ordering::SeqCst)
+    }
+    fn transcribe_cancelled(&self) -> usize {
+        self.transcribe_cancelled.load(Ordering::SeqCst)
+    }
 }
-struct CancelGuard { armed: bool, counter: Arc<AtomicUsize> }
+struct CancelGuard {
+    armed: bool,
+    counter: Arc<AtomicUsize>,
+}
 impl Drop for CancelGuard {
-    fn drop(&mut self) { if self.armed { self.counter.fetch_add(1, Ordering::SeqCst); } }
+    fn drop(&mut self) {
+        if self.armed {
+            self.counter.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 }
 #[async_trait]
 impl DuplexHost for FakeHost {
-    fn call_active(&self) -> bool { self.call_active.load(Ordering::SeqCst) }
-    fn is_current(&self) -> bool { self.is_current.load(Ordering::SeqCst) }
-    fn note_activity(&self) { self.notes.fetch_add(1, Ordering::SeqCst); }
+    fn call_active(&self) -> bool {
+        self.call_active.load(Ordering::SeqCst)
+    }
+    fn is_current(&self) -> bool {
+        self.is_current.load(Ordering::SeqCst)
+    }
+    fn note_activity(&self) {
+        self.notes.fetch_add(1, Ordering::SeqCst);
+    }
     fn set_error(&self, code: &str, message: &str, fix: &str) {
         lock_mutex(&self.errors).push((code.to_owned(), message.to_owned(), fix.to_owned()));
     }
-    fn live_ended(&self) { self.live_ended.fetch_add(1, Ordering::SeqCst); }
+    fn live_ended(&self) {
+        self.live_ended.fetch_add(1, Ordering::SeqCst);
+    }
     async fn transcribe(&self, wav: Vec<u8>) -> Result<String, String> {
         self.transcribe_started.fetch_add(1, Ordering::SeqCst);
-        let mut guard = self.transcribe_gate.as_ref().map(|_| CancelGuard {
-            armed: true, counter: self.transcribe_cancelled.clone(),
-        });
-        if let Some(gate) = &self.transcribe_gate { gate.wait().await; }
-        if let Some(guard) = &mut guard { guard.armed = false; }
+        let mut guard = self
+            .transcribe_gate
+            .as_ref()
+            .map(|_| CancelGuard { armed: true, counter: self.transcribe_cancelled.clone() });
+        if let Some(gate) = &self.transcribe_gate {
+            gate.wait().await;
+        }
+        if let Some(guard) = &mut guard {
+            guard.armed = false;
+        }
         lock_mutex(&self.transcribe_calls).push(wav);
         lock_mutex(&self.transcribe_results).pop_front().unwrap_or_else(|| Ok("transcript".into()))
     }
@@ -252,31 +360,65 @@ struct FakeConnector {
 }
 impl FakeConnector {
     fn new(service: &Arc<FakeServiceSocket>) -> Arc<Self> {
-        Arc::new(Self { service: service.clone(), auto_ready: true, gate: None, started: None,
-            urls: Mutex::new(Vec::new()), fail: Mutex::new(None) })
+        Arc::new(Self {
+            service: service.clone(),
+            auto_ready: true,
+            gate: None,
+            started: None,
+            urls: Mutex::new(Vec::new()),
+            fail: Mutex::new(None),
+        })
     }
     fn auto_ready(service: &Arc<FakeServiceSocket>, ready: bool) -> Arc<Self> {
-        Arc::new(Self { service: service.clone(), auto_ready: ready, gate: None, started: None,
-            urls: Mutex::new(Vec::new()), fail: Mutex::new(None) })
+        Arc::new(Self {
+            service: service.clone(),
+            auto_ready: ready,
+            gate: None,
+            started: None,
+            urls: Mutex::new(Vec::new()),
+            fail: Mutex::new(None),
+        })
     }
     fn gated(service: &Arc<FakeServiceSocket>, gate: Arc<Event>, started: Arc<Event>) -> Arc<Self> {
-        Arc::new(Self { service: service.clone(), auto_ready: true, gate: Some(gate), started: Some(started),
-            urls: Mutex::new(Vec::new()), fail: Mutex::new(None) })
+        Arc::new(Self {
+            service: service.clone(),
+            auto_ready: true,
+            gate: Some(gate),
+            started: Some(started),
+            urls: Mutex::new(Vec::new()),
+            fail: Mutex::new(None),
+        })
     }
     fn failing(service: &Arc<FakeServiceSocket>, code: &str, message: &str) -> Arc<Self> {
-        Arc::new(Self { service: service.clone(), auto_ready: true, gate: None, started: None,
-            urls: Mutex::new(Vec::new()), fail: Mutex::new(Some(LiveError::new(code, message))) })
+        Arc::new(Self {
+            service: service.clone(),
+            auto_ready: true,
+            gate: None,
+            started: None,
+            urls: Mutex::new(Vec::new()),
+            fail: Mutex::new(Some(LiveError::new(code, message))),
+        })
     }
-    fn urls(&self) -> Vec<String> { lock_mutex(&self.urls).clone() }
+    fn urls(&self) -> Vec<String> {
+        lock_mutex(&self.urls).clone()
+    }
 }
 #[async_trait]
 impl DuplexConnector for FakeConnector {
     async fn connect(&self, url: &str) -> Result<Arc<dyn DuplexSocket>, LiveError> {
         lock_mutex(&self.urls).push(url.to_owned());
-        if let Some(started) = &self.started { started.set(); }
-        if let Some(gate) = &self.gate { gate.wait().await; }
-        if let Some(error) = lock_mutex(&self.fail).take() { return Err(error); }
-        if self.auto_ready { self.service.feed_json(json!({"ready": true})); }
+        if let Some(started) = &self.started {
+            started.set();
+        }
+        if let Some(gate) = &self.gate {
+            gate.wait().await;
+        }
+        if let Some(error) = lock_mutex(&self.fail).take() {
+            return Err(error);
+        }
+        if self.auto_ready {
+            self.service.feed_json(json!({"ready": true}));
+        }
         Ok(self.service.clone() as Arc<dyn DuplexSocket>)
     }
 }
@@ -285,12 +427,19 @@ fn options(connector: Arc<dyn DuplexConnector>) -> DuplexOptions {
     DuplexOptions { input_interval_s: Some(0.01), connector: Some(connector) }
 }
 async fn open_voice(host: &Arc<FakeHost>, connector: &Arc<FakeConnector>) -> Arc<DuplexVoice> {
-    DuplexVoice::open_with_options(host.clone() as Arc<dyn DuplexHost>, DUPLEX_URL_DEFAULT,
-        options(connector.clone() as Arc<dyn DuplexConnector>)).await.unwrap()
+    DuplexVoice::open_with_options(
+        host.clone() as Arc<dyn DuplexHost>,
+        DUPLEX_URL_DEFAULT,
+        options(connector.clone() as Arc<dyn DuplexConnector>),
+    )
+    .await
+    .unwrap()
 }
 fn pcm16(samples: impl IntoIterator<Item = i16>) -> Vec<u8> {
     let mut out = Vec::new();
-    for sample in samples { out.extend_from_slice(&sample.to_le_bytes()); }
+    for sample in samples {
+        out.extend_from_slice(&sample.to_le_bytes());
+    }
     out
 }
 fn wav_pcm(wav: &[u8]) -> Vec<u8> {
@@ -302,24 +451,34 @@ fn wav_pcm(wav: &[u8]) -> Vec<u8> {
     wav[44..].to_vec()
 }
 fn tone_frame(amplitude: f64, frequency: f64) -> Vec<u8> {
-    let samples = (0..INPUT_FRAME_SAMPLES).map(|i|
-        (amplitude * (2.0 * std::f64::consts::PI * frequency * i as f64 / f64::from(INPUT_RATE)).sin()) as i16);
+    let samples = (0..INPUT_FRAME_SAMPLES).map(|i| {
+        (amplitude * (2.0 * std::f64::consts::PI * frequency * i as f64 / f64::from(INPUT_RATE)).sin()) as i16
+    });
     pcm16(samples)
 }
 fn noise_frame(amplitude: i16) -> Vec<u8> {
     pcm16((0..INPUT_FRAME_SAMPLES).map(|i| if i % 2 == 0 { amplitude } else { -amplitude }))
 }
-fn silence_frame() -> Vec<u8> { vec![0u8; INPUT_FRAME_BYTES] }
-fn stats_get(voice: &Arc<DuplexVoice>, key: &str) -> u64 { voice.stats().get(key) }
+fn silence_frame() -> Vec<u8> {
+    vec![0u8; INPUT_FRAME_BYTES]
+}
+fn stats_get(voice: &Arc<DuplexVoice>, key: &str) -> u64 {
+    voice.stats().get(key)
+}
 
 #[tokio::test]
 async fn bad_url_fails_before_connecting() {
     let service = FakeServiceSocket::new();
     let connector = FakeConnector::new(&service);
     let host = FakeHost::new();
-    let error = DuplexVoice::open_with_options(host as Arc<dyn DuplexHost>,
+    let error = DuplexVoice::open_with_options(
+        host as Arc<dyn DuplexHost>,
         "ws://user:secret@127.0.0.1:8765/voice",
-        options(connector.clone() as Arc<dyn DuplexConnector>)).await.err().unwrap();
+        options(connector.clone() as Arc<dyn DuplexConnector>),
+    )
+    .await
+    .err()
+    .unwrap();
     assert_eq!(error.code, "duplex_config");
     assert!(!error.message.contains("secret"));
     assert!(connector.urls().is_empty());
@@ -336,22 +495,36 @@ async fn open_failure_codes_close_the_socket() {
     ] {
         let service = FakeServiceSocket::new();
         match event {
-            ServiceItem::Message(message) => { service.inbox.push(ServiceItem::Message(message)); }
+            ServiceItem::Message(message) => {
+                service.inbox.push(ServiceItem::Message(message));
+            }
             ServiceItem::Eof => service.feed_eof(),
             ServiceItem::Error(error) => service.inbox.push(ServiceItem::Error(error)),
         }
         let connector = FakeConnector::auto_ready(&service, false);
         let host = FakeHost::new();
-        let error = DuplexVoice::open_with_options(host as Arc<dyn DuplexHost>, DUPLEX_URL_DEFAULT,
-            options(connector as Arc<dyn DuplexConnector>)).await.err().unwrap();
+        let error = DuplexVoice::open_with_options(
+            host as Arc<dyn DuplexHost>,
+            DUPLEX_URL_DEFAULT,
+            options(connector as Arc<dyn DuplexConnector>),
+        )
+        .await
+        .err()
+        .unwrap();
         assert_eq!(error.code, expected, "{}", error.message);
         assert!(service.closed(), "{expected}");
     }
     let service = FakeServiceSocket::new();
     let connector = FakeConnector::failing(&service, "duplex_start", "Could not connect to the duplex voice");
     let host = FakeHost::new();
-    let error = DuplexVoice::open_with_options(host as Arc<dyn DuplexHost>, DUPLEX_URL_DEFAULT,
-        options(connector as Arc<dyn DuplexConnector>)).await.err().unwrap();
+    let error = DuplexVoice::open_with_options(
+        host as Arc<dyn DuplexHost>,
+        DUPLEX_URL_DEFAULT,
+        options(connector as Arc<dyn DuplexConnector>),
+    )
+    .await
+    .err()
+    .unwrap();
     assert_eq!(error.code, "duplex_start");
     assert!(!service.closed());
 }
@@ -363,9 +536,16 @@ async fn stop_while_connect_is_pending_cannot_leak_the_socket() {
     let started = Arc::new(Event::new(false));
     let connector = FakeConnector::gated(&service, gate.clone(), started.clone());
     let host = FakeHost::new();
-    let voice = DuplexVoice::prepare(host.clone() as Arc<dyn DuplexHost>, DUPLEX_URL_DEFAULT,
-        options(connector as Arc<dyn DuplexConnector>)).unwrap();
-    let opening = { let voice = voice.clone(); tokio::spawn(async move { voice.open_prepared().await }) };
+    let voice = DuplexVoice::prepare(
+        host.clone() as Arc<dyn DuplexHost>,
+        DUPLEX_URL_DEFAULT,
+        options(connector as Arc<dyn DuplexConnector>),
+    )
+    .unwrap();
+    let opening = {
+        let voice = voice.clone();
+        tokio::spawn(async move { voice.open_prepared().await })
+    };
     started.wait().await;
     voice.close("stop").await;
     gate.set();
@@ -380,9 +560,16 @@ async fn stop_while_readiness_is_pending_tears_down_the_socket() {
     let service = FakeServiceSocket::new();
     let connector = FakeConnector::auto_ready(&service, false);
     let host = FakeHost::new();
-    let voice = DuplexVoice::prepare(host.clone() as Arc<dyn DuplexHost>, DUPLEX_URL_DEFAULT,
-        options(connector as Arc<dyn DuplexConnector>)).unwrap();
-    let opening = { let voice = voice.clone(); tokio::spawn(async move { voice.open_prepared().await }) };
+    let voice = DuplexVoice::prepare(
+        host.clone() as Arc<dyn DuplexHost>,
+        DUPLEX_URL_DEFAULT,
+        options(connector as Arc<dyn DuplexConnector>),
+    )
+    .unwrap();
+    let opening = {
+        let voice = voice.clone();
+        tokio::spawn(async move { voice.open_prepared().await })
+    };
     until(|| voice.lock().ws.is_some(), "the voice to wait for ready").await;
     voice.close("stop").await;
     let error = timeout(Duration::from_secs(2), opening).await.unwrap().unwrap().err().unwrap();
@@ -401,7 +588,9 @@ async fn audio_is_24k_both_ways_and_input_resamples_to_16k_80ms_frames() {
     let attach = voice.attach_client(socket.clone());
     until(|| voice.lock().client.is_some(), "the client to attach").await;
     let pcm24 = pcm16((0..1920).map(|i| if i % 2 == 0 { -1000 } else { 1000 }));
-    for chunk in pcm24.chunks(960) { socket.feed_bytes(chunk.to_vec()); }
+    for chunk in pcm24.chunks(960) {
+        socket.feed_bytes(chunk.to_vec());
+    }
     until(|| !service.sent().is_empty(), "one 16 kHz frame on the service socket").await;
     let frame = service.sent()[0].clone();
     assert_eq!(frame.len(), INPUT_FRAME_BYTES);
@@ -435,7 +624,9 @@ async fn mute_sends_time_paced_silence_then_resumes_audio() {
     assert!(service.sent().len() <= count + 7);
     socket.feed_text("unmute");
     let pcm24 = pcm16(std::iter::repeat_n(1200i16, 1920));
-    for chunk in pcm24.chunks(960) { socket.feed_bytes(chunk.to_vec()); }
+    for chunk in pcm24.chunks(960) {
+        socket.feed_bytes(chunk.to_vec());
+    }
     until(|| service.sent().iter().any(|frame| frame != &silence), "audio after unmute").await;
     socket.feed_disconnect();
     timeout(Duration::from_secs(2), attach).await.unwrap().unwrap();
@@ -452,20 +643,24 @@ async fn clear_flushes_core_buffer_and_orders_clear_before_later_audio() {
     let socket = FakeSocket::gated(gate.clone());
     let attach = voice.attach_client(socket.clone());
     until(|| voice.lock().client.is_some(), "the socket to attach").await;
-    let (a1, a2, a3, a4) = (
-        vec![1u8; 320], vec![2u8; 320], vec![3u8; 320], vec![4u8; 320],
-    );
+    let (a1, a2, a3, a4) = (vec![1u8; 320], vec![2u8; 320], vec![3u8; 320], vec![4u8; 320]);
     service.feed_binary(a1.clone());
     socket.first_started.wait().await;
     service.feed_binary(a2);
     service.feed_binary(a3);
     service.feed_json(json!({"clear": true}));
     service.feed_binary(a4.clone());
-    until(|| stats_get(&voice, "event.clear") == 1 && stats_get(&voice, "audio.to_client") == 4,
-        "the yield and later audio").await;
+    until(
+        || stats_get(&voice, "event.clear") == 1 && stats_get(&voice, "audio.to_client") == 4,
+        "the yield and later audio",
+    )
+    .await;
     gate.set();
-    until(|| socket.sent_bytes() == vec![a1.clone(), a4.clone()] && socket.sent_text() == vec!["clear".to_owned()],
-        "clear then later audio").await;
+    until(
+        || socket.sent_bytes() == vec![a1.clone(), a4.clone()] && socket.sent_text() == vec!["clear".to_owned()],
+        "clear then later audio",
+    )
+    .await;
     assert_eq!(socket.sent_bytes(), vec![a1, a4]);
     assert_eq!(socket.sent_text(), vec!["clear".to_owned()]);
     socket.feed_disconnect();
@@ -536,7 +731,11 @@ async fn malformed_audio_and_malformed_event_are_protocol_losses() {
         let connector = FakeConnector::new(&service);
         let host = FakeHost::new();
         let _voice = open_voice(&host, &connector).await;
-        if feed_odd { service.feed_binary(vec![1, 2, 3]); } else { service.feed_text("not json"); }
+        if feed_odd {
+            service.feed_binary(vec![1, 2, 3]);
+        } else {
+            service.feed_text("not json");
+        }
         until(|| host.live_ended() == 1, "protocol loss").await;
         let errors = host.errors();
         assert_eq!(errors[0].0, "duplex_protocol");
@@ -569,8 +768,13 @@ async fn duplex_url_does_not_leak_in_info_or_stats() {
     let connector = FakeConnector::new(&service);
     let host = FakeHost::new();
     let secret_url = "ws://127.0.0.1:8765/voice?token=secret-token";
-    let voice = DuplexVoice::open_with_options(host as Arc<dyn DuplexHost>, secret_url,
-        options(connector as Arc<dyn DuplexConnector>)).await.unwrap();
+    let voice = DuplexVoice::open_with_options(
+        host as Arc<dyn DuplexHost>,
+        secret_url,
+        options(connector as Arc<dyn DuplexConnector>),
+    )
+    .await
+    .unwrap();
     let info = voice.info().to_string();
     assert!(!info.contains("secret-token") && !info.contains(secret_url));
     assert!(!voice.info().to_string().contains("secret"));
@@ -615,18 +819,27 @@ async fn real_loopback_fake_service_round_trip() {
         let _ = proceed_server.wait().await;
     });
     let host = FakeHost::new();
-    let voice = DuplexVoice::open_with_options(host as Arc<dyn DuplexHost>,
+    let voice = DuplexVoice::open_with_options(
+        host as Arc<dyn DuplexHost>,
         format!("ws://127.0.0.1:{port}/voice"),
-        DuplexOptions { input_interval_s: Some(0.01), connector: None }).await.unwrap();
+        DuplexOptions { input_interval_s: Some(0.01), connector: None },
+    )
+    .await
+    .unwrap();
     let socket = FakeSocket::new();
     let attach = voice.attach_client(socket.clone());
     until(|| voice.lock().client.is_some(), "the client socket to attach").await;
     let pcm24 = pcm16(std::iter::repeat_n(1100i16, 1920));
-    for chunk in pcm24.chunks(960) { socket.feed_bytes(chunk.to_vec()); }
+    for chunk in pcm24.chunks(960) {
+        socket.feed_bytes(chunk.to_vec());
+    }
     until(|| !lock_mutex(&received).is_empty(), "the loopback service to receive one frame").await;
     assert_eq!(lock_mutex(&received)[0].len(), INPUT_FRAME_BYTES);
-    until(|| socket.sent_bytes() == vec![audio.clone()] && socket.sent_text() == vec!["clear".to_owned()],
-        "service audio and clear to reach the client").await;
+    until(
+        || socket.sent_bytes() == vec![audio.clone()] && socket.sent_text() == vec!["clear".to_owned()],
+        "service audio and clear to reach the client",
+    )
+    .await;
     socket.feed_disconnect();
     timeout(Duration::from_secs(2), attach).await.unwrap().unwrap();
     voice.close("done").await;
@@ -640,7 +853,9 @@ async fn delegate_uses_service_text_without_stt_and_returns_result() {
     let connector = FakeConnector::new(&service);
     let host = FakeHost::new();
     let voice = open_voice(&host, &connector).await;
-    for i in 0..10u8 { voice.send_frame(&vec![i; INPUT_FRAME_BYTES]).await; }
+    for i in 0..10u8 {
+        voice.send_frame(&vec![i; INPUT_FRAME_BYTES]).await;
+    }
     assert_eq!(voice.lock().next_frame, 10);
     assert_eq!(service.sent().len(), 10);
     service.feed_json(json!({"speech": {"start": 4, "end": 6}}));
@@ -654,8 +869,11 @@ async fn delegate_uses_service_text_without_stt_and_returns_result() {
     voice.speak("Here are the checkout sessions.", Some("d1"));
     voice.turn_done(Some("d1"), true, None);
     until(|| service.results().len() == 1, "the delegated result").await;
-    assert_eq!(service.results()[0], json!({"id": "d1", "status": "done",
-        "text": "Here are the checkout sessions."}));
+    assert_eq!(
+        service.results()[0],
+        json!({"id": "d1", "status": "done",
+        "text": "Here are the checkout sessions."})
+    );
     service.feed_json(json!({"delegate": {"id": "d1", "frame": 6, "text": "another text"}}));
     service.feed_json(json!({"delegate": {"id": "d2", "frame": 6, "text": "next"}}));
     until(|| host.utterances().len() == 2, "the duplicate to be ignored and d2 accepted").await;
@@ -671,15 +889,14 @@ async fn delegate_uses_service_text_without_stt_and_returns_result() {
 
 #[tokio::test]
 async fn delegate_without_service_text_falls_back_to_stt() {
-    for payload in [
-        json!({"id": "no-text-1", "frame": 6}),
-        json!({"id": "no-text-2", "frame": 6, "text": "   "}),
-    ] {
+    for payload in [json!({"id": "no-text-1", "frame": 6}), json!({"id": "no-text-2", "frame": 6, "text": "   "})] {
         let service = FakeServiceSocket::new();
         let connector = FakeConnector::new(&service);
         let host = FakeHost::with_transcripts(vec![Ok("list checkout".into())]);
         let voice = open_voice(&host, &connector).await;
-        for i in 0..10u8 { voice.send_frame(&vec![i; INPUT_FRAME_BYTES]).await; }
+        for i in 0..10u8 {
+            voice.send_frame(&vec![i; INPUT_FRAME_BYTES]).await;
+        }
         service.feed_json(json!({"speech": {"start": 4, "end": 6}}));
         service.feed_json(json!({"delegate": payload.clone()}));
         until(|| !host.utterances().is_empty(), "the STT delegate utterance").await;
@@ -707,8 +924,11 @@ async fn empty_or_failed_stt_fails_closed_without_manager() {
         voice.record_speech(&json!({"start": 0, "end": 1}));
         service.feed_json(json!({"delegate": {"id": "fail-1", "frame": 1, "text": "   "}}));
         until(|| service.results().len() == 1, "a failed result").await;
-        assert_eq!(service.results()[0], json!({"id": "fail-1", "status": "failed",
-            "text": NO_CATCH_TEXT}));
+        assert_eq!(
+            service.results()[0],
+            json!({"id": "fail-1", "status": "failed",
+            "text": NO_CATCH_TEXT})
+        );
         assert!(host.utterances().is_empty());
         assert!(lock_mutex(&voice.inner.state).pending.is_empty());
         assert!(lock_mutex(&voice.inner.state).answers.is_empty());
@@ -727,7 +947,10 @@ async fn farewell_waiter_wakes_when_delegated_result_finishes() {
     voice.lock().pending.insert("bye-1".into());
     voice.stop_input();
     assert!(voice.lock().farewell_pending);
-    let waiter = { let voice = voice.clone(); tokio::spawn(async move { voice.wait_farewell().await }) };
+    let waiter = {
+        let voice = voice.clone();
+        tokio::spawn(async move { voice.wait_farewell().await })
+    };
     assert!(!voice.inner.farewell.is_set());
     voice.speak("Bye.", Some("bye-1"));
     voice.turn_done(Some("bye-1"), true, None);
@@ -744,17 +967,17 @@ async fn delegate_media_orders_merges_pads_span_windows_and_results() {
     let host = FakeHost::with_transcripts(vec![Ok("first".into()), Ok("second".into())]);
     let voice = open_voice(&host, &connector).await;
     let frames: Vec<Vec<u8>> = (0..45).map(|i| pcm16(std::iter::repeat_n(i as i16, INPUT_FRAME_SAMPLES))).collect();
-    for frame in &frames { voice.send_frame(frame).await; }
-    for span in [json!({"start": 30, "end": 32}), json!({"start": 6, "end": 7}),
-        json!({"start": 3, "end": 5})] {
+    for frame in &frames {
+        voice.send_frame(frame).await;
+    }
+    for span in [json!({"start": 30, "end": 32}), json!({"start": 6, "end": 7}), json!({"start": 3, "end": 5})] {
         service.feed_json(json!({"speech": span}));
     }
     service.feed_json(json!({"delegate": {"id": "order-1", "frame": 32, "text": ""}}));
     until(|| host.utterances().len() == 1, "the first delegate").await;
     let joined: Vec<u8> = frames.iter().flatten().copied().collect();
     let first_wav = &host.transcribe_calls()[0];
-    let expected_first = joined[(30 * INPUT_FRAME_SAMPLES - 4800) * 2
-        ..(32 * INPUT_FRAME_SAMPLES + 4800) * 2].to_vec();
+    let expected_first = joined[(30 * INPUT_FRAME_SAMPLES - 4800) * 2..(32 * INPUT_FRAME_SAMPLES + 4800) * 2].to_vec();
     assert_eq!(wav_pcm(first_wav), expected_first);
     voice.speak("Manager heard: first", Some("order-1"));
     voice.turn_done(Some("order-1"), true, None);
@@ -763,8 +986,7 @@ async fn delegate_media_orders_merges_pads_span_windows_and_results() {
     service.feed_json(json!({"delegate": {"id": "order-2", "frame": 37, "text": ""}}));
     until(|| host.utterances().len() == 2, "the second delegate").await;
     let second_wav = &host.transcribe_calls()[1];
-    let expected_second = joined[(32 * INPUT_FRAME_SAMPLES) * 2
-        ..(37 * INPUT_FRAME_SAMPLES + 4800) * 2].to_vec();
+    let expected_second = joined[(32 * INPUT_FRAME_SAMPLES) * 2..(37 * INPUT_FRAME_SAMPLES + 4800) * 2].to_vec();
     assert_eq!(wav_pcm(second_wav), expected_second);
     voice.speak("Manager heard: second", Some("order-2"));
     voice.turn_done(Some("order-2"), true, None);
@@ -808,8 +1030,11 @@ async fn manager_sentences_accumulate_redacted_and_clipped_into_result() {
     voice.speak("token = supersecretvalue", Some("d1"));
     voice.turn_done(Some("d1"), true, None);
     until(|| service.results().len() == 1, "the redacted result").await;
-    assert_eq!(service.results()[0], json!({"id": "d1", "status": "done",
-        "text": "First sentence. token = [redacted]"}));
+    assert_eq!(
+        service.results()[0],
+        json!({"id": "d1", "status": "done",
+        "text": "First sentence. token = [redacted]"})
+    );
     voice.speak(&"x".repeat(2500), Some("d2"));
     voice.turn_done(Some("d2"), true, None);
     until(|| service.results().len() == 2, "the clipped result").await;
@@ -837,8 +1062,11 @@ async fn progress_sends_working_and_keeps_final_result_separate() {
     assert!(!voice.progress("unknown", Some("nope")));
     assert!(voice.progress("I found the session; token = supersecretvalue", Some("d1")));
     until(|| service.results().len() == 1, "the working progress result").await;
-    assert_eq!(service.results()[0], json!({"id": "d1", "status": "working",
-        "text": "I found the session; token = [redacted]"}));
+    assert_eq!(
+        service.results()[0],
+        json!({"id": "d1", "status": "working",
+        "text": "I found the session; token = [redacted]"})
+    );
     assert!(lock_mutex(&voice.inner.state).pending.contains("d1"));
     voice.speak("Final answer.", Some("d1"));
     voice.turn_done(Some("d1"), true, None);
@@ -860,7 +1088,9 @@ async fn pending_delegate_cap_and_close_cancels_mid_pending_cleanly() {
     let gate = Arc::new(Event::new(false));
     let host = FakeHost::with_gate(gate.clone());
     let voice = open_voice(&host, &connector).await;
-    for i in 0..50u8 { voice.send_frame(&vec![i; INPUT_FRAME_BYTES]).await; }
+    for i in 0..50u8 {
+        voice.send_frame(&vec![i; INPUT_FRAME_BYTES]).await;
+    }
     for i in 0..4usize {
         service.feed_json(json!({"speech": {"start": i * 10, "end": (i + 1) * 10}}));
         service.feed_json(json!({"delegate": {"id": format!("p{i}"), "frame": (i + 1) * 10, "text": ""}}));
@@ -910,15 +1140,55 @@ fn energy_vad_finds_tone_and_ignores_silence() {
     frames.extend(std::iter::repeat_n(tone.clone(), 5));
     frames.extend(std::iter::repeat_n(silence.clone(), 8));
     assert!(frame_rms(&tone) > 1000.0 && frame_rms(&silence) == 0.0);
-    assert_eq!(detect_speech_spans(&frames, 10, INPUT_FRAME_MS as f64, VAD_NOISE_FACTOR,
-        VAD_MIN_RMS, VAD_HANGOVER_MS, VAD_MIN_SPAN_MS), vec![(13, 23)]);
-    assert!(detect_speech_spans(&vec![silence.clone(); 6], 0, INPUT_FRAME_MS as f64,
-        VAD_NOISE_FACTOR, VAD_MIN_RMS, VAD_HANGOVER_MS, VAD_MIN_SPAN_MS).is_empty());
-    assert!(detect_speech_spans(&vec![noise_frame(300); 8], 0, INPUT_FRAME_MS as f64,
-        VAD_NOISE_FACTOR, VAD_MIN_RMS, VAD_HANGOVER_MS, VAD_MIN_SPAN_MS).is_empty());
+    assert_eq!(
+        detect_speech_spans(
+            &frames,
+            10,
+            INPUT_FRAME_MS as f64,
+            VAD_NOISE_FACTOR,
+            VAD_MIN_RMS,
+            VAD_HANGOVER_MS,
+            VAD_MIN_SPAN_MS
+        ),
+        vec![(13, 23)]
+    );
+    assert!(
+        detect_speech_spans(
+            &vec![silence.clone(); 6],
+            0,
+            INPUT_FRAME_MS as f64,
+            VAD_NOISE_FACTOR,
+            VAD_MIN_RMS,
+            VAD_HANGOVER_MS,
+            VAD_MIN_SPAN_MS
+        )
+        .is_empty()
+    );
+    assert!(
+        detect_speech_spans(
+            &vec![noise_frame(300); 8],
+            0,
+            INPUT_FRAME_MS as f64,
+            VAD_NOISE_FACTOR,
+            VAD_MIN_RMS,
+            VAD_HANGOVER_MS,
+            VAD_MIN_SPAN_MS
+        )
+        .is_empty()
+    );
     let short = [vec![silence.clone(); 2], vec![tone; 2], vec![silence; 6]].concat();
-    assert!(detect_speech_spans(&short, 0, INPUT_FRAME_MS as f64, VAD_NOISE_FACTOR,
-        VAD_MIN_RMS, VAD_HANGOVER_MS, VAD_MIN_SPAN_MS).is_empty());
+    assert!(
+        detect_speech_spans(
+            &short,
+            0,
+            INPUT_FRAME_MS as f64,
+            VAD_NOISE_FACTOR,
+            VAD_MIN_RMS,
+            VAD_HANGOVER_MS,
+            VAD_MIN_SPAN_MS
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -926,8 +1196,15 @@ fn energy_vad_adapts_to_noise_floor_and_keeps_real_tone() {
     let noise = noise_frame(600);
     let tone = tone_frame(5000.0, 440.0);
     let frames = [vec![noise; 5], vec![tone; 5], vec![noise_frame(600); 8]].concat();
-    let spans = detect_speech_spans(&frames, 0, INPUT_FRAME_MS as f64, VAD_NOISE_FACTOR,
-        VAD_MIN_RMS, VAD_HANGOVER_MS, VAD_MIN_SPAN_MS);
+    let spans = detect_speech_spans(
+        &frames,
+        0,
+        INPUT_FRAME_MS as f64,
+        VAD_NOISE_FACTOR,
+        VAD_MIN_RMS,
+        VAD_HANGOVER_MS,
+        VAD_MIN_SPAN_MS,
+    );
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].0, 5);
     assert!(spans[0].1 >= 10);
@@ -939,12 +1216,10 @@ async fn delegate_without_service_speech_spans_uses_vad_audio() {
     let connector = FakeConnector::new(&service);
     let host = FakeHost::with_transcripts(vec![Ok("list checkout".into())]);
     let voice = open_voice(&host, &connector).await;
-    let frames = [
-        vec![silence_frame(); 2],
-        vec![tone_frame(5000.0, 440.0); 6],
-        vec![silence_frame(); 4],
-    ].concat();
-    for frame in &frames { voice.send_frame(frame).await; }
+    let frames = [vec![silence_frame(); 2], vec![tone_frame(5000.0, 440.0); 6], vec![silence_frame(); 4]].concat();
+    for frame in &frames {
+        voice.send_frame(frame).await;
+    }
     assert!(lock_mutex(&voice.inner.state).spans.is_empty());
     service.feed_json(json!({"delegate": {"id": "vad-1", "frame": 10, "text": ""}}));
     until(|| host.utterances().len() == 1, "the VAD-derived delegate utterance").await;
@@ -965,11 +1240,16 @@ async fn delegate_with_no_vad_speech_fails_closed() {
     let connector = FakeConnector::new(&service);
     let host = FakeHost::new();
     let voice = open_voice(&host, &connector).await;
-    for _ in 0..6 { voice.send_frame(&silence_frame()).await; }
+    for _ in 0..6 {
+        voice.send_frame(&silence_frame()).await;
+    }
     service.feed_json(json!({"delegate": {"id": "vad-empty", "frame": 6, "text": ""}}));
     until(|| service.results().len() == 1, "the fail-closed result").await;
-    assert_eq!(service.results()[0], json!({"id": "vad-empty", "status": "failed",
-        "text": NO_CATCH_TEXT}));
+    assert_eq!(
+        service.results()[0],
+        json!({"id": "vad-empty", "status": "failed",
+        "text": NO_CATCH_TEXT})
+    );
     assert!(host.transcribe_calls().is_empty());
     assert!(host.utterances().is_empty());
     assert_eq!(stats_get(&voice, "delegate.empty"), 1);
@@ -982,12 +1262,11 @@ async fn delegate_window_last_cluster_drops_greeting_before_3s_gap() {
     let connector = FakeConnector::new(&service);
     let host = FakeHost::with_transcripts(vec![Ok("the request".into())]);
     let voice = open_voice(&host, &connector).await;
-    let frames = [
-        vec![tone_frame(3000.0, 440.0); 5],
-        vec![silence_frame(); 38],
-        vec![tone_frame(5000.0, 880.0); 5],
-    ].concat();
-    for frame in &frames { voice.send_frame(frame).await; }
+    let frames =
+        [vec![tone_frame(3000.0, 440.0); 5], vec![silence_frame(); 38], vec![tone_frame(5000.0, 880.0); 5]].concat();
+    for frame in &frames {
+        voice.send_frame(frame).await;
+    }
     service.feed_json(json!({"delegate": {"id": "cluster-1", "frame": frames.len(), "text": ""}}));
     until(|| host.utterances().len() == 1, "the request-only delegate").await;
     let joined: Vec<u8> = frames.iter().flatten().copied().collect();
@@ -1016,8 +1295,11 @@ async fn delegate_window_keeps_two_sentences_one_second_apart() {
         vec![silence_frame(); 12],
         vec![tone_frame(5000.0, 880.0); 5],
         vec![silence_frame(); 3],
-    ].concat();
-    for frame in &frames { voice.send_frame(frame).await; }
+    ]
+    .concat();
+    for frame in &frames {
+        voice.send_frame(frame).await;
+    }
     service.feed_json(json!({"delegate": {"id": "cluster-2", "frame": frames.len(), "text": ""}}));
     until(|| host.utterances().len() == 1, "the merged-sentences delegate").await;
     let joined: Vec<u8> = frames.iter().flatten().copied().collect();
@@ -1035,12 +1317,11 @@ async fn delegate_window_drops_sentence_before_2s_gap() {
     let connector = FakeConnector::new(&service);
     let host = FakeHost::with_transcripts(vec![Ok("second sentence".into())]);
     let voice = open_voice(&host, &connector).await;
-    let frames = [
-        vec![tone_frame(3000.0, 440.0); 5],
-        vec![silence_frame(); 25],
-        vec![tone_frame(5000.0, 880.0); 5],
-    ].concat();
-    for frame in &frames { voice.send_frame(frame).await; }
+    let frames =
+        [vec![tone_frame(3000.0, 440.0); 5], vec![silence_frame(); 25], vec![tone_frame(5000.0, 880.0); 5]].concat();
+    for frame in &frames {
+        voice.send_frame(frame).await;
+    }
     service.feed_json(json!({"delegate": {"id": "cluster-3", "frame": frames.len(), "text": ""}}));
     until(|| host.utterances().len() == 1, "the second-sentence delegate").await;
     let joined: Vec<u8> = frames.iter().flatten().copied().collect();
@@ -1063,8 +1344,11 @@ async fn delegate_window_never_reaches_before_previous_delegate_frame() {
         vec![silence_frame(); 5],
         vec![tone_frame(5000.0, 880.0); 5],
         vec![silence_frame(); 10],
-    ].concat();
-    for frame in &frames { voice.send_frame(frame).await; }
+    ]
+    .concat();
+    for frame in &frames {
+        voice.send_frame(frame).await;
+    }
     service.feed_json(json!({"delegate": {"id": "prev-1", "frame": 10, "text": ""}}));
     until(|| host.utterances().len() == 1, "the first delegate").await;
     voice.speak("heard first", Some("prev-1"));
@@ -1154,9 +1438,8 @@ async fn client_audio_websocket_loopback_round_trip() {
         let client = Arc::new(WsClient { sink: AsyncMutex::new(sink), stream: AsyncMutex::new(stream) });
         server_voice.attach_client(client).await.unwrap();
     });
-    let (mut client_ws, _) = connect_async(
-        format!("ws://127.0.0.1:{port}/api/manager/live/audio?stream_id=s%2F1"),
-    ).await.unwrap();
+    let (mut client_ws, _) =
+        connect_async(format!("ws://127.0.0.1:{port}/api/manager/live/audio?stream_id=s%2F1")).await.unwrap();
     until(|| voice.lock().client.is_some(), "the audio WebSocket client to attach").await;
     let pcm24 = pcm16((0..1920).map(|i| if i % 2 == 0 { -1000 } else { 1000 }));
     for chunk in pcm24.chunks(960) {
@@ -1174,7 +1457,9 @@ async fn client_audio_websocket_loopback_round_trip() {
                 other => panic!("unexpected frame: {other:?}"),
             }
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     assert_eq!(received, voice_pcm);
     client_ws.send(Message::Text("mute".into())).await.unwrap();
     until(|| voice.lock().muted, "mute from the client socket").await;

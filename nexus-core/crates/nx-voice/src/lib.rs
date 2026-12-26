@@ -12,11 +12,11 @@
 //! Voice, including the Manager live voice.
 
 pub mod audio;
+pub mod benchmark;
 pub mod download;
 pub mod engine;
 pub mod hf_cache;
 pub mod install;
-pub mod benchmark;
 pub mod live;
 pub mod live_sim;
 pub mod manager;

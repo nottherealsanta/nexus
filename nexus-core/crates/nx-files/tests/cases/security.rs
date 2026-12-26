@@ -92,7 +92,10 @@ fn protected_folders_hold_under_other_spellings_and_trashed_links_keep_their_tar
     for root in fs_api::protected_roots(&[("p".into(), root.join("Proj"))]) {
         if root.exists() {
             let path = root.to_string_lossy();
-            assert_eq!(code(mutate_any_with("trash", &path, None, std::slice::from_ref(&root), &never)), "protected_path");
+            assert_eq!(
+                code(mutate_any_with("trash", &path, None, std::slice::from_ref(&root), &never)),
+                "protected_path"
+            );
         }
     }
     let to_bin = |path: &Path| fs::rename(path, root.join("bin/x")).map_err(|e| e.to_string());
@@ -103,8 +106,11 @@ fn protected_folders_hold_under_other_spellings_and_trashed_links_keep_their_tar
 #[test]
 fn raw_reads_stay_inside_and_rejections_say_why() {
     let (_t, root) = temp();
-    sh(&root, "mkdir ws ws/dir; echo s > secret; ln -s .. ws/escape; ln -s \"$PWD/secret\" ws/absolute; \
-               printf 'a\\000b' > ws/binary.bin; printf 'PNG' > ws/pic.png");
+    sh(
+        &root,
+        "mkdir ws ws/dir; echo s > secret; ln -s .. ws/escape; ln -s \"$PWD/secret\" ws/absolute; \
+               printf 'a\\000b' > ws/binary.bin; printf 'PNG' > ws/pic.png",
+    );
     let ws = root.join("ws");
     for path in ["../secret", "escape/secret", "/etc/passwd", "absolute", "dir", "missing.png"] {
         assert!(files::open_raw(&ws, path).is_err(), "{path}");
@@ -194,8 +200,11 @@ fn the_deepest_root_wins_saves_are_announced_and_recent_files_stay_private() {
 #[tokio::test]
 async fn search_ranks_like_the_route_and_a_broken_watch_polls() {
     let (_t, root) = temp();
-    sh(&root, "mkdir -p readme config core/fetch out; echo > readme/other.txt; echo > read; echo > readme.md; \
-               echo > thread.py; echo > config/a.txt; echo > core/fetch/guide.md; ln -s .. out/up");
+    sh(
+        &root,
+        "mkdir -p readme config core/fetch out; echo > readme/other.txt; echo > read; echo > readme.md; \
+               echo > thread.py; echo > config/a.txt; echo > core/fetch/guide.md; ln -s .. out/up",
+    );
     let search = async |query: &str| files::search_files(&root, query, 30, false).await.unwrap();
     assert_eq!(search("read").await, ["read", "readme.md", "thread.py", "readme/other.txt"]);
     assert_eq!(search("cfg").await, ["core/fetch/guide.md", "config/a.txt"]);
@@ -231,10 +240,13 @@ fn matches(result: &Value, file: usize) -> Vec<(u64, u64)> {
 #[tokio::test]
 async fn content_search_limits_columns_and_visibility_on_both_engines() {
     let (_t, root) = temp();
-    sh(&root, "mkdir ws ws/src ws/.hidden ws/ignored outside; echo needle > outside/leak; ln -s ../outside ws/escape; \
+    sh(
+        &root,
+        "mkdir ws ws/src ws/.hidden ws/ignored outside; echo needle > outside/leak; ln -s ../outside ws/escape; \
                cd ws; git init -q; printf 'ignored/\\n' > .gitignore; echo needle > .hidden/h; echo needle > ignored/i; \
                printf 'needle\\000' > bin; printf 'é😀 target end\\n' > src/uni.txt; \
-               printf -- '-e is a flag\\n--pre is a flag\\n' > notes.md");
+               printf -- '-e is a flag\\n--pre is a flag\\n' > notes.md",
+    );
     let ws = root.join("ws");
     fs::write(ws.join("big.txt"), format!("needle\n{}", "x".repeat(1024 * 1024))).unwrap();
     let long = format!("{}needle{}", "pad ".repeat(120), " tail".repeat(120));
@@ -270,8 +282,9 @@ async fn content_search_limits_columns_and_visibility_on_both_engines() {
         for (query, line) in [("-e", Some(1)), ("--pre", Some(2)), ("--glob=*", None), ("!negated", None)] {
             let found = search(&ws, query, Options::default()).await;
             match line {
-                Some(line) => assert_eq!((found["files"][0]["path"].as_str(), matches(&found, 0)[0].0),
-                                         (Some("notes.md"), line)),
+                Some(line) => {
+                    assert_eq!((found["files"][0]["path"].as_str(), matches(&found, 0)[0].0), (Some("notes.md"), line))
+                }
                 None => assert_eq!(found["match_count"], 0, "{query}"),
             }
         }

@@ -101,11 +101,8 @@ fn make_launcher(work: &Path) {
         &launcher,
         &format!("#!{}/env python3\nimport runpy\nrunpy.run_path({FAKE_ACP:?}, run_name='__main__')\n", "/usr/bin"),
     );
-    std::fs::set_permissions(
-        &launcher,
-        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-    )
-    .unwrap();
+    std::fs::set_permissions(&launcher, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700))
+        .unwrap();
 }
 
 fn setup_case(work: &Path, name: &str, scenario: Option<&str>, helper: bool, worker_agent: bool) -> PathBuf {
@@ -150,7 +147,8 @@ async fn new_case(
         .map(|map| {
             map.iter()
                 .map(|(key, list)| {
-                    let queue: VecDeque<Value> = list.as_array().map(|a| a.iter().cloned().collect()).unwrap_or_default();
+                    let queue: VecDeque<Value> =
+                        list.as_array().map(|a| a.iter().cloned().collect()).unwrap_or_default();
                     (key.clone(), Arc::new(Scripted { scripts: Mutex::new(queue) }))
                 })
                 .collect()
@@ -222,12 +220,10 @@ fn replace_ids(value: &Value, replacements: &[(String, String)], work: &str) -> 
             }
             Value::String(out.replace(work, "<WORK>"))
         }
-        Value::Array(items) => {
-            Value::Array(items.iter().map(|item| replace_ids(item, replacements, work)).collect())
+        Value::Array(items) => Value::Array(items.iter().map(|item| replace_ids(item, replacements, work)).collect()),
+        Value::Object(map) => {
+            Value::Object(map.iter().map(|(key, item)| (key.clone(), replace_ids(item, replacements, work))).collect())
         }
-        Value::Object(map) => Value::Object(
-            map.iter().map(|(key, item)| (key.clone(), replace_ids(item, replacements, work))).collect(),
-        ),
         other => other.clone(),
     }
 }
@@ -266,7 +262,11 @@ fn clean_event(kind: &str, data: &Value, replacements: &[(String, String)], work
         || kind.starts_with("checks.")
         || matches!(
             kind,
-            "session.created" | "session.snapshot" | "session.updated" | "turn.started" | "request.started"
+            "session.created"
+                | "session.snapshot"
+                | "session.updated"
+                | "turn.started"
+                | "request.started"
                 | "turn_request"
         )
     {
@@ -314,11 +314,8 @@ fn build_record(runtime: &Runtime, root_id: &str, work: &str, probes: Option<Val
     let db = runtime.store.db();
     let root = db.session(root_id).unwrap().expect("root session");
     let ids = db.tree_ids(root_id).unwrap();
-    let mut children: Vec<Session> = ids
-        .iter()
-        .filter(|id| *id != root_id)
-        .filter_map(|id| db.session(id).unwrap())
-        .collect();
+    let mut children: Vec<Session> =
+        ids.iter().filter(|id| *id != root_id).filter_map(|id| db.session(id).unwrap()).collect();
     children.sort_by(|a, b| {
         a.created
             .total_cmp(&b.created)
@@ -375,11 +372,8 @@ fn build_record(runtime: &Runtime, root_id: &str, work: &str, probes: Option<Val
             .iter()
             .map(|turn| {
                 let error = &turn["error"];
-                let kind = if error.is_object() {
-                    error.get("kind").cloned().unwrap_or(Value::Null)
-                } else {
-                    error.clone()
-                };
+                let kind =
+                    if error.is_object() { error.get("kind").cloned().unwrap_or(Value::Null) } else { error.clone() };
                 json!([turn["status"], kind])
             })
             .collect();
@@ -487,12 +481,7 @@ async fn case_queued_followup(work: &Path) -> Value {
         &mut probes,
     )
     .await;
-    probe(
-        "interrupt_input",
-        case.runtime.interrupt_input(&child.id, &input_id, None).await,
-        &mut probes,
-    )
-    .await;
+    probe("interrupt_input", case.runtime.interrupt_input(&child.id, &input_id, None).await, &mut probes).await;
     probe(
         "message_interrupt",
         case.runtime
@@ -518,15 +507,13 @@ async fn case_cancelled(work: &Path) -> Value {
     case.runtime.prompt(&child.id, Prompt { text: "slow".into(), ..Prompt::default() }).unwrap();
     let marker = case.project_dir.join("acp-marker.txt");
     let marker_check = marker.clone();
-    until(
-        move || std::fs::read_to_string(&marker_check).is_ok_and(|text| text == "started"),
-        "cancel marker",
-    )
-    .await;
+    until(move || std::fs::read_to_string(&marker_check).is_ok_and(|text| text == "started"), "cancel marker").await;
     // The marker is written by the agent itself; its last state may still be on the way to the store.
     let settled = || {
         let events = case.runtime.store.db().events(&child.id, 0, 5000, None).unwrap();
-        events.iter().any(|row| row["type"] == "session.worker" && get(row, "data").to_string().contains("ran its own tools"))
+        events
+            .iter()
+            .any(|row| row["type"] == "session.worker" && get(row, "data").to_string().contains("ran its own tools"))
     };
     until(settled, "worker notes").await;
     case.runtime.interrupt(&child.id, None).await.unwrap();
@@ -564,12 +551,7 @@ async fn case_refusals(work: &Path) -> Value {
     std::fs::create_dir_all(&other).unwrap();
     let runtime = &case.runtime;
     let mut probes = Map::new();
-    probe(
-        "remember_model_root",
-        runtime.remember_model("build", MODEL).map(|_| Value::Null),
-        &mut probes,
-    )
-    .await;
+    probe("remember_model_root", runtime.remember_model("build", MODEL).map(|_| Value::Null), &mut probes).await;
     probe(
         "create_root_external",
         create(runtime, &case.project, Some(MODEL), None, None, None).await.map(|_| Value::Null),
@@ -654,37 +636,20 @@ async fn case_refusals(work: &Path) -> Value {
     .await;
     probe(
         "change_directory_worker",
-        runtime
-            .change_directory(&child.id, &json!(other.to_string_lossy()), "api")
-            .await
-            .map(|_| Value::Null),
+        runtime.change_directory(&child.id, &json!(other.to_string_lossy()), "api").await.map(|_| Value::Null),
         &mut probes,
     )
     .await;
     probe(
         "oneshot_worker",
-        runtime
-            .oneshot_request(&runtime.session(&child.id).unwrap(), "title", None, None)
-            .map(|_| Value::Null),
+        runtime.oneshot_request(&runtime.session(&child.id).unwrap(), "title", None, None).map(|_| Value::Null),
         &mut probes,
     )
     .await;
-    probe(
-        "btw_worker",
-        runtime.btw(&child.id, "side", None).await.map(|_| Value::Null),
-        &mut probes,
-    )
-    .await;
+    probe("btw_worker", runtime.btw(&child.id, "side", None).await.map(|_| Value::Null), &mut probes).await;
     probe("handoff_worker", runtime.handoff(&child.id, "user").await.map(|_| Value::Null), &mut probes).await;
-    probe(
-        "fork_worker",
-        runtime
-            ._fork(&child, "side", None, None, false, 16)
-            .await
-            .map(|_| Value::Null),
-        &mut probes,
-    )
-    .await;
+    probe("fork_worker", runtime._fork(&child, "side", None, None, false, 16).await.map(|_| Value::Null), &mut probes)
+        .await;
     probe("continue_worker", runtime.continue_session(&child.id, None).map(|_| Value::Null), &mut probes).await;
     probe(
         "images_worker",
@@ -705,9 +670,7 @@ async fn case_refusals(work: &Path) -> Value {
         let root_id = root.id.clone();
         runtime
             .store
-            .w(move |db| {
-                db.update_session(&root_id, SessionUpdate { model: Some(MODEL.into()), ..Default::default() })
-            })
+            .w(move |db| db.update_session(&root_id, SessionUpdate { model: Some(MODEL.into()), ..Default::default() }))
             .await
             .unwrap();
         let root_session = runtime.session(&root.id).unwrap();
@@ -716,10 +679,7 @@ async fn case_refusals(work: &Path) -> Value {
         runtime
             .store
             .w(move |db| {
-                db.update_session(
-                    &root_id,
-                    SessionUpdate { model: Some("mock/parent".into()), ..Default::default() },
-                )
+                db.update_session(&root_id, SessionUpdate { model: Some("mock/parent".into()), ..Default::default() })
             })
             .await
             .unwrap();
@@ -763,10 +723,7 @@ fn workers_match_python() {
         for scenario in fixture.as_array().unwrap() {
             let got = runtime.block_on(play(&work, scenario));
             if got != scenario["expected"] {
-                differences.push(format!(
-                    "{}\n python {}\n   rust {}",
-                    scenario["name"], scenario["expected"], got
-                ));
+                differences.push(format!("{}\n python {}\n   rust {}", scenario["name"], scenario["expected"], got));
             }
         }
         assert!(differences.is_empty(), "{}", differences.join("\n"));

@@ -35,7 +35,8 @@ fn command(initial: Option<&str>) -> Result<Vec<String>, PickerUnavailable> {
             .map(|p| p.to_string_lossy().into_owned())
     };
     if let Some(zenity) = which("zenity") {
-        let mut args = vec![zenity, "--file-selection".into(), "--directory".into(), "--title=Choose a project folder".into()];
+        let mut args =
+            vec![zenity, "--file-selection".into(), "--directory".into(), "--title=Choose a project folder".into()];
         args.extend(initial.map(|i| format!("--filename={}/", i.trim_end_matches('/'))));
         return Ok(args);
     }

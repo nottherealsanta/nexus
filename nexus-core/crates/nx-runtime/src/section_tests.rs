@@ -143,9 +143,8 @@ async fn colliding_mcp_targets_are_granted_and_allowed_separately() {
     assert_eq!(up, json!({"s": null, "s_": null}));
     assert!(runtime.mcp_manager.set(manager).is_ok());
     let s = session(&runtime, "ask", None);
-    let snapshot = |servers: Value| {
-        json!({"agent": {}, "mcp": {"servers": servers, "scopes": {"s": "global", "s_": "global"}}})
-    };
+    let snapshot =
+        |servers: Value| json!({"agent": {}, "mcp": {"servers": servers, "scopes": {"s": "global", "s_": "global"}}});
     let args = json!({"tool": "s/count"});
     // Only one of the two is known to the session: the allow rule applies.
     runtime.store.db().set_snapshot(&s.id, &snapshot(json!(["s"]))).unwrap();
@@ -168,8 +167,8 @@ async fn colliding_mcp_targets_are_granted_and_allowed_separately() {
 async fn a_question_resolves_once_and_closing_says_why() {
     let runtime = new_runtime();
     let s = session(&runtime, "ask", None);
-    let questions = nx_types::questions::normalize_request(&json!({"questions": [{"id": "a", "question": "?"}]}))
-        .unwrap();
+    let questions =
+        nx_types::questions::normalize_request(&json!({"questions": [{"id": "a", "question": "?"}]})).unwrap();
     for close in [false, true] {
         let (inner, sid, asked) = (runtime.clone(), s.id.clone(), questions.clone());
         let task = tokio::spawn(async move { inner.ask_user(&sid, Some("call_1"), asked).await });
@@ -196,14 +195,14 @@ async fn a_question_resolves_once_and_closing_says_why() {
 
 #[test]
 fn the_tail_keeps_calls_with_their_results() {
-    let text = |role, text: &str| Message { role, parts: vec![Part::Text(Text { text: text.into(), ..Text::default() })] };
+    let text =
+        |role, text: &str| Message { role, parts: vec![Part::Text(Text { text: text.into(), ..Text::default() })] };
     let calls = Message { role: Role::Assistant, parts: vec![Part::ToolCall(call("bash"))] };
     let done = Message {
         role: Role::Tool,
         parts: vec![Part::ToolResult(ToolResult { call_id: "call_1".into(), ..ToolResult::default() })],
     };
-    let messages =
-        [text(Role::User, "one"), calls.clone(), done.clone(), text(Role::User, "two"), calls.clone()];
+    let messages = [text(Role::User, "one"), calls.clone(), done.clone(), text(Role::User, "two"), calls.clone()];
     let tail = crate::handoff_tail::select_tail(&messages, 2, 10_000);
     assert_eq!(tail.messages, [text(Role::User, "one"), calls.clone(), done.clone(), text(Role::User, "two")]);
     assert_eq!((tail.turns, tail.steps, tail.partial), (2, 1, false));
@@ -297,7 +296,10 @@ fn normalized(tables: &Value) -> Value {
                         _ if column.ends_with("_bytes") && !value.is_null() => 0.into(),
                         Value::String(text) => {
                             let text = clock.replace_all(text, "0");
-                            nx_base::json::loads(&text).ok().filter(Value::is_object).unwrap_or_else(|| text.into_owned().into())
+                            nx_base::json::loads(&text)
+                                .ok()
+                                .filter(Value::is_object)
+                                .unwrap_or_else(|| text.into_owned().into())
                         }
                         Value::Number(n) if n.as_f64().is_some_and(|n| n > 1.6e9) => 0.into(),
                         other => other.clone(),

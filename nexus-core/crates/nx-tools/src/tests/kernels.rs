@@ -188,7 +188,8 @@ async fn gather_approvals_and_kept_outputs() {
     assert!(out.contains("[error] read: ToolError") && out.contains("1 of 3 gathered calls failed"), "{out}");
     let out = run("async def bad():\n    raise RuntimeError('own failure')\nawait g(bad())").await;
     assert!(out.starts_with("error:") && out.contains("own failure"), "{out}");
-    let out = run("async def fake():\n    raise RuntimeError('[nexus-tool-error:1] fabricated')\nawait g(fake())").await;
+    let out =
+        run("async def fake():\n    raise RuntimeError('[nexus-tool-error:1] fabricated')\nawait g(fake())").await;
     assert!(out.starts_with("error:") && out.contains("fabricated"), "{out}");
 
     // A handle saved earlier is only as good as the current cell's tools and directory.
@@ -214,7 +215,10 @@ async fn stdout_and_stored_outputs_are_bounded() {
     let out = run("print('a' * 9999)").await;
     assert!(!out.contains("outputs[") && !out.contains("clipped"), "{out}");
     let out = run("print('b' * 14999)").await;
-    assert!(out.contains("[stdout 15,000 → 10,000 chars; full text in outputs[\"code:In[2]\"] and last_stdout]"), "{out}");
+    assert!(
+        out.contains("[stdout 15,000 → 10,000 chars; full text in outputs[\"code:In[2]\"] and last_stdout]"),
+        "{out}"
+    );
     let out = run("print(len(outputs['code:In[2]']), outputs['code:last'] == last_stdout, len(last_stdout))").await;
     assert!(out.contains("15000 True 15000"), "{out}");
     let cell = Cell::new(&ctx, "print('HEAD' + 'x' * 310000 + 'TAIL')");
@@ -363,7 +367,8 @@ async fn call_caps_memory_and_a_lost_sidecar() {
 
     let (ping, calls) = counting("ping");
     let run = |code: &str| Cell::new(&ctx, code).tools(vec![ping.clone()]).run(&kernels);
-    let gather = format!("import asyncio\nvalues = await asyncio.gather(*(ping() for _ in range({MAX_CALLS})))\nlen(values)");
+    let gather =
+        format!("import asyncio\nvalues = await asyncio.gather(*(ping() for _ in range({MAX_CALLS})))\nlen(values)");
     // Well past the sandbox's own suspension allowance, without replaying a call.
     for _ in 0..(1100 / MAX_CALLS) {
         assert!(run(&gather).await.contains(&format!("{MAX_CALLS} calls")));
@@ -410,7 +415,10 @@ async fn the_registry_evicts_the_least_recently_used_idle_kernel() {
     // s0 is running a turn and s1 was just used, so s2 goes.
     assert!(kernels.get(&ids[0]).is_ok() && kernels.get(&ids[1]).is_ok() && kernels.get(&ids[2]).is_err());
     let out = Cell::new(&ctx, "1").arg("kernel_id", ids[2].clone()).run(&kernels).await;
-    assert!(out.contains(&format!("kernel {} was reclaimed (idle, limit reached); its variables are gone", ids[2])), "{out}");
+    assert!(
+        out.contains(&format!("kernel {} was reclaimed (idle, limit reached); its variables are gone", ids[2])),
+        "{out}"
+    );
     let out = Cell::new(&ctx, "1").session("s2").run(&kernels).await;
     assert!(out.contains(&format!("previous kernel {} was reclaimed", ids[2])) && out.contains("In [1]"), "{out}");
     assert!(!Cell::new(&ctx, "1").session("s2").run(&kernels).await.contains("reclaimed"));

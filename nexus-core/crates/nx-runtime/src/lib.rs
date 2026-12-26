@@ -22,8 +22,8 @@ pub mod core_api;
 pub mod handoff;
 pub mod handoff_tail;
 pub mod idempotency;
-pub mod mcp_skills;
 pub(crate) mod manager_turn;
+pub mod mcp_skills;
 pub mod models;
 pub mod oneshot;
 pub mod perf;
@@ -37,8 +37,8 @@ pub mod registry;
 pub mod services;
 pub mod sessions;
 pub mod snapshots;
-pub mod surfaces;
 mod state;
+pub mod surfaces;
 #[cfg(test)]
 pub mod test_support;
 mod turn;
@@ -52,8 +52,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use nx_store::{Store, bus::Bus, inputs::Inputs, retention};
 use nx_types::{CancellationToken, RetryPolicy};
 
-pub use services::{Service, Services};
 pub use handoff::HandoffRun;
+pub use services::{Service, Services};
 pub use state::{InboxItem, PendingApproval, PendingQuestionWait, State, TurnHandle};
 
 pub struct Runtime {
@@ -269,12 +269,12 @@ impl Runtime {
 }
 
 #[cfg(test)]
+mod features_parity;
+#[cfg(test)]
 mod handoff_parity;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod turn_parity;
-#[cfg(test)]
-mod features_parity;
 #[cfg(test)]
 mod workers_parity;

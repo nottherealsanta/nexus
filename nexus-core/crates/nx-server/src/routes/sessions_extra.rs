@@ -38,7 +38,9 @@ fn no_content() -> Result<HttpResponse, CoreError> {
     Ok(response(204, Vec::new(), None, Vec::new()))
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, CoreError> + Send + 'static) -> Result<T, CoreError> {
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, CoreError> + Send + 'static,
+) -> Result<T, CoreError> {
     tokio::task::spawn_blocking(f).await.map_err(super::fs::join)?
 }
 
@@ -232,12 +234,7 @@ pub fn context(app: Arc<App>, ctx: Ctx) -> Reply {
         }
         if summary || breakdown {
             let key = sid.clone();
-            let ledger = app
-                .runtime
-                .store
-                .r(move |db| db.session_usage(&key))
-                .await
-                .map_err(CoreError::from)?;
+            let ledger = app.runtime.store.r(move |db| db.session_usage(&key)).await.map_err(CoreError::from)?;
             let totals = session_totals(&ledger).await?;
             if let Some(map) = data.as_object_mut() {
                 if summary {
@@ -266,12 +263,8 @@ pub fn subagent_usage(app: Arc<App>, ctx: Ctx) -> Reply {
             let descendants = runtime.store.peek(|db| db.descendants(&key)).map_err(CoreError::from)?;
             let mut out = Vec::new();
             for child in descendants {
-                let model = runtime
-                    .session_json(&child)?
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
+                let model =
+                    runtime.session_json(&child)?.get("model").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let measured = if matches!(model.split('/').next(), Some("claude-code" | "agy")) {
                     None
                 } else {
@@ -321,11 +314,7 @@ pub fn subagent_usage(app: Arc<App>, ctx: Ctx) -> Reply {
             row.insert("used".into(), json!(used));
             row.insert(
                 "window".into(),
-                if used.is_some() {
-                    windows.get(&model).cloned().unwrap_or(Value::Null)
-                } else {
-                    Value::Null
-                },
+                if used.is_some() { windows.get(&model).cloned().unwrap_or(Value::Null) } else { Value::Null },
             );
             row.insert("tool_calls".into(), json!(calls));
             row.insert("cost".into(), cost);
@@ -348,11 +337,7 @@ pub fn diagnostics(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 _ => return Err(invalid("keep must be a boolean")),
             };
             let key = sid.clone();
-            app.runtime
-                .store
-                .w(move |db| db.keep_diagnostics(&key, keep))
-                .await
-                .map_err(CoreError::from)?;
+            app.runtime.store.w(move |db| db.keep_diagnostics(&key, keep)).await.map_err(CoreError::from)?;
         }
         app.runtime.session(&sid)?;
         let key = sid.clone();
@@ -363,18 +348,14 @@ pub fn diagnostics(app: Arc<App>, mut ctx: Ctx) -> Reply {
             let waits = db.wait_lifecycle(&key, None).map_err(CoreError::from)?;
             let path = db.path().to_path_buf();
             drop(db);
-            let conn =
-                rusqlite::Connection::open(path).map_err(|error| CoreError::Internal(error.to_string()))?;
+            let conn = rusqlite::Connection::open(path).map_err(|error| CoreError::Internal(error.to_string()))?;
             let keep: Option<i64> = conn
                 .query_row("select keep from session_diagnostics where session_id = ?", [&key], |row| row.get(0))
                 .optional()
                 .map_err(|error| CoreError::Internal(error.to_string()))?;
             let mut out = Map::new();
             out.insert("keep".into(), Value::Bool(keep.is_some_and(|keep| keep != 0)));
-            out.insert(
-                "compaction".into(),
-                compaction.map(Value::Object).unwrap_or(Value::Null),
-            );
+            out.insert("compaction".into(), compaction.map(Value::Object).unwrap_or(Value::Null));
             out.insert("waits".into(), waits);
             Ok(Value::Object(out))
         })
@@ -448,12 +429,7 @@ pub fn inspect(app: Arc<App>, ctx: Ctx) -> Reply {
                 let session = app.runtime.session(&sid)?;
                 let record = pretty(&app.runtime.session_json(&session)?);
                 let key = sid.clone();
-                let counts = app
-                    .runtime
-                    .store
-                    .r(move |db| db.event_counts(&key))
-                    .await
-                    .map_err(CoreError::from)?;
+                let counts = app.runtime.store.r(move |db| db.event_counts(&key)).await.map_err(CoreError::from)?;
                 let counts = pretty(&Value::Object(counts));
                 (vec![("Session record", record), ("Retained event counts", counts)], "Retained events")
             };
@@ -602,11 +578,7 @@ pub fn artifact_one(app: Arc<App>, ctx: Ctx) -> Reply {
             .map_err(CoreError::from)?
             .ok_or_else(|| CoreError::NotFound(format!("no artifact {aid}")))?;
         let sha = record.get("sha").and_then(Value::as_str).unwrap_or_default().to_owned();
-        let mime = record
-            .get("mime")
-            .and_then(Value::as_str)
-            .unwrap_or("application/octet-stream")
-            .to_owned();
+        let mime = record.get("mime").and_then(Value::as_str).unwrap_or("application/octet-stream").to_owned();
         let raw = blocking(move || {
             nx_store::artifacts::read_blob(&sha)
                 .map_err(|_| CoreError::NotFound("the artifact's bytes are gone".into()))
@@ -632,9 +604,7 @@ fn string_list(body: &Map<String, Value>, key: &str) -> Result<Option<Vec<String
         Some(Value::Array(items)) => items
             .iter()
             .map(|item| {
-                item.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| invalid(format!("{key} must be a list of strings")))
+                item.as_str().map(str::to_owned).ok_or_else(|| invalid(format!("{key} must be a list of strings")))
             })
             .collect::<Result<Vec<_>, _>>()
             .map(Some),
@@ -649,10 +619,7 @@ pub fn draft_context(app: Arc<App>, mut ctx: Ctx) -> Reply {
             let id = project.as_str().ok_or_else(|| invalid("project must be a string"))?;
             app.runtime.project(id)?
         } else {
-            let directory = body
-                .get("directory")
-                .and_then(Value::as_str)
-                .ok_or_else(|| invalid("'directory'"))?;
+            let directory = body.get("directory").and_then(Value::as_str).ok_or_else(|| invalid("'directory'"))?;
             app.runtime.open_project(directory, None, false)?
         };
         let model = body.get("model").and_then(Value::as_str);

@@ -99,7 +99,12 @@ async fn a_relative_path_entry_or_working_directory_does_not_reach_into_the_proj
     const CHILD: &str = "NX_LSP_GUARD_CHILD";
     if let Ok(base) = std::env::var(CHILD) {
         let base = PathBuf::from(base);
-        let w = Workspace { _dir: tempfile::tempdir().unwrap(), root: base.join("ws"), config: base.join("config.toml"), base };
+        let w = Workspace {
+            _dir: tempfile::tempdir().unwrap(),
+            root: base.join("ws"),
+            config: base.join("config.toml"),
+            base,
+        };
         refused(&w, &["guard-lsp"]).await;
         refused(&w, &["./guard-lsp"]).await;
         return;
@@ -110,7 +115,10 @@ async fn a_relative_path_entry_or_working_directory_does_not_reach_into_the_proj
     for (cwd, entry) in [(&w.base, "ws/bin"), (&w.root, "bin"), (&w.root.join("bin"), ".")] {
         let path = format!("{entry}:{}", std::env::var("PATH").unwrap());
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "tests::guard::a_relative_path_entry_or_working_directory_does_not_reach_into_the_project"])
+            .args([
+                "--exact",
+                "tests::guard::a_relative_path_entry_or_working_directory_does_not_reach_into_the_project",
+            ])
             .env(CHILD, &w.base)
             .env("PATH", path)
             .current_dir(cwd)
@@ -136,7 +144,8 @@ async fn the_config_file_enables_disables_and_overrides_servers() {
     let ran = w.base.join("evil-ran");
     let evil = w.base.join("evil-lsp");
     script(&evil, &ran);
-    let project = format!("[lsp]\nenabled = true\n[lsp.servers.python]\ncommand = {}\n", toml_list(&[evil.to_str().unwrap()]));
+    let project =
+        format!("[lsp]\nenabled = true\n[lsp.servers.python]\ncommand = {}\n", toml_list(&[evil.to_str().unwrap()]));
     std::fs::create_dir_all(w.root.join(".nexus")).unwrap();
     std::fs::write(w.root.join(".nexus/config.toml"), &project).unwrap();
     std::fs::write(w.root.join("config.toml"), &project).unwrap();
@@ -162,7 +171,8 @@ async fn the_config_file_enables_disables_and_overrides_servers() {
 
 #[tokio::test]
 async fn watched_and_noted_changes_reach_the_server() {
-    let w = Workspace::new(&[("pyproject.toml", ""), ("a.py", "x = 1\n"), ("old.py", "x = 1\n"), ("gone.py", "y = 1\n")]);
+    let w =
+        Workspace::new(&[("pyproject.toml", ""), ("a.py", "x = 1\n"), ("old.py", "x = 1\n"), ("gone.py", "y = 1\n")]);
     w.python("");
     let manager = manager_with_watches(w.options());
     let file = w.root.join("a.py");
@@ -236,7 +246,11 @@ async fn directory_lookups_use_the_projects_below_or_around_them() {
     assert!(manager.running().is_empty());
 
     let inside = ask(json!({"action": "definition", "path": "p/sub", "symbol": "Needle"})).await.unwrap();
-    assert_eq!((inside["status"].as_str(), inside["items"][0]["path"].as_str()), (Some("ok"), Some("p/lib.py")), "{inside}");
+    assert_eq!(
+        (inside["status"].as_str(), inside["items"][0]["path"].as_str()),
+        (Some("ok"), Some("p/lib.py")),
+        "{inside}"
+    );
     assert_eq!(manager.running().iter().map(|r| r.1.clone()).collect::<Vec<_>>(), [w.root.join("p")]);
     let several = ask(json!({"action": "references", "path": "d", "symbol": "twin"})).await.unwrap();
     assert_eq!(several["status"], "ambiguous", "{several}");

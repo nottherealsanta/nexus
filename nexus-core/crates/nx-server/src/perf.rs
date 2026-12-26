@@ -52,9 +52,7 @@ struct State {
 
 impl State {
     fn inflight(&self) -> Vec<Value> {
-        let row = |(route, since, trace): &(String, Instant, Option<String>)| {
-            json!({"route": route, "open_ms": round1(since.elapsed().as_secs_f64() * 1000.0), "trace": trace})
-        };
+        let row = |(route, since, trace): &(String, Instant, Option<String>)| json!({"route": route, "open_ms": round1(since.elapsed().as_secs_f64() * 1000.0), "trace": trace});
         self.inflight.values().map(row).collect()
     }
 }
@@ -171,7 +169,10 @@ impl Perf {
         if late_ms >= STALL_MS {
             let inflight = state.inflight();
             tracing::warn!("the scheduler stalled {late_ms:.0} ms; {} requests in flight", inflight.len());
-            keep(&mut state.stalls, json!({"at": round3(nx_base::time::now()), "late_ms": round1(late_ms), "inflight": inflight}));
+            keep(
+                &mut state.stalls,
+                json!({"at": round3(nx_base::time::now()), "late_ms": round1(late_ms), "inflight": inflight}),
+            );
         }
     }
 

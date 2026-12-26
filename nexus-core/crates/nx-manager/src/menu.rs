@@ -20,28 +20,98 @@ pub const FIXED: [(&str, &str); 4] = [
     ("just chatting, no action", "chat"),
 ];
 pub const ORDINALS: [(&str, &str); 9] = [
-    ("one", "first"), ("two", "second"), ("three", "third"), ("four", "fourth"), ("five", "fifth"),
-    ("six", "sixth"), ("seven", "seventh"), ("eight", "eighth"), ("nine", "ninth"),
+    ("one", "first"),
+    ("two", "second"),
+    ("three", "third"),
+    ("four", "fourth"),
+    ("five", "fifth"),
+    ("six", "sixth"),
+    ("seven", "seventh"),
+    ("eight", "eighth"),
+    ("nine", "ninth"),
 ];
 pub const SIMILARITY: f64 = 0.8;
 pub const LABEL_SIMILARITY: f64 = 0.7;
 pub const GENERIC: [&str; 8] = ["session", "sessions", "for", "with", "use", "new", "fix", "add"];
 
 pub const AFFIRMATIVE: &[&str] = &[
-    "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "approve", "approved", "allow", "accept", "proceed",
-    "fine", "ahead", "confirm", "affirmative",
+    "yes",
+    "yeah",
+    "yep",
+    "yup",
+    "sure",
+    "ok",
+    "okay",
+    "approve",
+    "approved",
+    "allow",
+    "accept",
+    "proceed",
+    "fine",
+    "ahead",
+    "confirm",
+    "affirmative",
 ];
-pub const NEGATIVE: &[&str] = &[
-    "no", "nope", "not", "dont", "don", "never", "deny", "denied", "stop", "cancel", "wait", "refuse", "reject",
-];
+pub const NEGATIVE: &[&str] =
+    &["no", "nope", "not", "dont", "don", "never", "deny", "denied", "stop", "cancel", "wait", "refuse", "reject"];
 pub const FILLER: &[&str] = &[
-    "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "approve", "approved", "allow", "accept", "proceed",
-    "fine", "ahead", "confirm", "affirmative", "no", "nope", "not", "dont", "don", "never", "deny", "denied",
-    "stop", "cancel", "wait", "refuse", "reject", "do", "it", "that", "one", "the", "this", "and", "then", "just",
-    "i", "say", "said", "so", "well", "uh", "um", "thanks", "thank", "you", "can", "a", "go", "please", "t",
+    "yes",
+    "yeah",
+    "yep",
+    "yup",
+    "sure",
+    "ok",
+    "okay",
+    "approve",
+    "approved",
+    "allow",
+    "accept",
+    "proceed",
+    "fine",
+    "ahead",
+    "confirm",
+    "affirmative",
+    "no",
+    "nope",
+    "not",
+    "dont",
+    "don",
+    "never",
+    "deny",
+    "denied",
+    "stop",
+    "cancel",
+    "wait",
+    "refuse",
+    "reject",
+    "do",
+    "it",
+    "that",
+    "one",
+    "the",
+    "this",
+    "and",
+    "then",
+    "just",
+    "i",
+    "say",
+    "said",
+    "so",
+    "well",
+    "uh",
+    "um",
+    "thanks",
+    "thank",
+    "you",
+    "can",
+    "a",
+    "go",
+    "please",
+    "t",
 ];
 pub const DENY_WORDS: &[&str] = &[
-    "no", "nope", "not", "dont", "don", "never", "deny", "denied", "stop", "cancel", "wait", "refuse", "reject", "block",
+    "no", "nope", "not", "dont", "don", "never", "deny", "denied", "stop", "cancel", "wait", "refuse", "reject",
+    "block",
 ];
 
 #[derive(Clone, Debug)]
@@ -105,15 +175,22 @@ pub fn build_menu(rows: &[WorldRow], pending: impl Fn(&str) -> Vec<PendingItem>)
         let questions: Vec<&PendingItem> = items.iter().filter(|i| !i.approve).collect();
         let approvals: Vec<&PendingItem> = items.iter().filter(|i| i.approve).collect();
         for request in questions {
-            let list: Vec<&Value> =
-                request.request.get("questions").and_then(Value::as_array).map(|a| a.iter().filter(|q| q.is_object()).collect()).unwrap_or_default();
+            let list: Vec<&Value> = request
+                .request
+                .get("questions")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter(|q| q.is_object()).collect())
+                .unwrap_or_default();
             if list.len() != 1 {
                 continue; // a multi-question request is Luna's
             }
             let request_id = request.request.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
             for question in list {
-                let options: Vec<&Value> =
-                    question.get("options").and_then(Value::as_array).map(|a| a.iter().filter(|o| o.is_object()).collect()).unwrap_or_default();
+                let options: Vec<&Value> = question
+                    .get("options")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter(|o| o.is_object()).collect())
+                    .unwrap_or_default();
                 let question_id = question.get("id").map(value_str).unwrap_or_default();
                 for (index, option) in options.iter().enumerate() {
                     let raw_label = option.get("label").and_then(Value::as_str).unwrap_or("");
@@ -221,17 +298,12 @@ fn value_str(value: &Value) -> String {
 /// `re.sub(r"[^\w]+", " ", _fold(text)).split()`.
 fn split_words(text: &str) -> Vec<String> {
     let folded = fold(text);
-    folded
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .filter(|w| !w.is_empty())
-        .map(str::to_owned)
-        .collect()
+    folded.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).map(str::to_owned).collect()
 }
 
 const QUANTIFIERS: [&str; 6] = ["everything", "all", "every", "any", "anything", "each"];
-const LEAD: [&[&str]; 7] = [
-    &["can", "you"], &["could", "you"], &["would", "you"], &["please"], &["hey"], &["ok"], &["okay"],
-];
+const LEAD: [&[&str]; 7] =
+    [&["can", "you"], &["could", "you"], &["would", "you"], &["please"], &["hey"], &["ok"], &["okay"]];
 const OPENERS: [&str; 3] = ["ask", "tell", "remind"];
 
 fn like(unit: &str, name: &str) -> bool {
@@ -264,8 +336,7 @@ pub fn named_sessions(words: &[String], world: &[(String, String, String)], stro
     let mut weak = HashSet::new();
     for (session_id, handle, title) in world {
         let tokens = name_tokens(handle, title);
-        let hit: HashSet<&String> =
-            tokens.iter().filter(|t| words.iter().any(|w| like(w, t))).collect();
+        let hit: HashSet<&String> = tokens.iter().filter(|t| words.iter().any(|w| like(w, t))).collect();
         if !hit.is_empty() && hit.len() == tokens.len() {
             strong.insert(session_id.clone());
         } else if !hit.is_empty() {
@@ -321,9 +392,7 @@ fn option_matches(binding: &Binding, words: &[String], units: &[String], numbers
     // ASR garbles a long option word: looser than for a session name
     let floor = if label.chars().count() >= 6 { LABEL_SIMILARITY } else { SIMILARITY };
     if !label.is_empty()
-        && units
-            .iter()
-            .any(|u| u.chars().count() >= 3 && token_similarity(&sound(u), &sound(&label), floor).0 >= floor)
+        && units.iter().any(|u| u.chars().count() >= 3 && token_similarity(&sound(u), &sound(&label), floor).0 >= floor)
     {
         return true;
     }
@@ -331,8 +400,7 @@ fn option_matches(binding: &Binding, words: &[String], units: &[String], numbers
         return false;
     }
     let number = binding.option_number.unwrap_or(0);
-    let (cardinal, ordinal) =
-        if (1..=9).contains(&number) { ORDINALS[number - 1] } else { ("", "") };
+    let (cardinal, ordinal) = if (1..=9).contains(&number) { ORDINALS[number - 1] } else { ("", "") };
     let after_option: Vec<&String> = words.windows(2).filter(|w| w[0] == "option").map(|w| &w[1]).collect();
     words.iter().any(|w| w == &number.to_string())
         || (!ordinal.is_empty() && words.iter().any(|w| w == ordinal))
@@ -384,10 +452,14 @@ pub fn match_heard(snapshot: &Snapshot, heard: &str) -> Option<Binding> {
         && !words.iter().any(|w| QUANTIFIERS.contains(&w.as_str()))
         && (!named.is_empty() || bare)
     {
-        let approvals: HashSet<&str> =
-            decisions.iter().filter(|b| b.request_id.as_ref().is_some_and(|r| snapshot.presented.contains(r))).map(|b| b.session_id.as_str()).collect();
+        let approvals: HashSet<&str> = decisions
+            .iter()
+            .filter(|b| b.request_id.as_ref().is_some_and(|r| snapshot.presented.contains(r)))
+            .map(|b| b.session_id.as_str())
+            .collect();
         for b in &decisions {
-            if !b.request_id.as_ref().is_some_and(|r| snapshot.presented.contains(r)) || b.allow != Some(pole == "yes") {
+            if !b.request_id.as_ref().is_some_and(|r| snapshot.presented.contains(r)) || b.allow != Some(pole == "yes")
+            {
                 continue;
             }
             let named_other = named.iter().any(|n| n != &b.session_id);
@@ -421,7 +493,10 @@ pub fn pending_count(menu: &Menu, presented: &HashSet<String>) -> usize {
         .lines
         .iter()
         .filter_map(|l| l.binding.as_ref())
-        .filter(|b| (b.action == "answer" || b.action == "decide") && b.request_id.as_ref().is_some_and(|r| presented.contains(r)))
+        .filter(|b| {
+            (b.action == "answer" || b.action == "decide")
+                && b.request_id.as_ref().is_some_and(|r| presented.contains(r))
+        })
         .filter_map(|b| b.request_id.as_deref())
         .collect();
     ids.len()

@@ -11,7 +11,8 @@ pub(crate) fn paths(text: &str) -> Option<Vec<String>> {
     }
     let text = text.trim_matches('\n').replace("\r\n", "\n");
     let lines: Vec<&str> = text.split('\n').collect();
-    if lines.len() < 2 || py_strip(lines[0]) != "*** Begin Patch" || py_strip(lines[lines.len() - 1]) != "*** End Patch" {
+    if lines.len() < 2 || py_strip(lines[0]) != "*** Begin Patch" || py_strip(lines[lines.len() - 1]) != "*** End Patch"
+    {
         return None;
     }
     let (mut i, end) = (1, lines.len() - 1);
@@ -39,7 +40,9 @@ pub(crate) fn paths(text: &str) -> Option<Vec<String>> {
             push(py_strip(path));
             i += 1;
             let mut moved = false;
-            if i < end && let Some(to) = lines[i].strip_prefix("*** Move to: ") {
+            if i < end
+                && let Some(to) = lines[i].strip_prefix("*** Move to: ")
+            {
                 let to = py_strip(to);
                 moved = !to.is_empty();
                 push(to);

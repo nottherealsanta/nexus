@@ -129,8 +129,7 @@ pub struct RawPlan {
 
 fn http_date(epoch: f64) -> String {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MONTHS: [&str; 12] =
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let seconds = epoch.floor() as libc::time_t;
     // SAFETY: `tm` is plain data that gmtime_r fills.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
@@ -225,11 +224,7 @@ pub fn recent_entry(
     let refuse = |message: &str| Err(RecentError::File(FileError::value(message)));
     let text = |key: &str| data.get(key).and_then(Value::as_str);
     let expand = |value: &str| {
-        if value == "~" || value.starts_with("~/") {
-            nx_base::paths::expand_user(value)
-        } else {
-            PathBuf::from(value)
-        }
+        if value == "~" || value.starts_with("~/") { nx_base::paths::expand_user(value) } else { PathBuf::from(value) }
     };
     if data.get("project_id").is_none() {
         let Some(path) = text("path").filter(|p| !p.is_empty()) else {

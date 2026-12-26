@@ -223,8 +223,7 @@ pub fn reinit() -> Result<(Vec<String>, Option<PathBuf>), OverrideError> {
         return Ok((Vec::new(), None));
     }
     let backup = back_up(&found)?;
-    let names: Vec<String> =
-        found.iter().filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).collect();
+    let names: Vec<String> = found.iter().filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).collect();
     if let Some(mut manifest) = read_manifest()?
         && let Some(entries) = manifest["customized"].as_object_mut()
     {

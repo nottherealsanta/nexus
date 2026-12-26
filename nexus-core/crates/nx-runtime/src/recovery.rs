@@ -57,9 +57,7 @@ pub(crate) fn outcome_text(outcome: &str) -> &'static str {
         "approval_pending" => "it did not run; it was waiting for approval when the daemon restarted.",
         "approval_denied" => "it did not run; the approval was denied before the restart.",
         "approval_cancelled" => "it did not run; its approval had been cancelled before the restart.",
-        "question_cancelled" => {
-            "it was waiting for an answer; the question was cancelled and no answer was invented."
-        }
+        "question_cancelled" => "it was waiting for an answer; the question was cancelled and no answer was invented.",
         "question_answered" => {
             "its question had been answered; the durable answer was restored as its result (known outcome)."
         }
@@ -413,10 +411,8 @@ impl Recovery<'_> {
                 )
                 .optional()
                 .map_err(internal)?;
-            let data: Value = started
-                .flatten()
-                .and_then(|text| nx_base::json::loads(&text).ok())
-                .unwrap_or_else(|| json!({}));
+            let data: Value =
+                started.flatten().and_then(|text| nx_base::json::loads(&text).ok()).unwrap_or_else(|| json!({}));
             let pid = or_null(&data, "pid");
             let state = nx_tools::bash_jobs::probe(&pid, &data["started"]);
             self.job_probes.insert((session_id, job_id), (pid, state));
@@ -570,15 +566,8 @@ impl Recovery<'_> {
             }
             partial
         });
-        let text = self.notice_text(
-            &turn,
-            last.as_ref(),
-            assistant.as_ref(),
-            &tools,
-            &waits,
-            &losses,
-            partial.as_ref(),
-        )?;
+        let text =
+            self.notice_text(&turn, last.as_ref(), assistant.as_ref(), &tools, &waits, &losses, partial.as_ref())?;
         let notice = self.notice(session_id, &turn, text)?;
         self.finish_worker_record(&turn_id);
         self.publish_idle(&turn, None)?;
@@ -693,9 +682,9 @@ impl Recovery<'_> {
         let mut results = Vec::new();
         let mut summary = Vec::new();
         for call in &calls {
-            let row = rows.get(&call.id).cloned().unwrap_or_else(|| {
-                json!({"call_id": call.id, "name": call.name, "state": if legacy { "unknown" } else { "saved" }})
-            });
+            let row = rows.get(&call.id).cloned().unwrap_or_else(
+                || json!({"call_id": call.id, "name": call.name, "state": if legacy { "unknown" } else { "saved" }}),
+            );
             let (mut outcome, mut closed) = classify_call(call, &row, &evidence, legacy);
             if external && outcome != "inserted" && outcome != "restored" {
                 (outcome, closed) = ("external", result(&call.id, EXTERNAL_TOOL_TEXT, true));
@@ -797,9 +786,7 @@ impl Recovery<'_> {
             ));
         }
         if !self.runtime.inputs.list(Some(session_id), None)?.is_empty() {
-            lines.push(
-                "Pending input is held after restart; undelivered steering was moved to the queue.".into(),
-            );
+            lines.push("Pending input is held after restart; undelivered steering was moved to the queue.".into());
         }
         if legacy {
             lines.push(
@@ -833,11 +820,8 @@ impl Recovery<'_> {
         match request {
             None if legacy => lines.push("No provider request record exists for this legacy turn.".into()),
             None => {
-                let after = self
-                    .runtime
-                    .store
-                    .db()
-                    .messages_after_seq(session_id, turn["start_seq"].as_i64().unwrap_or(0))?;
+                let after =
+                    self.runtime.store.db().messages_after_seq(session_id, turn["start_seq"].as_i64().unwrap_or(0))?;
                 let saved = after.iter().any(|message| message.message.role == Role::User);
                 lines.push(format!(
                     "No provider request was recorded, so no model output exists for this turn.{}",
@@ -923,10 +907,7 @@ impl Recovery<'_> {
             .chain(list(waits, "approvals").map(|id| format!("approval `{}`", python_str(id))))
             .collect();
         if !pending.is_empty() {
-            lines.push(format!(
-                "Cancelled pending waits: {}. Their ids cannot resume this turn.",
-                pending.join(", ")
-            ));
+            lines.push(format!("Cancelled pending waits: {}. Their ids cannot resume this turn.", pending.join(", ")));
         }
         if truthy(&losses["kernels"]) {
             lines.push(
@@ -978,9 +959,7 @@ impl Recovery<'_> {
         let with = |state: &str| -> Vec<&String> {
             jobs.iter().filter(|job| probe(job).map_or("unknown", |p| p.1) == state).collect()
         };
-        let named = |jobs: &[&String]| {
-            jobs.iter().map(|job| format!("`{job}`")).collect::<Vec<_>>().join(", ")
-        };
+        let named = |jobs: &[&String]| jobs.iter().map(|job| format!("`{job}`")).collect::<Vec<_>>().join(", ");
         let unknown = with("unknown");
         if !unknown.is_empty() {
             lines.push(format!(
@@ -1032,9 +1011,8 @@ impl Recovery<'_> {
         if self.has_event("session.status", json!({"status": "idle", "turn_id": turn_id}), session_id)? {
             return Ok(());
         }
-        let reason = reason
-            .or_else(|| turn["data"]["reason"].as_str().filter(|r| !r.is_empty()))
-            .unwrap_or(RECOVERY_REASON);
+        let reason =
+            reason.or_else(|| turn["data"]["reason"].as_str().filter(|r| !r.is_empty())).unwrap_or(RECOVERY_REASON);
         self.publish("session.status", json!({"status": "idle", "reason": reason, "turn_id": turn_id}), session_id)?;
         Ok(())
     }

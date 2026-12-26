@@ -2,7 +2,7 @@
 //!
 //! The system prompt is tuned for MiniCPM5-15B-A2.5B on mlx-vlm (and the Loyal/Inkling llama.cpp path).
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// The exact Cascade voice prompt.
 pub const SYSTEM_PROMPT: &str = concat!(
@@ -30,7 +30,8 @@ pub fn tools() -> Vec<Value> {
 }
 
 /// Python's `json.dumps` output for the started response note.
-pub const STARTED_NOTE: &str = r#"{"status": "started", "note": "Working on it in the background; the result will arrive later."}"#;
+pub const STARTED_NOTE: &str =
+    r#"{"status": "started", "note": "Working on it in the background; the result will arrive later."}"#;
 
 /// Spoken fallback for a duplicate request whose first delegation is still pending.
 pub const FIXED_ACK: &str = "Sure, let me check on that.";
@@ -44,7 +45,10 @@ mod tests {
         assert!(SYSTEM_PROMPT.starts_with("You are a friendly voice assistant"));
         assert_eq!(SYSTEM_PROMPT.matches("\n").count(), 4);
         assert_eq!(tools()[0]["function"]["name"], "delegate");
-        assert_eq!(STARTED_NOTE, r#"{"status": "started", "note": "Working on it in the background; the result will arrive later."}"#);
+        assert_eq!(
+            STARTED_NOTE,
+            r#"{"status": "started", "note": "Working on it in the background; the result will arrive later."}"#
+        );
         assert_eq!(FIXED_ACK, "Sure, let me check on that.");
     }
 }

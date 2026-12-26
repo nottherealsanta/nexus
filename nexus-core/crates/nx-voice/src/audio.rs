@@ -56,7 +56,8 @@ pub fn parse_wav(data: &[u8], max_seconds: f64) -> Result<PcmInfo, VoiceAudioErr
     if data.len() < 12 || &data[..4] != b"RIFF" || &data[8..12] != b"WAVE" {
         return Err(VoiceAudioError::bad("not a RIFF/WAVE file"));
     }
-    let riff_size = u32::from_le_bytes(data[4..8].try_into().map_err(|_| VoiceAudioError::bad("not a RIFF/WAVE file"))?) as usize;
+    let riff_size =
+        u32::from_le_bytes(data[4..8].try_into().map_err(|_| VoiceAudioError::bad("not a RIFF/WAVE file"))?) as usize;
     if riff_size != data.len() - 8 {
         return Err(VoiceAudioError::bad("inconsistent or truncated RIFF size"));
     }
@@ -68,7 +69,9 @@ pub fn parse_wav(data: &[u8], max_seconds: f64) -> Result<PcmInfo, VoiceAudioErr
         if data.len() - offset < 8 {
             return Err(VoiceAudioError::bad("truncated WAV chunk header"));
         }
-        let chunk_size = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().map_err(|_| VoiceAudioError::bad("truncated WAV chunk header"))?) as usize;
+        let chunk_size = u32::from_le_bytes(
+            data[offset + 4..offset + 8].try_into().map_err(|_| VoiceAudioError::bad("truncated WAV chunk header"))?,
+        ) as usize;
         let start = offset + 8;
         let end = start.checked_add(chunk_size).ok_or_else(|| VoiceAudioError::bad("truncated WAV chunk"))?;
         let padded_end = end.checked_add(chunk_size & 1).ok_or_else(|| VoiceAudioError::bad("truncated WAV chunk"))?;
@@ -113,7 +116,14 @@ pub fn parse_wav(data: &[u8], max_seconds: f64) -> Result<PcmInfo, VoiceAudioErr
     if duration_s > max_seconds {
         return Err(VoiceAudioError::too_long("audio exceeds the duration limit"));
     }
-    Ok(PcmInfo { sample_rate: SAMPLE_RATE, channels: CHANNELS, bits_per_sample: BITS_PER_SAMPLE, frames, duration_s, pcm: pcm.to_vec() })
+    Ok(PcmInfo {
+        sample_rate: SAMPLE_RATE,
+        channels: CHANNELS,
+        bits_per_sample: BITS_PER_SAMPLE,
+        frames,
+        duration_s,
+        pcm: pcm.to_vec(),
+    })
 }
 
 /// Build a valid PCM16 WAV containing bounded digital silence.

@@ -180,10 +180,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     async fn write_response(stream: &mut tokio::net::TcpStream, status: &str, body: &[u8], extra: &str) {
-        let head = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n",
-            body.len()
-        );
+        let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n", body.len());
         stream.write_all(head.as_bytes()).await.expect("head");
         stream.write_all(body).await.expect("body");
         let _ = stream.shutdown().await;
@@ -202,7 +199,8 @@ mod tests {
                 {"rfilename": "config.json", "blobId": config_hash},
                 {"rfilename": "weights.bin", "lfs": {"sha256": weights_hash}},
             ]
-        }).to_string();
+        })
+        .to_string();
         let server = tokio::spawn(async move {
             for _ in 0..3 {
                 let (mut stream, _) = listener.accept().await.expect("accept");
@@ -210,19 +208,30 @@ mod tests {
                 let mut buffer = [0u8; 2048];
                 loop {
                     let read = stream.read(&mut buffer).await.expect("read");
-                    if read == 0 { break; }
+                    if read == 0 {
+                        break;
+                    }
                     request.extend_from_slice(&buffer[..read]);
-                    if request.windows(4).any(|window| window == b"\r\n\r\n") { break; }
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
                 }
                 let text = String::from_utf8_lossy(&request);
                 let path = text.lines().next().and_then(|line| line.split_whitespace().nth(1)).unwrap_or("");
                 let range = text.to_ascii_lowercase().contains("range: bytes=3-");
                 match path {
                     "/api/models/org/model/revision/main" => {
-                        write_response(&mut stream, "200 OK", metadata.as_bytes(), "Content-Type: application/json\r\n").await;
+                        write_response(
+                            &mut stream,
+                            "200 OK",
+                            metadata.as_bytes(),
+                            "Content-Type: application/json\r\n",
+                        )
+                        .await;
                     }
                     "/org/model/resolve/main/config.json" if range => {
-                        write_response(&mut stream, "206 Partial Content", b"lo", "Content-Range: bytes 3-4/5\r\n").await;
+                        write_response(&mut stream, "206 Partial Content", b"lo", "Content-Range: bytes 3-4/5\r\n")
+                            .await;
                     }
                     "/org/model/resolve/main/config.json" => {
                         write_response(&mut stream, "200 OK", b"hello", "").await;
@@ -247,7 +256,9 @@ mod tests {
             "org/model",
             "main",
             &["config.json".to_owned(), "weights.bin".to_owned()],
-        ).await.expect("download");
+        )
+        .await
+        .expect("download");
         tokio::time::timeout(std::time::Duration::from_secs(5), server).await.expect("server").expect("server task");
         assert_eq!(std::fs::read_to_string(snapshot.join("config.json")).expect("config"), "hello");
         assert_eq!(std::fs::read(snapshot.join("weights.bin")).expect("weights"), b"weights");

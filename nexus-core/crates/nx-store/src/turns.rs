@@ -286,11 +286,7 @@ impl Db {
             "select * from pending_input where state = 'pending' and (?1 is null or session_id = ?1) and (?2 is null or mode = ?2) order by position, created, id",
             (session_id, mode),
         )?;
-        let held = if rows.is_empty() {
-            Vec::new()
-        } else {
-            self.held_sessions()?
-        };
+        let held = if rows.is_empty() { Vec::new() } else { self.held_sessions()? };
         Ok((rows, held))
     }
 

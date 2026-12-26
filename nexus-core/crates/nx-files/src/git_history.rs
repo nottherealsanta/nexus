@@ -32,9 +32,7 @@ fn param(value: Option<&Value>, default: i64, name: &str, minimum: i64, maximum:
         Some(Value::String(s)) => {
             nx_base::compat::py_strip(s).replace('_', "").parse::<i64>().map_err(|_| integer())?
         }
-        Some(Value::Number(n)) => {
-            n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)).ok_or_else(integer)?
-        }
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)).ok_or_else(integer)?,
         _ => return Err(integer()),
     };
     if parsed < minimum || parsed > maximum {
@@ -131,11 +129,9 @@ pub async fn commit(project: &Path, target: &Path, sha: &Value) -> Result<Value>
     let mut info = fields.get(..7).and_then(log_record).ok_or_else(unknown)?;
     info["body"] = fields.get(7).map_or("", |b| b.trim_matches('\n')).into();
     let base = base(&root, &full).await?;
-    let raw = git(
-        &[NO_LOCKS, "diff", "--name-status", "-z", "-M", "--no-ext-diff", "--no-textconv", &base, &full],
-        &root,
-    )
-    .await?;
+    let raw =
+        git(&[NO_LOCKS, "diff", "--name-status", "-z", "-M", "--no-ext-diff", "--no-textconv", &base, &full], &root)
+            .await?;
     let tokens: Vec<&str> = raw.split('\0').collect();
     let mut statuses: Vec<(&str, Option<&str>, &str)> = Vec::new();
     let mut at = 0;
@@ -155,11 +151,8 @@ pub async fn commit(project: &Path, target: &Path, sha: &Value) -> Result<Value>
             statuses.push((path, None, status));
         }
     }
-    let raw = git(
-        &[NO_LOCKS, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", &base, &full],
-        &root,
-    )
-    .await?;
+    let raw = git(&[NO_LOCKS, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", &base, &full], &root)
+        .await?;
     let tokens: Vec<&str> = raw.split('\0').collect();
     let mut stats: HashMap<(Option<&str>, &str), (u64, u64)> = HashMap::new();
     let mut at = 0;
@@ -194,8 +187,7 @@ pub async fn commit_diff(project: &Path, target: &Path, sha: &Value, path: &Valu
     let full = commit_sha(&root, sha).await?;
     let name = git_ops::repo_path(path)?;
     let base = base(&root, &full).await?;
-    let args =
-        [LITERAL, NO_LOCKS, "diff", "--no-ext-diff", "--no-textconv", "-p", "-M", &base, &full, "--", name];
+    let args = [LITERAL, NO_LOCKS, "diff", "--no-ext-diff", "--no-textconv", "-p", "-M", &base, &full, "--", name];
     let (text, clipped, _) = git_ops::diff_command(&root, &args, Some(git_ops::DIFF_LIMIT)).await?;
     Ok(json!({"path": name, "diff": String::from_utf8_lossy(&text), "clipped": clipped}))
 }

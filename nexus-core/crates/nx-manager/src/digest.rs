@@ -4,9 +4,9 @@
 //! questions), as a few spoken sentences of at most `MAX_CHARS`. Order: what waits for the user, running, finished
 //! in the last day. Core has no unread-notification source (`unread` is client-side), so none is spoken.
 
-use nx_base::compat::{is_py_space, py_strip};
-use futures::stream::BoxStream;
 use futures::StreamExt;
+use futures::stream::BoxStream;
+use nx_base::compat::{is_py_space, py_strip};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -23,8 +23,16 @@ pub const LISTED: usize = 3;
 pub const INTERVAL: f64 = 2.0;
 /// Bus events after which the digest may have changed.
 pub const WATCHED: [&str; 10] = [
-    "session.status", "session.created", "session.updated", "session.deleted", "permission.asked",
-    "permission.replied", "question.asked", "question.replied", "manager.speech", "manager.card",
+    "session.status",
+    "session.created",
+    "session.updated",
+    "session.deleted",
+    "permission.asked",
+    "permission.replied",
+    "question.asked",
+    "question.replied",
+    "manager.speech",
+    "manager.card",
 ];
 
 fn chars_len(text: &str) -> usize {
@@ -75,8 +83,7 @@ pub fn build_digest(rows: &[WorldRow], now: f64, pending: impl Fn(&WorldRow) -> 
     let pick = |name: &str| by_column.get(name).cloned().unwrap_or_default();
     let needs = pick("needs_you");
     let running = pick("running");
-    let finished: Vec<WorldRow> =
-        pick("finished").into_iter().filter(|r| now - r.updated <= FINISHED_WINDOW).collect();
+    let finished: Vec<WorldRow> = pick("finished").into_iter().filter(|r| now - r.updated <= FINISHED_WINDOW).collect();
     let mut sentences: Vec<String> = Vec::new();
     if !needs.is_empty() {
         let clauses: Vec<String> = needs
@@ -223,19 +230,15 @@ impl DigestWatcher {
             if !event.get("type").and_then(serde_json::Value::as_str).is_some_and(|kind| WATCHED.contains(&kind)) {
                 continue;
             }
-            let wait = crate::retrieval::lock(&self.sent_at).map_or(0.0, |sent| {
-                self.interval - sent.elapsed().as_secs_f64()
-            });
+            let wait =
+                crate::retrieval::lock(&self.sent_at).map_or(0.0, |sent| self.interval - sent.elapsed().as_secs_f64());
             if wait > 0.0 {
                 tokio::select! {
                     () = self.stop.cancelled() => return,
                     () = tokio::time::sleep(std::time::Duration::from_secs_f64(wait)) => {}
                 }
                 // Events that arrived during the wait fold into one send.
-                while matches!(
-                    tokio::time::timeout(std::time::Duration::ZERO, stream.next()).await,
-                    Ok(Some(_))
-                ) {}
+                while matches!(tokio::time::timeout(std::time::Duration::ZERO, stream.next()).await, Ok(Some(_))) {}
             }
             self.push().await;
         }

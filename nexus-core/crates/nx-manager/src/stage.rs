@@ -202,11 +202,7 @@ pub fn question(session_id: &str, handle: &str, request: &Value) -> Result<Value
     };
     let mut text = text_of(first.get("question"));
     if items.len() > 1 {
-        text.push_str(&format!(
-            "\n(and {} more question{})",
-            items.len() - 1,
-            if items.len() > 2 { "s" } else { "" }
-        ));
+        text.push_str(&format!("\n(and {} more question{})", items.len() - 1, if items.len() > 2 { "s" } else { "" }));
     }
     let (text, _) = clip(&text, QUESTION_CHARS);
     let options: Vec<String> = first
@@ -478,7 +474,10 @@ mod tests {
         assert_eq!(a["summary"], "run: ls -l");
         assert_eq!(a["detail"], "ls -l\nfoo");
         assert!(diagram(Some(&json!("```mermaid\ngraph TD\n```"))).unwrap()["source"] == "graph TD");
-        assert_eq!(choices(Some(&json!("Pick")), Some(&json!(["a", "b", "c"]))).unwrap()["options"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            choices(Some(&json!("Pick")), Some(&json!(["a", "b", "c"]))).unwrap()["options"].as_array().unwrap().len(),
+            3
+        );
         assert_eq!(choices(Some(&json!("Pick")), Some(&json!(["a"]))).unwrap_err().0, "choices needs 2 to 6 options");
     }
 
@@ -487,11 +486,19 @@ mod tests {
         let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
         let sink = seen.clone();
         let stage = Stage::new(move |p| sink.lock().unwrap().push(p.is_some()));
-        let card = finish(json!({"type": "note", "markdown": "x", "clipped": false}).as_object().unwrap().clone(), true, None);
+        let card =
+            finish(json!({"type": "note", "markdown": "x", "clipped": false}).as_object().unwrap().clone(), true, None);
         let shown = stage.show(card.clone());
         assert!(stage.clear());
         assert!(!stage.clear());
-        let board = finish(json!({"type": "board", "columns": {"needs_you": [], "running": [], "finished": []}, "more": {}}).as_object().unwrap().clone(), true, None);
+        let board = finish(
+            json!({"type": "board", "columns": {"needs_you": [], "running": [], "finished": []}, "more": {}})
+                .as_object()
+                .unwrap()
+                .clone(),
+            true,
+            None,
+        );
         stage.show(board);
         assert!(!stage.dismiss(shown.id()));
         assert!(!stage.dismiss("card_stale"));

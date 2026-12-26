@@ -10,11 +10,8 @@ fn row() -> serde_json::Value {
 
 #[test]
 fn a_board_has_exactly_the_contract_shape_and_numbers_rows_across_columns() {
-    let body = stage::board(
-        &json!({"needs_you": [row()], "running": [row(), row()], "finished": [row()]}),
-        None,
-        BOARD_ROWS,
-    );
+    let body =
+        stage::board(&json!({"needs_you": [row()], "running": [row(), row()], "finished": [row()]}), None, BOARD_ROWS);
     let keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys.len(), 3);
     assert!(keys.contains(&"type") && keys.contains(&"columns") && keys.contains(&"more"));
@@ -35,11 +32,13 @@ fn a_board_has_exactly_the_contract_shape_and_numbers_rows_across_columns() {
 
 #[test]
 fn a_board_column_is_bounded_and_says_how_many_more() {
-    let items: Vec<_> = (0..7).map(|i| {
-        let mut r = row();
-        r["session_id"] = json!(format!("s{i}"));
-        r
-    }).collect();
+    let items: Vec<_> = (0..7)
+        .map(|i| {
+            let mut r = row();
+            r["session_id"] = json!(format!("s{i}"));
+            r
+        })
+        .collect();
     let body = stage::board(&json!({"running": items}), None, BOARD_ROWS);
     assert_eq!(body["columns"]["running"].as_array().unwrap().len(), BOARD_ROWS);
     assert_eq!(body["more"]["running"], 3);
@@ -47,12 +46,14 @@ fn a_board_column_is_bounded_and_says_how_many_more() {
 
 #[test]
 fn a_sessions_card_is_bounded_and_carries_why() {
-    let items: Vec<_> = (0..12).map(|i| {
-        let mut r = row();
-        r["session_id"] = json!(format!("s{i}"));
-        r["why"] = json!("title match");
-        r
-    }).collect();
+    let items: Vec<_> = (0..12)
+        .map(|i| {
+            let mut r = row();
+            r["session_id"] = json!(format!("s{i}"));
+            r["why"] = json!("title match");
+            r
+        })
+        .collect();
     let body = stage::sessions(&items, SESSION_ROWS, 0);
     let keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
     assert!(keys.contains(&"type") && keys.contains(&"rows") && keys.contains(&"more"));
@@ -119,12 +120,20 @@ fn a_diagram_is_refused_when_too_long_rather_than_cut_in_half() {
 fn an_excerpt_and_a_note_are_clipped_with_a_flag() {
     let body = stage::excerpt("h", "s", &"word ".repeat(1000)).unwrap();
     let keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
-    assert!(keys.contains(&"type") && keys.contains(&"handle") && keys.contains(&"session_id")
-        && keys.contains(&"markdown") && keys.contains(&"clipped"));
+    assert!(
+        keys.contains(&"type")
+            && keys.contains(&"handle")
+            && keys.contains(&"session_id")
+            && keys.contains(&"markdown")
+            && keys.contains(&"clipped")
+    );
     assert_eq!(body["clipped"], true);
     let markdown = body["markdown"].as_str().unwrap();
     assert!(markdown.chars().count() <= stage::EXCERPT_CHARS && markdown.ends_with('…'));
-    assert_eq!(stage::note(Some(&json!("short"))).unwrap(), json!({"type": "note", "markdown": "short", "clipped": false}));
+    assert_eq!(
+        stage::note(Some(&json!("short"))).unwrap(),
+        json!({"type": "note", "markdown": "short", "clipped": false})
+    );
     assert_eq!(stage::note(Some(&json!("x".repeat(5000)))).unwrap()["clipped"], true);
     assert!(stage::note(Some(&json!(""))).is_err());
 }

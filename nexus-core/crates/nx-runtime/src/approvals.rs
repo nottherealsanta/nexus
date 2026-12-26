@@ -12,9 +12,7 @@ use tokio::sync::oneshot;
 use nx_base::json::{PyOptions, py_dumps};
 use nx_browser::tools as browser;
 use nx_config::permissions::{self, Action, Verdict};
-use nx_types::{
-    Approval, CoreError, EventSink, Part, Publish, ReplyOptions, Session, ToolCall, ToolError, clip,
-};
+use nx_types::{Approval, CoreError, EventSink, Part, Publish, ReplyOptions, Session, ToolCall, ToolError, clip};
 
 use crate::{Runtime, state::PendingApproval};
 
@@ -22,14 +20,44 @@ const AUTOMATION_TOOL: &str = nx_config::agents::AUTOMATION_TOOL;
 
 /// Calls which never need approval unless a permission rule says otherwise.
 pub(crate) const AUTO_APPROVED: &[&str] = &[
-    "read", "grep", "glob", "ls", "patch", "skill", "mcp_search", "bash_output", "bash_kill", "session", "fork",
-    "message_session", "list_session", "inspect_session", "lsp", "escalate", "notify", "code", "ask", "edit",
-    "write", "expose_project", "change_session_directory", "worktree",
+    "read",
+    "grep",
+    "glob",
+    "ls",
+    "patch",
+    "skill",
+    "mcp_search",
+    "bash_output",
+    "bash_kill",
+    "session",
+    "fork",
+    "message_session",
+    "list_session",
+    "inspect_session",
+    "lsp",
+    "escalate",
+    "notify",
+    "code",
+    "ask",
+    "edit",
+    "write",
+    "expose_project",
+    "change_session_directory",
+    "worktree",
 ];
 
 const FORK_REFUSED: &[&str] = &[
-    "edit", "write", "patch", "bash_kill", "expose_project", "change_session_directory", "worktree", "browser_exec",
-    "browser_screenshot", "automation", "notify",
+    "edit",
+    "write",
+    "patch",
+    "bash_kill",
+    "expose_project",
+    "change_session_directory",
+    "worktree",
+    "browser_exec",
+    "browser_screenshot",
+    "automation",
+    "notify",
 ];
 
 /// The waiting side of one approval. Dropping it (an interrupted turn) removes the request and says so.
@@ -176,7 +204,8 @@ impl Runtime {
     /// The browsers this session's calls went to (this daemon, or its history), and whether it holds a Chrome
     /// grant.
     pub fn browser_state(&self, session_id: &str) -> Value {
-        let mut used: Vec<&str> = self.browser_service.get().map(|service| service.uses(session_id)).unwrap_or_default();
+        let mut used: Vec<&str> =
+            self.browser_service.get().map(|service| service.uses(session_id)).unwrap_or_default();
         let messages = self.store.peek(|db| db.messages(session_id)).unwrap_or_default();
         if !used.contains(&browser::CHROME) {
             let chrome = messages.iter().flat_map(|stored| &stored.message.parts).any(|part| {
@@ -422,8 +451,7 @@ impl Runtime {
             id.clone(),
             PendingApproval { session_id: session_id.to_owned(), reply: sender, request: request.clone() },
         );
-        let mut waiting =
-            Waiting { runtime: self, id, session_id: session_id.to_owned(), reply, answered: false };
+        let mut waiting = Waiting { runtime: self, id, session_id: session_id.to_owned(), reply, answered: false };
         self.bus
             .publish("permission.asked", request, Publish::session(session_id))
             .map_err(|error| ToolError::new(error.to_string()))?;
@@ -476,11 +504,8 @@ impl Runtime {
         };
         let call_id = clean(&call.id, 200);
         let call_id = if call_id.is_empty() { nx_base::ids::new_id("acp") } else { call_id };
-        let mut display = if args.is_object() {
-            external_display(args, 0)
-        } else {
-            json!({"args": external_display(args, 0)})
-        };
+        let mut display =
+            if args.is_object() { external_display(args, 0) } else { json!({"args": external_display(args, 0)}) };
         let rendered = py_dumps(&display, &PyOptions::default().unicode());
         if rendered.chars().count() > 8000 {
             display = json!({"clipped": clip(&rendered, 8000)});
@@ -570,11 +595,7 @@ impl Runtime {
     }
 
     pub fn clear_grants(&self, session_id: &str) {
-        let had = self
-            .state()
-            .grants
-            .remove(session_id)
-            .is_some_and(|grants| grants.contains(browser::CHROME_GRANT));
+        let had = self.state().grants.remove(session_id).is_some_and(|grants| grants.contains(browser::CHROME_GRANT));
         if had {
             self.publish_browser(session_id);
         }

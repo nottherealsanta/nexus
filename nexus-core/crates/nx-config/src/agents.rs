@@ -120,10 +120,20 @@ pub const NOTIFY_TOOL: &str = "notify";
 /// Every control tool, whether granted by an agent or always available: none of these is ever bound
 /// inside a `code` cell.
 pub const NEXUS_CONTROL_TOOLS: [&str; 13] = [
-    "session", FORK_TOOL, MESSAGE_TOOL, LIST_TOOL, INSPECT_TOOL, ESCALATE_TOOL, AUTOMATION_TOOL, NOTIFY_TOOL,
-    "expose_workspace_tools", "change_session_directory", "worktree",
+    "session",
+    FORK_TOOL,
+    MESSAGE_TOOL,
+    LIST_TOOL,
+    INSPECT_TOOL,
+    ESCALATE_TOOL,
+    AUTOMATION_TOOL,
+    NOTIFY_TOOL,
+    "expose_workspace_tools",
+    "change_session_directory",
+    "worktree",
     // Grantable task tools, but bound to the session's browser process, so not inside `code` either.
-    "browser_exec", "browser_screenshot",
+    "browser_exec",
+    "browser_screenshot",
 ];
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -290,14 +300,9 @@ pub fn parse_bytes(path: &Path, source: &str, raw: &[u8]) -> Result<AgentDef, St
         Some(value) if value.as_i64() == Some(0) => Vec::new(),
         Some(value) => list(value).ok_or("control must be a list of control tool names")?,
     };
-    let unknown: Vec<&str> =
-        control.iter().map(String::as_str).filter(|t| !CONTROL_TOOLS.contains(t)).collect();
+    let unknown: Vec<&str> = control.iter().map(String::as_str).filter(|t| !CONTROL_TOOLS.contains(t)).collect();
     if !unknown.is_empty() {
-        return Err(format!(
-            "unknown control tools: {}; available: {}",
-            unknown.join(", "),
-            CONTROL_TOOLS.join(", ")
-        ));
+        return Err(format!("unknown control tools: {}; available: {}", unknown.join(", "), CONTROL_TOOLS.join(", ")));
     }
     let delegates = match get("delegates") {
         None => None,

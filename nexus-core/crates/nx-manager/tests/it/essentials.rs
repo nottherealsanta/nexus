@@ -7,10 +7,7 @@ fn prompt_definitions_and_redaction_equal_python() {
     }
     let expected = crate::python("prompt_redact.py", &[]);
     assert_eq!(nx_manager::prompt::PROMPT, expected["prompt"].as_str().unwrap());
-    assert_eq!(
-        serde_json::to_value(nx_manager::tools::definitions()).unwrap(),
-        expected["definitions"]
-    );
+    assert_eq!(serde_json::to_value(nx_manager::tools::definitions()).unwrap(), expected["definitions"]);
     let corpus: Vec<&str> = expected["corpus"].as_array().unwrap().iter().map(|s| s.as_str().unwrap()).collect();
     let redacted = expected["redacted"].as_array().unwrap();
     for (i, text) in corpus.iter().enumerate() {
@@ -22,16 +19,41 @@ fn prompt_definitions_and_redaction_equal_python() {
 fn unified_state_precedence_matches_python() {
     use nx_manager::state::*;
     let mut session = nx_types::Session {
-        id: "s1".into(), project_id: "p".into(), directory: "/".into(), title: "t".into(), model: String::new(),
-        permission: "allow".into(), created: 0.0, updated: 0.0, effort: None, agent: "a".into(),
-        parent_id: None, parent_call_id: None, launched_by: "user".into(), disabled_tools: "[]".into(),
-        archived: 0, revision: 0, continued_from: None, kind: "user".into(), topic: None, topic_seq: 0,
-        fork: None, report_to: None, report_pending: 0, carried_to: None, resume_marker: None,
-        last_user_message_at: None, run_started_at: None,
+        id: "s1".into(),
+        project_id: "p".into(),
+        directory: "/".into(),
+        title: "t".into(),
+        model: String::new(),
+        permission: "allow".into(),
+        created: 0.0,
+        updated: 0.0,
+        effort: None,
+        agent: "a".into(),
+        parent_id: None,
+        parent_call_id: None,
+        launched_by: "user".into(),
+        disabled_tools: "[]".into(),
+        archived: 0,
+        revision: 0,
+        continued_from: None,
+        kind: "user".into(),
+        topic: None,
+        topic_seq: 0,
+        fork: None,
+        report_to: None,
+        report_pending: 0,
+        carried_to: None,
+        resume_marker: None,
+        last_user_message_at: None,
+        run_started_at: None,
     };
     let all_clear = SessionFacts {
-        pending_approvals: Some(0), pending_questions: Some(0), escalations: Some(0),
-        failed: Some(false), busy: Some(false), unread: Some(false),
+        pending_approvals: Some(0),
+        pending_questions: Some(0),
+        escalations: Some(0),
+        failed: Some(false),
+        busy: Some(false),
+        unread: Some(false),
     };
     assert_eq!(session_state(&session, Some(all_clear)).state, IDLE);
     let mut facts = all_clear;

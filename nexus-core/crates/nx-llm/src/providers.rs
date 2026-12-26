@@ -82,12 +82,24 @@ pub(crate) fn build_table(dev: bool, base: Option<&str>) -> Vec<ProviderInfo> {
     let copilot = ChatQuirks { initiator_header: true, vision_header: true, session_header: None };
     let opencode = ChatQuirks { session_header: Some("x-opencode-session"), ..ChatQuirks::default() };
     let mut table = vec![
-        row("codex", "ChatGPT (Codex)", Dialect::Responses(codex),
-            "https://chatgpt.com/backend-api/codex", "openai", true),
+        row(
+            "codex",
+            "ChatGPT (Codex)",
+            Dialect::Responses(codex),
+            "https://chatgpt.com/backend-api/codex",
+            "openai",
+            true,
+        ),
         row("claude", "Claude", Dialect::Messages, "https://api.anthropic.com/v1", "anthropic", true),
         row("grok", "xAI (SuperGrok)", Dialect::Responses(grok), "https://cli-chat-proxy.grok.com/v1", "xai", true),
-        row("copilot", "GitHub Copilot", Dialect::Chat(copilot),
-            "https://api.githubcopilot.com", "github-copilot", true),
+        row(
+            "copilot",
+            "GitHub Copilot",
+            Dialect::Chat(copilot),
+            "https://api.githubcopilot.com",
+            "github-copilot",
+            true,
+        ),
         row("opencode", "OpenCode Go", Dialect::Chat(opencode), "https://opencode.ai/zen/go/v1", "opencode-go", true),
         row("openai", "OpenAI (API key)", Dialect::Responses(openai), "https://api.openai.com/v1", "openai", false),
         row("groq", "Groq", chat, "https://api.groq.com/openai/v1", "groq", true),

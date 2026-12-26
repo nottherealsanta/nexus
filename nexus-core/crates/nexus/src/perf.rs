@@ -49,15 +49,24 @@ fn core_report(out: &mut Vec<String>, core: &Value, top: usize) {
     let (lag, late) = (&core["loop"], &core["loop"]["late"]);
     out.push(format!(
         "Core pid {} · cpu {}% · loop late max {} ms (≥100ms {}, ≥250ms {}, ≥1s {}) · tasks {}",
-        show(&core["pid"]), show(&core["cpu_percent"]), show(&lag["max_late_ms"]), show(&late["100ms"]),
-        show(&late["250ms"]), show(&late["1s"]), show(&lag["tasks"])
+        show(&core["pid"]),
+        show(&core["cpu_percent"]),
+        show(&lag["max_late_ms"]),
+        show(&late["100ms"]),
+        show(&late["250ms"]),
+        show(&late["1s"]),
+        show(&lag["tasks"])
     ));
     out.push(String::new());
     out.push(format!("{:<34} {:>6} {:>8} {:>8} {:>8} {:>9}", "route", "count", "p50 ms", "p95 ms", "max ms", "bytes"));
     for r in rows(&core["routes"]).iter().take(top) {
         out.push(format!(
             "{:<34} {:>6} {:>8} {:>8} {:>8} {:>9}",
-            clipped(&r["route"], 34), show(&r["count"]), show(&r["p50_ms"]), show(&r["p95_ms"]), show(&r["max_ms"]),
+            clipped(&r["route"], 34),
+            show(&r["count"]),
+            show(&r["p50_ms"]),
+            show(&r["p95_ms"]),
+            show(&r["max_ms"]),
             show(&r["mean_bytes"])
         ));
     }
@@ -79,7 +88,11 @@ fn core_report(out: &mut Vec<String>, core: &Value, top: usize) {
         for s in newest(rows(&core["slow"]), top) {
             out.push(format!(
                 "  {}  {:<30} {:>8} ms  cpu {:>7} ms  {:>9} B  {}",
-                clock(&s["at"]), show(&s["route"]), show(&s["ms"]), show(&s["cpu_ms"]), show(&s["bytes"]),
+                clock(&s["at"]),
+                show(&s["route"]),
+                show(&s["ms"]),
+                show(&s["cpu_ms"]),
+                show(&s["bytes"]),
                 s["trace"].as_str().unwrap_or("")
             ));
         }
@@ -128,10 +141,15 @@ pub fn render(core: Option<&Value>, client: &[Value], top: usize) -> String {
                 let (first, pages, older) = (or("first_ms", "-"), or("older_pages", "0"), or("older_ms", "-"));
                 format!("first {first} ms · {pages} older pages {older} ms · ")
             };
-            let error = e["error"].as_str().filter(|e| !e.is_empty()).map(|e| format!("  ERROR {e}")).unwrap_or_default();
+            let error =
+                e["error"].as_str().filter(|e| !e.is_empty()).map(|e| format!("  ERROR {e}")).unwrap_or_default();
             out.push(format!(
                 "  {}  {:>8} ms  {phases}{} messages, {} turns  {}{error}",
-                clock(&e["at"]), show(&e["ms"]), show(&e["messages"]), show(&e["turns"]), show(&e["session"])
+                clock(&e["at"]),
+                show(&e["ms"]),
+                show(&e["messages"]),
+                show(&e["turns"]),
+                show(&e["session"])
             ));
         }
     }
@@ -141,8 +159,13 @@ pub fn render(core: Option<&Value>, client: &[Value], top: usize) -> String {
         for e in newest(&slow, top) {
             out.push(format!(
                 "  {}  {:<6} {:<40} {:>8} ms  core {:>8}  outside {:>8}  {:>9} B",
-                clock(&e["at"]), show(&e["method"]), clipped(&e["route"], 40), show(&e["ms"]), show(&e["core_ms"]),
-                show(&e["outside_core_ms"]), show(&e["bytes"])
+                clock(&e["at"]),
+                show(&e["method"]),
+                clipped(&e["route"], 40),
+                show(&e["ms"]),
+                show(&e["core_ms"]),
+                show(&e["outside_core_ms"]),
+                show(&e["bytes"])
             ));
         }
     }
@@ -162,13 +185,20 @@ mod tests {
             "stalls": [{"at": 0, "late_ms": 120.0, "inflight": []}],
             "slow": [{"at": 0, "route": "GET /x", "ms": 300.0, "cpu_ms": 1.0, "bytes": null, "trace": null}],
             "slow_turn_starts": [{"at": 0, "turn_id": "trn_1", "total_ms": 600.0, "phases": {"hooks": 550.0, "other": 50.0}}]});
-        let tui = [json!({"kind": "history", "at": 0, "ms": 12, "phases": {"open_ms": 10}, "messages": 3, "turns": 1, "session": "s"}),
-                   json!({"kind": "request", "at": 0, "method": "GET", "route": "/r", "ms": 400, "core_ms": null})];
+        let tui = [
+            json!({"kind": "history", "at": 0, "ms": 12, "phases": {"open_ms": 10}, "messages": 3, "turns": 1, "session": "s"}),
+            json!({"kind": "request", "at": 0, "method": "GET", "route": "/r", "ms": 400, "core_ms": null}),
+        ];
         let text = render(Some(&core), &tui, 12);
-        for wanted in ["Core pid 7 · cpu 3.5% · loop late max 120.0 ms (≥100ms 1, ≥250ms 0, ≥1s 0) · tasks 9",
-                       "GET /api/session                        2      1.0      2.5      2.5        40",
-                       "120.0 ms late · background work", "Slow Core requests ≥250 ms", "hooks 550.0 ms, other 50.0 ms",
-                       "open 10 ms · 1 request · 3 messages, 1 turns  s", "GET    /r"] {
+        for wanted in [
+            "Core pid 7 · cpu 3.5% · loop late max 120.0 ms (≥100ms 1, ≥250ms 0, ≥1s 0) · tasks 9",
+            "GET /api/session                        2      1.0      2.5      2.5        40",
+            "120.0 ms late · background work",
+            "Slow Core requests ≥250 ms",
+            "hooks 550.0 ms, other 50.0 ms",
+            "open 10 ms · 1 request · 3 messages, 1 turns  s",
+            "GET    /r",
+        ] {
             assert!(text.contains(wanted), "{wanted}\n---\n{text}");
         }
         let empty = render(None, &[], 12);

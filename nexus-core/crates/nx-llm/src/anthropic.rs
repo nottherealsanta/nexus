@@ -7,8 +7,8 @@ use std::sync::Arc;
 use flate2::{Compression, GzBuilder};
 use nx_base::json::{PyOptions, py_dumps};
 use nx_types::{
-    DirectOptions, Event, EventStream, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop,
-    Text, TokenTaskBudget, ToolCall, ToolSpec, Usage,
+    DirectOptions, Event, EventStream, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text,
+    TokenTaskBudget, ToolCall, ToolSpec, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -16,9 +16,7 @@ use crate::anthropic_policy::{image_limit, thinking_policy};
 use crate::anthropic_schema::{normalize_tool_schema, strict_schema_cost};
 use crate::auth::HeaderSource;
 use crate::http::*;
-use crate::image_prep::{
-    IMAGE_DIMENSION_LIMIT, MANY_IMAGE_DIMENSION_LIMIT, prepare_claude_image, prepare_wire_image,
-};
+use crate::image_prep::{IMAGE_DIMENSION_LIMIT, MANY_IMAGE_DIMENSION_LIMIT, prepare_claude_image, prepare_wire_image};
 use crate::util::*;
 
 pub const REQUEST_BYTE_LIMIT: usize = 128_000_000;
@@ -167,8 +165,7 @@ pub fn apply_prompt_cache(
         }
         let Some(message) = usize::try_from(index).ok().and_then(|i| messages.get_mut(i)) else { continue };
         let Some(content) = message.get_mut("content").and_then(Value::as_array_mut) else { continue };
-        if let Some(block) =
-            content.iter_mut().rev().find(|b| !matches!(kind_of(b), "thinking" | "redacted_thinking"))
+        if let Some(block) = content.iter_mut().rev().find(|b| !matches!(kind_of(b), "thinking" | "redacted_thinking"))
         {
             block["cache_control"] = control.clone();
             remaining -= 1;
@@ -240,10 +237,7 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
         })
         .sum();
     if images > image_limit(&request.model) {
-        return fail(format!(
-            "claude: request exceeds {} images; no context was removed",
-            image_limit(&request.model)
-        ));
+        return fail(format!("claude: request exceeds {} images; no context was removed", image_limit(&request.model)));
     }
     let dimension = if images > 20 { MANY_IMAGE_DIMENSION_LIMIT } else { IMAGE_DIMENSION_LIMIT };
     let mut messages: Vec<(&str, Vec<Value>)> = Vec::new();
@@ -262,10 +256,7 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
                     let own = from == Some(origin) || (origin == "claude" && from == Some("claude-direct"));
                     if own
                         && let Some(raw) = r.raw.as_ref().and_then(Value::as_object)
-                        && matches!(
-                            raw.get("type").and_then(Value::as_str),
-                            Some("thinking" | "redacted_thinking")
-                        )
+                        && matches!(raw.get("type").and_then(Value::as_str), Some("thinking" | "redacted_thinking"))
                         && raw.get("_model").is_none_or(|m| m.as_str() == Some(request.model.as_str()))
                     {
                         let block: Map<String, Value> = raw
@@ -432,7 +423,10 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
                 return fail("claude: task budgets are restricted to known adaptive-thinking models".into());
             }
             let signed = body["messages"].as_array().into_iter().flatten().any(|m| {
-                m["content"].as_array().into_iter().flatten()
+                m["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
                     .any(|b| matches!(kind_of(b), "thinking" | "redacted_thinking"))
             });
             if task.remaining.is_some() && signed {
@@ -506,7 +500,8 @@ fn betas(body: &Value, base: &str) -> String {
     if body.get("thinking").is_some_and(|t| t.get("block_binding").is_some()) {
         betas.push("thinking-binding-controls-2026-08-01");
     }
-    if body.get("tools").and_then(Value::as_array).into_iter().flatten().any(|t| t.get("strict") == Some(&true.into())) {
+    if body.get("tools").and_then(Value::as_array).into_iter().flatten().any(|t| t.get("strict") == Some(&true.into()))
+    {
         betas.push("structured-outputs-2025-12-15");
     }
     if blocks(body).any(|b| b.get("cache_control").and_then(|c| c.get("ttl")) == Some(&"1h".into())) {
@@ -792,11 +787,7 @@ pub struct AnthropicProvider {
 }
 
 impl AnthropicProvider {
-    pub fn new(
-        name: &str,
-        auth: Arc<dyn HeaderSource>,
-        options: MessagesOptions,
-    ) -> Result<Self, ProviderError> {
+    pub fn new(name: &str, auth: Arc<dyn HeaderSource>, options: MessagesOptions) -> Result<Self, ProviderError> {
         if !matches!(options.api_version.as_str(), "2023-06-01" | "2026-10-21") {
             return Err(ProviderError::new("claude: unsupported API version"));
         }

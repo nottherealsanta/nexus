@@ -19,9 +19,14 @@ async fn worktrees_are_created_listed_and_removed_only_when_clean() {
     let again = worktrees::create(&root, "../tree", None, None).await.unwrap();
     assert_eq!(again["reused"], true);
     let tree = root.parent().unwrap().join("tree");
-    for (path, branch, base) in [("../tree", Some("other"), None), ("a", None, None), ("../x/y", None, None),
-                                 ("../n", None, Some("main")), ("../n", Some("-b"), None),
-                                 ("../n", Some("topic2"), Some("nope"))] {
+    for (path, branch, base) in [
+        ("../tree", Some("other"), None),
+        ("a", None, None),
+        ("../x/y", None, None),
+        ("../n", None, Some("main")),
+        ("../n", Some("-b"), None),
+        ("../n", Some("topic2"), Some("nope")),
+    ] {
         assert!(worktrees::create(&root, path, branch, base).await.is_err(), "{path}");
     }
     let listed = worktrees::listing(&root, None, false).await.unwrap();
@@ -49,10 +54,14 @@ async fn a_cached_status_is_served_until_invalidated() {
     let (_t, root) = repo(ONE);
     let notified = Arc::new(AtomicUsize::new(0));
     let count = notified.clone();
-    let notify: worktrees::Notify = ("s".into(), Arc::new(move || {
-        count.fetch_add(1, Ordering::SeqCst);
-    }));
-    let dirty = async || worktrees::listing(&root, Some(&notify), false).await.unwrap()["worktrees"][0]["dirty"].clone();
+    let notify: worktrees::Notify = (
+        "s".into(),
+        Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
+    let dirty =
+        async || worktrees::listing(&root, Some(&notify), false).await.unwrap()["worktrees"][0]["dirty"].clone();
     assert_eq!(dirty().await, false);
     std::fs::write(root.join("new"), "n").unwrap();
     assert_eq!(dirty().await, false);
@@ -72,9 +81,7 @@ async fn review_and_integrate_without_forcing() {
     let review = worktree_merge::review(&root, &tree, Some("main")).await.unwrap();
     assert_eq!((&review["ahead"], &review["fast_forward"]), (&json!(1), &json!(true)));
     let head = review["head"].as_str().unwrap();
-    let merge = async |head: &str, mode: &str| {
-        worktree_merge::integrate(&root, &tree, head, mode, None, None).await
-    };
+    let merge = async |head: &str, mode: &str| worktree_merge::integrate(&root, &tree, head, mode, None, None).await;
     assert!(merge(&"0".repeat(40), "ff").await.unwrap_err().message.contains("changed after the review"));
     assert!(merge("abc", "ff").await.is_err() && merge(head, "squash").await.is_err());
     sh(&root, "echo c > c; git add c; git commit -qm three");
@@ -145,9 +152,11 @@ async fn every_subset_stages_and_unstages_back() {
 #[tokio::test]
 async fn the_built_in_scan_agrees_with_rg() {
     use nx_files::content_search::{Options, search_with};
-    let (_t, root) = repo("mkdir -p d .h; echo 'Ünï needle needles' > d/a.txt; echo needle > .h/x; \
+    let (_t, root) = repo(
+        "mkdir -p d .h; echo 'Ünï needle needles' > d/a.txt; echo needle > .h/x; \
                            echo needle > b.log; echo '*.log' > .gitignore; printf 'needle\\000' > bin; \
-                           printf '%0400dneedle\\n' 0 > long; ln -s d/a.txt link");
+                           printf '%0400dneedle\\n' 0 > long; ln -s d/a.txt link",
+    );
     let Some(rg) = nx_base::executables::find("rg") else { return };
     for options in [
         Options::default(),

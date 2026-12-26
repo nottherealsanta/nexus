@@ -30,20 +30,12 @@ pub fn version() -> String {
 
 fn left(text: &str, width: usize) -> String {
     let len = text.chars().count();
-    if len >= width {
-        text.to_string()
-    } else {
-        format!("{text}{}", " ".repeat(width - len))
-    }
+    if len >= width { text.to_string() } else { format!("{text}{}", " ".repeat(width - len)) }
 }
 
 fn right(text: &str, width: usize) -> String {
     let len = text.chars().count();
-    if len >= width {
-        text.to_string()
-    } else {
-        format!("{}{text}", " ".repeat(width - len))
-    }
+    if len >= width { text.to_string() } else { format!("{}{text}", " ".repeat(width - len)) }
 }
 
 fn display(value: &Value) -> String {
@@ -108,11 +100,7 @@ fn trim_zeros(text: &str) -> String {
     }
     let trimmed = text.trim_end_matches('0');
     let trimmed = trimmed.trim_end_matches('.');
-    if trimmed.is_empty() || trimmed == "-" {
-        "0".into()
-    } else {
-        trimmed.to_string()
-    }
+    if trimmed.is_empty() || trimmed == "-" { "0".into() } else { trimmed.to_string() }
 }
 
 fn tokens_text(value: Option<i64>) -> String {
@@ -291,8 +279,7 @@ pub fn build_parser() -> Parser {
     root.sub_dest = Some("command".into());
 
     let mut tui = sub_parser("nexus tui");
-    tui.subcommand_help =
-        Some("open the terminal client (also what plain `nexus` does); flags go to nexus-tui".into());
+    tui.subcommand_help = Some("open the terminal client (also what plain `nexus` does); flags go to nexus-tui".into());
     root.subcommands.push(tui);
 
     let mut web = sub_parser("nexus web");
@@ -323,12 +310,8 @@ pub fn build_parser() -> Parser {
     }));
     login.actions.push(value_opt(&["--method"], Some("browser | device | api_key (default: the provider's first)")));
     login.actions.push(flag_opt(&["--device"], Some("shorthand for --method device")));
-    login
-        .actions
-        .push(flag_opt(&["--new"], Some("add another account of this provider and sign in to it")));
-    login
-        .actions
-        .push(value_opt(&["--label"], Some("with --new: the account's name (default: e.g. \"Claude 2\")")));
+    login.actions.push(flag_opt(&["--new"], Some("add another account of this provider and sign in to it")));
+    login.actions.push(value_opt(&["--label"], Some("with --new: the account's name (default: e.g. \"Claude 2\")")));
     root.subcommands.push(login);
 
     let mut logout = sub_parser("nexus logout");
@@ -341,20 +324,15 @@ pub fn build_parser() -> Parser {
     root.subcommands.push(status);
 
     let mut migrate = sub_parser("nexus migrate");
-    migrate.subcommand_help =
-        Some("make ~/.nexus Nexus 0.10's home: move old Nexus aside, adopt ~/.nexus10".into());
+    migrate.subcommand_help = Some("make ~/.nexus Nexus 0.10's home: move old Nexus aside, adopt ~/.nexus10".into());
     migrate.actions.push(flag_opt(&["--yes"], Some("do not ask for confirmation")));
     root.subcommands.push(migrate);
 
     let mut models = sub_parser("nexus models");
     models.subcommand_help = Some("models available on connected providers (models.dev)".into());
     models.actions.push(optional_positional("provider", Some(&provider_choices), None));
-    models
-        .actions
-        .push(flag_opt(&["--all"], Some("also list providers that are not connected")));
-    models
-        .actions
-        .push(flag_opt(&["--refresh"], Some("download the catalog now")));
+    models.actions.push(flag_opt(&["--all"], Some("also list providers that are not connected")));
+    models.actions.push(flag_opt(&["--refresh"], Some("download the catalog now")));
     root.subcommands.push(models);
 
     let mut doctor = sub_parser("nexus doctor");
@@ -366,8 +344,7 @@ pub fn build_parser() -> Parser {
     let mut perf = sub_parser("nexus perf");
     perf.subcommand_help =
         Some("where time goes: Core request timings, event-loop stalls and the TUI's own timings".into());
-    perf.actions
-        .push(flag_opt(&["--json"], Some("print Core's report and the TUI lines as JSON")));
+    perf.actions.push(flag_opt(&["--json"], Some("print Core's report and the TUI lines as JSON")));
     perf.actions.push(with(value_opt(&["--top"], Some("rows per section")), |a| a.ty = Type::Int));
     root.subcommands.push(perf);
 
@@ -388,9 +365,7 @@ pub fn build_parser() -> Parser {
         |a| a.ty = Type::Float,
     ));
     bench.actions.push(with(value_opt(&["--seed"], None), |a| a.ty = Type::Int));
-    bench
-        .actions
-        .push(flag_opt(&["--no-maintenance"], Some("run: leave Core's retention loop off")));
+    bench.actions.push(flag_opt(&["--no-maintenance"], Some("run: leave Core's retention loop off")));
     bench.actions.push(flag_opt(&["--json"], Some("run: print the report as JSON")));
     bench.actions.push(flag_opt(&["--quiet"], Some("no progress on stderr")));
     root.subcommands.push(bench);
@@ -407,14 +382,9 @@ pub fn build_parser() -> Parser {
     let mut update = sub_parser("nexus update");
     update.subcommand_help =
         Some("update Nexus (a release, or a checkout from its upstream); --check only reports".into());
-    update.actions.push(flag_opt(
-        &["--check"],
-        Some("report whether an update is available; change nothing"),
-    ));
+    update.actions.push(flag_opt(&["--check"], Some("report whether an update is available; change nothing")));
     update.actions.push(flag_opt(&["--json"], Some("print the release check as JSON; change nothing")));
-    update
-        .actions
-        .push(flag_opt(&["--yes"], Some("do not ask for confirmation (for automation)")));
+    update.actions.push(flag_opt(&["--yes"], Some("do not ask for confirmation (for automation)")));
     root.subcommands.push(update);
 
     let mut serve = sub_parser("nexus serve");
@@ -472,18 +442,14 @@ pub fn build_parser() -> Parser {
     root.subcommands.push(search);
 
     let mut pair = sub_parser("nexus pair");
-    pair.subcommand_help =
-        Some("print the address, token and a QR code a phone uses to connect to this Core".into());
-    pair.actions
-        .push(flag_opt(&["--no-qr"], Some("print the link without the QR code")));
-    pair.actions
-        .push(flag_opt(&["--json"], Some("print the addresses and links as JSON")));
+    pair.subcommand_help = Some("print the address, token and a QR code a phone uses to connect to this Core".into());
+    pair.actions.push(flag_opt(&["--no-qr"], Some("print the link without the QR code")));
+    pair.actions.push(flag_opt(&["--json"], Some("print the addresses and links as JSON")));
     root.subcommands.push(pair);
 
     let mut dmn = sub_parser("nexus daemon");
     dmn.subcommand_help = Some("start, stop, restart or check the background daemon".into());
-    dmn.actions
-        .push(choice_positional("action", &["start", "stop", "restart", "status"], None));
+    dmn.actions.push(choice_positional("action", &["start", "stop", "restart", "status"], None));
     root.subcommands.push(dmn);
 
     let mut project = sub_parser("nexus project");
@@ -493,44 +459,30 @@ pub fn build_parser() -> Parser {
     root.subcommands.push(project);
 
     let mut mcp = sub_parser("nexus mcp");
-    mcp.subcommand_help =
-        Some("MCP servers: list, add a remote one, remove, sign in (OAuth), restart".into());
-    mcp.actions.push(choice_positional(
-        "action",
-        &["list", "add", "remove", "login", "logout", "restart"],
-        None,
-    ));
+    mcp.subcommand_help = Some("MCP servers: list, add a remote one, remove, sign in (OAuth), restart".into());
+    mcp.actions.push(choice_positional("action", &["list", "add", "remove", "login", "logout", "restart"], None));
     mcp.actions.push(optional_positional("name", None, None));
     mcp.actions.push(optional_positional("url", None, Some("add: the server's https:// address")));
     mcp.actions.push(with(
-        value_opt(
-            &["--header"],
-            Some("add: a request header; write secrets as ${env:VAR} (repeatable)"),
-        ),
+        value_opt(&["--header"], Some("add: a request header; write secrets as ${env:VAR} (repeatable)")),
         |a| {
             a.kind = Kind::Append;
             a.metavar = Some("'NAME: VALUE'".into());
         },
     ));
-    mcp.actions.push(with(
-        value_opt(&["--transport"], Some("add: default is inferred from the address")),
-        |a| a.choices = choice_list(&["http", "sse"]),
-    ));
-    mcp.actions.push(flag_opt(
-        &["--no-oauth"],
-        Some("add: never sign in through OAuth (use --header for a token)"),
-    ));
+    mcp.actions.push(with(value_opt(&["--transport"], Some("add: default is inferred from the address")), |a| {
+        a.choices = choice_list(&["http", "sse"])
+    }));
+    mcp.actions.push(flag_opt(&["--no-oauth"], Some("add: never sign in through OAuth (use --header for a token)")));
     mcp.actions.push(value_opt(
         &["--client-id"],
         Some("add: a pre-registered OAuth client, for servers without dynamic registration"),
     ));
     mcp.actions.push(value_opt(&["--client-secret"], Some("add: with --client-id; write it as ${env:VAR}")));
     mcp.actions.push(value_opt(&["--scope"], Some("add: OAuth scopes to ask for")));
-    mcp.actions
-        .push(flag_opt(&["--project"], Some("the project's .mcp.json instead of ~/.nexus/config.toml")));
+    mcp.actions.push(flag_opt(&["--project"], Some("the project's .mcp.json instead of ~/.nexus/config.toml")));
     mcp.actions.push(value_opt(&["--workspace"], Some("with --project: the project directory")));
-    mcp.actions
-        .push(flag_opt(&["--no-open"], Some("login: print the link without opening a browser")));
+    mcp.actions.push(flag_opt(&["--no-open"], Some("login: print the link without opening a browser")));
     root.subcommands.push(mcp);
 
     let mut agents_cmd = sub_parser("nexus agents");
@@ -560,10 +512,7 @@ pub fn build_parser() -> Parser {
     session.actions.push(flag_opt(&["--all"], Some("sessions of every project")));
     // mutually exclusive group
     session.actions.push(flag_opt(&["--archived-only"], Some("list only archived trees")));
-    session.actions.push(flag_opt(
-        &["--include-archived"],
-        Some("include archived and unarchived trees"),
-    ));
+    session.actions.push(flag_opt(&["--include-archived"], Some("include archived and unarchived trees")));
     let group_index = 0;
     for action in &mut session.actions {
         if action.dest == "archived_only" || action.dest == "include_archived" {
@@ -575,38 +524,24 @@ pub fn build_parser() -> Parser {
         members: vec!["archived_only".into(), "include_archived".into()],
     });
     session.actions.push(value_opt(&["--workspace"], None));
-    session.actions.push(flag_opt(
-        &["--no-open"],
-        Some("inspector: print the URL instead of opening a browser"),
-    ));
+    session.actions.push(flag_opt(&["--no-open"], Some("inspector: print the URL instead of opening a browser")));
+    session.actions.push(with(value_opt(&["--format"], Some("export: markdown transcript or structured JSON")), |a| {
+        a.choices = choice_list(&["markdown", "json"])
+    }));
     session.actions.push(with(
-        value_opt(&["--format"], Some("export: markdown transcript or structured JSON")),
-        |a| a.choices = choice_list(&["markdown", "json"]),
-    ));
-    session.actions.push(with(
-        value_opt(
-            &["--scope"],
-            Some("export: just this session (default), or it and its descendants"),
-        ),
+        value_opt(&["--scope"], Some("export: just this session (default), or it and its descendants")),
         |a| a.choices = choice_list(&["session", "tree"]),
-    ));
-    session.actions.push(value_opt(
-        &["--output", "-o"],
-        Some("export: write here instead of stdout; '-' means stdout"),
-    ));
-    session.actions.push(flag_opt(&["--force"], Some("export: overwrite an existing output file")));
-    session.actions.push(flag_opt(
-        &["--wire"],
-        Some("continue: print the raw request and every provider event"),
     ));
     session
         .actions
-        .push(value_opt(&["--wire-file"], Some("continue: append wire traffic to this JSONL file")));
+        .push(value_opt(&["--output", "-o"], Some("export: write here instead of stdout; '-' means stdout")));
+    session.actions.push(flag_opt(&["--force"], Some("export: overwrite an existing output file")));
+    session.actions.push(flag_opt(&["--wire"], Some("continue: print the raw request and every provider event")));
+    session.actions.push(value_opt(&["--wire-file"], Some("continue: append wire traffic to this JSONL file")));
     root.subcommands.push(session);
 
     let mut manager = sub_parser("nexus manager");
-    manager.subcommand_help =
-        Some("typed chat with the Manager, which sees all sessions (docs/manager.md)".into());
+    manager.subcommand_help = Some("typed chat with the Manager, which sees all sessions (docs/manager.md)".into());
     manager.actions.push(optional_positional(
         "action",
         Some(&["chat", "episodes", "audit"]),
@@ -617,32 +552,20 @@ pub fn build_parser() -> Parser {
         None,
         Some("chat: send this one line, print the answer, and exit"),
     ));
-    manager
-        .actions
-        .push(with(value_opt(&["--limit"], Some("audit: how many rows")), |a| a.ty = Type::Int));
+    manager.actions.push(with(value_opt(&["--limit"], Some("audit: how many rows")), |a| a.ty = Type::Int));
     root.subcommands.push(manager);
 
     let mut workspace = sub_parser("nexus workspace");
     workspace.subcommand_help = Some("workspace controls through the API: expose, directory, worktrees".into());
-    workspace.actions.push(choice_positional(
-        "action",
-        &["expose", "directory", "list", "create", "delete"],
-        None,
-    ));
+    workspace.actions.push(choice_positional("action", &["expose", "directory", "list", "create", "delete"], None));
     workspace.actions.push(optional_positional(
         "argument",
         None,
         Some("directory (directory) or worktree path (create/delete)"),
     ));
-    workspace.actions.push(with(
-        value_opt(&["--session"], Some("the session to change")),
-        |a| a.required = true,
-    ));
+    workspace.actions.push(with(value_opt(&["--session"], Some("the session to change")), |a| a.required = true));
     workspace.actions.push(value_opt(&["--branch"], Some("create: reuse or create this branch")));
-    workspace.actions.push(value_opt(
-        &["--base"],
-        Some("create: commit or branch to start a new branch from"),
-    ));
+    workspace.actions.push(value_opt(&["--base"], Some("create: commit or branch to start a new branch from")));
     workspace.actions.push(flag_opt(&["--json"], Some("print the API JSON")));
     root.subcommands.push(workspace);
 
@@ -651,8 +574,7 @@ pub fn build_parser() -> Parser {
         if name == "run" {
             cmd.actions.push(optional_positional("prompt", None, None).required_one());
         }
-        cmd.actions
-            .push(value_opt(&["--agent"], Some("agent for the session (default: build; see `nexus agent`)")));
+        cmd.actions.push(value_opt(&["--agent"], Some("agent for the session (default: build; see `nexus agent`)")));
         cmd.actions.push(value_opt(
             &["-m", "--model"],
             Some("provider/model; overrides the agent's preference (see `nexus models`)"),
@@ -669,30 +591,21 @@ pub fn build_parser() -> Parser {
             |a| a.metavar = Some("TOOLS".into()),
         ));
         cmd.actions.push(value_opt(&["--session"], Some("continue this session id")));
-        cmd.actions.push(with(
-            flag_opt(&["-c", "--continue"], Some("continue the project's latest session")),
-            |a| a.dest = "cont".into(),
-        ));
+        cmd.actions.push(with(flag_opt(&["-c", "--continue"], Some("continue the project's latest session")), |a| {
+            a.dest = "cont".into()
+        }));
         cmd.actions.push(value_opt(&["--workspace"], Some("the project directory")));
-        cmd.actions.push(flag_opt(
-            &["--wire"],
-            Some("print the raw request and every provider event"),
-        ));
+        cmd.actions.push(flag_opt(&["--wire"], Some("print the raw request and every provider event")));
         cmd.actions.push(value_opt(&["--wire-file"], Some("append wire traffic to this JSONL file")));
-        cmd.actions
-            .push(flag_opt(&["--yes"], Some("set the session to run bash/edit/write without asking")));
+        cmd.actions.push(flag_opt(&["--yes"], Some("set the session to run bash/edit/write without asking")));
         root.subcommands.push(cmd);
     }
 
     let mut db = sub_parser("nexus db");
     db.subcommand_help = Some("offline database maintenance (daemon must be stopped)".into());
     db.actions.push(choice_positional("action", &["compact"], None));
-    db.actions.push(flag_opt(
-        &["--apply"],
-        Some("back up, compact and atomically replace; default is dry-run"),
-    ));
-    db.actions
-        .push(value_opt(&["--path"], Some("database path; defaults to the Nexus home database")));
+    db.actions.push(flag_opt(&["--apply"], Some("back up, compact and atomically replace; default is dry-run")));
+    db.actions.push(value_opt(&["--path"], Some("database path; defaults to the Nexus home database")));
     root.subcommands.push(db);
 
     // Register every subcommand as a choice of the root positional "command".
@@ -774,10 +687,7 @@ fn print_exit(code: i32, stdout: &str, stderr: &str) {
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime> {
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| Error::Expected(e.to_string()))
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| Error::Expected(e.to_string()))
 }
 
 fn dispatch(command: &str, typed: &str, args: &Matches, parser: &Parser, sub_parser: &Parser) -> Result<i32> {
@@ -794,11 +704,9 @@ fn dispatch(command: &str, typed: &str, args: &Matches, parser: &Parser, sub_par
         "agents" => cmd_agents(),
         "workers" => cmd_workers(args),
         "pair" => cmd_pair(args),
-        "serve" => crate::daemon::serve(
-            args.int("port").and_then(|p| u16::try_from(p).ok()),
-            args.str("host"),
-        )
-        .map(|_| 0),
+        "serve" => {
+            crate::daemon::serve(args.int("port").and_then(|p| u16::try_from(p).ok()), args.str("host")).map(|_| 0)
+        }
         "login" => runtime()?.block_on(cmd_login(args)),
         "logout" => cmd_logout(args),
         "status" => cmd_status(),
@@ -806,12 +714,9 @@ fn dispatch(command: &str, typed: &str, args: &Matches, parser: &Parser, sub_par
         "doctor" => runtime()?.block_on(cmd_doctor(args)),
         "perf" => runtime()?.block_on(cmd_perf(args)),
         "bench" => cmd_bench(args, sub_parser),
-        "update" => runtime()?.block_on(crate::update::run(
-            &version(),
-            args.flag("check"),
-            args.flag("json"),
-            args.flag("yes"),
-        )),
+        "update" => {
+            runtime()?.block_on(crate::update::run(&version(), args.flag("check"), args.flag("json"), args.flag("yes")))
+        }
         "voice" => runtime()?.block_on(cmd_voice(args)),
         "firecrawl" => runtime()?.block_on(cmd_firecrawl(args)),
         "browser" => runtime()?.block_on(cmd_browser(args)),
@@ -910,8 +815,8 @@ fn cmd_db(args: &Matches) -> Result<i32> {
     if apply && resolved(&path) == resolved(&default_path) && crate::daemon::registered_pid().is_some() {
         return Err(Error::expected("stop the daemon before running nexus db compact --apply"));
     }
-    let result = nx_store::db_maintenance::compact_database(&path, apply)
-        .map_err(|e| Error::expected(e.to_string()))?;
+    let result =
+        nx_store::db_maintenance::compact_database(&path, apply).map_err(|e| Error::expected(e.to_string()))?;
     println!("{}", pretty(&result));
     Ok(0)
 }
@@ -920,10 +825,7 @@ fn cmd_agents() -> Result<i32> {
     let target = nx_base::paths::home()?.join("agents");
     let (names, backup) = nx_config::agent_overrides::reinit().map_err(|e| Error::expected(e.to_string()))?;
     if names.is_empty() {
-        println!(
-            "no global copies of built-in agents in {}; the built-ins are in use",
-            target.display()
-        );
+        println!("no global copies of built-in agents in {}; the built-ins are in use", target.display());
         return Ok(0);
     }
     println!(
@@ -988,15 +890,9 @@ fn cmd_workers(args: &Matches) -> Result<i32> {
     let found = records.orphans();
     for record_map in &found {
         let record = Value::Object(record_map.clone());
-        let stopped = if args.str("action") == Some("clean") {
-            Some(nx_workers::records::terminate(record_map))
-        } else {
-            None
-        };
-        let directory = record
-            .get("directory")
-            .map(display)
-            .unwrap_or_else(|| "?".into());
+        let stopped =
+            if args.str("action") == Some("clean") { Some(nx_workers::records::terminate(record_map)) } else { None };
+        let directory = record.get("directory").map(display).unwrap_or_else(|| "?".into());
         println!(
             "{} pid {} started {} in {directory}{}",
             field_or_null(&record, "provider"),
@@ -1009,9 +905,10 @@ fn cmd_workers(args: &Matches) -> Result<i32> {
             }
         );
         if stopped == Some(true)
-            && let Some(sid) = record.get("session_id").and_then(Value::as_str) {
-                records.clear(sid);
-            }
+            && let Some(sid) = record.get("session_id").and_then(Value::as_str)
+        {
+            records.clear(sid);
+        }
     }
     if found.is_empty() {
         println!("no external worker processes are running outside Nexus");
@@ -1036,10 +933,7 @@ async fn sign_in(args: &Matches, provider: &str) -> Result<()> {
         }
     };
     if !auth.methods().contains(&method.as_str()) {
-        return Err(Error::expected(format!(
-            "{provider}: sign-in methods are {}",
-            auth.methods().join(", ")
-        )));
+        return Err(Error::expected(format!("{provider}: sign-in methods are {}", auth.methods().join(", "))));
     }
     let notify: nx_llm::auth::Notify = Arc::new(emit_prompt);
     auth.login(&method, notify, None).await.map_err(|e| Error::expected(e.message))?;
@@ -1059,9 +953,7 @@ async fn cmd_login(args: &Matches) -> Result<i32> {
     }
     if new {
         if !nx_llm::auth::SIGN_IN_IDS.contains(&provider.as_str()) {
-            return Err(Error::expected(format!(
-                "--new adds an account to a provider, not to {provider}"
-            )));
+            return Err(Error::expected(format!("--new adds an account to a provider, not to {provider}")));
         }
         let account = nx_llm::accounts::create(&provider, label.as_deref())?;
         println!("Adding {} ({}).", account.label, account.id);
@@ -1069,11 +961,7 @@ async fn cmd_login(args: &Matches) -> Result<i32> {
             let _ = nx_llm::accounts::drop_pending(&account.id);
             return Err(exc);
         }
-        println!(
-            "Logged in to {} ({}).",
-            account.id,
-            nx_llm::accounts::label_of(&account.id)?
-        );
+        println!("Logged in to {} ({}).", account.id, nx_llm::accounts::label_of(&account.id)?);
         return Ok(0);
     }
     sign_in(args, &provider).await?;
@@ -1116,17 +1004,11 @@ fn cmd_status() -> Result<i32> {
     }
     let wide_id = rows.iter().map(|r| r.0.chars().count()).max().unwrap_or(0);
     let wide_label = rows.iter().map(|r| r.1.chars().count()).max().unwrap_or(0);
-    let wide_dialect = nx_llm::providers::table()
-        .iter()
-        .map(|info| dialect_name(&info.dialect).chars().count())
-        .max()
-        .unwrap_or(0);
+    let wide_dialect =
+        nx_llm::providers::table().iter().map(|info| dialect_name(&info.dialect).chars().count()).max().unwrap_or(0);
     for (pid, label, info) in &rows {
-        let state = if live.contains(pid) {
-            "connected".to_string()
-        } else {
-            format!("not connected (nexus login {pid})")
-        };
+        let state =
+            if live.contains(pid) { "connected".to_string() } else { format!("not connected (nexus login {pid})") };
         println!(
             "{}  {}  {}  {state}",
             left(pid, wide_id),
@@ -1138,17 +1020,16 @@ fn cmd_status() -> Result<i32> {
 }
 
 async fn cmd_models(args: &Matches) -> Result<i32> {
-    let (data, source) = nx_llm::catalog::load(args.flag("refresh"))
-        .await
-        .map_err(|e| Error::expected(e.0))?;
+    let (data, source) = nx_llm::catalog::load(args.flag("refresh")).await.map_err(|e| Error::expected(e.0))?;
     println!("{DIM}catalog: {source} · {}{RESET}", nx_llm::catalog::CATALOG_URL);
     let live: std::collections::HashSet<String> = nx_llm::hub::connected(&[])?.into_iter().collect();
     let filter = args.str("provider").filter(|s| !s.is_empty());
     for pid in provider_ids() {
         if let Some(filter) = filter
-            && pid != filter {
-                continue;
-            }
+            && pid != filter
+        {
+            continue;
+        }
         let base = nx_llm::accounts::base_of(&pid)?;
         let Some(info) = nx_llm::providers::table().iter().find(|p| p.id == base) else { continue };
         let label = nx_llm::accounts::label_of(&pid)?;
@@ -1156,19 +1037,14 @@ async fn cmd_models(args: &Matches) -> Result<i32> {
             println!("\n{BOLD}{pid}{RESET} {DIM}{label} · not connected (nexus login {pid}){RESET}");
             continue;
         }
-        let models = nx_llm::catalog::list_models(&data, &pid, &[])
-            .await
-            .map_err(|e| Error::expected(e.message))?;
+        let models = nx_llm::catalog::list_models(&data, &pid, &[]).await.map_err(|e| Error::expected(e.message))?;
         let state = if live.contains(&pid) { "connected" } else { "not connected" };
         let from = if info.id == "opendesign" {
             "the OpenDesign API".to_string()
         } else {
             format!("models.dev/{}", info.catalog_id)
         };
-        println!(
-            "\n{BOLD}{pid}{RESET} {DIM}{label} · {state} · {} models from {from}{RESET}",
-            models.len()
-        );
+        println!("\n{BOLD}{pid}{RESET} {DIM}{label} · {state} · {} models from {from}{RESET}", models.len());
         let width = models.iter().map(|m| m.id.chars().count()).max().unwrap_or(0);
         for m in &models {
             let efforts = if !m.efforts.is_empty() {
@@ -1213,16 +1089,8 @@ async fn cmd_doctor(args: &Matches) -> Result<i32> {
         ];
         for row in &rows {
             let status = crate::doctor::row_status(row);
-            let mark = marks
-                .iter()
-                .find(|(k, _)| *k == status)
-                .map(|(_, m)| m.as_str())
-                .unwrap_or("");
-            println!(
-                "{mark}  {} {}",
-                left(crate::doctor::row_name(row), 14),
-                crate::doctor::row_detail(row)
-            );
+            let mark = marks.iter().find(|(k, _)| *k == status).map(|(_, m)| m.as_str()).unwrap_or("");
+            println!("{mark}  {} {}", left(crate::doctor::row_name(row), 14), crate::doctor::row_detail(row));
         }
     }
     Ok(if rows.iter().any(|r| crate::doctor::row_status(r) == "fail") { 1 } else { 0 })
@@ -1230,7 +1098,8 @@ async fn cmd_doctor(args: &Matches) -> Result<i32> {
 
 /// Core's `/api/debug/perf` next to the TUI's `logs/tui-perf.jsonl` (docs/api.md#performance). Starts nothing.
 async fn cmd_perf(args: &Matches) -> Result<i32> {
-    let found = tokio::task::spawn_blocking(crate::daemon::discover).await.map_err(|e| Error::expected(e.to_string()))?;
+    let found =
+        tokio::task::spawn_blocking(crate::daemon::discover).await.map_err(|e| Error::expected(e.to_string()))?;
     let core = match found {
         None => None,
         Some(found) => {
@@ -1276,11 +1145,7 @@ async fn cmd_voice(args: &Matches) -> Result<i32> {
         .and_then(Value::as_str)
         .unwrap_or(nx_voice::status::TTS_REPO)
         .to_string();
-    let endpoint = config
-        .pointer("/values/speech/endpoint")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    let endpoint = config.pointer("/values/speech/endpoint").and_then(Value::as_str).unwrap_or("").to_string();
     let interpreter = nx_base::sidecar::sidecar_python().unwrap_or_else(|_| PathBuf::from("python3"));
     if args.str("action") == Some("init") {
         return Ok(nx_voice::install::init(interpreter, home, stt_repo, tts_repo, endpoint).await);
@@ -1307,11 +1172,7 @@ async fn cmd_firecrawl(args: &Matches) -> Result<i32> {
     let found = nx_tools::firecrawl::status();
     let state = field(&found, "state");
     if state == "ready" {
-        println!(
-            "firecrawl-local: {state} ({} at {})",
-            field(&found, "version"),
-            field(&found, "path")
-        );
+        println!("firecrawl-local: {state} ({} at {})", field(&found, "version"), field(&found, "path"));
     } else {
         println!("firecrawl-local: {state} - {}", field(&found, "detail"));
     }
@@ -1329,11 +1190,7 @@ async fn cmd_browser(args: &Matches) -> Result<i32> {
     let found = installer.status();
     let state = field(&found, "state");
     if state == "ready" {
-        println!(
-            "Nexus Browser {}: {state} ({})",
-            nx_browser::install::VERSION,
-            field(&found, "path")
-        );
+        println!("Nexus Browser {}: {state} ({})", nx_browser::install::VERSION, field(&found, "path"));
     } else {
         let tail = found
             .get("error")
@@ -1346,22 +1203,15 @@ async fn cmd_browser(args: &Matches) -> Result<i32> {
     }
     let engine = nx_browser::launcher::engine_status(&dirs, &settings.engine);
     let resolved = engine.get("resolved").and_then(Value::as_str).filter(|s| !s.is_empty());
-    let mut engine_line = format!(
-        "browser.engine: {} -> {}",
-        field(&engine, "selected"),
-        resolved.unwrap_or("not installed")
-    );
+    let mut engine_line =
+        format!("browser.engine: {} -> {}", field(&engine, "selected"), resolved.unwrap_or("not installed"));
     if resolved.is_some() {
         engine_line.push_str(&format!(" ({})", field(&engine, "label")));
     }
     println!("{engine_line}");
     println!(
         "live viewer: {}",
-        if engine.get("live_viewer").and_then(Value::as_bool).unwrap_or(false) {
-            "available"
-        } else {
-            "not available"
-        }
+        if engine.get("live_viewer").and_then(Value::as_bool).unwrap_or(false) { "available" } else { "not available" }
     );
     if let Some(error) = engine.get("error").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         println!("engine: {error}");
@@ -1371,11 +1221,7 @@ async fn cmd_browser(args: &Matches) -> Result<i32> {
 
 fn browser_settings(config: &Value) -> nx_browser::discovery::BrowserSettings {
     let text = |key: &str, default: &str| {
-        config
-            .pointer(&format!("/values/browser/{key}"))
-            .and_then(Value::as_str)
-            .unwrap_or(default)
-            .to_string()
+        config.pointer(&format!("/values/browser/{key}")).and_then(Value::as_str).unwrap_or(default).to_string()
     };
     nx_browser::discovery::BrowserSettings {
         engine: text("engine", "auto"),
@@ -1390,12 +1236,8 @@ async fn cmd_search(args: &Matches) -> Result<i32> {
     if args.str("action") == Some("status") {
         let found = service.services().await;
         let runtime = found.get("runtime").cloned().unwrap_or(Value::Null);
-        let row = found
-            .get("services")
-            .and_then(Value::as_array)
-            .and_then(|a| a.first())
-            .cloned()
-            .unwrap_or(Value::Null);
+        let row =
+            found.get("services").and_then(Value::as_array).and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
         let detail = field(&row, "detail");
         println!(
             "search: {} at {}{}",
@@ -1462,19 +1304,13 @@ fn open_args(args: &Matches) -> OpenArgs {
 
 fn describe_session(session: &Value) -> String {
     let effort_raw = session.get("effort").and_then(Value::as_str).filter(|s| !s.is_empty());
-    let effort = effort_raw
-        .map(|e| format!(" effort {e} ({})", field(session, "effort_source")))
-        .unwrap_or_default();
+    let effort = effort_raw.map(|e| format!(" effort {e} ({})", field(session, "effort_source"))).unwrap_or_default();
     let disabled: Vec<String> = session
         .get("disabled_tools")
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
-    let off = if disabled.is_empty() {
-        String::new()
-    } else {
-        format!(" · off: {}", disabled.join(","))
-    };
+    let off = if disabled.is_empty() { String::new() } else { format!(" · off: {}", disabled.join(",")) };
     let model_raw = session.get("model").and_then(Value::as_str).filter(|s| !s.is_empty());
     let model = model_raw
         .map(|m| format!("{m} ({})", field(session, "model_source")))
@@ -1483,10 +1319,8 @@ fn describe_session(session: &Value) -> String {
 }
 
 async fn agent_list(client: &Client, directory: &str, child: Option<bool>) -> std::result::Result<(), Error> {
-    let found = client
-        .get("/api/agent", &[("directory".into(), directory.to_string())])
-        .await
-        .map_err(flows::display_err)?;
+    let found =
+        client.get("/api/agent", &[("directory".into(), directory.to_string())]).await.map_err(flows::display_err)?;
     let empty = Vec::new();
     let agents = found.get("agents").and_then(Value::as_array).unwrap_or(&empty);
     for a in agents {
@@ -1501,11 +1335,7 @@ async fn agent_list(client: &Client, directory: &str, child: Option<bool>) -> st
             .iter()
             .filter_map(|key| {
                 let v = a.get(*key);
-                if v.is_some_and(truthy) {
-                    Some(format!("{key}={}", display(v.unwrap_or(&Value::Null))))
-                } else {
-                    None
-                }
+                if v.is_some_and(truthy) { Some(format!("{key}={}", display(v.unwrap_or(&Value::Null)))) } else { None }
             })
             .collect();
         let tools = match a.get("tools") {
@@ -1568,35 +1398,20 @@ async fn cmd_agent(args: &Matches) -> Result<i32> {
 }
 
 async fn connect() -> Result<Client> {
-    tokio::task::spawn_blocking(Client::connect)
-        .await
-        .map_err(|e| Error::expected(e.to_string()))?
+    tokio::task::spawn_blocking(Client::connect).await.map_err(|e| Error::expected(e.to_string()))?
 }
 
 async fn cmd_project(args: &Matches) -> Result<i32> {
     let client = connect().await?;
     if args.str("action") == Some("open") {
         let path = flows::resolve_path(args.str("path").filter(|p| !p.is_empty()).unwrap_or("."));
-        let project = client
-            .post("/api/project", &json!({"path": path}))
-            .await
-            .map_err(flows::display_err)?;
-        println!(
-            "{}  {}  {}",
-            field(&project, "id"),
-            field(&project, "name"),
-            field(&project, "path")
-        );
+        let project = client.post("/api/project", &json!({"path": path})).await.map_err(flows::display_err)?;
+        println!("{}  {}  {}", field(&project, "id"), field(&project, "name"), field(&project, "path"));
     } else {
         let found = client.get("/api/project", &[]).await.map_err(flows::display_err)?;
         if let Some(items) = found.as_array() {
             for project in items {
-                println!(
-                    "{}  {} {}",
-                    field(project, "id"),
-                    left(field(project, "name"), 24),
-                    field(project, "path")
-                );
+                println!("{}  {} {}", field(project, "id"), left(field(project, "name"), 24), field(project, "path"));
             }
         }
     }
@@ -1619,10 +1434,7 @@ fn mcp_headers(items: &[String]) -> Result<HashMap<String, String>> {
                 headers.insert(name.trim().to_string(), value.trim().to_string());
             }
             _ => {
-                return Err(Error::expected(format!(
-                    "header {} must look like 'Name: value'",
-                    py_repr(item)
-                )));
+                return Err(Error::expected(format!("header {} must look like 'Name: value'", py_repr(item))));
             }
         }
     }
@@ -1651,10 +1463,7 @@ fn mcp_headers_ordered(items: &[String]) -> Result<Vec<(String, String)>> {
                 }
             }
             _ => {
-                return Err(Error::expected(format!(
-                    "header {} must look like 'Name: value'",
-                    py_repr(item)
-                )));
+                return Err(Error::expected(format!("header {} must look like 'Name: value'", py_repr(item))));
             }
         }
     }
@@ -1702,10 +1511,7 @@ async fn cmd_mcp(args: &Matches) -> Result<i32> {
     let action = args.str("action").unwrap_or("");
     let project = if args.flag("project") {
         let path = flows::resolve_path(args.str("workspace").unwrap_or("."));
-        let project = client
-            .post("/api/project", &json!({"path": path}))
-            .await
-            .map_err(flows::display_err)?;
+        let project = client.post("/api/project", &json!({"path": path})).await.map_err(flows::display_err)?;
         Some(field(&project, "id").to_string())
     } else {
         None
@@ -1730,9 +1536,7 @@ async fn cmd_mcp(args: &Matches) -> Result<i32> {
         }
         "add" => {
             let (Some(name), Some(url)) = (name, url) else {
-                return Err(Error::expected(
-                    "usage: nexus mcp add <name> <url> [--header 'Name: value'] [--project]",
-                ));
+                return Err(Error::expected("usage: nexus mcp add <name> <url> [--header 'Name: value'] [--project]"));
             };
             let mut entry = Map::new();
             entry.insert("url".into(), Value::String(url));
@@ -1789,10 +1593,7 @@ async fn cmd_mcp(args: &Matches) -> Result<i32> {
             let Some(name) = name else {
                 return Err(Error::expected("usage: nexus mcp restart <name> [--project]"));
             };
-            let row = client
-                .post(&format!("{base}/{name}/restart"), &json!({}))
-                .await
-                .map_err(flows::display_err)?;
+            let row = client.post(&format!("{base}/{name}/restart"), &json!({})).await.map_err(flows::display_err)?;
             println!("{}", mcp_row_line(&row));
         }
         "logout" => {
@@ -1806,28 +1607,24 @@ async fn cmd_mcp(args: &Matches) -> Result<i32> {
             let Some(name) = name else {
                 return Err(Error::expected("usage: nexus mcp login <name> [--project]"));
             };
-            let mut state = client
-                .post(&format!("{base}/{name}/login"), &json!({}))
-                .await
-                .map_err(flows::display_err)?;
+            let mut state =
+                client.post(&format!("{base}/{name}/login"), &json!({})).await.map_err(flows::display_err)?;
             let mut opened = false;
             for _ in 0..600 {
                 if let Some(uri) = state.get("verification_uri").and_then(Value::as_str).filter(|s| !s.is_empty())
-                    && !opened {
-                        opened = true;
-                        println!("Open this link to sign in to {name}:\n  {uri}");
-                        if !args.flag("no_open") {
-                            open_url(uri);
-                        }
+                    && !opened
+                {
+                    opened = true;
+                    println!("Open this link to sign in to {name}:\n  {uri}");
+                    if !args.flag("no_open") {
+                        open_url(uri);
                     }
+                }
                 if field(&state, "status") != "pending" {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                state = client
-                    .get(&format!("{base}/{name}/login"), &[])
-                    .await
-                    .map_err(flows::display_err)?;
+                state = client.get(&format!("{base}/{name}/login"), &[]).await.map_err(flows::display_err)?;
             }
             let status = field(&state, "status").to_string();
             if status != "signed_in" {
@@ -1880,15 +1677,13 @@ async fn export_session(client: &Client, args: &Matches) -> Result<()> {
         }
         let exists = target.exists() || std::fs::symlink_metadata(target).is_ok();
         if exists && !force {
-            return Err(Error::expected(format!(
-                "{} already exists; pass --force to overwrite it",
-                target.display()
-            )));
+            return Err(Error::expected(format!("{} already exists; pass --force to overwrite it", target.display())));
         }
         if let Some(parent) = target.parent()
-            && !parent.is_dir() {
-                return Err(Error::expected(format!("directory does not exist: {}", parent.display())));
-            }
+            && !parent.is_dir()
+        {
+            return Err(Error::expected(format!("directory does not exist: {}", parent.display())));
+        }
     }
     let mut temp: Option<PathBuf> = None;
     let mut written: u64 = 0;
@@ -1909,10 +1704,8 @@ async fn export_session(client: &Client, args: &Matches) -> Result<()> {
             handle = Some(file);
         }
         let params = vec![("format".to_string(), format.clone()), ("scope".to_string(), scope.clone())];
-        let mut response = client
-            .download(&format!("/api/session/{id}/export"), &params)
-            .await
-            .map_err(flows::display_err)?;
+        let mut response =
+            client.download(&format!("/api/session/{id}/export"), &params).await.map_err(flows::display_err)?;
         if let Some(file) = handle.as_mut() {
             use std::io::Write;
             while let Some(chunk) = response.chunk().await.map_err(|e| Error::expected(e.to_string()))? {
@@ -1961,18 +1754,16 @@ async fn export_session(client: &Client, args: &Matches) -> Result<()> {
                 let _ = std::fs::remove_file(temp_path);
             }
             temp = None;
-            println!(
-                "exported {id} ({scope}, {format}, {written} bytes) to {}",
-                target.display()
-            );
+            println!("exported {id} ({scope}, {format}, {written} bytes) to {}", target.display());
         }
         Ok(())
     }
     .await;
     if result.is_err()
-        && let Some(temp_path) = &temp {
-            let _ = std::fs::remove_file(temp_path);
-        }
+        && let Some(temp_path) = &temp
+    {
+        let _ = std::fs::remove_file(temp_path);
+    }
     result
 }
 
@@ -2027,10 +1818,7 @@ async fn cmd_session(args: &Matches) -> Result<i32> {
                 None
             } else {
                 let path = flows::resolve_path(args.str("workspace").unwrap_or("."));
-                let project = client
-                    .post("/api/project", &json!({"path": path}))
-                    .await
-                    .map_err(flows::display_err)?;
+                let project = client.post("/api/project", &json!({"path": path})).await.map_err(flows::display_err)?;
                 Some(field(&project, "id").to_string())
             };
             let archived = if args.flag("archived_only") {
@@ -2057,16 +1845,10 @@ async fn cmd_session(args: &Matches) -> Result<i32> {
                 let who = if launched == "user" {
                     String::new()
                 } else if launched == "automation" {
-                    let name = s
-                        .pointer("/automation/name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
+                    let name = s.pointer("/automation/name").and_then(Value::as_str).unwrap_or("");
                     format!(" {DIM}(automation {name}){RESET}")
                 } else {
-                    format!(
-                        " {DIM}(launched by agent, call {}){RESET}",
-                        field(s, "parent_call_id")
-                    )
+                    format!(" {DIM}(launched by agent, call {}){RESET}", field(s, "parent_call_id"))
                 };
                 let archived_mark = if s.get("archived").and_then(Value::as_bool).unwrap_or(false) {
                     format!(" {YELLOW}[archived]{RESET}")
@@ -2100,28 +1882,16 @@ async fn cmd_session(args: &Matches) -> Result<i32> {
         }
         "show" => {
             let id = args.str("id").unwrap_or("");
-            let messages = client
-                .get(&format!("/api/session/{id}/message"), &[])
-                .await
-                .map_err(flows::display_err)?;
+            let messages = client.get(&format!("/api/session/{id}/message"), &[]).await.map_err(flows::display_err)?;
             for m in messages.as_array().cloned().unwrap_or_default() {
                 println!("{BOLD}#{} {}{RESET}", field_or_null(&m, "seq"), field(&m, "role"));
                 for part in m.get("parts").and_then(Value::as_array).cloned().unwrap_or_default() {
                     let pick = |key: &str| -> Option<String> {
-                        part.get(key)
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_string)
+                        part.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
                     };
-                    let body = pick("text")
-                        .or_else(|| pick("summary"))
-                        .or_else(|| pick("output"))
-                        .unwrap_or_else(|| {
-                            format!(
-                                "{}({})",
-                                field_or_null(&part, "name"),
-                                field_or_null(&part, "arguments")
-                            )
+                    let body =
+                        pick("text").or_else(|| pick("summary")).or_else(|| pick("output")).unwrap_or_else(|| {
+                            format!("{}({})", field_or_null(&part, "name"), field_or_null(&part, "arguments"))
                         });
                     println!("  {DIM}{}:{RESET} {body}", field(&part, "type"));
                 }
@@ -2136,7 +1906,9 @@ async fn cmd_session(args: &Matches) -> Result<i32> {
         "continue" => {
             let id = args.str("id").unwrap_or("");
             let wire_file = match args.str("wire_file").filter(|s| !s.is_empty()) {
-                Some(path) => Some(File::options().append(true).create(true).open(path).map_err(|e| Error::expected(e.to_string()))?),
+                Some(path) => Some(
+                    File::options().append(true).create(true).open(path).map_err(|e| Error::expected(e.to_string()))?,
+                ),
                 None => None,
             };
             let renderer = Arc::new(Renderer::new(args.flag("wire"), wire_file));
@@ -2145,10 +1917,8 @@ async fn cmd_session(args: &Matches) -> Result<i32> {
         }
         _ => {
             let id = args.str("id").unwrap_or("");
-            let session = client
-                .post(&format!("/api/session/{id}/{action}"), &json!({}))
-                .await
-                .map_err(flows::display_err)?;
+            let session =
+                client.post(&format!("/api/session/{id}/{action}"), &json!({})).await.map_err(flows::display_err)?;
             let state = if session.get("archived").and_then(Value::as_bool).unwrap_or(false) {
                 "archived"
             } else {
@@ -2193,10 +1963,7 @@ async fn cmd_workspace(args: &Matches) -> Result<i32> {
                     .collect()
             })
             .unwrap_or_default();
-        println!(
-            "{DIM}{}{RESET}",
-            if tools.is_empty() { "none".to_string() } else { tools.join(", ") }
-        );
+        println!("{DIM}{}{RESET}", if tools.is_empty() { "none".to_string() } else { tools.join(", ") });
         return Ok(0);
     }
     if action == "directory" {
@@ -2230,18 +1997,12 @@ async fn cmd_workspace(args: &Matches) -> Result<i32> {
         return Ok(0);
     }
     if action == "list" {
-        let data = client
-            .get(&format!("/api/session/{sid}/worktrees"), &[])
-            .await
-            .map_err(flows::display_err)?;
+        let data = client.get(&format!("/api/session/{sid}/worktrees"), &[]).await.map_err(flows::display_err)?;
         if as_json {
             println!("{}", pretty(&data));
             return Ok(0);
         }
-        println!(
-            "{BOLD}{}{RESET} {DIM}(main checkout){RESET}",
-            field(&data, "repository")
-        );
+        println!("{BOLD}{}{RESET} {DIM}(main checkout){RESET}", field(&data, "repository"));
         for item in data.get("worktrees").and_then(Value::as_array).cloned().unwrap_or_default() {
             let flags = if item.get("main").and_then(Value::as_bool).unwrap_or(false) { " main" } else { "" };
             let state = match item.get("dirty") {
@@ -2250,10 +2011,7 @@ async fn cmd_workspace(args: &Matches) -> Result<i32> {
                 _ => "status unavailable".into(),
             };
             let branch = item.get("branch").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("no branch");
-            println!(
-                "  {}{flags}  {DIM}{branch} · {state}{RESET}",
-                field(&item, "path")
-            );
+            println!("  {}{flags}  {DIM}{branch} · {state}{RESET}", field(&item, "path"));
         }
         return Ok(0);
     }
@@ -2319,11 +2077,7 @@ pub fn render_card(card: &Value) -> Vec<String> {
             if let Some(Value::Object(columns)) = card.get("columns") {
                 for (name, rows) in columns {
                     let rows = rows.as_array().cloned().unwrap_or_default();
-                    let more = card
-                        .get("more")
-                        .and_then(|m| m.get(name))
-                        .map(display)
-                        .unwrap_or_else(|| "0".into());
+                    let more = card.get("more").and_then(|m| m.get(name)).map(display).unwrap_or_else(|| "0".into());
                     let count = if rows.is_empty() { "none".to_string() } else { rows.len().to_string() };
                     let extra = if truthy(card.get("more").and_then(|m| m.get(name)).unwrap_or(&Value::Null)) {
                         format!(" (+{more} more)")
@@ -2347,11 +2101,7 @@ pub fn render_card(card: &Value) -> Vec<String> {
         }
         "approval" => {
             let clipped = if card.get("clipped").is_some_and(truthy) { " (clipped)" } else { "" };
-            lines.push(format!(
-                "  {} wants to {}{clipped}",
-                field(card, "handle"),
-                field(card, "summary")
-            ));
+            lines.push(format!("  {} wants to {}{clipped}", field(card, "handle"), field(card, "summary")));
             for part in field(card, "detail").lines() {
                 lines.push(format!("    {part}"));
             }
@@ -2448,10 +2198,7 @@ async fn cmd_manager(args: &Matches) -> Result<i32> {
     let connected_event = events.next().await.map_err(flows::display_err)?.unwrap_or(Value::Null);
     let stream_id = field(&connected_event, "stream_id").to_string();
     let started = client
-        .post(
-            "/api/manager/start",
-            &json!({"stream_id": stream_id, "client_id": "cli"}),
-        )
+        .post("/api/manager/start", &json!({"stream_id": stream_id, "client_id": "cli"}))
         .await
         .map_err(flows::display_err)?;
     let call_id = field(&started, "call_id").to_string();
@@ -2485,9 +2232,7 @@ async fn cmd_manager(args: &Matches) -> Result<i32> {
                         .and_then(Value::as_str)
                         .filter(|s| !s.is_empty())
                         .unwrap_or("a view");
-                    println!(
-                        "{DIM}(the Manager asked to open {target}; the CLI has no screen){RESET}"
-                    );
+                    println!("{DIM}(the Manager asked to open {target}; the CLI has no screen){RESET}");
                     let body = json!({
                         "stream_id": watch_stream,
                         "request_id": data.get("request_id").cloned().unwrap_or(Value::Null),
@@ -2498,11 +2243,7 @@ async fn cmd_manager(args: &Matches) -> Result<i32> {
                 }
                 "manager.state" => {
                     if let Some(error) = data.get("error").filter(|e| truthy(e)) {
-                        println!(
-                            "{RED}{} {}{RESET}",
-                            field(error, "message"),
-                            field(error, "fix")
-                        );
+                        println!("{RED}{} {}{RESET}", field(error, "message"), field(error, "fix"));
                     }
                     if !data.get("active").is_some_and(truthy) {
                         return;
@@ -2514,10 +2255,7 @@ async fn cmd_manager(args: &Matches) -> Result<i32> {
             }
         }
     });
-    println!(
-        "{DIM}nexus manager · {} · typed chat (/cancel, /exit){RESET}",
-        field(&status, "model")
-    );
+    println!("{DIM}nexus manager · {} · typed chat (/cancel, /exit){RESET}", field(&status, "model"));
 
     async fn say(
         client: &Client,
@@ -2528,10 +2266,7 @@ async fn cmd_manager(args: &Matches) -> Result<i32> {
     ) -> Result<()> {
         let _ = idle_tx.send_replace(false);
         client
-            .post(
-                "/api/manager/say",
-                &json!({"stream_id": stream_id, "text": text, "source": "typed"}),
-            )
+            .post("/api/manager/say", &json!({"stream_id": stream_id, "text": text, "source": "typed"}))
             .await
             .map_err(flows::display_err)?;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -2574,9 +2309,7 @@ async fn cmd_manager(args: &Matches) -> Result<i32> {
         Ok(())
     }
     .await;
-    let _ = client
-        .post("/api/manager/stop", &json!({"stream_id": stream_id}))
-        .await;
+    let _ = client.post("/api/manager/stop", &json!({"stream_id": stream_id})).await;
     watcher.abort();
     outcome?;
     Ok(0)
@@ -2594,10 +2327,7 @@ async fn chat_line(client: &Client, session: &mut Value, text: &str, renderer: &
         return Ok(true);
     }
     if text == "/context" {
-        let context = client
-            .get(&format!("/api/session/{sid}/context"), &[])
-            .await
-            .map_err(flows::display_err)?;
+        let context = client.get(&format!("/api/session/{sid}/context"), &[]).await.map_err(flows::display_err)?;
         println!("{}", pretty(&context));
         return Ok(true);
     }
@@ -2610,10 +2340,7 @@ async fn chat_line(client: &Client, session: &mut Value, text: &str, renderer: &
                 .await
                 .map_err(flows::display_err)?;
         }
-        println!(
-            "{DIM}{}  (/model default returns to the agent's own model){RESET}",
-            describe_session(session)
-        );
+        println!("{DIM}{}  (/model default returns to the agent's own model){RESET}", describe_session(session));
         return Ok(true);
     }
     if text == "/tools" {
@@ -2656,7 +2383,9 @@ async fn chat_line(client: &Client, session: &mut Value, text: &str, renderer: &
 async fn cmd_chat(args: &Matches, chat: bool) -> Result<i32> {
     let client = connect().await?;
     let wire_file = match args.str("wire_file").filter(|s| !s.is_empty()) {
-        Some(path) => Some(File::options().append(true).create(true).open(path).map_err(|e| Error::expected(e.to_string()))?),
+        Some(path) => {
+            Some(File::options().append(true).create(true).open(path).map_err(|e| Error::expected(e.to_string()))?)
+        }
         None => None,
     };
     let renderer = Arc::new(Renderer::new(args.flag("wire"), wire_file));
@@ -2677,10 +2406,7 @@ async fn cmd_chat(args: &Matches, chat: bool) -> Result<i32> {
         field(&session, "id")
     );
     let sid = field(&session, "id").to_string();
-    let messages = client
-        .get(&format!("/api/session/{sid}/message"), &[])
-        .await
-        .map_err(flows::display_err)?;
+    let messages = client.get(&format!("/api/session/{sid}/message"), &[]).await.map_err(flows::display_err)?;
     for message in messages.as_array().cloned().unwrap_or_default() {
         let text: String = message
             .get("parts")
@@ -2697,10 +2423,7 @@ async fn cmd_chat(args: &Matches, chat: bool) -> Result<i32> {
         let role = field(&message, "role");
         if !text.is_empty() && (role == "user" || role == "assistant") {
             let excerpt: String = text.chars().take(200).collect();
-            println!(
-                "{DIM}{} {excerpt}{RESET}",
-                if role == "user" { "›" } else { " " }
-            );
+            println!("{DIM}{} {excerpt}{RESET}", if role == "user" { "›" } else { " " });
         }
     }
     loop {
@@ -2746,11 +2469,7 @@ mod tests {
             "more": 2});
         assert_eq!(
             render_card(&card),
-            vec![
-                "[sessions card - Sessions]",
-                "  1. s1 - First [p, idle] (fresh)",
-                "  +2 more"
-            ]
+            vec!["[sessions card - Sessions]", "  1. s1 - First [p, idle] (fresh)", "  +2 more"]
         );
         let board = json!({"type": "board", "columns": {"in_progress": [], "done": [{"n": 2, "handle": "s2",
             "title": "T", "project": "p", "state": "s"}]}, "more": {"in_progress": 0, "done": 1}});
@@ -2769,10 +2488,7 @@ mod tests {
     #[test]
     fn mcp_headers_parse_both_forms() {
         let headers = mcp_headers_ordered(&["Authorization: Bearer x".into(), "X-Key=${env:K}".into()]).unwrap();
-        assert_eq!(
-            headers,
-            vec![("Authorization".into(), "Bearer x".into()), ("X-Key".into(), "${env:K}".into())]
-        );
+        assert_eq!(headers, vec![("Authorization".into(), "Bearer x".into()), ("X-Key".into(), "${env:K}".into())]);
         let error = mcp_headers_ordered(&["nope".into()]).unwrap_err().to_string();
         assert!(error.contains("must look like 'Name: value'"), "{error}");
         let map = mcp_headers(&["A=1".into()]).unwrap();

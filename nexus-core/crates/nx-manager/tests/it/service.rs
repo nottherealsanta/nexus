@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use nx_manager::service::{Call, Conflict, ManagerService, SayError, StartError, VoiceFront};
 use nx_manager::service::is_end_phrase;
+use nx_manager::service::{Call, Conflict, ManagerService, SayError, StartError, VoiceFront};
 use nx_types::{Role, Session};
 use serde_json::{Value, json};
 
@@ -32,15 +32,7 @@ fn harness_with(mode: &str, model: &str, enabled: bool, stream: &str) -> Harness
     let views = FakeViews::new();
     views.attach(stream);
     let service = make_service(runtime.clone(), store.clone(), dir.path(), Some(views.clone()));
-    Harness {
-        _dir: dir,
-        store,
-        runtime,
-        sink,
-        views,
-        service,
-        stream: stream.to_owned(),
-    }
+    Harness { _dir: dir, store, runtime, sink, views, service, stream: stream.to_owned() }
 }
 
 fn harness() -> Harness {
@@ -49,7 +41,11 @@ fn harness() -> Harness {
 
 async fn settle(service: &Arc<ManagerService>) {
     until(
-        || !service.is_working() && service.queue_len() == 0 && service.current_call().is_some_and(|c| c.phase == "idle"),
+        || {
+            !service.is_working()
+                && service.queue_len() == 0
+                && service.current_call().is_some_and(|c| c.phase == "idle")
+        },
         "the Manager to settle",
     )
     .await;
@@ -181,18 +177,15 @@ async fn a_typed_line_is_captioned_and_the_answer_arrives_as_cards_and_speech() 
     assert_eq!(card["focused"], true);
     assert!(card["id"].as_str().unwrap().starts_with("card_"));
     assert_eq!(card["columns"]["finished"][0]["handle"], "auth-refactor");
-    let speech: Vec<String> = h.sink.of("manager.speech").iter().map(|e| e["data"]["text"].as_str().unwrap().to_owned()).collect();
+    let speech: Vec<String> =
+        h.sink.of("manager.speech").iter().map(|e| e["data"]["text"].as_str().unwrap().to_owned()).collect();
     assert_eq!(speech, vec!["I put it on the screen."]);
     let first_speech = &h.sink.of("manager.speech")[0]["data"];
     assert_eq!(first_speech["turn_id"], posted["turn_id"]);
     assert_eq!(first_speech["seq"], 0);
     assert_eq!(first_speech["urgent"], false);
-    let phases: Vec<String> = h
-        .sink
-        .of("manager.state")
-        .iter()
-        .map(|e| e["data"]["phase"].as_str().unwrap().to_owned())
-        .collect();
+    let phases: Vec<String> =
+        h.sink.of("manager.state").iter().map(|e| e["data"]["phase"].as_str().unwrap().to_owned()).collect();
     assert_eq!(&phases[..3], &["idle", "thinking", "replying"]);
     assert_eq!(phases.last().unwrap(), "idle");
 }
@@ -213,7 +206,12 @@ async fn a_spoken_source_is_not_captioned_back_but_is_the_users_words() {
 async fn bad_input_is_rejected() {
     let h = harness();
     h.service.start(&h.stream, "tui", true).await.unwrap();
-    for (text, source) in [(json!(""), json!("typed")), (json!("x"), json!("voice")), (json!("x".repeat(5000)), json!("typed")), (json!("x"), json!("wake"))] {
+    for (text, source) in [
+        (json!(""), json!("typed")),
+        (json!("x"), json!("voice")),
+        (json!("x".repeat(5000)), json!("typed")),
+        (json!("x"), json!("wake")),
+    ] {
         assert!(h.service.say(&h.stream, &text, &source).is_err());
     }
     let _ = SayError::Value(String::new());
@@ -255,7 +253,13 @@ async fn an_unavailable_model_fails_visibly_and_never_falls_back() {
     assert_eq!(state["error"]["code"], "model_unavailable");
     assert!(state["error"]["message"].as_str().unwrap().contains("not logged in"));
     assert!(!state["error"]["fix"].as_str().unwrap().is_empty());
-    let captions: Vec<Value> = h.sink.of("manager.caption").into_iter().map(|e| e["data"].clone()).filter(|d| d["role"] == "manager").collect();
+    let captions: Vec<Value> = h
+        .sink
+        .of("manager.caption")
+        .into_iter()
+        .map(|e| e["data"].clone())
+        .filter(|d| d["role"] == "manager")
+        .collect();
     assert!(!captions.is_empty());
     assert_eq!(captions[0]["final"], true);
     assert!(captions[0]["text"].as_str().unwrap().contains("not logged in"));
@@ -301,7 +305,8 @@ async fn cancel_before_a_side_effect_interrupts_and_stops_speech() {
     assert_eq!(*voice.stopped.lock().unwrap(), 1);
     gate.notify_waiters();
     settle(&h.service).await;
-    let texts: Vec<String> = h.sink.of("manager.speech").iter().map(|e| e["data"]["text"].as_str().unwrap().to_owned()).collect();
+    let texts: Vec<String> =
+        h.sink.of("manager.speech").iter().map(|e| e["data"]["text"].as_str().unwrap().to_owned()).collect();
     assert_eq!(texts, vec!["Thinking about it."]);
     assert_eq!(h.runtime.state().interrupts.last().unwrap().1, "the turn was interrupted");
 }
@@ -531,7 +536,9 @@ async fn digest_watcher_sends_when_only_the_pending_count_changes() {
     let sink = sent.clone();
     let send: nx_manager::digest::WatcherSend = Arc::new(move |text, count| {
         let sink = sink.clone();
-        Box::pin(async move { sink.lock().unwrap().push((text, count)); })
+        Box::pin(async move {
+            sink.lock().unwrap().push((text, count));
+        })
     });
     let watcher = h.service.digest_watcher(send, None, Some(0.0), true);
     watcher.start();
@@ -543,7 +550,11 @@ async fn digest_watcher_sends_when_only_the_pending_count_changes() {
     new.directory = Some(project.path.clone());
     let session = h.store.db().create_session(&project, new).unwrap();
     let request = json!({"id": "ap1", "session_id": session.id, "tool": "bash", "args": {"command": "rm -rf build/"}, "grant": null});
-    h.runtime.state().approvals.push(nx_types::Approval { id: "ap1".into(), session_id: session.id.clone(), request: request.clone() });
+    h.runtime.state().approvals.push(nx_types::Approval {
+        id: "ap1".into(),
+        session_id: session.id.clone(),
+        request: request.clone(),
+    });
     h.sink.publish_now("session.created", json!({}), nx_types::Publish::session(&session.id)).unwrap();
     until(|| sent.lock().unwrap().len() == 2, "the digest for the new session").await;
     let first: Vec<(String, Option<usize>)> = sent.lock().unwrap().clone();
@@ -566,16 +577,35 @@ async fn digest_watcher_sends_when_only_the_pending_count_changes() {
 #[test]
 fn spoken_end_phrases_match_and_reject_longer_text() {
     for text in [
-        "bye", "Bye.", "bye bye", "Bye-bye!", "okay bye", "Okay, bye bye.", "alright goodbye",
-        "thanks, bye", "Thanks! Good night.", "see you", "That's all.", "That is all for now.",
-        "end the call", "hang up", "okay, thanks, that's all for now",
+        "bye",
+        "Bye.",
+        "bye bye",
+        "Bye-bye!",
+        "okay bye",
+        "Okay, bye bye.",
+        "alright goodbye",
+        "thanks, bye",
+        "Thanks! Good night.",
+        "see you",
+        "That's all.",
+        "That is all for now.",
+        "end the call",
+        "hang up",
+        "okay, thanks, that's all for now",
     ] {
         assert!(is_end_phrase(text), "{text:?}");
     }
     for text in [
-        "", "   ", "okay", "thanks", "what's up?", "say bye to the team in the email",
-        "can you tell the team goodbye for me", "that's all right, keep going",
-        "good night and check the weather", "bye for now, tell me the weather",
+        "",
+        "   ",
+        "okay",
+        "thanks",
+        "what's up?",
+        "say bye to the team in the email",
+        "can you tell the team goodbye for me",
+        "that's all right, keep going",
+        "good night and check the weather",
+        "bye for now, tell me the weather",
     ] {
         assert!(!is_end_phrase(text), "{text:?}");
     }

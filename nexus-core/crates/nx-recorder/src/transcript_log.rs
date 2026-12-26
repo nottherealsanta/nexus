@@ -1901,7 +1901,17 @@ impl TranscriptLog {
         if let Some(indent) = indent {
             options = options.indented(indent);
         }
-        ExportJson { log: self, options, complete, header: true, emitted: false, pending: false, pages: self.pages(), queue: VecDeque::new(), done: false }
+        ExportJson {
+            log: self,
+            options,
+            complete,
+            header: true,
+            emitted: false,
+            pending: false,
+            pages: self.pages(),
+            queue: VecDeque::new(),
+            done: false,
+        }
     }
 }
 

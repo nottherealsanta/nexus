@@ -101,10 +101,7 @@ impl HandoffRun {
     }
 
     pub(crate) fn finish(&self, state: HandoffRunState) {
-        debug_assert!(matches!(
-            state,
-            HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed
-        ));
+        debug_assert!(matches!(state, HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed));
         *self.state() = state;
         self.done.send_replace(true);
     }
@@ -211,17 +208,12 @@ impl Runtime {
     /// Switches a continuation keeps: explicit ones that still name something.
     pub fn handoff_disabled(&self, project: &nx_types::Project, session: &Session) -> CoreResult<Vec<String>> {
         let snapshot = self.snapshot_for(session)?;
-        let unavailable: std::collections::HashSet<String> = snapshot["mcp"]["unavailable"]
-            .as_object()
-            .into_iter()
-            .flat_map(|map| map.keys().cloned())
-            .collect();
+        let unavailable: std::collections::HashSet<String> =
+            snapshot["mcp"]["unavailable"].as_object().into_iter().flat_map(|map| map.keys().cloned()).collect();
         let mut keep: Vec<String> = session.disabled();
         keep.sort();
         let prefix = nx_mcp::DISABLED_PREFIX;
-        keep.retain(|entry| {
-            !(entry.starts_with(prefix) && unavailable.contains(&entry[prefix.len()..]))
-        });
+        keep.retain(|entry| !(entry.starts_with(prefix) && unavailable.contains(&entry[prefix.len()..])));
         let valid: std::collections::HashSet<String> =
             self.switchable(Some(project.path.as_str()), Some(project.id.as_str()))?.into_iter().collect();
         Ok(keep.into_iter().filter(|entry| valid.contains(entry)).collect())
@@ -351,10 +343,8 @@ impl Runtime {
         let candidates = self.handoff_candidates(session)?;
         let listed: Vec<Candidate> = candidates.iter().take(30).cloned().collect();
         let listed_values: Vec<Value> = listed.iter().map(Candidate::value).collect();
-        let instruction = nx_llm::oneshot::handoff_instruction(
-            &listed_values,
-            if tail.messages.is_empty() { 0 } else { tail.turns },
-        );
+        let instruction =
+            nx_llm::oneshot::handoff_instruction(&listed_values, if tail.messages.is_empty() { 0 } else { tail.turns });
         let (provider, request) = self.oneshot_request(session, &instruction, None, None)?;
         let asking = nx_llm::oneshot::ask(provider.as_ref(), request);
         let result = match cancel {
@@ -394,9 +384,8 @@ impl Runtime {
         };
         let project = self.project(&session.project_id)?;
         let before_controller = controller.clone();
-        let before_create: nx_types::BeforeCreate = Box::new(move || {
-            before_controller.begin_commit().map_err(|_| stop_conflict())
-        });
+        let before_create: nx_types::BeforeCreate =
+            Box::new(move || before_controller.begin_commit().map_err(|_| stop_conflict()));
         let fields = NewSession {
             title: Some(session.title.clone()),
             model: Some(session.model.clone()).filter(|m| !m.is_empty()),
@@ -422,9 +411,7 @@ impl Runtime {
         *created = Some(new_session.clone());
         check_cancelled(cancel)?;
         let new_id = new_session.id.as_str();
-        if is_child
-            && let Some(carried_to) = &session.carried_to
-        {
+        if is_child && let Some(carried_to) = &session.carried_to {
             set_carried_to(self.store.path(), new_id, Some(carried_to.as_str()))?;
         }
         let (block, interrupts) =
@@ -524,14 +511,7 @@ impl Runtime {
         }
         let stopped_at = now();
         self.state().handoffs.remove(&controller.session_id);
-        self.store.db().update_handoff(
-            &controller.id,
-            "stopped",
-            Some(stopped_at),
-            Some(stopped_at),
-            None,
-            None,
-        )?;
+        self.store.db().update_handoff(&controller.id, "stopped", Some(stopped_at), Some(stopped_at), None, None)?;
         self.bus
             .apublish(
                 "session.handoff_stopped",
@@ -694,8 +674,11 @@ impl Runtime {
         }
         let fields = json!({"handoff_id": handoff_id}).as_object().cloned().unwrap_or_default();
         if !self.store.db().has_event("session.handoff_removed", &fields, Some(session_id))?
-            && let Err(error) =
-                self.bus.publish("session.handoff_removed", json!({"handoff_id": handoff_id}), Publish::session(session_id))
+            && let Err(error) = self.bus.publish(
+                "session.handoff_removed",
+                json!({"handoff_id": handoff_id}),
+                Publish::session(session_id),
+            )
         {
             tracing::warn!("publishing handoff removal: {error}");
         }
@@ -710,13 +693,8 @@ impl Runtime {
         for child in self.owned_children(&session.id)? {
             let running = self.has_turn(&child.id);
             let pending = child.report_pending != 0 || self.state().notify.contains_key(&child.id);
-            let active = self
-                .store
-                .db()
-                .last_activity(&child.id)?
-                .filter(|at| *at != 0.0)
-                .unwrap_or(child.updated)
-                >= cutoff;
+            let active =
+                self.store.db().last_activity(&child.id)?.filter(|at| *at != 0.0).unwrap_or(child.updated) >= cutoff;
             if !(running || pending || active) {
                 continue;
             }
@@ -735,7 +713,13 @@ impl Runtime {
                 agent,
                 title,
                 state: state.into(),
-                priority: if running { 0 } else if pending { 1 } else { 2 },
+                priority: if running {
+                    0
+                } else if pending {
+                    1
+                } else {
+                    2
+                },
                 child,
             });
         }
@@ -941,7 +925,10 @@ impl Runtime {
         match self.handoff_with(session_id, "auto", allow_running, cancel).await {
             Ok(_) => true,
             Err(
-                CoreError::Busy(_) | CoreError::Conflict { .. } | CoreError::NotFound(_) | CoreError::Upstream(_)
+                CoreError::Busy(_)
+                | CoreError::Conflict { .. }
+                | CoreError::NotFound(_)
+                | CoreError::Upstream(_)
                 | CoreError::Invalid(_),
             ) => false,
             Err(CoreError::Internal(message)) if message == "CancelledError" => false,

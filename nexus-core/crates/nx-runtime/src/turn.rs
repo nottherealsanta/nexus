@@ -270,10 +270,7 @@ impl TurnRun {
                     p.start_diag_done = true;
                     p.begin_exec_started = Some(exec);
                     let started = p.turn_started.unwrap_or(submit_at);
-                    Some((
-                        request_done.saturating_duration_since(started).as_secs_f64() * 1000.0,
-                        p.phases.clone(),
-                    ))
+                    Some((request_done.saturating_duration_since(started).as_secs_f64() * 1000.0, p.phases.clone()))
                 }
             };
             if let Some((total_ms, phases)) = recorded {
@@ -836,9 +833,9 @@ fn failure_of_loop(error: LoopError) -> Failure {
         LoopError::Provider(e) if nx_llm::auth::is_sign_in_failure(&e) => {
             Failure::Request(json!({"kind": "auth", "message": e.message}))
         }
-        LoopError::Provider(e) => Failure::Provider(
-            json!({"kind": "provider", "message": e.message, "status": e.status, "body": e.body}),
-        ),
+        LoopError::Provider(e) => {
+            Failure::Provider(json!({"kind": "provider", "message": e.message, "status": e.status, "body": e.body}))
+        }
         LoopError::Host(message) => failure_of_host(message),
     }
 }
@@ -873,12 +870,7 @@ impl TurnRun {
             }
         };
         let (model, model_ref, reasoning_effort, builtin_lsp) = match &external {
-            Some(agent) => (
-                agent.model.clone(),
-                agent.model_ref.clone(),
-                agent.reasoning_effort.clone(),
-                false,
-            ),
+            Some(agent) => (agent.model.clone(), agent.model_ref.clone(), agent.reasoning_effort.clone(), false),
             None => {
                 let built = built.as_ref().expect("a non-external turn has a built agent");
                 (
@@ -946,8 +938,7 @@ impl TurnRun {
                 continue;
             }
             let handled = match event {
-                AgentEvent::WorkerState(worker) => match self.runtime.save_worker_state(&self.session_id, &worker)
-                {
+                AgentEvent::WorkerState(worker) => match self.runtime.save_worker_state(&self.session_id, &worker) {
                     Ok(()) => Ok(()),
                     Err(error) => Err(host_error(error)),
                 },
@@ -1203,9 +1194,9 @@ impl TurnRun {
             .is_none_or(|reference| reference.is_empty() || reference.starts_with("mock/"));
         if completed
             && runtime.background_requests.load(std::sync::atomic::Ordering::Relaxed)
-            && before.as_ref().is_some_and(|s| {
-                s.parent_id.is_some() && !s.fork.as_deref().is_some_and(|fork| !fork.is_empty())
-            })
+            && before
+                .as_ref()
+                .is_some_and(|s| s.parent_id.is_some() && !s.fork.as_deref().is_some_and(|fork| !fork.is_empty()))
             && !cancel.is_cancelled()
             && !mock_model
         {
@@ -1362,10 +1353,7 @@ async fn run_turn(run: Arc<TurnRun>, start: TurnStart, cancel: CancellationToken
     if let Ok(result) = recorded {
         (completed, interrupted, closed) = result;
     }
-    if AssertUnwindSafe(run.finish(closed, completed, interrupted, &start, &turn_cancel))
-        .catch_unwind()
-        .await
-        .is_err()
+    if AssertUnwindSafe(run.finish(closed, completed, interrupted, &start, &turn_cancel)).catch_unwind().await.is_err()
     {
         // Last resort: the turn must not stay running.
         let error = json!({"kind": "internal", "message": "the turn ended without a recorded outcome"});

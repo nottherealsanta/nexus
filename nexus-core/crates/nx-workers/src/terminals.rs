@@ -228,7 +228,12 @@ struct Spawn<'a> {
 }
 
 impl Terminal {
-    fn spawn(spawn: Spawn<'_>, extra: &ExtraEnv, persist: Option<Arc<Persist>>, clock: LeaseClock) -> Result<Arc<Self>> {
+    fn spawn(
+        spawn: Spawn<'_>,
+        extra: &ExtraEnv,
+        persist: Option<Arc<Persist>>,
+        clock: LeaseClock,
+    ) -> Result<Arc<Self>> {
         let (master, slave) = open_pty(spawn.rows, spawn.cols)?;
         let shell = login_shell();
         let mut command = tokio::process::Command::new(shell);
@@ -817,7 +822,10 @@ impl TerminalService {
     pub fn new(db: Option<Connection>, extra_env: ExtraEnv) -> Result<Self> {
         if let Some(db) = &db {
             db.busy_timeout(Duration::from_secs(5))?;
-            db.execute("create table if not exists terminal_resource (id text primary key, metadata text not null)", ())?;
+            db.execute(
+                "create table if not exists terminal_resource (id text primary key, metadata text not null)",
+                (),
+            )?;
             let rows: Vec<(String, String)> = db
                 .prepare("select id, metadata from terminal_resource")?
                 .query_map((), |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -847,7 +855,12 @@ impl TerminalService {
             }
             transaction.commit()?;
         }
-        Ok(Self { registry: Mutex::default(), persist: db.map(|db| Arc::new(Persist(Mutex::new(db)))), extra_env, clock: Arc::new(Instant::now) })
+        Ok(Self {
+            registry: Mutex::default(),
+            persist: db.map(|db| Arc::new(Persist(Mutex::new(db)))),
+            extra_env,
+            clock: Arc::new(Instant::now),
+        })
     }
 
     /// Measure the attachment leases of later terminals with `clock`.
@@ -1160,7 +1173,10 @@ mod tests {
         output_until(&mut stream, &mut seen, "done\r\n").await;
         terminal.resize(&aid, &json!(20), &json!(40)).unwrap();
         let shot = terminal.checkpoint();
-        assert_eq!((shot["alternate"].as_bool(), shot["rows"].as_u64(), shot["cols"].as_u64()), (Some(true), Some(20), Some(40)));
+        assert_eq!(
+            (shot["alternate"].as_bool(), shot["rows"].as_u64(), shot["cols"].as_u64()),
+            (Some(true), Some(20), Some(40))
+        );
         let display: Vec<&str> = shot["display"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
         assert!(display.iter().any(|line| line.starts_with("中文🎉|done")), "{display:?}");
         assert_eq!(display.len(), 20);

@@ -114,7 +114,11 @@ fn present(service: &Arc<ManagerService>, item_id: &str, request: &Value) {
 
 async fn settle(service: &Arc<ManagerService>) {
     until(
-        || !service.is_working() && service.queue_len() == 0 && service.current_call().is_some_and(|c| c.phase == "idle"),
+        || {
+            !service.is_working()
+                && service.queue_len() == 0
+                && service.current_call().is_some_and(|c| c.phase == "idle")
+        },
         "the Manager to settle",
     )
     .await;
@@ -210,9 +214,13 @@ async fn answer_runs_locally_and_records_the_exchange() {
     let messages = rig.h.store.db().messages(episode["id"].as_str().unwrap()).unwrap();
     let last_two: Vec<&nx_types::StoredMessage> = messages.iter().rev().take(2).collect();
     assert_eq!(last_two[1].message.role, Role::User);
-    assert!(matches!(&last_two[1].message.parts[0], nx_types::Part::Text(t) if t.text.contains("Tell author refactor to use posters.")));
+    assert!(
+        matches!(&last_two[1].message.parts[0], nx_types::Part::Text(t) if t.text.contains("Tell author refactor to use posters."))
+    );
     assert_eq!(last_two[0].message.role, Role::Assistant);
-    assert!(matches!(&last_two[0].message.parts[0], nx_types::Part::Text(t) if t.text == "Answered auth-refactor: Postgres."));
+    assert!(
+        matches!(&last_two[0].message.parts[0], nx_types::Part::Text(t) if t.text == "Answered auth-refactor: Postgres.")
+    );
 }
 
 #[tokio::test]
@@ -237,11 +245,8 @@ async fn relay_sends_the_heard_words_verbatim() {
     delegate(&rig, "Tell the login bug session to also update the change log.").await;
     let episode = rig.h.service.debug_session().await;
     let state = rig.h.runtime.state();
-    let calls: Vec<&(String, String, nx_types::PromptOptions)> = state
-        .prompt_calls
-        .iter()
-        .filter(|(session_id, _, _)| session_id == &rig.login.id)
-        .collect();
+    let calls: Vec<&(String, String, nx_types::PromptOptions)> =
+        state.prompt_calls.iter().filter(|(session_id, _, _)| session_id == &rig.login.id).collect();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].1, "Tell the login bug session to also update the change log.");
     assert_eq!(calls[0].2.via.as_deref(), Some("manager"));

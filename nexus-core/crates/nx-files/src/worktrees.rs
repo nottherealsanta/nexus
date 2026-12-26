@@ -219,9 +219,8 @@ pub(crate) fn branch_of(entry: &Entry) -> Option<String> {
 async fn entries(directory: &Path) -> Result<(PathBuf, Vec<Worktree>)> {
     let raw = raw_entries(directory).await?;
     let main = main_root(&raw)?;
-    let flag = |entry: &Entry, key: &str| {
-        entry.get(key).map(|v| if v.is_empty() { key.to_string() } else { v.clone() })
-    };
+    let flag =
+        |entry: &Entry, key: &str| entry.get(key).map(|v| if v.is_empty() { key.to_string() } else { v.clone() });
     let worktrees = raw
         .iter()
         .enumerate()
@@ -419,8 +418,7 @@ async fn fresh_statuses(paths: &[PathBuf]) -> HashMap<PathBuf, Status> {
 async fn with_status(directory: &Path, notify: Option<&Notify>, fresh: bool) -> Result<(PathBuf, Vec<Worktree>)> {
     let (main, mut worktrees) = entries(directory).await?;
     let paths: Vec<PathBuf> = worktrees.iter().filter(|w| !w.bare).map(|w| w.path.clone()).collect();
-    let statuses =
-        if fresh { fresh_statuses(&paths).await } else { cached_statuses(&paths, notify).await };
+    let statuses = if fresh { fresh_statuses(&paths).await } else { cached_statuses(&paths, notify).await };
     for item in worktrees.iter_mut().filter(|w| !w.bare) {
         (item.dirty, item.changes) = statuses.get(&sys::realpath(&item.path)).copied().unwrap_or((None, 0));
     }
@@ -577,9 +575,10 @@ pub async fn remove(directory: &Path, path: &str) -> Result<Value> {
         return Err(GitError::new(sys::REPLACED));
     }
     let shown = target.display();
-    let existing = worktrees.iter().find(|w| sys::realpath(&w.path) == target).ok_or_else(|| {
-        GitError::new(format!("{shown} is not a registered worktree of {}", main.display()))
-    })?;
+    let existing = worktrees
+        .iter()
+        .find(|w| sys::realpath(&w.path) == target)
+        .ok_or_else(|| GitError::new(format!("{shown} is not a registered worktree of {}", main.display())))?;
     let refuse = |message: String| Err(GitError::new(message));
     if existing.main {
         return refuse(format!("refusing to delete the main checkout {shown}"));
@@ -636,9 +635,12 @@ mod tests {
         let (_t, root) = repository().await;
         let announced = Arc::new(AtomicUsize::new(0));
         let count = announced.clone();
-        let notify: Notify = ("s".into(), Arc::new(move || {
-            count.fetch_add(1, Ordering::SeqCst);
-        }));
+        let notify: Notify = (
+            "s".into(),
+            Arc::new(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
         let read = async || cached_statuses(std::slice::from_ref(&root), Some(&notify)).await[&root];
         let age = |seconds| {
             cache().cache.get_mut(&root).unwrap().0 = Instant::now().checked_sub(Duration::from_secs(seconds));

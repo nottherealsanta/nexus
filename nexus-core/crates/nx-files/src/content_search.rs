@@ -97,7 +97,8 @@ fn response(query: &str, entries: &[Match], truncated: bool, engine: &str) -> Va
             list.push(item);
         }
     }
-    let grouped: Vec<Value> = files.into_iter().map(|(path, matches)| json!({"path": path, "matches": matches})).collect();
+    let grouped: Vec<Value> =
+        files.into_iter().map(|(path, matches)| json!({"path": path, "matches": matches})).collect();
     let count = grouped.len();
     json!({"query": query, "files": grouped, "file_count": count, "match_count": entries.len(),
            "truncated": truncated, "engine": engine})
@@ -105,12 +106,22 @@ fn response(query: &str, entries: &[Match], truncated: bool, engine: &str) -> Va
 
 fn rg_args(query: &str, options: &Options, include: &[String], exclude: &[String]) -> Vec<String> {
     let per_file = (PER_FILE_MATCHES + 1).to_string();
-    let mut args: Vec<String> = ["--json", "--sort", "path", "--max-filesize", "1M", "--no-messages", "--max-count",
-                                 &per_file, "--line-number"]
-        .map(String::from)
-        .to_vec();
-    for (on, flag) in [(!options.regex, "--fixed-strings"), (!options.case, "--ignore-case"),
-                       (options.word, "--word-regexp")] {
+    let mut args: Vec<String> = [
+        "--json",
+        "--sort",
+        "path",
+        "--max-filesize",
+        "1M",
+        "--no-messages",
+        "--max-count",
+        &per_file,
+        "--line-number",
+    ]
+    .map(String::from)
+    .to_vec();
+    for (on, flag) in
+        [(!options.regex, "--fixed-strings"), (!options.case, "--ignore-case"), (options.word, "--word-regexp")]
+    {
         if on {
             args.push(flag.into());
         }
@@ -233,12 +244,14 @@ async fn rg_search(
 
 /// `str.splitlines`.
 fn splitlines(text: &str) -> Vec<&str> {
-    let boundary = |c: char| matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}');
+    let boundary =
+        |c: char| matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}');
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find(boundary) {
         out.push(&rest[..at]);
-        let width = if rest[at..].starts_with("\r\n") { 2 } else { rest[at..].chars().next().map_or(1, char::len_utf8) };
+        let width =
+            if rest[at..].starts_with("\r\n") { 2 } else { rest[at..].chars().next().map_or(1, char::len_utf8) };
         rest = &rest[at + width..];
     }
     if !rest.is_empty() {
@@ -336,8 +349,8 @@ async fn scan_search(
     if !options.case {
         source = format!("(?i){source}");
     }
-    let pattern = fancy_regex::Regex::new(&source)
-        .map_err(|e| FileError::Value(format!("invalid regular expression: {e}")))?;
+    let pattern =
+        fancy_regex::Regex::new(&source).map_err(|e| FileError::Value(format!("invalid regular expression: {e}")))?;
     let stop = Arc::new(AtomicBool::new(false));
     let _guard = StopOnDrop(stop.clone());
     let scan = Scan { root: root.to_path_buf(), files, pattern, word: options.word, limit, stop };

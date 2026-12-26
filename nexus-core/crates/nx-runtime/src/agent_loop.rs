@@ -659,9 +659,7 @@ impl Agent {
         let started = Instant::now();
         let run = fire(self.hooks.as_deref(), &self.hook_notes, self.turn_id.as_deref(), event, None, extra);
         let awaited = cancel.run_until_cancelled(run).await;
-        if has_hooks
-            && let Some(timing) = self.phase_timing.as_ref()
-        {
+        if has_hooks && let Some(timing) = self.phase_timing.as_ref() {
             timing("hooks", started.elapsed().as_secs_f64());
         }
         let (outcomes, fired) = awaited.ok_or(LoopError::Cancelled)?;

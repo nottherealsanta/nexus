@@ -275,8 +275,7 @@ fn efforts(entry: &Value) -> Vec<String> {
 /// Prompt sizes where the price rises, from models.dev `cost.tiers`.
 fn tiers(entry: &Value) -> Vec<i64> {
     let list = obj(entry, "cost").get("tiers").and_then(Value::as_array).into_iter().flatten();
-    let mut out: Vec<i64> =
-        list.filter_map(|t| t.get("tier")?.get("size")?.as_i64()).filter(|s| *s > 0).collect();
+    let mut out: Vec<i64> = list.filter_map(|t| t.get("tier")?.get("size")?.as_i64()).filter(|s| *s > 0).collect();
     out.sort_unstable();
     out.dedup();
     out
@@ -369,9 +368,7 @@ pub fn models_for(catalog: &Value, provider_id: &str) -> Vec<ModelInfo> {
             image_input: modality(entry, "input", &[], "image"),
         });
     }
-    out.sort_by(|a, b| {
-        (b.released.as_deref().unwrap_or(""), &b.id).cmp(&(a.released.as_deref().unwrap_or(""), &a.id))
-    });
+    out.sort_by(|a, b| (b.released.as_deref().unwrap_or(""), &b.id).cmp(&(a.released.as_deref().unwrap_or(""), &a.id)));
     out
 }
 
@@ -485,8 +482,8 @@ pub async fn discover_opendesign(api_key: &str, base_url: Option<&str>, catalog:
             choices = OPENDESIGN_EFFORTS.map(String::from).to_vec();
         }
         let context = positive(&entry["context_length"]).or_else(|| positive(&entry["metadata"]["context_limit"]));
-        let max_output = positive(&entry["max_completion_tokens"])
-            .or_else(|| positive(&entry["metadata"]["output_budget"]));
+        let max_output =
+            positive(&entry["max_completion_tokens"]).or_else(|| positive(&entry["metadata"]["output_budget"]));
         let image_input = match entry["architecture"]["input_modalities"].as_array() {
             Some(inputs) => inputs.iter().any(|i| i == "image"),
             None => modality(found, "input", &[], "image"),
@@ -617,9 +614,8 @@ pub fn ledger_totals(data: &Value, models: &Map<String, Value>) -> Value {
         let info = crate::hub::split_ref(model_ref)
             .ok()
             .and_then(|(provider, model)| models_for(data, &provider).into_iter().find(|m| m.id == model));
-        let Some((price_in, price_out, price_read)) = info.and_then(|i| {
-            Some((i.input_cost_f64()?, i.output_cost_f64()?, ModelInfo::price(&i.cache_read_cost)))
-        })
+        let Some((price_in, price_out, price_read)) =
+            info.and_then(|i| Some((i.input_cost_f64()?, i.output_cost_f64()?, ModelInfo::price(&i.cache_read_cost))))
         else {
             known = false;
             continue;
@@ -629,11 +625,9 @@ pub fn ledger_totals(data: &Value, models: &Map<String, Value>) -> Value {
         cached += read as f64 * price_read.unwrap_or(price_in) / 1e6;
         output += int_or_zero(row.get("output")) as f64 * price_out / 1e6;
     }
-    let mut out: Map<String, Value> =
-        keys.iter().zip(total).map(|(k, v)| ((*k).to_string(), v.into())).collect();
-    let cost = known.then(|| {
-        json!({"input": input, "cached": cached, "output": output, "total": input + cached + output})
-    });
+    let mut out: Map<String, Value> = keys.iter().zip(total).map(|(k, v)| ((*k).to_string(), v.into())).collect();
+    let cost =
+        known.then(|| json!({"input": input, "cached": cached, "output": output, "total": input + cached + output}));
     out.insert("cost".into(), cost.into());
     out.into()
 }

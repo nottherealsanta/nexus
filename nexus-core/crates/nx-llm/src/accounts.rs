@@ -16,11 +16,18 @@ use crate::auth::store::{FileLock, flock, home};
 use crate::auth::{AuthError, AuthErrorKind, CredentialStore};
 use crate::providers;
 
-pub const WORKER_LABELS: [(&str, &str); 2] =
-    [("claude-code", "PTY · Claude Code"), ("agy", "ACP · Antigravity")];
-pub const SHORT_NAMES: [(&str, &str); 9] = [("codex", "ChatGPT"), ("claude", "Claude"), ("grok", "Grok"),
-    ("copilot", "Copilot"), ("opencode", "OpenCode"), ("openai", "OpenAI"), ("groq", "Groq"),
-    ("nvidia", "NVIDIA"), ("opendesign", "OpenDesign")];
+pub const WORKER_LABELS: [(&str, &str); 2] = [("claude-code", "PTY · Claude Code"), ("agy", "ACP · Antigravity")];
+pub const SHORT_NAMES: [(&str, &str); 9] = [
+    ("codex", "ChatGPT"),
+    ("claude", "Claude"),
+    ("grok", "Grok"),
+    ("copilot", "Copilot"),
+    ("opencode", "OpenCode"),
+    ("openai", "OpenAI"),
+    ("groq", "Groq"),
+    ("nvidia", "NVIDIA"),
+    ("opendesign", "OpenDesign"),
+];
 const STATES: [&str; 3] = ["pending", "active", "removed"];
 pub const MAX_LABEL: usize = 40;
 
@@ -127,11 +134,7 @@ pub fn find_base(provider_id: &str) -> Result<Option<String>, AuthError> {
 
 pub(crate) fn unknown_provider(provider_id: &str) -> AuthError {
     let known: Vec<&str> = providers::table().iter().map(|p| p.id).collect();
-    AuthError::new(format!(
-        "unknown provider {}; known: {}",
-        nx_base::compat::py_repr(provider_id),
-        known.join(", ")
-    ))
+    AuthError::new(format!("unknown provider {}; known: {}", nx_base::compat::py_repr(provider_id), known.join(", ")))
 }
 
 pub fn base_of(provider_id: &str) -> Result<String, AuthError> {
@@ -165,9 +168,7 @@ fn taken(records: &[Account], but: Option<&str>) -> HashSet<String> {
         .map(|(_, v)| *v)
         .chain(providers::table().iter().map(|p| p.label))
         .chain(WORKER_LABELS.iter().map(|(_, v)| *v))
-        .chain(
-            records.iter().filter(|a| a.state != "removed" && Some(a.id.as_str()) != but).map(|a| a.label.as_str()),
-        )
+        .chain(records.iter().filter(|a| a.state != "removed" && Some(a.id.as_str()) != but).map(|a| a.label.as_str()))
         .map(str::to_lowercase)
         .collect()
 }
@@ -181,10 +182,7 @@ fn clean_label(label: &str, records: &[Account], but: Option<&str>) -> Result<St
         )));
     }
     if taken(records, but).contains(&label.to_lowercase()) {
-        return Err(AuthError::new(format!(
-            "the account name {} is already used",
-            nx_base::compat::py_repr(label)
-        )));
+        return Err(AuthError::new(format!("the account name {} is already used", nx_base::compat::py_repr(label))));
     }
     Ok(label.into())
 }
@@ -202,9 +200,8 @@ fn delete_credentials(base: &str, account_id: &str) -> Result<(), AuthError> {
 }
 
 pub fn create(base: &str, label: Option<&str>) -> Result<Account, AuthError> {
-    let short = lookup(&SHORT_NAMES, base).ok_or_else(|| {
-        AuthError::new(format!("{} does not support more accounts", nx_base::compat::py_repr(base)))
-    })?;
+    let short = lookup(&SHORT_NAMES, base)
+        .ok_or_else(|| AuthError::new(format!("{} does not support more accounts", nx_base::compat::py_repr(base))))?;
     let registry = Registry::new()?;
     let _lock = registry.locked()?;
     let records = registry.records()?;
@@ -240,10 +237,7 @@ fn change(
     let _lock = registry.locked()?;
     let records = registry.records()?;
     let Some(mut account) = records.iter().find(|a| a.id == account_id).cloned() else {
-        return Err(AuthError::new(format!(
-            "{} is not an extra account",
-            nx_base::compat::py_repr(account_id)
-        )));
+        return Err(AuthError::new(format!("{} is not an extra account", nx_base::compat::py_repr(account_id))));
     };
     if account.state == "removed" {
         return Err(AuthError::new(format!("{} was removed", account.label)));
@@ -296,10 +290,7 @@ pub fn remove(account_id: &str) -> Result<(), AuthError> {
     let registry = Registry::new()?;
     let _lock = registry.locked()?;
     let Some(mut account) = registry.records()?.into_iter().find(|a| a.id == account_id) else {
-        return Err(AuthError::new(format!(
-            "{} is not an extra account",
-            nx_base::compat::py_repr(account_id)
-        )));
+        return Err(AuthError::new(format!("{} is not an extra account", nx_base::compat::py_repr(account_id))));
     };
     // Marked first: a sign-in that checks afterwards cannot write, an earlier write is deleted below.
     account.state = "removed".into();

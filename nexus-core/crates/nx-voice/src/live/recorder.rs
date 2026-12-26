@@ -93,9 +93,9 @@ impl Recorder {
         let start_wall = wall();
         let root = match root {
             Some(path) => path,
-            None => nx_base::paths::home()
-                .map_err(|error| io::Error::other(error.to_string()))?
-                .join("manager-recordings"),
+            None => {
+                nx_base::paths::home().map_err(|error| io::Error::other(error.to_string()))?.join("manager-recordings")
+            }
         };
         let dir = tokio::task::spawn_blocking(move || create_recording_dir(&root, start_wall, rate, label))
             .await
@@ -111,7 +111,10 @@ impl Recorder {
         };
         let recorder = Self { dir, state: Arc::new(Mutex::new(state)), clock, wall, start_mono, max_seconds, rate };
         recorder
-            .event("call.start", fields([("sample_rate", json!(rate)), ("channels", json!(1)), ("encoding", json!("pcm_s16le"))]))
+            .event(
+                "call.start",
+                fields([("sample_rate", json!(rate)), ("channels", json!(1)), ("encoding", json!("pcm_s16le"))]),
+            )
             .await;
         Ok(recorder)
     }
@@ -153,7 +156,10 @@ impl Recorder {
         item.insert("wall".to_owned(), json!(wall));
         item.insert("event".to_owned(), json!(kind));
         item.extend(fields);
-        let line = format!("{}\n", nx_base::json::py_dumps(&Value::Object(item), &nx_base::json::PyOptions::default().unicode()));
+        let line = format!(
+            "{}\n",
+            nx_base::json::py_dumps(&Value::Object(item), &nx_base::json::PyOptions::default().unicode())
+        );
         let delegation = match (kind.as_str(), fields_id(&line)) {
             ("delegation.created", Some(id)) => Some(id),
             _ => None,
@@ -208,7 +214,11 @@ impl Recorder {
             }
             let room = max_samples.saturating_sub(samples);
             if room == 0 {
-                if input { state.written_in = samples } else { state.written_out = samples }
+                if input {
+                    state.written_in = samples
+                } else {
+                    state.written_out = samples
+                }
                 return;
             }
             let byte_len = (room.saturating_mul(2).min(usize::MAX as u64) as usize).min(bytes.len());
@@ -219,7 +229,11 @@ impl Recorder {
                 }
                 samples += (byte_len / 2) as u64;
             }
-            if input { state.written_in = samples } else { state.written_out = samples }
+            if input {
+                state.written_in = samples
+            } else {
+                state.written_out = samples
+            }
             let _ = write_wav_header(&path, samples, rate);
         })
         .await;
@@ -360,9 +374,10 @@ mod tests {
         let wall = Arc::new(AtomicU64::new(1_700_000_000.0_f64.to_bits()));
         let mono_clock = clock(Arc::clone(&mono));
         let wall_clock = clock(Arc::clone(&wall));
-        let recorder = Recorder::with_options(Some(dir.path().to_path_buf()), 1800.0, 24_000, Some(mono_clock), Some(wall_clock))
-            .await
-            .expect("recorder");
+        let recorder =
+            Recorder::with_options(Some(dir.path().to_path_buf()), 1800.0, 24_000, Some(mono_clock), Some(wall_clock))
+                .await
+                .expect("recorder");
         recorder.audio_in(&[1, 0].repeat(480)).await;
         recorder.audio_out(&[2, 0].repeat(480)).await;
         set_time(&mono, 1000.1);
@@ -398,9 +413,15 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let mono = Arc::new(AtomicU64::new(0.0_f64.to_bits()));
         let wall = Arc::new(AtomicU64::new(1_700_000_000.0_f64.to_bits()));
-        let recorder = Recorder::with_options(Some(dir.path().to_path_buf()), 1.0, 24_000, Some(clock(Arc::clone(&mono))), Some(clock(wall)))
-            .await
-            .expect("recorder");
+        let recorder = Recorder::with_options(
+            Some(dir.path().to_path_buf()),
+            1.0,
+            24_000,
+            Some(clock(Arc::clone(&mono))),
+            Some(clock(wall)),
+        )
+        .await
+        .expect("recorder");
         recorder.audio_out(&[2, 0].repeat(480)).await;
         set_time(&mono, 2.0);
         recorder.audio_out(&[3, 0].repeat(480)).await;
@@ -412,6 +433,9 @@ mod tests {
         assert_eq!(events.lines().count(), 1);
         assert!(!recording_enabled(&json!({}), Some(&HashMap::new())));
         assert!(recording_enabled(&json!({"record_calls": true}), Some(&HashMap::new())));
-        assert!(recording_enabled(&json!({}), Some(&HashMap::from([("NEXUS_MANAGER_RECORD".to_owned(), "1".to_owned())]))));
+        assert!(recording_enabled(
+            &json!({}),
+            Some(&HashMap::from([("NEXUS_MANAGER_RECORD".to_owned(), "1".to_owned())]))
+        ));
     }
 }

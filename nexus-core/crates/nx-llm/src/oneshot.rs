@@ -67,7 +67,9 @@ pub fn handoff_instruction(candidates: &[Value], tail_turns: usize) -> String {
     if candidates.len() > 30 {
         rows.push(format!("- and {} more", candidates.len() - 30));
     }
-    text + "\n\nSub agents of this session:\n" + &rows.join("\n") + "\n\n\
+    text + "\n\nSub agents of this session:\n"
+        + &rows.join("\n")
+        + "\n\n\
         Choose which of these sub agents the new session should keep. End your reply with one line, exactly:\n\
         Carry sub agents: <id>, <id>\nor\nCarry sub agents: none\n\
         Use only IDs from the list above. A carried running sub agent keeps working and reports to the new \
@@ -203,6 +205,7 @@ pub fn clean_title(text: &str) -> String {
     };
     let line = nx_base::compat::py_strip(&line).trim_matches(|c| "\"'`*_ ".contains(c));
     let line = line.trim_end_matches(['.', ':', ';', ',', '!', '?']);
-    let words: Vec<&str> = line.split(nx_base::compat::is_py_space).filter(|w| !w.is_empty()).take(TITLE_WORDS).collect();
+    let words: Vec<&str> =
+        line.split(nx_base::compat::is_py_space).filter(|w| !w.is_empty()).take(TITLE_WORDS).collect();
     nx_base::compat::py_strip(crate::util::head(&words.join(" "), TITLE_CHARS)).into()
 }

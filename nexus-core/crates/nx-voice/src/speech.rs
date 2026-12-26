@@ -268,10 +268,15 @@ impl SpeechService {
     }
 
     fn start(&self, repo: &str) -> Result<(Child, ChildStdin, ChildStdout), SpeechError> {
-        let (program, args) = self.command.split_first().ok_or_else(|| SpeechError::new("speech_dependency_missing"))?;
+        let (program, args) =
+            self.command.split_first().ok_or_else(|| SpeechError::new("speech_dependency_missing"))?;
         let mut command = Command::new(program);
         command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-        command.env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1").env("NEXUS_SIDECAR_PARENT_PID", std::process::id().to_string()).env("NEXUS_TTS_REPO", repo);
+        command
+            .env("HF_HUB_OFFLINE", "1")
+            .env("HF_HUB_DISABLE_TELEMETRY", "1")
+            .env("NEXUS_SIDECAR_PARENT_PID", std::process::id().to_string())
+            .env("NEXUS_TTS_REPO", repo);
         match self.model_dir.clone().or_else(|| hf_cache::snapshot(repo, "main")) {
             Some(dir) => command.env("NEXUS_TTS_MODEL_DIR", dir),
             None => command.env_remove("NEXUS_TTS_MODEL_DIR"),
@@ -368,7 +373,12 @@ impl SpeechService {
     }
 
     /// Returns a streaming WAV. The first frame is read before returning, so failures are reported early.
-    pub async fn speak(&self, text: &str, repo: Option<&str>, voice: Option<&str>) -> Result<SpeechFrames, SpeechError> {
+    pub async fn speak(
+        &self,
+        text: &str,
+        repo: Option<&str>,
+        voice: Option<&str>,
+    ) -> Result<SpeechFrames, SpeechError> {
         if lock(&self.state).busy {
             return Err(SpeechError::new("speech_busy"));
         }
@@ -495,9 +505,8 @@ mod tests {
 
     #[tokio::test]
     async fn stop_reaches_a_worker_that_is_being_read_and_a_second_speak_is_busy() {
-        let service = fake(
-            r#"read line; printf '{"rate":8000,"bytes":2}\nab'; read line; printf '{"done":true}\n'; read line"#,
-        );
+        let service =
+            fake(r#"read line; printf '{"rate":8000,"bytes":2}\nab'; read line; printf '{"done":true}\n'; read line"#);
         let mut frames = service.speak("hi", None, None).await.expect("speech");
         let second = service.speak("again", None, None).await.map(|_| ()).map_err(|e| e.code);
         assert_eq!(second, Err("speech_busy".to_owned()));

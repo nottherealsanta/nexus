@@ -418,8 +418,8 @@ pub fn set(text: &str, path: &[String], value: Option<&Value>) -> Result<String,
             None => Ok(remove(text, path).0),
         };
     }
-    let exists = doc.headers.iter().any(|h| h.path.starts_with(path))
-        || doc.kvs.iter().any(|kv| kv.path.starts_with(path));
+    let exists =
+        doc.headers.iter().any(|h| h.path.starts_with(path)) || doc.kvs.iter().any(|kv| kv.path.starts_with(path));
     let Some(value) = value else { return Ok(remove(text, path).0) };
     if exists {
         let old: Vec<&Header> = doc.headers.iter().filter(|h| h.path.starts_with(path)).collect();
@@ -429,10 +429,8 @@ pub fn set(text: &str, path: &[String], value: Option<&Value>) -> Result<String,
         // tomlkit keeps a blank line after the replaced table when it had one of its own, or when
         // sibling tables follow it.
         let end = old.last().map_or(first.section.end, |h| h.section.end);
-        let sibling = doc
-            .headers
-            .iter()
-            .any(|h| h.section.start >= end && h.path.starts_with(parent) && !parent.is_empty());
+        let sibling =
+            doc.headers.iter().any(|h| h.section.start >= end && h.path.starts_with(parent) && !parent.is_empty());
         let own_blank = old.len() == 1 && ends_blank(slice(text, first.section.clone()));
         let mut block = render_table(path, map, false)?;
         if (sibling || own_blank) && !ends_blank(&block) {
@@ -463,9 +461,11 @@ pub fn set(text: &str, path: &[String], value: Option<&Value>) -> Result<String,
         return Ok(insert_line(text, content_end(text, header.section.clone()), &line));
     }
     // A table made of dotted keys gets one more dotted key.
-    if let Some(kv) = doc.kvs.iter().rfind(|kv| {
-        kv.path.starts_with(parent) && kv.header.map_or(0, |h| doc.headers[h].path.len()) < parent.len()
-    }) {
+    if let Some(kv) = doc
+        .kvs
+        .iter()
+        .rfind(|kv| kv.path.starts_with(parent) && kv.header.map_or(0, |h| doc.headers[h].path.len()) < parent.len())
+    {
         let base = kv.header.map_or(0, |h| doc.headers[h].path.len());
         let line = format!("{} = {}", header_text(&path[base..]), render_value(value)?);
         return Ok(insert_line(text, kv.lines.end, &line));
@@ -473,7 +473,12 @@ pub fn set(text: &str, path: &[String], value: Option<&Value>) -> Result<String,
     // Only sub-tables exist so far: give the parent its own header above them.
     if let Some(child) = doc.headers.iter().find(|h| h.path.starts_with(parent)) {
         let at = child.section.start;
-        return Ok(format!("{}[{}]\n{line}\n\n{}", slice(text, 0..at), header_text(parent), slice(text, at..text.len())));
+        return Ok(format!(
+            "{}[{}]\n{line}\n\n{}",
+            slice(text, 0..at),
+            header_text(parent),
+            slice(text, at..text.len())
+        ));
     }
     let block = render_table(parent, &Map::from_iter([(last.clone(), value.clone())]), false)?;
     Ok(insert_table(text, parent, &block, true))

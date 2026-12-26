@@ -333,10 +333,8 @@ pub fn parse_copilot(data: &Value) -> Value {
         }
         let (entitlement, remaining) = (number(&item["entitlement"]), number(&item["remaining"]));
         let counts = entitlement.filter(|e| *e != 0.0).zip(remaining);
-        let left =
-            percent_of(&item["percent_remaining"]).or_else(|| counts.map(|(e, r)| percent(r / e * 100.0)));
-        let mut detail =
-            counts.map(|(e, r)| format!("{} of {} left", commas(r, 0), commas(e, 0))).unwrap_or_default();
+        let left = percent_of(&item["percent_remaining"]).or_else(|| counts.map(|(e, r)| percent(r / e * 100.0)));
+        let mut detail = counts.map(|(e, r)| format!("{} of {} left", commas(r, 0), commas(e, 0))).unwrap_or_default();
         if let Some(over) = number(&item["overage_count"]).filter(|o| *o != 0.0) {
             detail = format!("{detail} · {} over quota", commas(over, 0));
             detail = detail.trim_start_matches([' ', '·']).to_string();
@@ -361,8 +359,7 @@ pub fn parse_opencode(data: &Value, at: Option<f64>) -> Result<Value, UsageError
     }
     let at = at.unwrap_or_else(now);
     let mut windows = Vec::new();
-    let kinds =
-        [("rolling", "5-hour", "five_hour"), ("weekly", "Weekly", "weekly"), ("monthly", "Monthly", "monthly")];
+    let kinds = [("rolling", "5-hour", "five_hour"), ("weekly", "Weekly", "weekly"), ("monthly", "Monthly", "monthly")];
     for (key, label, kind) in kinds {
         let item = &usage[key];
         if !item.is_object() {
@@ -495,8 +492,14 @@ macro_rules! regex {
     };
 }
 
-regex!(CLAUDE_USAGE, r"^\s*(?P<label>[A-Za-z][^:\n]{0,79}):\s*(?P<used>[0-9]{1,3}(?:\.[0-9]+)?)%\s+used(?:\s*·\s*(?P<reset>[^\n]{1,120}))?\s*$");
-regex!(CLAUDE_RESET, r"(?i)^(?:(?P<month>[A-Z][a-z]{2})\s+(?P<day>[0-9]{1,2})(?:,\s*(?P<year>[0-9]{4}))?\s+at\s+)?(?P<hour>[0-9]{1,2})(?::(?P<minute>[0-9]{2}))?\s*(?P<half>am|pm)\s*\((?P<zone>[A-Za-z0-9_+\-/]{1,64})\)$");
+regex!(
+    CLAUDE_USAGE,
+    r"^\s*(?P<label>[A-Za-z][^:\n]{0,79}):\s*(?P<used>[0-9]{1,3}(?:\.[0-9]+)?)%\s+used(?:\s*·\s*(?P<reset>[^\n]{1,120}))?\s*$"
+);
+regex!(
+    CLAUDE_RESET,
+    r"(?i)^(?:(?P<month>[A-Z][a-z]{2})\s+(?P<day>[0-9]{1,2})(?:,\s*(?P<year>[0-9]{4}))?\s+at\s+)?(?P<hour>[0-9]{1,2})(?::(?P<minute>[0-9]{2}))?\s*(?P<half>am|pm)\s*\((?P<zone>[A-Za-z0-9_+\-/]{1,64})\)$"
+);
 regex!(HEADING, r"(?i)^\s*Current (?:session|week)(?:\s*\([^:\n]+\))?\s*$");
 regex!(BLOCK_END, r"(?i)Current (?:session|week)|Usage credits|Usage insights");
 regex!(PERCENT_USED, r"([0-9]{1,3}(?:\.[0-9]+)?)%\s+used");
@@ -544,8 +547,7 @@ pub fn claude_reset_at(reset: &str, at: Option<f64>) -> Option<i64> {
     };
     let month = get("month");
     let candidates: Vec<i64> = if let Some(month) = month {
-        const MONTHS: [&str; 12] =
-            ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+        const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
         let month = MONTHS.iter().position(|m| m.eq_ignore_ascii_case(month))? as i8 + 1;
         let day: i8 = get("day")?.parse().ok()?;
         let years = match get("year") {
@@ -590,11 +592,8 @@ pub fn parse_claude(panel: &str, at: Option<f64>) -> Result<Value, UsageError> {
         let reset = found.name("reset").map_or("", |m| m.as_str()).trim();
         let reset = reset.strip_prefix("resets ").unwrap_or(reset).trim();
         let lower = label.to_lowercase();
-        let period = if lower.starts_with("5-hour") {
-            Some(FIVE_HOURS)
-        } else {
-            lower.starts_with("weekly").then_some(WEEK)
-        };
+        let period =
+            if lower.starts_with("5-hour") { Some(FIVE_HOURS) } else { lower.starts_with("weekly").then_some(WEEK) };
         let kind = if lower.starts_with("5-hour") {
             "five_hour"
         } else if matches!(lower.as_str(), "weekly" | "weekly (all models)") {
@@ -760,8 +759,8 @@ fn object(reply: &Reply, what: &str) -> Result<Value, UsageError> {
     if reply.body.len() > MAX_BODY {
         return Err(usage_error(format!("the {what} response was too large")));
     }
-    let value: Value = serde_json::from_slice(&reply.body)
-        .map_err(|_| usage_error(format!("the {what} response was not JSON")))?;
+    let value: Value =
+        serde_json::from_slice(&reply.body).map_err(|_| usage_error(format!("the {what} response was not JSON")))?;
     if !value.is_object() {
         return Err(usage_error(format!("the {what} response had an unexpected shape")));
     }
@@ -922,8 +921,7 @@ async fn claude_fetch(client: &reqwest::Client, token: &str, plan: &str, pid: &s
         return stale(&key);
     }
     // Extra accounts never start the CLI, not even for its version.
-    let version =
-        if pid == "claude" { blocking(|| cli_path().and_then(|p| cli_version(&p))).await } else { None };
+    let version = if pid == "claude" { blocking(|| cli_path().and_then(|p| cli_version(&p))).await } else { None };
     let version = version.unwrap_or_else(|| CLAUDE_CLI_VERSION.into());
     let bearer = format!("Bearer {token}");
     let agent = format!("claude-cli/{version} (external, cli)");
@@ -935,8 +933,7 @@ async fn claude_fetch(client: &reqwest::Client, token: &str, plan: &str, pid: &s
         ("user-agent", agent.as_str()),
     ];
     let mut reply = send(client, &format!("{CLAUDE_URL}?cedar_ember=1"), &headers).await?;
-    let plain =
-        reply.status == 400 || (reply.status == 403 && !reply.body.windows(12).any(|w| w == b"user:profile"));
+    let plain = reply.status == 400 || (reply.status == 403 && !reply.body.windows(12).any(|w| w == b"user:profile"));
     if plain {
         headers[4].1 = "claude-code/2.1.0";
         reply = send(client, CLAUDE_URL, &headers).await?;
@@ -999,8 +996,7 @@ async fn claude_cli(client: &reqwest::Client) -> Result<Value, Fail> {
             other => return other,
         }
     }
-    let Some(panel) = interactive_usage(&executable, &env, CLAUDE_USAGE_TIMEOUT, ProbeTimes::default()).await
-    else {
+    let Some(panel) = interactive_usage(&executable, &env, CLAUDE_USAGE_TIMEOUT, ProbeTimes::default()).await else {
         return Err(Fail::Usage(
             "Claude CLI usage unavailable; open `claude` and run /usage to check sign-in or setup".into(),
         ));
@@ -1198,8 +1194,7 @@ impl UsageCache {
     /// The saved numbers for the accounts that are still signed in, under their current names. Blocks.
     pub fn snapshot(&self) -> Value {
         let mut value = lock(&self.value).1.clone();
-        let rows: Vec<Value> =
-            value["providers"].as_array().into_iter().flatten().filter_map(current_row).collect();
+        let rows: Vec<Value> = value["providers"].as_array().into_iter().flatten().filter_map(current_row).collect();
         value["providers"] = rows.into();
         value
     }

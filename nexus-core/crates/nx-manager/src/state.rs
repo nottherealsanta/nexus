@@ -95,12 +95,8 @@ impl SessionState {
 /// Combine one session's live facts into the unified state.
 pub fn session_state(session: &Session, facts: Option<SessionFacts>) -> SessionState {
     let facts = facts.unwrap_or_default();
-    let reading = |state| SessionState {
-        session_id: session.id.clone(),
-        state,
-        archived: session.archived != 0,
-        facts,
-    };
+    let reading =
+        |state| SessionState { session_id: session.id.clone(), state, archived: session.archived != 0, facts };
     for (state, value) in [
         (NEEDS_APPROVAL, facts.pending_approvals.map(|n| n > 0)),
         (NEEDS_ANSWER, facts.pending_questions.map(|n| n > 0)),

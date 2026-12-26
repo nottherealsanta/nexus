@@ -14,9 +14,10 @@ use crate::common::{CoreResult, internal, project_json, resolved};
 
 /// Content stamp for the MCP manager: it must notice every byte change.
 fn config_stamp() -> String {
-    ConfigFile::user().ok().and_then(|file| std::fs::read(file.path).ok()).map_or_else(String::new, |raw| {
-        raw.iter().map(|b| format!("{b:02x}")).collect()
-    })
+    ConfigFile::user()
+        .ok()
+        .and_then(|file| std::fs::read(file.path).ok())
+        .map_or_else(String::new, |raw| raw.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 impl Runtime {

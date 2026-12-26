@@ -1,6 +1,6 @@
 //! Read-only lookup in the standard Hugging Face hub cache.
-use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Cached {
@@ -61,7 +61,11 @@ pub fn find(repo: &str, revision: &str, files: &[String]) -> Option<PathBuf> {
 }
 /// Find a complete snapshot and verify each pinned file's size and SHA-256 digest.
 /// Call from a blocking thread; verification reads the full model files.
-pub fn find_verified(repo: &str, revision: &str, manifest: &[(String, u64, String)]) -> Result<Option<PathBuf>, String> {
+pub fn find_verified(
+    repo: &str,
+    revision: &str,
+    manifest: &[(String, u64, String)],
+) -> Result<Option<PathBuf>, String> {
     let names: Vec<String> = manifest.iter().map(|(name, _, _)| name.clone()).collect();
     let Some(directory) = find(repo, revision, &names) else { return Ok(None) };
     for (name, size, digest) in manifest {

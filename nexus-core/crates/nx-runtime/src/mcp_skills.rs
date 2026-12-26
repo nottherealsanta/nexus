@@ -183,8 +183,7 @@ impl Runtime {
         };
         let limit = match args.get("limit") {
             None => 5,
-            Some(value) => integer_arg(value)
-                .ok_or_else(|| CoreError::Tool("limit must be an integer".into()))?,
+            Some(value) => integer_arg(value).ok_or_else(|| CoreError::Tool("limit must be an integer".into()))?,
         };
         let session = self.session(session_id)?;
         let allowed = self.mcp_allowed(&session)?;
@@ -251,9 +250,7 @@ impl Runtime {
                     } else {
                         Some(match project_mcp.search(query, &project_names, None, limit).await {
                             Ok(found) => found,
-                            Err(error) => {
-                                SearchResult { matches: Vec::new(), total: 0, errors: vec![error.0] }
-                            }
+                            Err(error) => SearchResult { matches: Vec::new(), total: 0, errors: vec![error.0] },
                         })
                     }
                 };
@@ -353,9 +350,7 @@ impl Runtime {
         let mime = artifacts::clean_mime(mime);
         let sha = artifacts::write_blob(&raw).map_err(CoreError::from)?;
         let name: String = name.chars().take(120).collect();
-        let record = self.write_db(|db| {
-            db.add_artifact(session_id, &sha, &mime, &name, raw.len() as i64, source)
-        })?;
+        let record = self.write_db(|db| db.add_artifact(session_id, &sha, &mime, &name, raw.len() as i64, source))?;
         let mut added = serde_json::Map::new();
         for key in ["id", "mime", "name", "bytes", "source"] {
             added.insert(key.to_owned(), record.get(key).cloned().unwrap_or(Value::Null));
@@ -383,19 +378,12 @@ impl Runtime {
         let session = self.session(session_id).map_err(tool_error)?;
         let snapshot = self.snapshot_for(&session).map_err(tool_error)?;
         let disabled = session.disabled();
-        let switched_off = |candidate: &str| {
-            disabled.iter().any(|entry| entry == &format!("{}{candidate}", skills::DISABLED_PREFIX))
-        };
+        let switched_off =
+            |candidate: &str| disabled.iter().any(|entry| entry == &format!("{}{candidate}", skills::DISABLED_PREFIX));
         if switched_off(name) {
-            return Err(ToolError::new(format!(
-                "skill {} is switched off in this session",
-                py_repr(name)
-            )));
+            return Err(ToolError::new(format!("skill {} is switched off in this session", py_repr(name))));
         }
-        let known = snapshot
-            .get("skills")
-            .and_then(|book| book.get("items"))
-            .filter(|items| items.is_object());
+        let known = snapshot.get("skills").and_then(|book| book.get("items")).filter(|items| items.is_object());
         let frozen_record = known.and_then(|items| items.get(name)).cloned();
         let record = match frozen_record {
             Some(record) => record,
@@ -442,8 +430,7 @@ impl Runtime {
         } else {
             format!("Read {example} to use one.")
         };
-        let text =
-            format!("[Nexus notice: skills added] New skills: {} (in {skills_dir}). {tail}", names.join(", "));
+        let text = format!("[Nexus notice: skills added] New skills: {} (in {skills_dir}). {tail}", names.join(", "));
         self.notify_session(session_id, &text, Vec::new(), true)
     }
 

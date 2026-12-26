@@ -43,11 +43,7 @@ fn field(value: &Value, key: &str) -> String {
 
 impl Renderer {
     pub fn new(wire: bool, wire_file: Option<File>) -> Self {
-        Renderer {
-            wire,
-            wire_file: Mutex::new(wire_file),
-            mode: Mutex::new(String::new()),
-        }
+        Renderer { wire, wire_file: Mutex::new(wire_file), mode: Mutex::new(String::new()) }
     }
 
     pub fn print(&self, line: &str) {
@@ -93,11 +89,7 @@ impl Renderer {
             "wire_request" => {
                 if self.wire {
                     self.brk();
-                    self.print(&format!(
-                        "{CYAN}→ {} {}{RESET}",
-                        text(data, "method"),
-                        text(data, "url")
-                    ));
+                    self.print(&format!("{CYAN}→ {} {}{RESET}", text(data, "method"), text(data, "url")));
                     if let Some(Value::Object(headers)) = data.get("headers") {
                         for (key, value) in headers {
                             self.print(&format!("{CYAN}  {key}: {}{RESET}", shown(value)));
@@ -181,17 +173,10 @@ impl Renderer {
             "tool_start" => {
                 self.brk();
                 let call = data.get("call").cloned().unwrap_or(Value::Null);
-                self.print(&format!(
-                    "{BOLD}▸ {}{RESET} {DIM}{}{RESET}",
-                    text(&call, "name"),
-                    text(&call, "id")
-                ));
+                self.print(&format!("{BOLD}▸ {}{RESET} {DIM}{}{RESET}", text(&call, "name"), text(&call, "id")));
                 let args = data.get("args");
                 if args.is_none_or(Value::is_null) {
-                    self.print(&format!(
-                        "  {RED}invalid JSON arguments:{RESET} {}",
-                        field(&call, "arguments")
-                    ));
+                    self.print(&format!("  {RED}invalid JSON arguments:{RESET} {}", field(&call, "arguments")));
                 }
                 if let Some(Value::Object(map)) = args {
                     for (key, value) in map {
@@ -234,10 +219,7 @@ impl Renderer {
             "turn_end" => {
                 self.brk();
                 if text(data, "stop") == "max_steps" {
-                    self.print(&format!(
-                        "{YELLOW}stopped after {} steps (limit){RESET}",
-                        field(data, "steps")
-                    ));
+                    self.print(&format!("{YELLOW}stopped after {} steps (limit){RESET}", field(data, "steps")));
                 }
             }
             "session.status"
@@ -245,11 +227,8 @@ impl Renderer {
                     && data.get("origin").and_then(Value::as_str) == Some("continuation") =>
             {
                 self.brk();
-                let predecessor = data
-                    .get("continuation")
-                    .and_then(|c| c.get("predecessor"))
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                let predecessor =
+                    data.get("continuation").and_then(|c| c.get("predecessor")).cloned().unwrap_or(Value::Null);
                 if let Some(turn_id) = predecessor.get("turn_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                     let mut where_ = format!("turn {turn_id}");
                     if let Some(request_id) =
@@ -271,9 +250,7 @@ impl Renderer {
                     .map(Vec::len)
                     .unwrap_or(0);
                 if calls > 0 {
-                    self.print(&format!(
-                        "{YELLOW}  reconciled {calls} unresolved tool call(s) before sending{RESET}"
-                    ));
+                    self.print(&format!("{YELLOW}  reconciled {calls} unresolved tool call(s) before sending{RESET}"));
                 }
             }
             "session.error" => {
@@ -334,11 +311,7 @@ impl Renderer {
                     .filter(|s| !s.is_empty())
                     .map(|b| format!(" · branch {b}"))
                     .unwrap_or_default();
-                self.print(&format!(
-                    "{CYAN}⌂ directory {} → {}{branch}{RESET}",
-                    text(data, "from"),
-                    text(data, "to")
-                ));
+                self.print(&format!("{CYAN}⌂ directory {} → {}{branch}{RESET}", text(data, "from"), text(data, "to")));
             }
             "worktree.created" | "worktree.deleted" => {
                 self.brk();

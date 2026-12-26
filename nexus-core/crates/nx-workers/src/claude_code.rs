@@ -120,8 +120,7 @@ pub fn run_hook(args: &[String], input: impl Read) -> i32 {
 /// `shlex.join`.
 fn shell_join(words: &[String]) -> String {
     let quote = |word: &String| {
-        let safe = !word.is_empty()
-            && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b));
+        let safe = !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b));
         if safe { word.clone() } else { format!("'{}'", word.replace('\'', "'\"'\"'")) }
     };
     words.iter().map(quote).collect::<Vec<_>>().join(" ")
@@ -190,12 +189,15 @@ pub fn attention_for(terminal: &str, prompt: &str, replies: &[String]) -> Option
     }
     let any = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
     if any(&["yes,itrustthisfolder", "doyoutrustthefilesinthisfolder", "trustthisworkspace"]) {
-        return Some("Workspace trust required. Run `claude` interactively in this directory, approve trust, then retry.");
+        return Some(
+            "Workspace trust required. Run `claude` interactively in this directory, approve trust, then retry.",
+        );
     }
     if any(&["notloggedin", "pleaselogin", "signintoclaude", "loginrequired", "selectloginmethod"]) {
         return Some("Sign-in required. Run `claude auth login` interactively, then retry.");
     }
-    if text.contains("1.yes") && any(&["doyouwanttoproceed", "allowthistool", "allowthiscommand", "permissionrequired"]) {
+    if text.contains("1.yes") && any(&["doyouwanttoproceed", "allowthistool", "allowthiscommand", "permissionrequired"])
+    {
         return Some(
             "Claude Code is asking for approval. Run `claude` interactively and review its permissions; Nexus approved nothing.",
         );
@@ -301,8 +303,7 @@ impl Seen {
         }
         if event.kind == "assistant" {
             let parts = event.data["parts"].as_array().into_iter().flatten();
-            let answer: String =
-                parts.filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).collect();
+            let answer: String = parts.filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).collect();
             if !answer.is_empty() {
                 let (text, note) = clip(&answer, MAX_RESULT_CHARS);
                 self.text = text;
@@ -372,9 +373,11 @@ impl ClaudeCodeWorker {
         if let Some(configured) = configured {
             env.insert("CLAUDE_CONFIG_DIR".into(), configured);
         }
-        for (key, value) in
-            [("TERM", "xterm-256color"), ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"), ("DISABLE_AUTOUPDATER", "1")]
-        {
+        for (key, value) in [
+            ("TERM", "xterm-256color"),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+            ("DISABLE_AUTOUPDATER", "1"),
+        ] {
             env.insert(key.into(), value.into());
         }
         let exe = std::env::current_exe()?.to_string_lossy().into_owned();
@@ -450,8 +453,7 @@ impl ClaudeCodeWorker {
         };
         let help = probe(&self.executable, "--help", &self.env, &cwd, PROBE_TIMEOUT).await?;
         let required = ["--model", "--session-id", "--resume", "--permission-mode", "--settings", "--disallowedTools"];
-        let words: HashSet<&str> =
-            help.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')).collect();
+        let words: HashSet<&str> = help.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')).collect();
         if required.iter().any(|flag| !words.contains(flag)) {
             return Err(failed("Claude Code lacks the required interactive worker flags; check `claude --help`"));
         }
@@ -469,8 +471,16 @@ impl ClaudeCodeWorker {
     ) -> Vec<String> {
         let settings = settings.to_string_lossy();
         let mut argv: Vec<String> = [
-            self.executable.as_str(), "--model", model, if resume { "--resume" } else { "--session-id" }, session,
-            "--permission-mode", policy.permission_mode.as_str(), "--settings", &*settings, "--disallowedTools",
+            self.executable.as_str(),
+            "--model",
+            model,
+            if resume { "--resume" } else { "--session-id" },
+            session,
+            "--permission-mode",
+            policy.permission_mode.as_str(),
+            "--settings",
+            &*settings,
+            "--disallowedTools",
             "AskUserQuestion",
         ]
         .into_iter()
@@ -537,7 +547,8 @@ impl ClaudeCodeWorker {
         let argv = self.build_argv(run.prompt, run.model, &session, &settings, &run.policy, resume.is_some());
 
         let mut process = None;
-        let exchange = self.exchange(&run, &workspace, &argv, &root.0, &expected, baseline, &mut reader, &mut seen, &mut process);
+        let exchange =
+            self.exchange(&run, &workspace, &argv, &root.0, &expected, baseline, &mut reader, &mut seen, &mut process);
         let outcome = tokio::select! {
             outcome = exchange => outcome,
             () = run.cancel.cancelled() => Err(WorkerError::Cancelled),
@@ -552,7 +563,8 @@ impl ClaudeCodeWorker {
             let pid = process.pid().unwrap_or_default();
             if let Err(error) = process.stop().await {
                 // A CLI slow to exit after its Stop hook must not turn a finished answer into a bare failure.
-                seen.notes.push(format!("Claude Code process {pid} did not stop cleanly ({error}); it may still be running"));
+                seen.notes
+                    .push(format!("Claude Code process {pid} did not stop cleanly ({error}); it may still be running"));
                 if seen.stop.is_none() {
                     seen.error.get_or_insert(format!("Claude Code could not be stopped: {error}"));
                 }
@@ -606,8 +618,9 @@ impl ClaudeCodeWorker {
             }
         }
         if seen.text.is_empty() {
-            seen.attention =
-                Some("Claude Code stopped without an answer. Run `claude` interactively to review its permissions.".into());
+            seen.attention = Some(
+                "Claude Code stopped without an answer. Run `claude` interactively to review its permissions.".into(),
+            );
         }
     }
 

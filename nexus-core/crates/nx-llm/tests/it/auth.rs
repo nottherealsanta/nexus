@@ -81,7 +81,10 @@ async fn claude_refreshes_once_and_keeps_the_login_when_refresh_fails() {
     let (a, b) = (claude(&dir, &url), claude(&dir, &url));
     a.store.write("claude-direct", Some(old.clone())).unwrap();
     let (x, y) = tokio::join!(a.headers(), b.headers());
-    assert_eq!((bearer(x.unwrap()), bearer(y.unwrap())), ("Bearer sk-ant-oat-new".into(), "Bearer sk-ant-oat-new".into()));
+    assert_eq!(
+        (bearer(x.unwrap()), bearer(y.unwrap())),
+        ("Bearer sk-ant-oat-new".into(), "Bearer sk-ant-oat-new".into())
+    );
     assert_eq!(seen.lock().unwrap().len(), 1);
     assert!(seen.lock().unwrap()[0].1.contains("rotate-me"));
     assert_eq!(a.store.read("claude-direct").unwrap().unwrap()["refresh_token"], "rotated");
@@ -96,8 +99,10 @@ async fn claude_refreshes_once_and_keeps_the_login_when_refresh_fails() {
     assert_eq!(error.message, "claude: OAuth HTTP 400; sign in again");
     assert_eq!(auth.store.read("claude-direct").unwrap().unwrap(), entry);
 
-    let data = |id: &str| json!({"access_token": "sk-ant-oat-a", "refresh_token": "r", "expires_in": 3600,
-                                 "account": {"uuid": id, "secret": "omit"}});
+    let data = |id: &str| {
+        json!({"access_token": "sk-ant-oat-a", "refresh_token": "r", "expires_in": 3600,
+                                 "account": {"uuid": id, "secret": "omit"}})
+    };
     let first = ClaudeDirectAuth::make_entry(&data("one"), None, false).unwrap();
     assert!(!first.to_string().contains("omit"));
     let other = ClaudeDirectAuth::make_entry(&data("two"), Some(&first), false).unwrap_err();
@@ -141,8 +146,11 @@ async fn claude_browser_sign_in_checks_state_and_pkce() {
 }
 
 fn started() -> (u16, Value) {
-    (201, json!({"deviceId": "dev-1", "userCode": "ABCD", "deviceSecret": "device-secret-1",
-                 "activationUrl": "https://open-design.ai/device", "pollIntervalSeconds": 0.1}))
+    (
+        201,
+        json!({"deviceId": "dev-1", "userCode": "ABCD", "deviceSecret": "device-secret-1",
+                 "activationUrl": "https://open-design.ai/device", "pollIntervalSeconds": 0.1}),
+    )
 }
 
 #[tokio::test]

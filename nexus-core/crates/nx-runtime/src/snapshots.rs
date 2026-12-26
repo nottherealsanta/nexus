@@ -110,7 +110,8 @@ impl Runtime {
         let project_names = project_mcp.names(disabled, true);
         let off_switch = |n: &String| disabled.contains(&format!("mcp:{n}"));
         let global_wanted: Vec<String> = global_names.iter().filter(|n| !off_switch(n)).cloned().collect();
-        let connected = |c: Option<std::sync::Arc<nx_mcp::manager::Connection>>| c.is_some_and(|c| c.state() == "connected");
+        let connected =
+            |c: Option<std::sync::Arc<nx_mcp::manager::Connection>>| c.is_some_and(|c| c.state() == "connected");
         let up_global: Vec<String> = global_wanted.iter().filter(|n| connected(global.get(n))).cloned().collect();
         let up_project: Vec<String> =
             project_names.iter().filter(|n| connected(project_mcp.manager.get(n))).cloned().collect();
@@ -131,10 +132,7 @@ impl Runtime {
         let mut off: Vec<String> =
             global_names.iter().filter(|n| off_switch(n) && !down.contains_key(*n)).cloned().collect();
         off.extend(
-            project_mcp
-                .names(&HashSet::new(), false)
-                .into_iter()
-                .filter(|n| off_switch(n) && !down.contains_key(n)),
+            project_mcp.names(&HashSet::new(), false).into_iter().filter(|n| off_switch(n) && !down.contains_key(n)),
         );
         let mut up = up_global.clone();
         up.extend(up_project.iter().cloned());
@@ -157,8 +155,7 @@ impl Runtime {
         let tools: Map<String, Value> = up
             .iter()
             .map(|n| {
-                let connection =
-                    if up_project.contains(n) { project_mcp.manager.get(n) } else { global.get(n) };
+                let connection = if up_project.contains(n) { project_mcp.manager.get(n) } else { global.get(n) };
                 (n.clone(), connection.map_or(0, |c| c.tools().len()).into())
             })
             .collect();
@@ -239,11 +236,8 @@ impl Runtime {
             };
             definitions.insert(name.clone(), value);
         }
-        let inner: Vec<String> = names
-            .iter()
-            .filter(|n| *n != "code" && !NEXUS_CONTROL_TOOLS.contains(&n.as_str()))
-            .cloned()
-            .collect();
+        let inner: Vec<String> =
+            names.iter().filter(|n| *n != "code" && !NEXUS_CONTROL_TOOLS.contains(&n.as_str())).cloned().collect();
         if let Some(code) = definitions.get_mut("code") {
             append_code_tools(code, &inner);
         }
@@ -251,10 +245,8 @@ impl Runtime {
             build.instruction_file.unwrap_or_else(|| snapshots::read_instruction_file(Path::new(directory)));
         let agent_prompt = agents::render_prompt(spec, &names, Path::new(directory));
         let system_prompt = snapshots::compose_prompt(&agent_prompt, &instruction_file, build.notice);
-        let extensions: Map<String, Value> = granted
-            .iter()
-            .filter_map(|n| user_tools.tools.get(n).map(|tool| (n.clone(), tool.record(true))))
-            .collect();
+        let extensions: Map<String, Value> =
+            granted.iter().filter_map(|n| user_tools.tools.get(n).map(|tool| (n.clone(), tool.record(true)))).collect();
 
         let mut out = Map::new();
         let mut put = |key: &str, value: Value| {
@@ -324,11 +316,12 @@ impl Runtime {
     pub fn starting_for(&self, session: &Session) -> CoreResult<Value> {
         let mut snapshot = self.snapshot_for(session)?;
         let reference = self.resolve_model(session, &snapshot["agent"])?.0;
-        let claude = reference.split_once('/').is_some_and(|(provider, _)| {
-            matches!(nx_llm::accounts::find_base(provider), Ok(Some(base)) if base == "claude")
-        });
+        let claude = reference.split_once('/').is_some_and(
+            |(provider, _)| matches!(nx_llm::accounts::find_base(provider), Ok(Some(base)) if base == "claude"),
+        );
         if claude {
-            let prompt = nx_llm::anthropic::compatibility_prompt(snapshot["system_prompt"].as_str().unwrap_or_default());
+            let prompt =
+                nx_llm::anthropic::compatibility_prompt(snapshot["system_prompt"].as_str().unwrap_or_default());
             snapshot["system_prompt"] = prompt.into();
         }
         Ok(snapshot)

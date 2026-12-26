@@ -66,9 +66,8 @@ pub fn git_common_dir(workspace: &Path) -> Option<PathBuf> {
 fn config_sets_build_dir(workspace: &Path, cargo_home: &Path) -> bool {
     static BUILD_DIR: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?m)^\s*build-dir\s*=").ok());
     let Some(pattern) = BUILD_DIR.as_ref() else { return false };
-    let local = workspace
-        .ancestors()
-        .flat_map(|folder| ["config.toml", "config"].map(|name| folder.join(".cargo").join(name)));
+    let local =
+        workspace.ancestors().flat_map(|folder| ["config.toml", "config"].map(|name| folder.join(".cargo").join(name)));
     local
         .chain(["config.toml", "config"].map(|name| cargo_home.join(name)))
         .any(|path| lossy(&path).is_some_and(|text| pattern.is_match(&text)))

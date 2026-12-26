@@ -134,7 +134,8 @@ fn transcript_reader_dedups_skips_sidechains_tracks_requests_and_refuses_rewrite
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t.jsonl");
     let line = |v: Value| format!("{v}\n");
-    let answer = json!({"type": "assistant", "sessionId": "s", "uuid": "u1", "message": {"role": "assistant", "content": "hi"}});
+    let answer =
+        json!({"type": "assistant", "sessionId": "s", "uuid": "u1", "message": {"role": "assistant", "content": "hi"}});
     let text = line(json!({"type": "api-request", "sessionId": "s", "querySource": "repl_main_thread"}))
         + &line(json!({"type": "assistant", "sessionId": "other", "message": {"content": "no"}}))
         + &line(json!({"type": "assistant", "isSidechain": true, "message": {"content": "no"}}));
@@ -156,11 +157,7 @@ fn transcript_reader_dedups_skips_sidechains_tracks_requests_and_refuses_rewrite
 fn client_options(dir: &Path, scenario: &str) -> AcpOptions {
     let fake = fixtures().join("fake_acp_agent.py");
     let marker = dir.join("marker");
-    let mut options = AcpOptions::new(
-        "python3",
-        &[fake.to_str().unwrap(), scenario, marker.to_str().unwrap()],
-        dir,
-    );
+    let mut options = AcpOptions::new("python3", &[fake.to_str().unwrap(), scenario, marker.to_str().unwrap()], dir);
     options.environ = Some(environ(dir));
     options
 }
@@ -174,7 +171,8 @@ async fn acp_client_correlates_cancels_and_reports_bad_agents() {
 
     let client = start("out-of-order");
     client.initialize(json!({}), limit).await.unwrap();
-    let (first, second) = tokio::join!(client.request("a", Value::Null, limit), client.request("b", Value::Null, limit));
+    let (first, second) =
+        tokio::join!(client.request("a", Value::Null, limit), client.request("b", Value::Null, limit));
     assert_eq!((first.unwrap()["which"].clone(), second.unwrap()["which"].clone()), (json!("first"), json!("second")));
     client.close().await;
     client.close().await;
@@ -280,7 +278,8 @@ async fn acp(dir: &Path, scenario: &str, run: Acp<'_>) -> (WorkerResult, Events)
     let launcher = fake_agy_acp(dir, scenario);
     let worker = AntigravityAcpWorker::new(launcher.to_str().unwrap(), Some(&environ(dir))).unwrap();
     let (events, emit) = collector();
-    let approve = run.approve.map(|allow| -> Approve { Arc::new(move |_, _| Box::pin(async move { Ok(Some(allow)) })) });
+    let approve =
+        run.approve.map(|allow| -> Approve { Arc::new(move |_, _| Box::pin(async move { Ok(Some(allow)) })) });
     let result = worker
         .run(AcpRun {
             prompt: "assignment",
@@ -352,9 +351,8 @@ async fn acp_permissions_go_through_approval_and_never_allow_by_default() {
         acp(dir(4), "permission-persistent", Acp { approve: Some(true), ..Acp::default() }),
         acp(dir(5), "live-wrong", live(None)),
     );
-    let chosen = |i: usize| {
-        requests(dir(i)).iter().find_map(|r| r["permission"]["optionId"].as_str().map(str::to_owned))
-    };
+    let chosen =
+        |i: usize| requests(dir(i)).iter().find_map(|r| r["permission"]["optionId"].as_str().map(str::to_owned));
     assert_eq!(allowed.0.session_id.as_deref(), Some("live-session"));
     assert_eq!(
         allowed.0.usage,
@@ -425,8 +423,17 @@ async fn external_agent_turns_record_order_and_resume() {
     let registry = Registry::new(|| true, move |_| Some(launcher.clone()));
     let records = Records::new(dir.path().join("home"));
     let make = |worker: Option<&serde_json::Map<String, Value>>| {
-        ExternalAgent::new(registry.clone(), records.clone(), "agy/gemini-test", dir.path(), Vec::new(), "allow", None, worker)
-            .unwrap()
+        ExternalAgent::new(
+            registry.clone(),
+            records.clone(),
+            "agy/gemini-test",
+            dir.path(),
+            Vec::new(),
+            "allow",
+            None,
+            worker,
+        )
+        .unwrap()
     };
     let mut agent = make(None);
     agent.turn_id = "turn-1".into();
@@ -495,7 +502,11 @@ async fn legacy_completion_is_never_inferred() {
         ("init()", "failed", "without a terminal"),
         ("send('result', {'status': 'SUCCESS', 'response': 'ok'})", "failed", "before init"),
         ("init(); send('result', {'status': 'SUCCESS', 'response': 'ok'}); sys.exit(2)", "failed", "code 2"),
-        ("init(); send('permission_request', {'tool': 'Bash'}); time.sleep(60)", "needs_attention", "Nexus approved nothing"),
+        (
+            "init(); send('permission_request', {'tool': 'Bash'}); time.sleep(60)",
+            "needs_attention",
+            "Nexus approved nothing",
+        ),
         ("print('Please sign in', file=sys.stderr, flush=True); time.sleep(60)", "needs_attention", "interactively"),
         ("init(); send('result', {'status': 'FAILED', 'response': 'partial'})", "failed", "did not report SUCCESS"),
         ("init(); print('not json', flush=True)", "failed", "without a terminal"),
@@ -587,7 +598,9 @@ fn environment_diagnostics_and_policies() {
     // The fingerprint is stored by Python Core too, so it must be byte for byte the same.
     assert_eq!(
         AcpPolicy::default().fingerprint("gemini-test", Path::new("/w")),
-        python_sha(r#"{"directory": "/w", "effort": null, "mcp_servers": [], "mode": "default", "model": "gemini-test", "system_prompt": null, "transport": "acp-v1"}"#)
+        python_sha(
+            r#"{"directory": "/w", "effort": null, "mcp_servers": [], "mode": "default", "model": "gemini-test", "system_prompt": null, "transport": "acp-v1"}"#
+        )
     );
 }
 
@@ -728,7 +741,12 @@ async fn claude_hooks_and_transcript_complete_a_turn_and_resume_it() {
     };
     assert!(worker.run(resume("other")).await.unwrap_err().to_string().contains("unchanged"));
     let second = worker.run(resume(print.as_str())).await.unwrap();
-    assert_eq!((second.status.as_str(), second.session_id.as_deref()), ("completed", Some(replacement)), "{:?}", second.error);
+    assert_eq!(
+        (second.status.as_str(), second.session_id.as_deref()),
+        ("completed", Some(replacement)),
+        "{:?}",
+        second.error
+    );
 }
 
 #[tokio::test]
@@ -790,7 +808,9 @@ fn hook_validates_and_pins_the_session() {
     let root = dir.path().to_string_lossy().into_owned();
     let session = "0f0f0f0f-1111-4222-8333-444444444444";
     let args = |expected: &str, resumed: &str| vec![root.clone(), expected.into(), resumed.into()];
-    let input = |event: &str, id: &str| json!({"hook_event_name": event, "session_id": id, "error": "e", "extra": 1}).to_string();
+    let input = |event: &str, id: &str| {
+        json!({"hook_event_name": event, "session_id": id, "error": "e", "extra": 1}).to_string()
+    };
     let hook = |args: Vec<String>, input: String| run_hook(&args, input.as_bytes());
     assert_eq!(hook(args(session, "no"), "not json".into()), 1);
     assert_eq!(hook(args(session, "no"), input("PreToolUse", session)), 1);

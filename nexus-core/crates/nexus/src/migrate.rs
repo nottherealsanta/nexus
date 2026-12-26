@@ -73,9 +73,11 @@ pub fn describe(p: &Plan) -> String {
 fn running(path: &Path) -> Option<i64> {
     let text = std::fs::read_to_string(path.join("daemon.json")).ok()?;
     let data = nx_base::json::loads(&text).ok()?;
-    let pid = data.get("pid")?.as_i64().or_else(|| data.get("pid")?.as_f64().map(|f| f as i64)).or_else(|| {
-        data.get("pid")?.as_str().and_then(|s| s.trim().parse::<i64>().ok())
-    })?;
+    let pid = data
+        .get("pid")?
+        .as_i64()
+        .or_else(|| data.get("pid")?.as_f64().map(|f| f as i64))
+        .or_else(|| data.get("pid")?.as_str().and_then(|s| s.trim().parse::<i64>().ok()))?;
     if pid <= 0 {
         return None;
     }
@@ -86,12 +88,13 @@ fn running(path: &Path) -> Option<i64> {
 fn check_running(p: &Plan) -> Result<()> {
     for path in [&p.aside, &p.adopt] {
         if let Some(path) = path
-            && let Some(pid) = running(path) {
-                return Err(Error::expected(format!(
-                    "a daemon (pid {pid}) is running from {}; stop it first",
-                    path.display()
-                )));
-            }
+            && let Some(pid) = running(path)
+        {
+            return Err(Error::expected(format!(
+                "a daemon (pid {pid}) is running from {}; stop it first",
+                path.display()
+            )));
+        }
     }
     Ok(())
 }
@@ -102,10 +105,8 @@ pub fn migrate(confirm: impl FnOnce(&Plan) -> Result<bool>) -> Result<Plan> {
     if !p.needed() {
         return Ok(p);
     }
-    let is_symlink = p
-        .adopt
-        .as_ref()
-        .is_some_and(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()));
+    let is_symlink =
+        p.adopt.as_ref().is_some_and(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()));
     if is_symlink {
         let adopt = p.adopt.as_ref().map(|a| a.display().to_string()).unwrap_or_default();
         return Err(Error::expected(format!("{adopt} is a symlink; move its target by hand")));
@@ -116,9 +117,8 @@ pub fn migrate(confirm: impl FnOnce(&Plan) -> Result<bool>) -> Result<Plan> {
     }
     let source = p.adopt.clone().unwrap_or_else(|| p.target.clone());
     if let (Some(aside), Some(aside_to)) = (&p.aside, &p.aside_to) {
-        std::fs::rename(aside, aside_to).map_err(|e| {
-            Error::expected(format!("could not move {}: {e}", aside.display()))
-        })?;
+        std::fs::rename(aside, aside_to)
+            .map_err(|e| Error::expected(format!("could not move {}: {e}", aside.display())))?;
     }
     let applied: std::io::Result<()> = (|| {
         if let Some(adopt) = &p.adopt {
@@ -133,9 +133,10 @@ pub fn migrate(confirm: impl FnOnce(&Plan) -> Result<bool>) -> Result<Plan> {
     })();
     if let Err(exc) = applied {
         if let (Some(aside), Some(aside_to)) = (&p.aside, &p.aside_to)
-            && !aside.exists() {
-                let _ = std::fs::rename(aside_to, aside);
-            }
+            && !aside.exists()
+        {
+            let _ = std::fs::rename(aside_to, aside);
+        }
         return Err(Error::expected(format!("could not move {}: {exc}", source.display())));
     }
     Ok(p)
@@ -144,10 +145,7 @@ pub fn migrate(confirm: impl FnOnce(&Plan) -> Result<bool>) -> Result<Plan> {
 fn mark(directory: &Path, p: &Plan) -> std::io::Result<()> {
     let mut record = Map::new();
     record.insert("migrated".into(), Value::from(nx_base::time::now()));
-    record.insert(
-        "from".into(),
-        p.adopt.as_ref().map_or(Value::Null, |a| Value::String(a.display().to_string())),
-    );
+    record.insert("from".into(), p.adopt.as_ref().map_or(Value::Null, |a| Value::String(a.display().to_string())));
     record.insert(
         "old_nexus".into(),
         p.aside_to.as_ref().map_or(Value::Null, |a| Value::String(a.display().to_string())),
@@ -160,7 +158,7 @@ fn mark(directory: &Path, p: &Plan) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{lock, Scratch};
+    use crate::test_support::{Scratch, lock};
     use std::os::unix::fs::PermissionsExt;
 
     fn old_nexus(user: &Path) -> PathBuf {
@@ -234,7 +232,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(old.join("nexus.db")).unwrap(), "0.10 database");
         assert!(old.join("auth.json").exists());
         assert!(!pre.exists());
-        let record: Value = nx_base::json::loads(&std::fs::read_to_string(old.join(nx_base::paths::MARKER)).unwrap()).unwrap();
+        let record: Value =
+            nx_base::json::loads(&std::fs::read_to_string(old.join(nx_base::paths::MARKER)).unwrap()).unwrap();
         assert_eq!(record["from"].as_str().unwrap(), pre.display().to_string());
         assert_eq!(record["old_nexus"].as_str().unwrap(), aside_to.display().to_string());
         assert!(!aside_to.join(nx_base::paths::MARKER).exists());
@@ -264,10 +263,7 @@ mod tests {
         prerelease(&scratch.user_home());
         let plan = migrate(|_| Ok(true)).unwrap();
         assert!(plan.aside_to.is_none());
-        assert_eq!(
-            std::fs::read_to_string(scratch.user_home().join(".nexus/nexus.db")).unwrap(),
-            "0.10 database"
-        );
+        assert_eq!(std::fs::read_to_string(scratch.user_home().join(".nexus/nexus.db")).unwrap(), "0.10 database");
     }
 
     #[test]
@@ -327,11 +323,8 @@ mod tests {
         prerelease(&scratch.user_home());
         let mut stale = std::process::Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
         stale.wait().unwrap();
-        std::fs::write(
-            scratch.user_home().join(".nexus10/daemon.json"),
-            format!("{{\"pid\": {}}}", stale.id()),
-        )
-        .unwrap();
+        std::fs::write(scratch.user_home().join(".nexus10/daemon.json"), format!("{{\"pid\": {}}}", stale.id()))
+            .unwrap();
         migrate(|_| Ok(true)).unwrap();
         assert!(scratch.user_home().join(".nexus").join(nx_base::paths::MARKER).exists());
     }

@@ -703,7 +703,12 @@ impl LspClient {
     }
 
     /// Send a full didChange.
-    pub async fn change_document(&self, path: impl AsRef<Path>, text: &str, version: Option<i64>) -> Result<(), LspError> {
+    pub async fn change_document(
+        &self,
+        path: impl AsRef<Path>,
+        text: &str,
+        version: Option<i64>,
+    ) -> Result<(), LspError> {
         let uri = uri_for(&path.as_ref().to_string_lossy());
         let document = self.open_state(&uri)?;
         self.send_change(uri, document, vec![json!({"text": text})], text.to_owned(), version).await
@@ -802,7 +807,11 @@ impl LspClient {
     }
 
     /// Wait until the server sends `workspace/diagnostic/refresh` after count `since`.
-    pub async fn wait_for_diagnostics_refresh(&self, since: Option<u64>, timeout: Option<Duration>) -> Result<u64, LspError> {
+    pub async fn wait_for_diagnostics_refresh(
+        &self,
+        since: Option<u64>,
+        timeout: Option<Duration>,
+    ) -> Result<u64, LspError> {
         let mut refresh = self.inner.refresh.subscribe();
         let target = since.unwrap_or_else(|| *refresh.borrow());
         let wait = async { refresh.wait_for(|count| *count > target).await.map(|count| *count) };

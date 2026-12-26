@@ -55,8 +55,20 @@ pub fn cli_path() -> Option<PathBuf> {
 
 pub fn child_env() -> Vec<(String, String)> {
     [
-        "HOME", "PATH", "USER", "LOGNAME", "LANG", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR",
-        "CLAUDE_SECURESTORAGE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE",
+        "HOME",
+        "PATH",
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "TMPDIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
     ]
     .iter()
     .filter_map(|k| Some(((*k).to_string(), std::env::var(k).ok()?)))
@@ -122,8 +134,7 @@ pub fn cli_version(executable: &Path) -> Option<String> {
 /// The CLI's `auth status --json` object, or none when it cannot be read. Blocks.
 pub fn status() -> Option<Value> {
     let cli = cli_path()?;
-    let (code, out) =
-        run_bounded(&mut command(&cli, &["auth", "status", "--json"]), Duration::from_secs(5), 16384)?;
+    let (code, out) = run_bounded(&mut command(&cli, &["auth", "status", "--json"]), Duration::from_secs(5), 16384)?;
     (code == 0).then(|| serde_json::from_slice::<Value>(&out).ok()).flatten().filter(Value::is_object)
 }
 

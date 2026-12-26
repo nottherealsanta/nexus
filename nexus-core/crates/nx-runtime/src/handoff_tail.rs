@@ -30,8 +30,7 @@ fn clean(message: &Message) -> Option<Message> {
     if message.role != Role::Assistant {
         return Some(message.clone());
     }
-    let parts: Vec<Part> =
-        message.parts.iter().filter(|part| !matches!(part, Part::Reasoning(_))).cloned().collect();
+    let parts: Vec<Part> = message.parts.iter().filter(|part| !matches!(part, Part::Reasoning(_))).cloned().collect();
     if parts.len() == message.parts.len() {
         return Some(message.clone());
     }

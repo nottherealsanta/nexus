@@ -37,8 +37,11 @@ pub fn repo(script: &str) -> (tempfile::TempDir, PathBuf) {
     let repo = nx_files::realpath(temp.path()).join("repo");
     std::fs::create_dir(&repo).unwrap();
     // The code under test reads the developer's Git config, so the repository sets what could change a result.
-    sh(&repo, "git init -q -b main; git config user.name A; git config user.email a@b; git config commit.gpgsign false; \
-               git config tag.gpgsign false; git config core.hooksPath /dev/null");
+    sh(
+        &repo,
+        "git init -q -b main; git config user.name A; git config user.email a@b; git config commit.gpgsign false; \
+               git config tag.gpgsign false; git config core.hooksPath /dev/null",
+    );
     sh(&repo, script);
     (temp, repo)
 }

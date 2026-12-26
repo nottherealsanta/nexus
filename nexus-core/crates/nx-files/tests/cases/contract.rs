@@ -55,8 +55,11 @@ async fn replaced_names_never_reach_the_literal_file() {
     let literal = "bad\u{FFFD}";
     fs::write(root.join(literal), "literal\n").unwrap();
     // An index entry whose name is not UTF-8 is shown with the same replacement character, on any filesystem.
-    sh(&root, "git add -A; git commit -qm l; blob=$(git rev-parse HEAD:base.txt); \
-               printf '100644 %s\\tbad\\377\\n' $blob | git update-index --index-info");
+    sh(
+        &root,
+        "git add -A; git commit -qm l; blob=$(git rev-parse HEAD:base.txt); \
+               printf '100644 %s\\tbad\\377\\n' $blob | git update-index --index-info",
+    );
     fs::write(root.join(literal), "literal changed\n").unwrap();
     let shown = status(&root).await;
     let same = shown["changes"].as_array().unwrap().iter().filter(|c| c["path"] == literal).count();
@@ -84,7 +87,10 @@ async fn replaced_names_never_reach_the_literal_file() {
 async fn paths_stay_literal_and_inside_registered_checkouts() {
     let (_t, root) = repo(BASE);
     let other = root.parent().unwrap().join("other");
-    sh(&root, "mkdir ../other && git init -q ../other; git worktree add -q ../linked -b branch; mkdir sub ../linked/sub");
+    sh(
+        &root,
+        "mkdir ../other && git init -q ../other; git worktree add -q ../linked -b branch; mkdir sub ../linked/sub",
+    );
     fs::write(root.join("[literal]"), "new\n").unwrap();
     fs::write(root.join("l"), "other\n").unwrap();
     let staged = git_ops::index(&root, &root, "stage", &json!(["[literal]"])).await.unwrap();
@@ -230,8 +236,10 @@ async fn partial_patches_keep_bytes_that_are_not_utf8_and_refuse_stale_diffs() {
     }
     let (_t, root) = repo("echo one > f; git add f; git commit -qm one; echo two > f");
     let diff = git_ops::diff(&root, &root, &json!("f")).await.unwrap();
-    let body = |lines: &[usize], id: &Value| json!({"path": "f", "area": "unstaged", "op": "discard",
-                                                    "diff_id": id, "lines": lines});
+    let body = |lines: &[usize], id: &Value| {
+        json!({"path": "f", "area": "unstaged", "op": "discard",
+                                                    "diff_id": id, "lines": lines})
+    };
     let lines = changed(diff["unstaged"].as_str().unwrap(), |_| true);
     fs::write(root.join("f"), "three\n").unwrap();
     let stale = git_patch::patch(&root, &root, &body(&lines, &diff["unstaged_id"])).await.unwrap_err();
@@ -247,23 +255,35 @@ async fn partial_patches_keep_bytes_that_are_not_utf8_and_refuse_stale_diffs() {
 #[tokio::test]
 async fn status_counts_upstream_stash_detached_and_omitted_rows() {
     let (_t, root) = repo(BASE);
-    sh(&root, "git init -q --bare -b main ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
-               git clone -q ../remote.git ../peer; cd ../peer; echo r > r; git add r; git commit -qm r; git push -q");
-    sh(&root, "echo l > l; git add l; git commit -qm l; git fetch -q; printf 'base\\ns\\n' > base.txt; git add base.txt; \
-               printf 'base\\ns\\nu\\n' > base.txt");
+    sh(
+        &root,
+        "git init -q --bare -b main ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
+               git clone -q ../remote.git ../peer; cd ../peer; echo r > r; git add r; git commit -qm r; git push -q",
+    );
+    sh(
+        &root,
+        "echo l > l; git add l; git commit -qm l; git fetch -q; printf 'base\\ns\\n' > base.txt; git add base.txt; \
+               printf 'base\\ns\\nu\\n' > base.txt",
+    );
     let found = status(&root).await;
     assert_eq!((&found["ahead"], &found["behind"], &found["upstream"]), (&json!(1), &json!(1), &json!("origin/main")));
     let change = &found["changes"][0];
-    assert_eq!((&change["status"], &change["staged_added"], &change["unstaged_added"], &change["added"]),
-               (&json!("MM"), &json!(1), &json!(1), &json!(2)));
+    assert_eq!(
+        (&change["status"], &change["staged_added"], &change["unstaged_added"], &change["added"]),
+        (&json!("MM"), &json!(1), &json!(1), &json!(2))
+    );
     sh(&root, "git stash push -qm one; git checkout -q --detach");
     let found = status(&root).await;
-    assert_eq!((&found["stash_count"], &found["head"]["detached"], &found["upstream"], &found["ahead"]),
-               (&json!(1), &json!(true), &Value::Null, &Value::Null));
+    assert_eq!(
+        (&found["stash_count"], &found["head"]["detached"], &found["upstream"], &found["ahead"]),
+        (&json!(1), &json!(true), &Value::Null, &Value::Null)
+    );
     sh(&root, "git mv base.txt \"$(printf 'new\\nname')\"");
     let change = status(&root).await["changes"][0].clone();
-    assert_eq!((&change["path"], &change["old_path"], &change["status"]),
-               (&json!("new\nname"), &json!("base.txt"), &json!("R ")));
+    assert_eq!(
+        (&change["path"], &change["old_path"], &change["status"]),
+        (&json!("new\nname"), &json!("base.txt"), &json!("R "))
+    );
     for i in 0..10_001 {
         fs::write(root.join(format!("f{i}")), "").unwrap();
     }
@@ -285,7 +305,9 @@ async fn an_unborn_checkout_stages_and_bad_refs_and_options_are_refused() {
     assert_eq!(binary["unstaged"], "");
     sh(&root, "git add big; git commit -qm big");
     let file = async |path: &str, reference: &str| git_ops::file(&root, &root, &json!(path), &json!(reference)).await;
-    for (path, reference, reason) in [("big", "HEAD", "too_large"), ("bin", "v1", "binary"), ("no", ":index", "not_found")] {
+    for (path, reference, reason) in
+        [("big", "HEAD", "too_large"), ("bin", "v1", "binary"), ("no", ":index", "not_found")]
+    {
         assert_eq!(file(path, reference).await.unwrap()["reason"], reason, "{path}");
     }
     for bad in ["--output=/tmp/pwn", "-p", "bad ref", "refs/heads/../escape", "HEAD\n-x", ":", "", "HEAD:new"] {
@@ -334,8 +356,10 @@ async fn history_follows_renames_clips_and_reads_without_touching_the_index() {
     let detail = git_history::commit(&root, &root, &renamed).await.unwrap();
     assert_eq!(detail["commit"]["body"], "body 1");
     let file = &detail["files"][0];
-    assert_eq!((&file["path"], &file["old_path"], &file["added"], &file["removed"]),
-               (&json!("new"), &json!("old"), &json!(1), &json!(1)));
+    assert_eq!(
+        (&file["path"], &file["old_path"], &file["added"], &file["removed"]),
+        (&json!("new"), &json!("old"), &json!(1), &json!(1))
+    );
     let merged = git_history::commit(&root, &root, &merge).await.unwrap();
     assert_eq!(merged["files"].as_array().unwrap().len(), 1);
     assert_eq!((&merged["files"][0]["path"], &merged["files"][0]["status"]), (&json!("side"), &json!("A")));
@@ -352,16 +376,22 @@ async fn history_follows_renames_clips_and_reads_without_touching_the_index() {
 #[tokio::test]
 async fn sync_reports_the_failed_part_and_each_worktree_keeps_100_commands() {
     let (_t, root) = repo(BASE);
-    sh(&root, "git init -q --bare -b main ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
+    sh(
+        &root,
+        "git init -q --bare -b main ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
                git config remote.origin.pushurl http://user:secret@127.0.0.1:1/r.git; \
-               git worktree add -q ../linked -b linked");
+               git worktree add -q ../linked -b linked",
+    );
     let error = act(&root, "sync", "", json!({})).await.unwrap_err();
     assert!(error.message.starts_with("sync push failed"), "{error}");
     let entries = git_ops::output(&root, &root).await.unwrap()["entries"].clone();
     assert!(!entries.to_string().contains("secret"));
     assert_eq!(entries.as_array().unwrap().len(), 2);
-    sh(&root, "git config --unset remote.origin.pushurl; echo l > l; git add l; git commit -qm l; \
-               git clone -q ../remote.git ../peer; cd ../peer; echo r > r; git add r; git commit -qm r; git push -q");
+    sh(
+        &root,
+        "git config --unset remote.origin.pushurl; echo l > l; git add l; git commit -qm l; \
+               git clone -q ../remote.git ../peer; cd ../peer; echo r > r; git add r; git commit -qm r; git push -q",
+    );
     let error = act(&root, "sync", "", json!({})).await.unwrap_err();
     assert!(error.message.starts_with("sync pull failed"), "{error}");
     let error = act(&root, "pull", "", json!({})).await.unwrap_err();
@@ -425,8 +455,10 @@ async fn worktrees_refuse_bad_targets_and_reviews_report_blockers() {
 
 #[tokio::test]
 async fn blame_ranges_and_clip_and_stashes_by_sha() {
-    let (_t, root) = repo("printf 'one\\ntwo\\n' > f; git add f; git commit -qm one; echo three >> f; \
-                           yes '' | head -60000 > long; git add long; git commit -qm long f long");
+    let (_t, root) = repo(
+        "printf 'one\\ntwo\\n' > f; git add f; git commit -qm one; echo three >> f; \
+                           yes '' | head -60000 > long; git add long; git commit -qm long f long",
+    );
     fs::write(root.join("f"), "one\ntwo\nthree\nworking\n").unwrap();
     let blame = git_history::blame(&root, &root, &json!("f")).await.unwrap();
     let ranges = blame["ranges"].as_array().unwrap();

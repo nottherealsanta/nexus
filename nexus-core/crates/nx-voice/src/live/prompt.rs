@@ -8,14 +8,20 @@ pub const RECONNECT_NOTICE: &str = "The voice connection was briefly interrupted
 /// The voice instructions plus shared context injected at call open.
 pub fn with_context(base: &str, memory: &str, soul: &str) -> String {
     let mut parts = vec![base.trim_end().to_owned()];
-    if !soul.is_empty() { parts.push(format!("<soul>\n{soul}\n</soul>")); }
-    if !memory.is_empty() { parts.push(format!("<user_memory>\n{memory}\n</user_memory>")); }
+    if !soul.is_empty() {
+        parts.push(format!("<soul>\n{soul}\n</soul>"));
+    }
+    if !memory.is_empty() {
+        parts.push(format!("<user_memory>\n{memory}\n</user_memory>"));
+    }
     format!("{}\n", parts.join("\n\n"))
 }
 
 /// Add the status digest used to answer "What's up?" without a handoff.
 pub fn with_status(digest: &str) -> String {
-    format!("{INSTRUCTIONS}\nStatus (what is going on right now; later updates arrive as quiet context)\n- {digest}\n- For \"What's up?\" or \"what's going on?\", say this in your own short words at once, without handing off. Anything more detailed goes to the Manager.\n")
+    format!(
+        "{INSTRUCTIONS}\nStatus (what is going on right now; later updates arrive as quiet context)\n- {digest}\n- For \"What's up?\" or \"what's going on?\", say this in your own short words at once, without handing off. Anything more detailed goes to the Manager.\n"
+    )
 }
 
 #[cfg(test)]
@@ -24,8 +30,10 @@ mod tests {
 
     #[test]
     fn context_order_and_status_text_match_the_python_behavior() {
-        assert_eq!(with_context(" base  \n", "remember", "soul"),
-            " base\n\n<soul>\nsoul\n</soul>\n\n<user_memory>\nremember\n</user_memory>\n");
+        assert_eq!(
+            with_context(" base  \n", "remember", "soul"),
+            " base\n\n<soul>\nsoul\n</soul>\n\n<user_memory>\nremember\n</user_memory>\n"
+        );
         assert!(with_status("busy").starts_with(INSTRUCTIONS));
         assert!(with_status("busy").contains("- busy\n"));
         assert_eq!(INSTRUCTIONS.as_bytes().last(), Some(&b'\n'));

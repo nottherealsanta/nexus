@@ -52,8 +52,18 @@ pub const AUDIO_RATE: u32 = 24_000;
 pub const AUDIO_FRAME_SAMPLES: usize = (AUDIO_RATE as usize) / 50;
 
 const END_PHRASES: [&str; 12] = [
-    "bye", "bye bye", "goodbye", "good bye", "good night", "goodnight", "see you", "thats all",
-    "thats all for now", "that is all", "that is all for now", "end the call",
+    "bye",
+    "bye bye",
+    "goodbye",
+    "good bye",
+    "good night",
+    "goodnight",
+    "see you",
+    "thats all",
+    "thats all for now",
+    "that is all",
+    "that is all for now",
+    "end the call",
 ];
 const END_PHRASES_TAIL: [&str; 2] = ["end call", "hang up"];
 const END_FILLERS: [&str; 2] = ["all right", "thank you"];
@@ -261,7 +271,9 @@ impl Utterance {
     }
 }
 
-pub type Narrator = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> + Send + Sync>;
+pub type Narrator = Arc<
+    dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> + Send + Sync,
+>;
 
 /// `runtime.provider_for`: the provider of a `provider/model` reference and the bare model id.
 pub trait ProviderLookup: Send + Sync {
@@ -370,7 +382,16 @@ fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut dat
 }
 
 #[allow(clippy::too_many_arguments)]
-fn preview_via(state: &Mutex<State>, events: &dyn EventSink, call_id: &str, text: &str, source: &str, tool: Option<Value>, force: bool, clock: &crate::retrieval::Clock) {
+fn preview_via(
+    state: &Mutex<State>,
+    events: &dyn EventSink,
+    call_id: &str,
+    text: &str,
+    source: &str,
+    tool: Option<Value>,
+    force: bool,
+    clock: &crate::retrieval::Clock,
+) {
     let clean = redact(text);
     let lines: Vec<String> = clean.lines().flat_map(|line| wrap_text(line, 100)).collect();
     let start = lines.len().saturating_sub(3);
@@ -580,7 +601,8 @@ impl ManagerService {
         let Some(call) = state.call.as_ref().filter(|c| c.active && !c.typed_only) else {
             return Err(Forbidden("this client does not hold the Manager call".into()));
         };
-        if call.stream_id.len() != stream_id.len() || !constant_time_eq(call.stream_id.as_bytes(), stream_id.as_bytes()) {
+        if call.stream_id.len() != stream_id.len() || !constant_time_eq(call.stream_id.as_bytes(), stream_id.as_bytes())
+        {
             return Err(Forbidden("this client does not hold the Manager call".into()));
         }
         Ok(call.clone())
@@ -595,11 +617,7 @@ impl ManagerService {
         let (working, call, live) = {
             let state = lock_state(self);
             let working = state.turn.is_some() || !state.voice_work.is_empty();
-            (
-                working,
-                state.call.clone().filter(|c| c.active),
-                state.live.as_ref().map(|l| l.info()),
-            )
+            (working, state.call.clone().filter(|c| c.active), state.live.as_ref().map(|l| l.info()))
         };
         let consent = self.consent.status(&settings.model).unwrap_or(Value::Null);
         let live_consent = if settings.mode == "live" {
@@ -652,7 +670,11 @@ impl ManagerService {
     pub fn report_progress(&self, turn_id: &str, text: &str) -> String {
         let (live, allowed) = {
             let state = lock_state(self);
-            let allowed = state.call.as_ref().filter(|c| c.active).and_then(|_| state.turn.as_ref())
+            let allowed = state
+                .call
+                .as_ref()
+                .filter(|c| c.active)
+                .and_then(|_| state.turn.as_ref())
                 .filter(|t| t.turn_id == turn_id)
                 .cloned();
             (state.live.clone(), allowed)
@@ -662,7 +684,8 @@ impl ManagerService {
             return "Progress was not spoken: only spoken turns play progress updates.".into();
         }
         if turn.muted || turn.cancelled {
-            return "Progress was not spoken: the user interrupted; keep working and give the final answer when ready.".into();
+            return "Progress was not spoken: the user interrupted; keep working and give the final answer when ready."
+                .into();
         }
         let (Some(live), Some(delegation)) = (live, turn.delegation_id.clone()) else {
             return "Progress was not spoken: the voice has no active delegated turn.".into();
@@ -853,7 +876,10 @@ impl ManagerService {
                 let mut detail = Map::new();
                 detail.insert("code".into(), error.code.clone().into());
                 detail.insert("message".into(), error.message.clone().into());
-                detail.insert("fix".into(), "The call is still open for typing; start it again to retry the voice.".into());
+                detail.insert(
+                    "fix".into(),
+                    "The call is still open for typing; start it again to retry the voice.".into(),
+                );
                 self.set_call_error(&call.call_id, Some(detail));
             }
             voice.close("startup_failed").await;
@@ -1020,11 +1046,8 @@ impl ManagerService {
         let pending = {
             let mut state = lock_state(self);
             let Some(current) = state.call.as_mut().filter(|c| c.call_id == call.call_id) else { return };
-            let matched = current
-                .pending_transcript
-                .take()
-                .filter(|(pending, _)| pending == text)
-                .map(|(_, turn_id)| turn_id);
+            let matched =
+                current.pending_transcript.take().filter(|(pending, _)| pending == text).map(|(_, turn_id)| turn_id);
             if matched.is_none() {
                 current.delegated_caption = None;
             }
@@ -1124,11 +1147,11 @@ impl ManagerService {
     ) -> Arc<crate::digest::DigestWatcher> {
         let stream = self.events.subscribe();
         let weak = Arc::downgrade(self);
-        let build: crate::digest::WatcherBuild =
-            Arc::new(move || weak.upgrade().map(|service| service.digest()));
+        let build: crate::digest::WatcherBuild = Arc::new(move || weak.upgrade().map(|service| service.digest()));
         let pending = pending.then(|| {
             let weak = Arc::downgrade(self);
-            Arc::new(move || weak.upgrade().map_or(0, |service| service.menu_pending_count())) as crate::digest::WatcherPending
+            Arc::new(move || weak.upgrade().map_or(0, |service| service.menu_pending_count()))
+                as crate::digest::WatcherPending
         });
         Arc::new(crate::digest::DigestWatcher::new(
             build,
@@ -1290,8 +1313,11 @@ impl ManagerService {
             }
             payload
         };
-        let options: Vec<&str> =
-            payload.get("options").and_then(Value::as_array).map(|o| o.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let options: Vec<&str> = payload
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|o| o.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         let Some(label) = option.as_str().map(py_strip).filter(|o| options.contains(o)) else {
             return Err(ChoiceError::Value("option must be one of the labels shown on the card".into()));
         };
@@ -1305,7 +1331,13 @@ impl ManagerService {
         Ok(self.enqueue(&call, format!("The user picked \"{label}\" for \"{prompt}\"."), "typed"))
     }
 
-    pub fn navigate_result(&self, stream_id: &str, request_id: &str, ok: bool, reason: Option<String>) -> Result<bool, Forbidden> {
+    pub fn navigate_result(
+        &self,
+        stream_id: &str,
+        request_id: &str,
+        ok: bool,
+        reason: Option<String>,
+    ) -> Result<bool, Forbidden> {
         self.holder(stream_id)?;
         Ok(self.holder_view.result(stream_id, request_id, ok, reason))
     }
@@ -1418,10 +1450,11 @@ impl ManagerService {
 
     /// Live facts for each session; roots roll their whole tree up, as the clients' rail counts do.
     pub fn facts(&self, sessions: &[Session]) -> HashMap<String, SessionFacts> {
-        let approvals: HashMap<String, u64> = self.runtime.approvals().into_iter().fold(HashMap::new(), |mut acc, a| {
-            *acc.entry(a.session_id).or_default() += 1;
-            acc
-        });
+        let approvals: HashMap<String, u64> =
+            self.runtime.approvals().into_iter().fold(HashMap::new(), |mut acc, a| {
+                *acc.entry(a.session_id).or_default() += 1;
+                acc
+            });
         let questions: HashMap<String, u64> =
             self.runtime.pending_questions(None).into_iter().fold(HashMap::new(), |mut acc, q| {
                 if let Some(id) = q.get("session_id").and_then(Value::as_str) {
@@ -1429,13 +1462,17 @@ impl ManagerService {
                 }
                 acc
             });
-        let escalated: HashSet<String> = self.runtime.escalations().into_iter().filter(|(_, b)| !b.is_empty()).map(|(s, _)| s).collect();
+        let escalated: HashSet<String> =
+            self.runtime.escalations().into_iter().filter(|(_, b)| !b.is_empty()).map(|(s, _)| s).collect();
         let busy: HashSet<String> = self.runtime.running_sessions().into_iter().collect();
         let mut failed: HashSet<String> = HashSet::new();
         for session in sessions {
             if let Ok(turns) = self.store.db().turns_for_session(&session.id)
                 && let Some(last) = turns.iter().max_by(|a, b| {
-                    a.get("started").and_then(Value::as_f64).unwrap_or(0.0).total_cmp(&b.get("started").and_then(Value::as_f64).unwrap_or(0.0))
+                    a.get("started")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                        .total_cmp(&b.get("started").and_then(Value::as_f64).unwrap_or(0.0))
                 })
                 && last.get("status").and_then(Value::as_str) == Some("failed")
             {
@@ -1499,12 +1536,13 @@ impl ManagerService {
             .filter(|s| !roots_only || s.parent_id.is_none())
             .map(|session| WorldRow {
                 handle: self.retriever.handle_for(&session),
-                project: names
-                    .get(&session.project_id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        std::path::Path::new(&session.directory).file_name().and_then(|n| n.to_str()).unwrap_or("").to_owned()
-                    }),
+                project: names.get(&session.project_id).cloned().unwrap_or_else(|| {
+                    std::path::Path::new(&session.directory)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_owned()
+                }),
                 state: states.get(&session.id).copied().unwrap_or("unknown").to_owned(),
                 updated: session.updated,
                 archived: session.archived != 0,
@@ -1517,11 +1555,7 @@ impl ManagerService {
 
     pub fn session_summary(&self, session: &Session) -> Value {
         let snapshot = self.store.db().snapshot(&session.id).ok().flatten();
-        let tools = snapshot
-            .as_ref()
-            .and_then(|s| s.get("tools"))
-            .cloned()
-            .unwrap_or_else(|| json!(self.tool_names()));
+        let tools = snapshot.as_ref().and_then(|s| s.get("tools")).cloned().unwrap_or_else(|| json!(self.tool_names()));
         json!({
             "id": session.id, "project_id": null, "directory": session.directory,
             "title": session.title, "agent": session.agent, "kind": session.kind, "parent_id": null, "fork": null,
@@ -1579,7 +1613,10 @@ impl ManagerService {
                 Box::pin(async move {
                     let svc = weak.upgrade().ok_or_else(|| nx_types::ToolError::new("the Manager is shutting down"))?;
                     tools.call_output(&svc, &name, args, ctx.call_id.as_deref()).await
-                }) as std::pin::Pin<Box<dyn std::future::Future<Output = Result<nx_types::ToolOutput, nx_types::ToolError>> + Send>>
+                })
+                    as std::pin::Pin<
+                        Box<dyn std::future::Future<Output = Result<nx_types::ToolOutput, nx_types::ToolError>> + Send>,
+                    >
             });
             built.push(Arc::new(nx_types::FnTool { spec, run }) as Arc<dyn nx_types::Tool>);
         }
@@ -1593,7 +1630,8 @@ impl ManagerService {
                         description: definition.get("description").and_then(Value::as_str).unwrap_or("").to_owned(),
                         parameters: definition.get("parameters").cloned().unwrap_or_else(|| json!({})),
                     };
-                    selected.push(Arc::new(nx_types::Respecced { spec, tool: built.clone() }) as Arc<dyn nx_types::Tool>);
+                    selected
+                        .push(Arc::new(nx_types::Respecced { spec, tool: built.clone() }) as Arc<dyn nx_types::Tool>);
                 }
                 selected
             }
@@ -1605,7 +1643,8 @@ impl ManagerService {
             .filter(|p| !p.is_empty())
             .unwrap_or(PROMPT)
             .to_owned();
-        let messages = self.store.db().messages(&session.id).unwrap_or_default().into_iter().map(|m| m.message).collect();
+        let messages =
+            self.store.db().messages(&session.id).unwrap_or_default().into_iter().map(|m| m.message).collect();
         Ok(nx_types::AgentSpec {
             provider,
             model,
@@ -1759,8 +1798,12 @@ impl ManagerService {
     pub async fn recap(&self, episode: &Session) -> Option<String> {
         let presented = lock_state(self).presented.clone();
         let approvals: Vec<String> = self.runtime.approvals().into_iter().map(|a| a.id).collect();
-        let questions: Vec<String> =
-            self.runtime.pending_questions(None).into_iter().filter_map(|q| q.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
+        let questions: Vec<String> = self
+            .runtime
+            .pending_questions(None)
+            .into_iter()
+            .filter_map(|q| q.get("id").and_then(Value::as_str).map(str::to_owned))
+            .collect();
         let open_items: Vec<String> = presented
             .keys()
             .filter_map(|item| {
@@ -1943,14 +1986,16 @@ impl ManagerService {
             .any(|m| m.message.role == nx_types::Role::User);
         let first_turn = first || !has_user;
         let home = nx_base::paths::home().unwrap_or_default();
-        let memory = first_turn.then(|| memory_mod::read_memory(&memory_mod::memory_path(&home))).filter(|m| !m.is_empty());
+        let memory =
+            first_turn.then(|| memory_mod::read_memory(&memory_mod::memory_path(&home))).filter(|m| !m.is_empty());
         let rows = self.world(None, true);
         let pending = self.pending_refs();
         let mut snapshot: Option<String> = None;
         let mut delta: Option<Vec<String>> = None;
         {
             let mut state = lock_state(self);
-            let fresh = first || state.baseline.is_none() || state.baseline_episode.as_deref() != Some(episode.id.as_str());
+            let fresh =
+                first || state.baseline.is_none() || state.baseline_episode.as_deref() != Some(episode.id.as_str());
             if fresh {
                 snapshot = Some(ctx::snapshot_text(&rows, 24.0, (self.clock)()));
             } else {
@@ -1966,11 +2011,7 @@ impl ManagerService {
         let voice_block = initial.voice_transcript.clone().or_else(|| {
             let carry = {
                 let mut state = lock_state(self);
-                if state.voice_carry.is_empty() {
-                    Vec::new()
-                } else {
-                    std::mem::take(&mut state.voice_carry)
-                }
+                if state.voice_carry.is_empty() { Vec::new() } else { std::mem::take(&mut state.voice_carry) }
             };
             if carry.is_empty() {
                 None
@@ -2014,7 +2055,10 @@ impl ManagerService {
             {
                 return Ok(());
             }
-            let started = self.runtime.prompt(&episode.id, &text, nx_types::PromptOptions::default()).map_err(|e| e.to_string())?;
+            let started = self
+                .runtime
+                .prompt(&episode.id, &text, nx_types::PromptOptions::default())
+                .map_err(|e| e.to_string())?;
             let runtime_turn_id = started.get("turn_id").and_then(Value::as_str).map(str::to_owned);
             self.update_turn(turn_id, |turn| turn.runtime_turn_id = runtime_turn_id);
             if self.runtime.is_running(&episode.id) {
@@ -2029,9 +2073,7 @@ impl ManagerService {
         }
         result?;
         let runtime_turn_id = self.turn_of(turn_id).and_then(|turn| turn.runtime_turn_id);
-        let record = runtime_turn_id
-            .as_deref()
-            .and_then(|id| self.store.db().turn(id).ok().flatten());
+        let record = runtime_turn_id.as_deref().and_then(|id| self.store.db().turn(id).ok().flatten());
         if let Some(record) = record {
             match record.get("status").and_then(Value::as_str) {
                 Some("failed") => {
@@ -2145,7 +2187,16 @@ impl ManagerService {
                         }
                         preview_source = source.to_owned();
                         preview_text.push_str(data.get("text").and_then(Value::as_str).unwrap_or(""));
-                        preview_via(&state, sink.as_ref(), &call_id, &preview_text, &preview_source, None, false, &clock);
+                        preview_via(
+                            &state,
+                            sink.as_ref(),
+                            &call_id,
+                            &preview_text,
+                            &preview_source,
+                            None,
+                            false,
+                            &clock,
+                        );
                     }
                     "tool_start" | "tool_end" => {
                         let tool_call = data.get("call").cloned().unwrap_or_else(|| json!({}));
@@ -2169,13 +2220,34 @@ impl ManagerService {
                                               "arguments": arguments, "clipped": clipped, "status": status});
                         if kind == "tool_end" {
                             let result = data.get("result").cloned().unwrap_or_else(|| json!({}));
-                            tool["status"] = Value::from(
-                                if result.get("is_error").and_then(Value::as_bool).unwrap_or(false) { "failed" } else { "done" },
-                            );
+                            tool["status"] =
+                                Value::from(if result.get("is_error").and_then(Value::as_bool).unwrap_or(false) {
+                                    "failed"
+                                } else {
+                                    "done"
+                                });
                             let output = result.get("output").map(value_string).unwrap_or_default();
-                            preview_via(&state, sink.as_ref(), &call_id, &output, "Tool result", Some(tool), true, &clock);
+                            preview_via(
+                                &state,
+                                sink.as_ref(),
+                                &call_id,
+                                &output,
+                                "Tool result",
+                                Some(tool),
+                                true,
+                                &clock,
+                            );
                         } else {
-                            preview_via(&state, sink.as_ref(), &call_id, &preview_text, &preview_source, Some(tool), true, &clock);
+                            preview_via(
+                                &state,
+                                sink.as_ref(),
+                                &call_id,
+                                &preview_text,
+                                &preview_source,
+                                Some(tool),
+                                true,
+                                &clock,
+                            );
                         }
                     }
                     _ => {}
@@ -2235,11 +2307,10 @@ impl ManagerService {
             return;
         }
         let lookup = crate::retrieval::lock(&self.provider_lookup).clone();
-        let provider =
-            Arc::new(move |reference: &str| lookup.provider_for(reference)) as Arc<dyn Fn(&str) -> Result<(Arc<dyn nx_types::Provider>, String), String> + Send + Sync>;
+        let provider = Arc::new(move |reference: &str| lookup.provider_for(reference))
+            as Arc<dyn Fn(&str) -> Result<(Arc<dyn nx_types::Provider>, String), String> + Send + Sync>;
         self.topics.set_writer(crate::topics::model_writer(self.settings().model, provider));
     }
-
 }
 
 fn emit_sentence(
@@ -2336,7 +2407,11 @@ fn error_for(error: &Value) -> (&'static str, String, &'static str) {
         .unwrap_or("the Manager's model failed")
         .to_owned();
     if kind == "auth" {
-        return ("model_unavailable", message, "Sign in again with nexus login, or choose another model in Settings, Manager.");
+        return (
+            "model_unavailable",
+            message,
+            "Sign in again with nexus login, or choose another model in Settings, Manager.",
+        );
     }
     if kind == "provider" {
         return ("model_failed", message, "Try again in a moment, or choose another model in Settings, Manager.");

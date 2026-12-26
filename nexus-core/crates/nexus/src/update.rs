@@ -55,9 +55,8 @@ pub struct Checkout {
 
 /// A Nexus checkout: `.git`, `install.sh` and `nexus-core/nexus`.
 pub fn checkout_root(path: &Path) -> Option<PathBuf> {
-    let candidates: Vec<PathBuf> = std::iter::once(path.to_path_buf())
-        .chain(path.ancestors().skip(1).map(Path::to_path_buf))
-        .collect();
+    let candidates: Vec<PathBuf> =
+        std::iter::once(path.to_path_buf()).chain(path.ancestors().skip(1).map(Path::to_path_buf)).collect();
     candidates.into_iter().find(|candidate| {
         candidate.join(".git").exists()
             && candidate.join("install.sh").is_file()
@@ -78,17 +77,11 @@ pub fn installed() -> Install {
         return found;
     }
     if let Some(parent) = exe.parent()
-        && let Some(root) = checkout_root(parent) {
-            return Install {
-                kind: "checkout".into(),
-                detail: root.display().to_string(),
-                root: Some(root),
-            };
-        }
-    unknown(format!(
-        "{} was not installed by install.sh and is not in a Nexus checkout",
-        exe.display()
-    ))
+        && let Some(root) = checkout_root(parent)
+    {
+        return Install { kind: "checkout".into(), detail: root.display().to_string(), root: Some(root) };
+    }
+    unknown(format!("{} was not installed by install.sh and is not in a Nexus checkout", exe.display()))
 }
 
 /// The prefix `install.sh` put this binary under, for the next run of it.
@@ -183,7 +176,9 @@ pub fn checkout_state(root: &Path, fetch: bool) -> Result<Checkout> {
     }
     let upstream = git_optional(&top, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
     if upstream.is_empty() {
-        return Err(Error::expected(format!("branch {branch} has no upstream; set one with `git branch --set-upstream-to`")));
+        return Err(Error::expected(format!(
+            "branch {branch} has no upstream; set one with `git branch --set-upstream-to`"
+        )));
     }
     if let Some(operation) = in_progress(&top) {
         return Err(Error::expected(format!(
@@ -203,11 +198,7 @@ pub fn checkout_state(root: &Path, fetch: bool) -> Result<Checkout> {
         let remote = git_optional(&top, &["config", &format!("branch.{branch}.remote")]);
         if remote != "." {
             // "." is a local upstream: there is nothing to fetch
-            let remote = if remote.is_empty() {
-                upstream.split('/').next().unwrap_or("").to_string()
-            } else {
-                remote
-            };
+            let remote = if remote.is_empty() { upstream.split('/').next().unwrap_or("").to_string() } else { remote };
             if remote.starts_with('-') {
                 return Err(Error::expected(format!(
                     "branch {branch} names an unexpected remote {remote:?}; nothing was changed"
@@ -216,16 +207,10 @@ pub fn checkout_state(root: &Path, fetch: bool) -> Result<Checkout> {
             git(&top, &["fetch", "--quiet", "--", &remote])?;
         }
     }
-    let behind = if fetch {
-        git(&top, &["rev-list", "--count", &format!("HEAD..{upstream}")])?.parse().unwrap_or(0)
-    } else {
-        0
-    };
-    let ahead = if fetch {
-        git(&top, &["rev-list", "--count", &format!("{upstream}..HEAD")])?.parse().unwrap_or(0)
-    } else {
-        0
-    };
+    let behind =
+        if fetch { git(&top, &["rev-list", "--count", &format!("HEAD..{upstream}")])?.parse().unwrap_or(0) } else { 0 };
+    let ahead =
+        if fetch { git(&top, &["rev-list", "--count", &format!("{upstream}..HEAD")])?.parse().unwrap_or(0) } else { 0 };
     let head = git(&top, &["rev-parse", "--short", "HEAD"])?;
     Ok(Checkout { root: top, branch, upstream, behind, ahead, head })
 }
@@ -331,11 +316,8 @@ pub async fn download(url: &str, limit: usize) -> Result<Vec<u8>> {
         .redirect(reqwest::redirect::Policy::limited(10))
         .build()
         .map_err(|e| Error::expected(format!("could not download {url}: {e}")))?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| Error::expected(format!("could not download {url}: {e}")))?;
+    let mut response =
+        client.get(url).send().await.map_err(|e| Error::expected(format!("could not download {url}: {e}")))?;
     if !response.status().is_success() {
         return Err(Error::expected(format!(
             "could not download {url}: HTTP status client error ({})",
@@ -343,10 +325,8 @@ pub async fn download(url: &str, limit: usize) -> Result<Vec<u8>> {
         )));
     }
     let mut body: Vec<u8> = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| Error::expected(format!("could not download {url}: {e}")))?
+    while let Some(chunk) =
+        response.chunk().await.map_err(|e| Error::expected(format!("could not download {url}: {e}")))?
     {
         body.extend_from_slice(&chunk);
         if body.len() > limit {
@@ -522,18 +502,15 @@ pub fn update_checkout(root: &Path, yes: bool) -> Result<i32> {
 pub async fn apply(current: &str, yes: bool) -> Result<i32> {
     let install = installed();
     if install.kind == "unknown" {
-        return Err(Error::expected(format!(
-            "{}.\n{}\nNothing was changed.",
-            install.detail,
-            instructions()
-        )));
+        return Err(Error::expected(format!("{}.\n{}\nNothing was changed.", install.detail, instructions())));
     }
     if install.kind == "checkout"
-        && let Some(root) = install.root {
-            return tokio::task::spawn_blocking(move || update_checkout(&root, yes))
-                .await
-                .map_err(|e| Error::expected(e.to_string()))?;
-        }
+        && let Some(root) = install.root
+    {
+        return tokio::task::spawn_blocking(move || update_checkout(&root, yes))
+            .await
+            .map_err(|e| Error::expected(e.to_string()))?;
+    }
     let (report, release) = crate::doctor::check_release(current).await;
     update_release(&report, release.as_ref(), yes).await
 }
@@ -545,10 +522,7 @@ pub async fn report(current: &str, as_json: bool) -> Result<i32> {
         println!("{}", nx_base::json::py_dumps(&result, &nx_base::json::PyOptions::default().indented(2)));
         return Ok(0);
     }
-    println!(
-        "{}",
-        result.get("detail").and_then(Value::as_str).unwrap_or("could not check for a release")
-    );
+    println!("{}", result.get("detail").and_then(Value::as_str).unwrap_or("could not check for a release"));
     if result.get("state").and_then(Value::as_str) == Some("available") {
         if let Some(url) = result.get("url").and_then(Value::as_str) {
             println!("{url}");
@@ -564,8 +538,6 @@ pub async fn run(current: &str, check_only: bool, as_json: bool, yes: bool) -> R
     }
     apply(current, yes).await
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -631,10 +603,7 @@ mod tests {
         git(&seed, &["remote", "add", "origin", remote.to_str().unwrap()]);
         git(&seed, &["push", "-q", "-u", "origin", "main"]);
         let work = tmp.join("work");
-        Command::new("git")
-            .args(["clone", "-q", remote.to_str().unwrap(), work.to_str().unwrap()])
-            .status()
-            .unwrap();
+        Command::new("git").args(["clone", "-q", remote.to_str().unwrap(), work.to_str().unwrap()]).status().unwrap();
         git(&work, &["config", "user.email", "test@example.com"]);
         git(&work, &["config", "user.name", "Test"]);
         (seed, work)

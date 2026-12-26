@@ -79,10 +79,7 @@ async fn a_resolved_pending_item_is_stated_as_resolved_in_the_next_turn() {
     rig.runtime.state().questions.retain(|q| q["id"] != json!(qid));
     rig.say("what's new?").await;
     let second = user_texts(&rig).pop().unwrap();
-    assert!(
-        second.contains("Question in auth-refactor was answered in the session; no longer pending"),
-        "{second}"
-    );
+    assert!(second.contains("Question in auth-refactor was answered in the session; no longer pending"), "{second}");
 }
 
 #[tokio::test]
@@ -103,12 +100,7 @@ async fn overview_lists_every_needs_you_session_and_all_pending_requests() {
         rig.add_question(s, questions);
     }
     set_turn(&rig, "what's waiting", 1);
-    let out = rig
-        .service
-        .tools
-        .call(&rig.service, "overview", json!({}), None)
-        .await
-        .unwrap();
+    let out = rig.service.tools.call(&rig.service, "overview", json!({}), None).await.unwrap();
     assert!(out.contains("Needs the user: 7"), "{out}");
     assert!(!out.contains("more not listed"), "{out}");
     for (n, s) in sessions.iter().enumerate() {
@@ -125,12 +117,7 @@ async fn answer_question_works_after_overview_reported_it() {
     let qid = rig.pending_question(&s, "Which database should the test use?");
     let handle = rig.service.retriever.handle_for(&s);
     set_turn(&rig, "what's waiting?", 1);
-    let out = rig
-        .service
-        .tools
-        .call(&rig.service, "overview", json!({}), None)
-        .await
-        .unwrap();
+    let out = rig.service.tools.call(&rig.service, "overview", json!({}), None).await.unwrap();
     assert!(out.contains(&qid), "{out}");
     assert!(out.contains("Which database should the test use?"), "{out}");
     set_turn(&rig, "Postgres please", 2);

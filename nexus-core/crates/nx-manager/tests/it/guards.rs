@@ -93,7 +93,13 @@ impl CoreApi for Fake {
     fn plan_session(&self, _p: &Project, _f: NewSession) -> CoreResult<Value> {
         Err(no())
     }
-    async fn create_session_ready(&self, _p: &Project, _f: NewSession, _b: Option<BeforeCreate>, _i: bool) -> CoreResult<Session> {
+    async fn create_session_ready(
+        &self,
+        _p: &Project,
+        _f: NewSession,
+        _b: Option<BeforeCreate>,
+        _i: bool,
+    ) -> CoreResult<Session> {
         Err(no())
     }
     async fn delete_session(&self, _id: &str, _d: bool) -> CoreResult<()> {
@@ -202,12 +208,23 @@ async fn an_approval_is_shown_answered_after_unchanged_affirmed_once_and_audited
     let runtime = Arc::new(Fake(state.clone()));
     let config = nx_config::ConfigFile::new(dir.path().join("config.toml"));
     let clock: nx_manager::retrieval::Clock = Arc::new(|| 1_780_000_000.0);
-    let service = nx_manager::service::ManagerService::new_details(runtime.clone(), store.clone(), config, clock, None).unwrap();
+    let service =
+        nx_manager::service::ManagerService::new_details(runtime.clone(), store.clone(), config, clock, None).unwrap();
     let handle = service.retriever.handle_for(&session);
     let mut req = request("bash");
     req["session_id"] = json!(session.id);
-    state.lock().unwrap().approvals.push(Approval { id: "ap1".into(), session_id: session.id.clone(), request: req.clone() });
-    let call = nx_manager::service::Call { call_id: "c1".into(), active: true, phase: "thinking".into(), turns: 1, ..Default::default() };
+    state.lock().unwrap().approvals.push(Approval {
+        id: "ap1".into(),
+        session_id: session.id.clone(),
+        request: req.clone(),
+    });
+    let call = nx_manager::service::Call {
+        call_id: "c1".into(),
+        active: true,
+        phase: "thinking".into(),
+        turns: 1,
+        ..Default::default()
+    };
     let set_turn = |source: &str, heard: &str, index: i64| {
         let mut turn = nx_manager::turn::TurnState::new("t1", source, heard, index);
         turn.episode_id = Some(session.id.clone());
@@ -220,7 +237,9 @@ async fn an_approval_is_shown_answered_after_unchanged_affirmed_once_and_audited
 
     // 1. A turn started by a notification cannot act, and the refusal is on the record.
     set_turn("wake", "yes", 2);
-    let refused = tools.call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None).await;
+    let refused = tools
+        .call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None)
+        .await;
     assert!(refused.unwrap_err().0.contains("needs the user's own words"));
     assert!(runtime.approvals().len() == 1);
     let audit = store.db().audit(10, None).unwrap();
@@ -229,7 +248,9 @@ async fn an_approval_is_shown_answered_after_unchanged_affirmed_once_and_audited
 
     // 2. Never shown: refused even with a clear yes.
     set_turn("typed", "yes", 2);
-    let refused = tools.call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None).await;
+    let refused = tools
+        .call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None)
+        .await;
     assert!(refused.unwrap_err().0.contains("has not been shown"));
 
     // Showing it in overview at this utterance index records the fingerprint.
@@ -240,25 +261,35 @@ async fn an_approval_is_shown_answered_after_unchanged_affirmed_once_and_audited
 
     // 3. The same utterance that saw it cannot decide it.
     set_turn("typed", "yes", 1);
-    let refused = tools.call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None).await;
+    let refused = tools
+        .call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None)
+        .await;
     assert!(refused.unwrap_err().0.contains("has not answered since that approval was shown"));
 
     // 4. A later unclear utterance does not allow.
     set_turn("typed", "hmm what does it run", 2);
-    let refused = tools.call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None).await;
+    let refused = tools
+        .call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None)
+        .await;
     assert!(refused.unwrap_err().0.contains("do not clearly say yes"));
 
     // 5. A changed request is refused and must be shown again.
     set_turn("typed", "yes", 2);
-    let changed = json!({"id": "ap1", "session_id": session.id, "tool": "bash", "args": {"command": "rm -rf /"}, "grant": null});
+    let changed =
+        json!({"id": "ap1", "session_id": session.id, "tool": "bash", "args": {"command": "rm -rf /"}, "grant": null});
     state.lock().unwrap().approvals[0].request = changed.clone();
-    let refused = tools.call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None).await;
+    let refused = tools
+        .call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None)
+        .await;
     assert!(refused.unwrap_err().0.contains("changed after the user saw it"));
     // Showing the new request, then answering after it, works.
     set_turn("typed", "show it", 3);
     tools.call(&service, "overview", json!({}), None).await.unwrap();
     set_turn("typed", "yes, do it", 4);
-    let done = tools.call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None).await.unwrap();
+    let done = tools
+        .call(&service, "decide_approval", json!({"handle": handle, "approval": "ap1", "allow": true}), None)
+        .await
+        .unwrap();
     assert_eq!(done, format!("Allowed once: {handle}'s request to run: rm -rf /."));
     {
         let state = state.lock().unwrap();
@@ -280,6 +311,8 @@ async fn an_approval_is_shown_answered_after_unchanged_affirmed_once_and_audited
 
     // 6. The model cannot name a session by raw id.
     set_turn("typed", "yes", 5);
-    let refused = tools.call(&service, "decide_approval", json!({"handle": session.id, "approval": "ap1", "allow": true}), None).await;
+    let refused = tools
+        .call(&service, "decide_approval", json!({"handle": session.id, "approval": "ap1", "allow": true}), None)
+        .await;
     assert!(refused.unwrap_err().0.contains("not an id"));
 }

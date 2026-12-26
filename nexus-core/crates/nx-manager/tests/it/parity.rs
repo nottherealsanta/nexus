@@ -7,10 +7,7 @@ fn mcp_definitions_and_sequence_matcher_equal_python() {
     }
     let expected = crate::python("parity.py", &[]);
     let listing = "server alpha:\n  alpha/read  Read a file\n\nserver beta:\n  beta/write  Write a file (x)";
-    assert_eq!(
-        serde_json::to_value(nx_manager::tools::mcp_definitions(listing)).unwrap(),
-        expected["mcp"],
-    );
+    assert_eq!(serde_json::to_value(nx_manager::tools::mcp_definitions(listing)).unwrap(), expected["mcp"],);
     let samples = expected["ratio_samples"].as_array().unwrap();
     let ratios = expected["ratios"].as_array().unwrap();
     for (i, (sample, expected)) in samples.iter().zip(ratios).enumerate() {

@@ -55,8 +55,7 @@ fn tool_marathon() -> Scenario {
 fn bash_wait() -> Scenario {
     let wait = dynamic(|ctx| {
         let job = Regex::new(r#"(?i)job[_ ]?id["'=: ]+\s*(job_[A-Za-z0-9_-]+)"#).ok();
-        let found =
-            ctx.last_results().iter().find_map(|r| Some(job.as_ref()?.captures(r.text)?.get(1)?.as_str()));
+        let found = ctx.last_results().iter().find_map(|r| Some(job.as_ref()?.captures(r.text)?.get(1)?.as_str()));
         match found {
             None => say("The command finished inside the yield window; no wait was needed."),
             Some(id) => one(call("bash_output", json!({"job_id": id})), "Collecting the background command."),
@@ -158,11 +157,8 @@ fn tool_echo() -> Scenario {
             return say("Send `!<tool> <json input>` to run a tool.");
         };
         let (name, raw) = command.split_once(' ').unwrap_or((command, ""));
-        let args = if nx_base::compat::py_strip(raw).is_empty() {
-            Ok(json!({}))
-        } else {
-            serde_json::from_str::<Value>(raw)
-        };
+        let args =
+            if nx_base::compat::py_strip(raw).is_empty() { Ok(json!({})) } else { serde_json::from_str::<Value>(raw) };
         match args {
             Err(error) => say(format!("Bad JSON input: {error}")),
             Ok(args) if !args.is_object() => say("The input must be a JSON object."),
@@ -266,8 +262,23 @@ pub(super) fn all() -> Vec<Scenario> {
     );
     let [cargo, pytest, repeat, explore] = evals();
     vec![
-        hello(), tool_marathon(), bash_wait(), cancel, parallel_tools(), question(), streaming, stress,
-        provider_failure(), parallel_subagents(), fork_subagent(), context_pressure, manager, tool_echo(), cargo,
-        pytest, repeat, explore,
+        hello(),
+        tool_marathon(),
+        bash_wait(),
+        cancel,
+        parallel_tools(),
+        question(),
+        streaming,
+        stress,
+        provider_failure(),
+        parallel_subagents(),
+        fork_subagent(),
+        context_pressure,
+        manager,
+        tool_echo(),
+        cargo,
+        pytest,
+        repeat,
+        explore,
     ]
 }

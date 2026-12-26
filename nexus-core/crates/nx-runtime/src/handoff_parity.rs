@@ -71,8 +71,14 @@ impl Scripted {
         }
         drop(tools);
         let last_user = request.messages.iter().rev().find(|m| m.role == Role::User).map(|m| {
-            let text: String =
-                m.parts.iter().filter_map(|p| match p { Part::Text(t) => Some(t.text.as_str()), _ => None }).collect();
+            let text: String = m
+                .parts
+                .iter()
+                .filter_map(|p| match p {
+                    Part::Text(t) => Some(t.text.as_str()),
+                    _ => None,
+                })
+                .collect();
             Value::String(norm_string(&text))
         });
         json!({
@@ -192,12 +198,8 @@ fn session_facts(j: &Value) -> Value {
     } else {
         Value::Null
     };
-    let stopped: Vec<Value> = j["stopped_handoffs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|row| json!({"id": row["id"]}))
-        .collect();
+    let stopped: Vec<Value> =
+        j["stopped_handoffs"].as_array().into_iter().flatten().map(|row| json!({"id": row["id"]})).collect();
     norm(&json!({
         "title": j["title"],
         "kind": j["kind"],
@@ -365,8 +367,7 @@ async fn play(work: &Path, scenario: &Value) -> Value {
             let before = messages_facts(&store, &parent.id);
             bus.flush_observers();
             events.lock().unwrap().clear();
-            let result =
-                runtime.btw(&parent.id, "what does the readme say?", Some("btw_fixed")).await.unwrap();
+            let result = runtime.btw(&parent.id, "what does the readme say?", Some("btw_fixed")).await.unwrap();
             idle(&runtime).await;
             bus.flush_observers();
             let child = runtime.session(result["session"].as_str().unwrap()).unwrap();
@@ -510,10 +511,7 @@ fn handoffs_match_python() {
         for scenario in fixture.as_array().unwrap() {
             let got = runtime.block_on(play(&work, scenario));
             if got != scenario["expected"] {
-                differences.push(format!(
-                    "{}\n python {}\n   rust {}",
-                    scenario["name"], scenario["expected"], got
-                ));
+                differences.push(format!("{}\n python {}\n   rust {}", scenario["name"], scenario["expected"], got));
             }
         }
         assert!(differences.is_empty(), "{}", differences.join("\n"));

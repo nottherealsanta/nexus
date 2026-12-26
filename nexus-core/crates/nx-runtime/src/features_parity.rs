@@ -166,12 +166,10 @@ fn replace_ids(value: &Value, replacements: &[(String, String)], work: &str) -> 
             }
             Value::String(out.replace(work, "<WORK>"))
         }
-        Value::Array(items) => {
-            Value::Array(items.iter().map(|item| replace_ids(item, replacements, work)).collect())
+        Value::Array(items) => Value::Array(items.iter().map(|item| replace_ids(item, replacements, work)).collect()),
+        Value::Object(map) => {
+            Value::Object(map.iter().map(|(key, item)| (key.clone(), replace_ids(item, replacements, work))).collect())
         }
-        Value::Object(map) => Value::Object(
-            map.iter().map(|(key, item)| (key.clone(), replace_ids(item, replacements, work))).collect(),
-        ),
         other => other.clone(),
     }
 }
@@ -197,13 +195,7 @@ fn clean_event(kind: &str, data: &Value, replacements: &[(String, String)], work
     } else if kind == "turn.summary" {
         json!([kind, get(data, "status")])
     } else if kind == "artifact.added" {
-        json!([
-            kind,
-            get(data, "mime"),
-            get(data, "name"),
-            get(data, "bytes"),
-            get(data, "source")
-        ])
+        json!([kind, get(data, "mime"), get(data, "name"), get(data, "bytes"), get(data, "source")])
     } else {
         json!([kind])
     };
@@ -214,11 +206,8 @@ fn build_record(runtime: &Runtime, root_id: &str, work: &str) -> Value {
     let db = runtime.store.db();
     let root = db.session(root_id).unwrap().expect("root session");
     let ids = db.tree_ids(root_id).unwrap();
-    let mut children: Vec<nx_types::Session> = ids
-        .iter()
-        .filter(|id| *id != root_id)
-        .filter_map(|id| db.session(id).unwrap())
-        .collect();
+    let mut children: Vec<nx_types::Session> =
+        ids.iter().filter(|id| *id != root_id).filter_map(|id| db.session(id).unwrap()).collect();
     children.sort_by(|a, b| {
         a.created
             .total_cmp(&b.created)
@@ -275,11 +264,8 @@ fn build_record(runtime: &Runtime, root_id: &str, work: &str) -> Value {
             .iter()
             .map(|turn| {
                 let error = &turn["error"];
-                let kind = if error.is_object() {
-                    error.get("kind").cloned().unwrap_or(Value::Null)
-                } else {
-                    error.clone()
-                };
+                let kind =
+                    if error.is_object() { error.get("kind").cloned().unwrap_or(Value::Null) } else { error.clone() };
                 json!([turn["status"], kind])
             })
             .collect();
@@ -349,14 +335,7 @@ async fn play(work: &Path, scenario: &Value) -> Value {
         .iter()
         .map(|(key, list)| {
             let queue: VecDeque<Value> = list.as_array().unwrap().iter().cloned().collect();
-            (
-                key.clone(),
-                Arc::new(Scripted {
-                    scripts: Mutex::new(queue),
-                    gate: Gate::new(),
-                    shared: shared.clone(),
-                }),
-            )
+            (key.clone(), Arc::new(Scripted { scripts: Mutex::new(queue), gate: Gate::new(), shared: shared.clone() }))
         })
         .collect();
     let lookup = providers.clone();
@@ -416,10 +395,7 @@ fn features_match_python() {
         for scenario in fixture.as_array().unwrap() {
             let got = runtime.block_on(play(&work, scenario));
             if got != scenario["expected"] {
-                differences.push(format!(
-                    "{}\n python {}\n   rust {}",
-                    scenario["name"], scenario["expected"], got
-                ));
+                differences.push(format!("{}\n python {}\n   rust {}", scenario["name"], scenario["expected"], got));
             }
         }
         assert!(differences.is_empty(), "{}", differences.join("\n"));

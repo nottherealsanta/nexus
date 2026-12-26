@@ -46,7 +46,8 @@ pub fn display_label(worker: &Map<String, Value>) -> String {
                 return LEGACY_LABEL.into();
             }
             // A brand-new child has no transport marker yet; existing history without one is the legacy transport.
-            let new = matches!(worker.get("status"), None | Some(Value::Null)) || text(worker, "status") == "not_started";
+            let new =
+                matches!(worker.get("status"), None | Some(Value::Null)) || text(worker, "status") == "not_started";
             if new && text(worker, "session_id").is_empty() { AGY_LABEL.into() } else { LEGACY_LABEL.into() }
         }
         Some(_) => CLAUDE_LABEL.into(),

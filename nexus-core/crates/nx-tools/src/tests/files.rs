@@ -37,7 +37,11 @@ async fn confinement_and_missing_path_hints() {
     for (tool, args, expected) in [
         ("read", json!({"path": "nexus-nsh/src/App.tsx"}), "did you mean nexus-nsh/App.tsx?"),
         ("read", json!({"path": "core/nexus/loop/types.py"}), "did you mean core/nexus/llmhub/types.py?"),
-        ("read", json!({"path": "core/nexus/loop"}), "core/nexus/loop does not exist; did you mean core/nexus/loop.py?"),
+        (
+            "read",
+            json!({"path": "core/nexus/loop"}),
+            "core/nexus/loop does not exist; did you mean core/nexus/loop.py?",
+        ),
         ("grep", json!({"pattern": "x", "path": "core/nexus/loop/types.py"}), "core/nexus/llmhub/types.py?"),
         (
             "edit",
@@ -55,7 +59,10 @@ async fn confinement_and_missing_path_hints() {
         let message = out(tool, args, &ctx).await;
         assert!(message.starts_with("error:") && message.ends_with(expected), "{tool}: {message}");
     }
-    assert_eq!(out("read", json!({"path": "nothing-like-it.md"}), &ctx).await, "error: nothing-like-it.md does not exist");
+    assert_eq!(
+        out("read", json!({"path": "nothing-like-it.md"}), &ctx).await,
+        "error: nothing-like-it.md does not exist"
+    );
     for (tool, args) in [
         ("write", json!({"path": "../neighbour/w", "content": "x"})),
         ("edit", json!({"path": "../neighbour/w", "old_string": "a", "new_string": "b"})),
@@ -185,7 +192,9 @@ async fn line_edits_check_the_version() {
     let diff = run("edit", args, &ctx).await.unwrap().diff.unwrap();
     assert!(diff.contains("-top\n+TOP"), "{diff}");
     put(&ctx, "f.txt", "1\n2\n3\n4\n5\n");
-    assert!(lines(&[(4, 5, "x\ny\nz\n"), (1, 1, "one"), (3, 2, "mid\n")]).await.starts_with("edited f.txt (3 ranges: "));
+    assert!(
+        lines(&[(4, 5, "x\ny\nz\n"), (1, 1, "one"), (3, 2, "mid\n")]).await.starts_with("edited f.txt (3 ranges: ")
+    );
     assert_eq!(get(&ctx, "f.txt"), "one\n2\nmid\n3\nx\ny\nz\n");
     put(&ctx, "f.txt", "1\n2\n3\n4\n");
     for bad in [
@@ -200,7 +209,10 @@ async fn line_edits_check_the_version() {
     }
     let stale = json!({"path": "f.txt", "version": "000000", "lines": [{"start": 2, "end": 2, "text": "x"}]});
     let message = out("edit", stale, &ctx).await;
-    assert!(message.contains(&crate::read::file_version(b"1\n2\n3\n4\n")) && message.contains("     2\t2"), "{message}");
+    assert!(
+        message.contains(&crate::read::file_version(b"1\n2\n3\n4\n")) && message.contains("     2\t2"),
+        "{message}"
+    );
     put(&ctx, "f.txt", &format!("a\n{}\nc\n", "x".repeat(2001)));
     assert!(lines(&[(1, 2, "z\n")]).await.contains("longer than 2000 characters"));
 }
@@ -216,12 +228,15 @@ async fn patches_are_atomic_and_carry_numbered_diffs() {
                  *** End Patch";
     let done = run("patch", json!({"patch": patch}), &ctx).await.unwrap();
     assert_eq!(done.text.matches("version now ").count(), 3, "{}", done.text);
-    assert_eq!(done.text.lines().take(4).collect::<Vec<_>>(), [
-        "added new.txt (1 lines)",
-        "updated keep.py (1 hunks)",
-        "updated old.txt → moved.txt (1 hunks)",
-        "deleted gone.txt"
-    ]);
+    assert_eq!(
+        done.text.lines().take(4).collect::<Vec<_>>(),
+        [
+            "added new.txt (1 lines)",
+            "updated keep.py (1 hunks)",
+            "updated old.txt → moved.txt (1 hunks)",
+            "deleted gone.txt"
+        ]
+    );
     assert_eq!(get(&ctx, "moved.txt"), "a\nc\n");
     assert!(!ctx.workspace.join("old.txt").exists() && !ctx.workspace.join("gone.txt").exists());
     let diff = done.diff.unwrap();

@@ -57,11 +57,12 @@ pub fn source_fingerprint() -> String {
     let cache = fingerprint_cache();
     if let Some(cache) = &cache
         && let Ok(text) = std::fs::read_to_string(cache)
-            && let Ok(Value::Object(saved)) = nx_base::json::loads(&text)
-                && saved.get("signature").and_then(Value::as_str) == Some(signature.as_str())
-                    && let Some(found) = saved.get("fingerprint").and_then(Value::as_str) {
-                        return found.to_string();
-                    }
+        && let Ok(Value::Object(saved)) = nx_base::json::loads(&text)
+        && saved.get("signature").and_then(Value::as_str) == Some(signature.as_str())
+        && let Some(found) = saved.get("fingerprint").and_then(Value::as_str)
+    {
+        return found.to_string();
+    }
     let mut digest = Vec::new();
     if let Ok(mut file) = std::fs::File::open(&exe) {
         let mut buffer = [0u8; 65536];
@@ -76,21 +77,22 @@ pub fn source_fingerprint() -> String {
     let fingerprint = fingerprint.chars().take(16).collect::<String>();
     if let Some(cache) = &cache
         && let Some(parent) = cache.parent()
-            && parent.parent().is_some_and(Path::is_dir) {
-                use std::os::unix::fs::DirBuilderExt;
-                let _ = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(parent);
-                let temp = cache.with_file_name(format!(
-                    "{}.{}.tmp",
-                    cache.file_name().and_then(|n| n.to_str()).unwrap_or("source-fingerprint.json"),
-                    std::process::id()
-                ));
-                let mut record = Map::new();
-                record.insert("signature".into(), Value::String(signature));
-                record.insert("fingerprint".into(), Value::String(fingerprint.clone()));
-                if std::fs::write(&temp, nx_base::json::dumps(&Value::Object(record))).is_ok() {
-                    let _ = std::fs::rename(&temp, cache);
-                }
-            }
+        && parent.parent().is_some_and(Path::is_dir)
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let _ = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(parent);
+        let temp = cache.with_file_name(format!(
+            "{}.{}.tmp",
+            cache.file_name().and_then(|n| n.to_str()).unwrap_or("source-fingerprint.json"),
+            std::process::id()
+        ));
+        let mut record = Map::new();
+        record.insert("signature".into(), Value::String(signature));
+        record.insert("fingerprint".into(), Value::String(fingerprint.clone()));
+        if std::fs::write(&temp, nx_base::json::dumps(&Value::Object(record))).is_ok() {
+            let _ = std::fs::rename(&temp, cache);
+        }
+    }
     fingerprint
 }
 
@@ -109,8 +111,8 @@ fn get(found: &Value, path: &str) -> Result<Value, String> {
     if !token.is_empty() {
         headers.push(("authorization".into(), format!("Bearer {token}")));
     }
-    let (status, body) =
-        crate::daemon::http_get(&format!("{base}{path}"), &headers, Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let (status, body) = crate::daemon::http_get(&format!("{base}{path}"), &headers, Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     if status != 200 {
         return Err(format!("HTTP {status}"));
     }
@@ -129,7 +131,11 @@ pub fn check_daemon_with(found: Option<&Value>, fetch: impl FnOnce(&Value, &str)
     let info = match fetch(found, "/api/info") {
         Ok(info) => info,
         Err(exc) => {
-            return row("daemon", "fail", format!("{} answered badly: {exc}", found.get("url").and_then(Value::as_str).unwrap_or("")));
+            return row(
+                "daemon",
+                "fail",
+                format!("{} answered badly: {exc}", found.get("url").and_then(Value::as_str).unwrap_or("")),
+            );
         }
     };
     let running = info.get("code").and_then(Value::as_str).unwrap_or("").to_string();
@@ -139,7 +145,11 @@ pub fn check_daemon_with(found: Option<&Value>, fetch: impl FnOnce(&Value, &str)
     let version = info.get("version").and_then(Value::as_str).unwrap_or("");
     let where_ = format!("{url} pid {pid} v{version}");
     if running != disk {
-        return row("daemon", "fail", format!("{where_} runs other code than the checkout (restart: `nexus daemon stop`)"));
+        return row(
+            "daemon",
+            "fail",
+            format!("{where_} runs other code than the checkout (restart: `nexus daemon stop`)"),
+        );
     }
     row("daemon", "ok", format!("{where_}, code {disk}"))
 }
@@ -225,7 +235,12 @@ pub fn check_agents() -> Row {
         .map(|m| {
             m.iter()
                 .map(|(k, v)| {
-                    (k.clone(), v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default())
+                    (
+                        k.clone(),
+                        v.as_array()
+                            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                            .unwrap_or_default(),
+                    )
                 })
                 .collect()
         })
@@ -292,7 +307,11 @@ pub async fn check_search() -> Row {
         "warn",
         format!(
             "{state} at {url}{}",
-            if !detail.is_empty() { format!(": {detail}") } else { " (web_search is off until the user starts it)".into() }
+            if !detail.is_empty() {
+                format!(": {detail}")
+            } else {
+                " (web_search is off until the user starts it)".into()
+            }
         ),
     )
 }
@@ -307,11 +326,7 @@ pub fn check_firecrawl() -> Row {
         return row(
             "firecrawl",
             if detail.is_none() { "ok" } else { "warn" },
-            format!(
-                "{} ({path}){}",
-                version.unwrap_or("?"),
-                detail.map(|d| format!("; {d}")).unwrap_or_default()
-            ),
+            format!("{} ({path}){}", version.unwrap_or("?"), detail.map(|d| format!("; {d}")).unwrap_or_default()),
         );
     }
     row("firecrawl", "warn", format!("{} (the firecrawl tool is off)", detail.unwrap_or("")))
@@ -322,16 +337,9 @@ pub fn check_browser() -> Row {
         Ok(v) => v,
         Err(exc) => return row("browser", "fail", exc.to_string()),
     };
-    let always = config
-        .pointer("/values/browser/always_allow_user")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let always = config.pointer("/values/browser/always_allow_user").and_then(Value::as_bool).unwrap_or(false);
     let text = |key: &str, default: &str| {
-        config
-            .pointer(&format!("/values/browser/{key}"))
-            .and_then(Value::as_str)
-            .unwrap_or(default)
-            .to_string()
+        config.pointer(&format!("/values/browser/{key}")).and_then(Value::as_str).unwrap_or(default).to_string()
     };
     let settings = nx_browser::discovery::BrowserSettings {
         engine: text("engine", "auto"),
@@ -365,11 +373,7 @@ pub fn check_browser() -> Row {
     let name = browser.and_then(|b| b.get("name")).and_then(Value::as_str).unwrap_or("");
     let path = browser.and_then(|b| b.get("path")).and_then(Value::as_str).unwrap_or("");
     let uvx = needed.get("uvx").and_then(Value::as_str).unwrap_or("");
-    row(
-        "browser",
-        "ok",
-        format!("{name} ({path}), own profile; {chrome}; uvx {uvx}"),
-    )
+    row("browser", "ok", format!("{name} ({path}), own profile; {chrome}; uvx {uvx}"))
 }
 
 pub fn check_mcp(found: Option<&Value>) -> Row {
@@ -397,11 +401,7 @@ pub fn check_mcp(found: Option<&Value>) -> Row {
     if !bad.is_empty() {
         return row("mcp", "fail", bad.join("; "));
     }
-    row(
-        "mcp",
-        "ok",
-        if servers.is_empty() { "none configured".into() } else { format!("{} server(s)", servers.len()) },
-    )
+    row("mcp", "ok", if servers.is_empty() { "none configured".into() } else { format!("{} server(s)", servers.len()) })
 }
 
 pub fn check_lsp(found: Option<&Value>) -> Vec<Row> {
@@ -433,7 +433,11 @@ pub fn check_lsp(found: Option<&Value>) -> Vec<Row> {
         let state = server.get("state").and_then(Value::as_str).unwrap_or("");
         let mut facts: Vec<String> = vec![
             state.to_string(),
-            if server.get("enabled").and_then(Value::as_bool).unwrap_or(false) { "enabled".into() } else { "switched off".into() },
+            if server.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
+                "enabled".into()
+            } else {
+                "switched off".into()
+            },
         ];
         if let Some(pid) = server.get("pid").filter(|v| !v.is_null()) {
             facts.push(format!("pid {pid}"));
@@ -447,9 +451,10 @@ pub fn check_lsp(found: Option<&Value>) -> Vec<Row> {
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
         if roots.is_empty()
-            && let Some(root) = server.get("root").and_then(Value::as_str) {
-                roots.push(root.to_string());
-            }
+            && let Some(root) = server.get("root").and_then(Value::as_str)
+        {
+            roots.push(root.to_string());
+        }
         if !roots.is_empty() {
             facts.push(roots.join(", "));
         }
@@ -460,10 +465,17 @@ pub fn check_lsp(found: Option<&Value>) -> Vec<Row> {
             facts.push(reason.to_string());
         }
         if state == "not_installed"
-            && let Some(command) = server.get("install_command").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                facts.push(format!("install: {command}"));
-            }
-        let level = if state == "failed" { "fail" } else if state == "not_installed" { "warn" } else { "ok" };
+            && let Some(command) = server.get("install_command").and_then(Value::as_str).filter(|s| !s.is_empty())
+        {
+            facts.push(format!("install: {command}"));
+        }
+        let level = if state == "failed" {
+            "fail"
+        } else if state == "not_installed" {
+            "warn"
+        } else {
+            "ok"
+        };
         let language = server.get("language").and_then(Value::as_str).unwrap_or("");
         rows.push(row(&format!("lsp {language}"), level, facts.join("; ")));
     }
@@ -491,7 +503,13 @@ pub fn check_voice() -> Vec<Row> {
     if let Some(entries) = found.as_object() {
         for (name, entry) in entries {
             let state = entry.get("state").and_then(Value::as_str).unwrap_or("");
-            let level = if state == "ready" { "ok" } else if state == "error" { "fail" } else { "warn" };
+            let level = if state == "ready" {
+                "ok"
+            } else if state == "error" {
+                "fail"
+            } else {
+                "warn"
+            };
             let detail = format!(
                 "{state} ({}){}",
                 entry.get("repo").and_then(Value::as_str).unwrap_or(""),
@@ -528,11 +546,8 @@ pub fn check_rg() -> Row {
 pub async fn check_zmx() -> Vec<Row> {
     let antigravity = {
         let value = nx_config::ConfigFile::user().and_then(|c| c.read()).ok();
-        let on = value
-            .as_ref()
-            .and_then(|v| v.pointer("/values/zmx/antigravity"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let on =
+            value.as_ref().and_then(|v| v.pointer("/values/zmx/antigravity")).and_then(Value::as_bool).unwrap_or(false);
         move || on
     };
     let cli = |pid: &str| -> Option<PathBuf> {
@@ -593,7 +608,9 @@ pub async fn check_zmx() -> Vec<Row> {
         };
         match result {
             Ok(detail) => rows.push(row(&format!("workers {pid}"), "ok", detail)),
-            Err(detail) => rows.push(row(&format!("workers {pid}"), "fail", format!("{label}: {executable}: {detail}"))),
+            Err(detail) => {
+                rows.push(row(&format!("workers {pid}"), "fail", format!("{label}: {executable}: {detail}")))
+            }
         }
     }
     let records = nx_workers::records::Records::new(nx_base::paths::home().unwrap_or_default());
@@ -768,18 +785,12 @@ pub fn release_outcome(current: &str, status: u16, body: Result<&str, String>) -
         return (release_report(current, None, None, "none", "no release has been published yet".into()), None);
     }
     if status != 200 {
-        return (
-            release_report(current, None, None, "unknown", format!("GitHub answered HTTP {status}")),
-            None,
-        );
+        return (release_report(current, None, None, "unknown", format!("GitHub answered HTTP {status}")), None);
     }
     let text = match body {
         Ok(text) => text,
         Err(exc) => {
-            return (
-                release_report(current, None, None, "unknown", format!("could not reach GitHub: {exc}")),
-                None,
-            );
+            return (release_report(current, None, None, "unknown", format!("could not reach GitHub: {exc}")), None);
         }
     };
     let release = match nx_base::json::loads(text) {
@@ -792,10 +803,7 @@ pub fn release_outcome(current: &str, status: u16, body: Result<&str, String>) -
         }
     };
     let Value::Object(object) = &release else {
-        return (
-            release_report(current, None, None, "unknown", "GitHub sent an unexpected release".into()),
-            None,
-        );
+        return (release_report(current, None, None, "unknown", "GitHub sent an unexpected release".into()), None);
     };
     let tag = match object.get("tag_name") {
         Some(Value::String(s)) => s.clone(),
@@ -820,20 +828,14 @@ pub async fn check_release(current: &str) -> (Value, Option<Value>) {
     let client = match reqwest::Client::builder().timeout(Duration::from_secs(10)).build() {
         Ok(client) => client,
         Err(error) => {
-            return (
-                release_report(current, None, None, "unknown", format!("could not reach GitHub: {error}")),
-                None,
-            );
+            return (release_report(current, None, None, "unknown", format!("could not reach GitHub: {error}")), None);
         }
     };
     let response = client.get(RELEASES_URL).header("accept", "application/vnd.github+json").send().await;
     let response = match response {
         Ok(r) => r,
         Err(exc) => {
-            return (
-                release_report(current, None, None, "unknown", format!("could not reach GitHub: {exc}")),
-                None,
-            );
+            return (release_report(current, None, None, "unknown", format!("could not reach GitHub: {exc}")), None);
         }
     };
     let status = response.status().as_u16();
@@ -855,12 +857,10 @@ pub async fn update_check(current: &str) -> Value {
     check_release(current).await.0
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{lock, Scratch};
+    use crate::test_support::{Scratch, lock};
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
 
@@ -879,10 +879,7 @@ mod tests {
             release_outcome("0.10.0.dev0", 200, Ok("{\"tag_name\": \"v0.10.0\", \"html_url\": \"u\"}")).0["state"],
             "available"
         );
-        assert_eq!(
-            release_outcome("0.10.0.dev0", 200, Ok("{\"tag_name\": \"v0.9.0\"}")).0["state"],
-            "current"
-        );
+        assert_eq!(release_outcome("0.10.0.dev0", 200, Ok("{\"tag_name\": \"v0.9.0\"}")).0["state"], "current");
         assert_eq!(release_outcome("0.10.0", 200, Err("offline".into())).0["state"], "unknown");
     }
 

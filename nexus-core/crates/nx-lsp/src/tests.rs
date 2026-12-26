@@ -220,12 +220,25 @@ async fn disabled_manager_starts_nothing() {
 
 /// Three projects under one folder, with limits and a memory size per server.
 fn limited(max_servers: u64, max_memory: u64, size: u64, env: &[(&str, &str)]) -> (Project, [PathBuf; 3]) {
-    let mut p = project(&[("p0/pyproject.toml", ""), ("p0/a.py", CODE), ("p1/pyproject.toml", ""), ("p1/a.py", CODE), ("p2/pyproject.toml", ""), ("p2/a.py", CODE)], env, true);
+    let mut p = project(
+        &[
+            ("p0/pyproject.toml", ""),
+            ("p0/a.py", CODE),
+            ("p1/pyproject.toml", ""),
+            ("p1/a.py", CODE),
+            ("p2/pyproject.toml", ""),
+            ("p2/a.py", CODE),
+        ],
+        env,
+        true,
+    );
     let mut environment: Map<String, Value> = env.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
     environment.insert("FAKE_LOOKUP".into(), json!("1"));
     let config = Config {
         values: json!({"enabled": true, "idle_minutes": 10, "max_servers": max_servers, "max_memory_mb": max_memory}),
-        servers: Mutex::new([("python".to_owned(), json!({"command": ["python3", fake()], "env": environment}))].into_iter().collect()),
+        servers: Mutex::new(
+            [("python".to_owned(), json!({"command": ["python3", fake()], "env": environment}))].into_iter().collect(),
+        ),
     };
     let clock = p.clock.clone();
     let mut options = ManagerOptions::new(Arc::new(config));
@@ -349,7 +362,8 @@ fn a_runtime_that_ends_without_close_leaves_no_server() {
         let (p, files) = limited(6, 4096, 1, &[]);
         let result = p.manager.acquire(&files[0], None, None).await;
         let client = result.client.clone().unwrap();
-        let child = client.request("test/spawn_child", Value::Null, None).await.unwrap()["pid"].as_i64().unwrap() as i32;
+        let child =
+            client.request("test/spawn_child", Value::Null, None).await.unwrap()["pid"].as_i64().unwrap() as i32;
         (client.pid().unwrap(), child)
     });
     drop(runtime);
@@ -377,11 +391,7 @@ async fn ask(p: &Project, args: Value) -> Value {
 
 #[tokio::test]
 async fn lookups() {
-    let p = project(
-        &[("secret.py", "def twin():\n    pass\n"), ("careful.py", "def twin():\n    pass\n")],
-        &[],
-        true,
-    );
+    let p = project(&[("secret.py", "def twin():\n    pass\n"), ("careful.py", "def twin():\n    pass\n")], &[], true);
     let outline = ask(&p, json!({"action": "symbols", "path": "a.py", "query": "Greeter.hello"})).await;
     assert_eq!(
         outline,
@@ -400,12 +410,20 @@ async fn lookups() {
     assert!(twins["note"].as_str().unwrap().contains("1 result(s) hidden by the read permission rules."));
     let missing = ask(&p, json!({"action": "definition", "path": "nope.py", "symbol": "x"})).await;
     assert_eq!(missing["status"], "not_found");
-    let error = lookup(&p.manager, &p.root, &json!({"action": "hover", "symbol": "x", "path": "secret.py"}), rules(&[("secret.py", "deny")]))
-        .await
-        .unwrap_err();
+    let error = lookup(
+        &p.manager,
+        &p.root,
+        &json!({"action": "hover", "symbol": "x", "path": "secret.py"}),
+        rules(&[("secret.py", "deny")]),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.0, "lsp: reading this path is denied by the permission rules");
     for (args, message) in [
-        (json!({"action": "nope"}), "lsp: action must be one of symbols, definition, references, implementations, hover, diagnostics"),
+        (
+            json!({"action": "nope"}),
+            "lsp: action must be one of symbols, definition, references, implementations, hover, diagnostics",
+        ),
         (json!({"action": "symbols"}), "lsp: symbols needs path or query"),
         (json!({"action": "hover", "symbol": "x", "limit": 501}), "lsp: limit must be between 1 and 500"),
         (json!({"action": "hover", "symbol": "x", "line": 1.5}), "lsp: line must be an integer"),

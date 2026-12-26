@@ -92,7 +92,13 @@ pub fn thinking_policy(model: &str) -> ThinkingPolicy {
         return adaptive(WIDE, true, if family == "sonnet" { "between_tools" } else { "low" }, true);
     }
     if ((4, 6)..(5, 5)).contains(&version) {
-        let efforts = if version >= (4, 7) { WIDE } else if family == "opus" { MAX } else { BASIC };
+        let efforts = if version >= (4, 7) {
+            WIDE
+        } else if family == "opus" {
+            MAX
+        } else {
+            BASIC
+        };
         return adaptive(efforts, family == "opus" && version >= (4, 7), "low", false);
     }
     if family == "opus" && version == (4, 5) {

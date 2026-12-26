@@ -63,10 +63,7 @@ fn counting_and_reading_refuse_a_swapped_entry() {
 
     for (swapped, target) in [("d", outside.clone()), ("f", outside.join("f"))] {
         type Read = fn(&Path) -> bool;
-        let reads: [Read; 2] = [
-            |ws| files::read_file(ws, "d/f").is_err(),
-            |ws| files::open_raw(ws, "d/f").is_err(),
-        ];
+        let reads: [Read; 2] = [|ws| files::read_file(ws, "d/f").is_err(), |ws| files::open_raw(ws, "d/f").is_err()];
         for refused in reads {
             let (_t, ws, outside_now) = setup();
             let path = if swapped == "d" { ws.join("d") } else { ws.join("d/f") };

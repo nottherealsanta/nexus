@@ -11,7 +11,8 @@ pub struct Parts {
 
 /// `None` is Python's `ValueError`.
 pub fn urlsplit(url: &str) -> Option<Parts> {
-    let url: String = url.trim_start_matches(|c| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();
+    let url: String =
+        url.trim_start_matches(|c| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();
     let mut parts = Parts::default();
     let mut rest = url.as_str();
     if let Some((scheme, after)) = rest.split_once(':')

@@ -139,15 +139,31 @@ fn peer_error(error: MediaError) -> super::protocol::LiveError {
 #[async_trait]
 impl Peer for WebrtcPeer {
     fn set_callbacks(&self, callbacks: PeerCallbacks) {
-        if let Ok(mut slot) = self.on_audio.lock() { *slot = callbacks.on_audio; }
-        if let Ok(mut slot) = self.on_lost.lock() { *slot = callbacks.on_lost; }
-        if let Ok(mut slot) = self.on_state.lock() { *slot = callbacks.on_state; }
+        if let Ok(mut slot) = self.on_audio.lock() {
+            *slot = callbacks.on_audio;
+        }
+        if let Ok(mut slot) = self.on_lost.lock() {
+            *slot = callbacks.on_lost;
+        }
+        if let Ok(mut slot) = self.on_state.lock() {
+            *slot = callbacks.on_state;
+        }
     }
-    async fn offer(&self) -> Result<String, super::protocol::LiveError> { self.offer_media().await.map_err(peer_error) }
-    async fn accept(&self, answer_sdp: &str) -> Result<(), super::protocol::LiveError> { self.accept_media(answer_sdp).await.map_err(peer_error) }
-    fn push(&self, pcm: &[u8]) { self.push_media(pcm); }
-    fn set_muted(&self, muted: bool) { self.set_muted_media(muted); }
-    async fn close(&self) -> Result<(), super::protocol::LiveError> { self.close_media().await.map_err(peer_error) }
+    async fn offer(&self) -> Result<String, super::protocol::LiveError> {
+        self.offer_media().await.map_err(peer_error)
+    }
+    async fn accept(&self, answer_sdp: &str) -> Result<(), super::protocol::LiveError> {
+        self.accept_media(answer_sdp).await.map_err(peer_error)
+    }
+    fn push(&self, pcm: &[u8]) {
+        self.push_media(pcm);
+    }
+    fn set_muted(&self, muted: bool) {
+        self.set_muted_media(muted);
+    }
+    async fn close(&self) -> Result<(), super::protocol::LiveError> {
+        self.close_media().await.map_err(peer_error)
+    }
 }
 
 impl WebrtcPeer {
@@ -159,22 +175,14 @@ impl WebrtcPeer {
         let sockets = bind_host_sockets().await?;
         let mut rtc = str0m::RtcConfig::new().build(Instant::now());
         for (_, address) in &sockets {
-            let candidate = str0m::Candidate::host(*address, "udp")
-                .map_err(|e| MediaError::WebRtc(e.to_string()))?;
+            let candidate = str0m::Candidate::host(*address, "udp").map_err(|e| MediaError::WebRtc(e.to_string()))?;
             rtc.add_local_candidate(candidate);
         }
         let mut changes = rtc.sdp_api();
-        let mid = changes.add_media(
-            str0m::media::MediaKind::Audio,
-            str0m::media::Direction::SendRecv,
-            None,
-            None,
-            None,
-        );
+        let mid =
+            changes.add_media(str0m::media::MediaKind::Audio, str0m::media::Direction::SendRecv, None, None, None);
         changes.add_channel(DATA_CHANNEL.to_owned());
-        let (offer, pending) = changes
-            .apply()
-            .ok_or_else(|| MediaError::WebRtc("no SDP changes".into()))?;
+        let (offer, pending) = changes.apply().ok_or_else(|| MediaError::WebRtc("no SDP changes".into()))?;
         let offer_sdp = offer.to_sdp_string();
 
         let (tx, rx) = mpsc::unbounded_channel();
@@ -193,13 +201,12 @@ impl WebrtcPeer {
         if self.tx.lock().map_err(|_| MediaError::TaskStopped)?.is_some() {
             return Err(MediaError::WebRtc("offer already created".into()));
         }
-        let offer = str0m::change::SdpOffer::from_sdp_string(offer_sdp)
-            .map_err(|e| MediaError::WebRtc(e.to_string()))?;
+        let offer =
+            str0m::change::SdpOffer::from_sdp_string(offer_sdp).map_err(|e| MediaError::WebRtc(e.to_string()))?;
         let sockets = bind_host_sockets().await?;
         let mut rtc = str0m::RtcConfig::new().build(Instant::now());
         for (_, address) in &sockets {
-            let candidate = str0m::Candidate::host(*address, "udp")
-                .map_err(|e| MediaError::WebRtc(e.to_string()))?;
+            let candidate = str0m::Candidate::host(*address, "udp").map_err(|e| MediaError::WebRtc(e.to_string()))?;
             rtc.add_local_candidate(candidate);
         }
         let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| MediaError::WebRtc(e.to_string()))?;
@@ -222,30 +229,26 @@ impl WebrtcPeer {
     }
 
     async fn accept_media(&self, answer_sdp: &str) -> Result<(), MediaError> {
-        let tx = self
-            .tx
-            .lock()
-            .map_err(|_| MediaError::TaskStopped)?
-            .clone()
-            .ok_or(MediaError::NotRunning)?;
+        let tx = self.tx.lock().map_err(|_| MediaError::TaskStopped)?.clone().ok_or(MediaError::NotRunning)?;
         let (reply, result) = oneshot::channel();
-        tx.send(Command::Accept(answer_sdp.to_owned(), reply))
-            .map_err(|_| MediaError::TaskStopped)?;
+        tx.send(Command::Accept(answer_sdp.to_owned(), reply)).map_err(|_| MediaError::TaskStopped)?;
         result.await.map_err(|_| MediaError::TaskStopped)?
     }
 
     fn push_media(&self, pcm: &[u8]) {
         if let Ok(tx) = self.tx.lock()
-            && let Some(tx) = tx.as_ref() {
-                let _ = tx.send(Command::Push(pcm.to_vec()));
-            }
+            && let Some(tx) = tx.as_ref()
+        {
+            let _ = tx.send(Command::Push(pcm.to_vec()));
+        }
     }
 
     fn set_muted_media(&self, muted: bool) {
         if let Ok(tx) = self.tx.lock()
-            && let Some(tx) = tx.as_ref() {
-                let _ = tx.send(Command::Mute(muted));
-            }
+            && let Some(tx) = tx.as_ref()
+        {
+            let _ = tx.send(Command::Mute(muted));
+        }
     }
 
     async fn close_media(&self) -> Result<(), MediaError> {
@@ -256,11 +259,7 @@ impl WebrtcPeer {
             }
             *closed = true;
         }
-        let tx = self
-            .tx
-            .lock()
-            .map_err(|_| MediaError::TaskStopped)?
-            .take();
+        let tx = self.tx.lock().map_err(|_| MediaError::TaskStopped)?.take();
         let Some(tx) = tx else { return Ok(()) };
         let (reply, result) = oneshot::channel();
         tx.send(Command::Close(reply)).map_err(|_| MediaError::TaskStopped)?;
@@ -310,7 +309,11 @@ fn callback<T: Clone>(slot: &Arc<Mutex<Option<Arc<dyn Fn(T) + Send + Sync>>>>) -
     slot.lock().ok().and_then(|guard| guard.clone())
 }
 
-struct IncomingPacket { data: Vec<u8>, source: SocketAddr, destination: SocketAddr }
+struct IncomingPacket {
+    data: Vec<u8>,
+    source: SocketAddr,
+    destination: SocketAddr,
+}
 
 async fn run_peer(
     sockets: Vec<BoundSocket>,
@@ -324,7 +327,10 @@ async fn run_peer(
     on_lost: LostSlot,
     on_state: StateSlot,
 ) {
-    use str0m::{net::{Protocol, Receive}, Input};
+    use str0m::{
+        Input,
+        net::{Protocol, Receive},
+    };
 
     let (incoming_tx, mut incoming_rx) = mpsc::unbounded_channel::<IncomingPacket>();
     let mut readers: Vec<JoinHandle<()>> = Vec::new();
@@ -336,7 +342,9 @@ async fn run_peer(
             let mut buffer = vec![0u8; 65_536];
             while let Ok((length, source)) = socket.recv_from(&mut buffer).await {
                 let packet = IncomingPacket { data: buffer[..length].to_vec(), source, destination };
-                if tx.send(packet).is_err() { break; }
+                if tx.send(packet).is_err() {
+                    break;
+                }
             }
         }));
     }
@@ -347,7 +355,11 @@ async fn run_peer(
     let mut muted = false;
     let mut queue = VecDeque::new();
     let mut disconnect = DisconnectWatch::default();
-    let encoder = match audiopus::coder::Encoder::new(audiopus::SampleRate::Hz48000, audiopus::Channels::Mono, audiopus::Application::Voip) {
+    let encoder = match audiopus::coder::Encoder::new(
+        audiopus::SampleRate::Hz48000,
+        audiopus::Channels::Mono,
+        audiopus::Application::Voip,
+    ) {
         Ok(value) => value,
         Err(error) => {
             tracing::warn!("cannot create Opus encoder: {error}");
@@ -445,11 +457,16 @@ async fn run_peer(
             }
         }
     }
-    for reader in readers { reader.abort(); }
+    for reader in readers {
+        reader.abort();
+    }
 }
 
 #[derive(Default)]
-struct DisconnectWatch { since: Option<Instant>, lost: bool }
+struct DisconnectWatch {
+    since: Option<Instant>,
+    lost: bool,
+}
 impl DisconnectWatch {
     fn on_state(&mut self, state: str0m::IceConnectionState, opened: bool, now: Instant) {
         use str0m::IceConnectionState;
@@ -460,7 +477,9 @@ impl DisconnectWatch {
         }
     }
     fn lapsed(&mut self, now: Instant, grace: Duration) -> bool {
-        if self.lost { return false; }
+        if self.lost {
+            return false;
+        }
         if self.since.is_some_and(|since| now.saturating_duration_since(since) >= grace) {
             self.lost = true;
             return true;
@@ -484,7 +503,9 @@ async fn drain(
         match rtc.poll_output().map_err(|e| MediaError::WebRtc(e.to_string()))? {
             Output::Timeout(_) => return Ok(()),
             Output::Transmit(packet) => {
-                let target = sockets.iter().find(|(_, address)| *address == packet.source)
+                let target = sockets
+                    .iter()
+                    .find(|(_, address)| *address == packet.source)
                     .or_else(|| sockets.first())
                     .map(|(socket, _)| socket.as_ref());
                 if let Some(socket) = target
@@ -497,21 +518,33 @@ async fn drain(
                 Event::Connected => {
                     *opened = true;
                     disconnect.on_state(str0m::IceConnectionState::Connected, true, Instant::now());
-                    if let Some(cb) = callback(on_state) { cb("connected".into()); }
+                    if let Some(cb) = callback(on_state) {
+                        cb("connected".into());
+                    }
                 }
                 Event::IceConnectionStateChange(state) => {
                     let text = format!("{state:?}").to_lowercase();
-                    if let Some(cb) = callback(on_state) { cb(text); }
+                    if let Some(cb) = callback(on_state) {
+                        cb(text);
+                    }
                     disconnect.on_state(state, *opened, Instant::now());
                 }
                 Event::MediaAdded(added) => *media_mid = Some(added.mid),
                 Event::MediaData(data) => {
                     let mut pcm48 = vec![0i16; 5_760];
-                    match decoder.decode(audiopus::packet::Packet::try_from(&data.data[..]).ok(), audiopus::MutSignals::try_from(&mut pcm48[..]).map_err(|e| MediaError::Codec(format!("{e:?}")))?, false) {
+                    match decoder.decode(
+                        audiopus::packet::Packet::try_from(&data.data[..]).ok(),
+                        audiopus::MutSignals::try_from(&mut pcm48[..])
+                            .map_err(|e| MediaError::Codec(format!("{e:?}")))?,
+                        false,
+                    ) {
                         Ok(count) => {
                             let pcm24 = pcm_bytes(&pcm48[..count].iter().step_by(2).copied().collect::<Vec<_>>());
                             if !pcm24.is_empty()
-                                && let Some(cb) = callback(on_audio) { cb(pcm24); }
+                                && let Some(cb) = callback(on_audio)
+                            {
+                                cb(pcm24);
+                            }
                         }
                         Err(error) => tracing::debug!("Opus decode failed: {error}"),
                     }
@@ -530,7 +563,9 @@ mod tests {
     async fn until(mut condition: impl FnMut() -> bool, what: &str) {
         let deadline = Instant::now() + Duration::from_secs(8);
         while !condition() {
-            if Instant::now() > deadline { panic!("timed out waiting for {what}"); }
+            if Instant::now() > deadline {
+                panic!("timed out waiting for {what}");
+            }
             time::sleep(Duration::from_millis(10)).await;
         }
     }
@@ -594,7 +629,11 @@ mod tests {
             PeerCallbacks {
                 on_audio: Some(Arc::new(move |pcm| lock_slot(&heard).extend(pcm))),
                 on_lost: None,
-                on_state: Some(Arc::new(move |state| if state == "connected" { connected.store(true, Ordering::SeqCst); })),
+                on_state: Some(Arc::new(move |state| {
+                    if state == "connected" {
+                        connected.store(true, Ordering::SeqCst);
+                    }
+                })),
             }
         };
         a.set_callbacks(callbacks(&heard_a, &connected_a));
@@ -605,15 +644,22 @@ mod tests {
         let answer = b.answer(&offer).await.expect("answer");
         assert!(answer.lines().any(|line| line.starts_with("a=candidate:")), "{answer}");
         a.accept(&answer).await.expect("accept");
-        until(|| connected_a.load(Ordering::SeqCst) && connected_b.load(Ordering::SeqCst),
-            "both loopback peers to connect").await;
+        until(
+            || connected_a.load(Ordering::SeqCst) && connected_b.load(Ordering::SeqCst),
+            "both loopback peers to connect",
+        )
+        .await;
         let tone_a: Vec<i16> = (0..FRAME_SAMPLES).map(|i| if (i / 12) % 2 == 0 { 8000 } else { -8000 }).collect();
         let tone_a = pcm16(&tone_a);
-        for _ in 0..30 { a.push(&tone_a); }
+        for _ in 0..30 {
+            a.push(&tone_a);
+        }
         until(|| peak(&lock_slot(&heard_b)) > 1000, "B to hear A's Opus tone").await;
         let tone_b: Vec<i16> = (0..FRAME_SAMPLES).map(|i| if (i / 12) % 2 == 0 { -7000 } else { 7000 }).collect();
         let tone_b = pcm16(&tone_b);
-        for _ in 0..30 { b.push(&tone_b); }
+        for _ in 0..30 {
+            b.push(&tone_b);
+        }
         until(|| peak(&lock_slot(&heard_a)) > 1000, "A to hear B's Opus tone").await;
         a.close().await.expect("close a");
         b.close().await.expect("close b");

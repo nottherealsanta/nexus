@@ -88,7 +88,8 @@ fn content_sse(parts: &[&str]) -> Vec<String> {
 }
 
 fn tool_sse(request: &str, text: &[&str], call_id: &str, split_args: bool) -> Vec<String> {
-    let mut chunks: Vec<String> = text.iter().filter(|part| !part.is_empty()).map(|part| event(json!({"content": part}))).collect();
+    let mut chunks: Vec<String> =
+        text.iter().filter(|part| !part.is_empty()).map(|part| event(json!({"content": part}))).collect();
     let args = py_dumps(&json!({"text": request}), &PyOptions::default());
     if split_args {
         let mut mid = args.len() / 2;
@@ -307,14 +308,28 @@ impl FakeServer {
                 }
                 tokio::task::yield_now().await;
             }
-        }).await.unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
     }
-    fn requests(&self) -> Vec<Value> { self.state.lock().unwrap().requests.clone() }
-    fn template_requests(&self) -> Vec<Value> { self.state.lock().unwrap().template_requests.clone() }
-    fn prefill_requests(&self) -> Vec<Value> { self.state.lock().unwrap().prefill_requests.clone() }
-    fn prefetch_requests(&self) -> Vec<Value> { self.state.lock().unwrap().prefetch_requests.clone() }
-    fn summary_requests(&self) -> Vec<Value> { self.state.lock().unwrap().summary_requests.clone() }
-    fn last_prompt(&self) -> String { self.state.lock().unwrap().last_prompt.clone() }
+    fn requests(&self) -> Vec<Value> {
+        self.state.lock().unwrap().requests.clone()
+    }
+    fn template_requests(&self) -> Vec<Value> {
+        self.state.lock().unwrap().template_requests.clone()
+    }
+    fn prefill_requests(&self) -> Vec<Value> {
+        self.state.lock().unwrap().prefill_requests.clone()
+    }
+    fn prefetch_requests(&self) -> Vec<Value> {
+        self.state.lock().unwrap().prefetch_requests.clone()
+    }
+    fn summary_requests(&self) -> Vec<Value> {
+        self.state.lock().unwrap().summary_requests.clone()
+    }
+    fn last_prompt(&self) -> String {
+        self.state.lock().unwrap().last_prompt.clone()
+    }
     fn push_reply(&self, chunks: Vec<String>) {
         self.state.lock().unwrap().replies.push_back(chunks);
     }
@@ -354,7 +369,9 @@ impl Setup {
     fn advance(&self, seconds: f64) {
         *self.now.lock().unwrap() += seconds;
     }
-    fn delegated(&self) -> Vec<(String, String)> { self.delegated.lock().unwrap().clone() }
+    fn delegated(&self) -> Vec<(String, String)> {
+        self.delegated.lock().unwrap().clone()
+    }
 }
 
 async fn setup_with(config: LlmConfig, replies: Vec<Vec<String>>, options: Option<BrainOptions>) -> Setup {
@@ -367,9 +384,14 @@ async fn setup_with(config: LlmConfig, replies: Vec<Vec<String>>, options: Optio
     let clock_now = now.clone();
     let mut options = options.unwrap_or_default();
     options.clock = Arc::new(move || *clock_now.lock().unwrap());
-    let brain = CascadeBrain::with_options(config, Arc::new(move |id: &str, text: &str| {
-        delegate_list.lock().unwrap().push((id.to_owned(), text.to_owned()));
-    }), options).unwrap();
+    let brain = CascadeBrain::with_options(
+        config,
+        Arc::new(move |id: &str, text: &str| {
+            delegate_list.lock().unwrap().push((id.to_owned(), text.to_owned()));
+        }),
+        options,
+    )
+    .unwrap();
     Setup { brain, server, delegated, now }
 }
 
@@ -389,7 +411,9 @@ async fn collect(reply: &mut Reply) -> Vec<ReplyItem> {
     items
 }
 
-fn clause(text: &str) -> ReplyItem { ReplyItem::Clause(Clause { text: text.to_owned() }) }
+fn clause(text: &str) -> ReplyItem {
+    ReplyItem::Clause(Clause { text: text.to_owned() })
+}
 fn delegated_item(id: &str, text: &str, ack: bool) -> ReplyItem {
     ReplyItem::Delegated(Delegated { id: id.to_owned(), text: text.to_owned(), ack })
 }
@@ -416,8 +440,7 @@ async fn plain_reply_clauses_and_request_shape() {
     assert!(body.get("cache_prompt").is_none());
     assert_eq!(body["max_tokens"], 400);
     assert_eq!(body["tools"][0]["function"]["name"], "delegate");
-    let roles: Vec<&str> = body["messages"].as_array().unwrap().iter()
-        .map(|m| m["role"].as_str().unwrap()).collect();
+    let roles: Vec<&str> = body["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
     assert_eq!(roles, vec!["system", "user"]);
     assert_eq!(body["messages"][1]["content"], "Hi");
 
@@ -454,14 +477,15 @@ async fn refusal_first_clause_retries_with_required_tool_choice() {
     let s = setup(vec![
         content_sse(&["I don't have access to your computer, projects, or sessions."]),
         tool_sse("what projects are running right now?", &[], "call_1", true),
-    ]).await;
+    ])
+    .await;
     let mut reply = s.brain.reply("what projects are running right now?");
     let items = collect(&mut reply).await;
     assert_eq!(items, vec![delegated_item("d1", "what projects are running right now?", true)]);
     assert_eq!(s.delegated(), vec![("d1".to_owned(), "what projects are running right now?".to_owned())]);
     assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
-    let choices: Vec<String> = s.server.requests().iter()
-        .map(|b| b["tool_choice"].as_str().unwrap().to_owned()).collect();
+    let choices: Vec<String> =
+        s.server.requests().iter().map(|b| b["tool_choice"].as_str().unwrap().to_owned()).collect();
     assert_eq!(choices, vec!["auto", "required"]);
     let text = String::from_utf8(dumps(&Value::Array(s.brain.messages()))).unwrap();
     assert!(!text.contains("don't have access"));
@@ -472,12 +496,13 @@ async fn refusal_after_required_retry_is_discarded() {
     let s = setup(vec![
         content_sse(&["I can't see your sessions."]),
         content_sse(&["I still cannot access your projects."]),
-    ]).await;
+    ])
+    .await;
     let mut reply = s.brain.reply("what sessions are running?");
     assert!(collect(&mut reply).await.is_empty());
     assert!(s.delegated().is_empty());
-    let choices: Vec<String> = s.server.requests().iter()
-        .map(|b| b["tool_choice"].as_str().unwrap().to_owned()).collect();
+    let choices: Vec<String> =
+        s.server.requests().iter().map(|b| b["tool_choice"].as_str().unwrap().to_owned()).collect();
     assert_eq!(choices, vec!["auto", "required"]);
     let messages = s.brain.messages();
     assert_eq!(messages.len(), 2);
@@ -507,7 +532,8 @@ async fn tool_call_only_yields_delegated_ack_true() {
     assert_eq!(assistant["content"], "");
     assert_eq!(assistant["tool_calls"][0]["id"], "d1");
     assert_eq!(assistant["tool_calls"][0]["function"]["name"], "delegate");
-    let args: Value = serde_json::from_str(assistant["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+    let args: Value =
+        serde_json::from_str(assistant["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
     assert_eq!(args, json!({"text": "What's the weather in Bangalore?"}));
     assert_eq!(msgs[3]["tool_call_id"], "d1");
     assert_eq!(msgs[3]["content"], STARTED_NOTE);
@@ -516,13 +542,14 @@ async fn tool_call_only_yields_delegated_ack_true() {
 
 #[tokio::test]
 async fn text_then_tool_call_yields_clause_then_delegated_ack_false() {
-    let s = setup(vec![tool_sse("Check the weather in Bangalore", &["Sure, let me check on that."], "call_1", true)]).await;
+    let s =
+        setup(vec![tool_sse("Check the weather in Bangalore", &["Sure, let me check on that."], "call_1", true)]).await;
     let mut reply = s.brain.reply("weather in Bangalore");
     let items = collect(&mut reply).await;
-    assert_eq!(items, vec![
-        clause("Sure, let me check on that."),
-        delegated_item("d1", "Check the weather in Bangalore", false),
-    ]);
+    assert_eq!(
+        items,
+        vec![clause("Sure, let me check on that."), delegated_item("d1", "Check the weather in Bangalore", false),]
+    );
     assert_eq!(s.delegated(), vec![("d1".to_owned(), "Check the weather in Bangalore".to_owned())]);
     let msgs = s.brain.messages();
     assert_eq!(msgs[msgs.len() - 2]["role"], "assistant");
@@ -539,7 +566,10 @@ async fn guard_drops_mechanism_talk_before_yield() {
     let mut reply = s.brain.reply("capital of France");
     let items = collect(&mut reply).await;
     assert_eq!(items, vec![clause("The capital of France is Paris.")]);
-    assert_eq!(sanitize_assistant_text("I'll use the tool. The capital is Paris. Ask the manager."), "The capital is Paris.");
+    assert_eq!(
+        sanitize_assistant_text("I'll use the tool. The capital is Paris. Ask the manager."),
+        "The capital is Paris."
+    );
 }
 
 #[tokio::test]
@@ -547,7 +577,8 @@ async fn dedupe_pending_does_not_redelegate_or_ack_twice() {
     let s = setup(vec![
         tool_sse("What time is it?", &[], "call_1", true),
         tool_sse("What time is it?", &[], "call_2", true),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("what time is it");
     assert_eq!(collect(&mut first).await, vec![delegated_item("d1", "What time is it?", true)]);
     let mut second = s.brain.reply("what time is it");
@@ -563,7 +594,8 @@ async fn dedupe_done_within_120s_answers_from_existing_result() {
         tool_sse("What time is it?", &[], "call_1", true),
         tool_sse("what time is it", &[], "call_2", true),
         content_sse(&["It is 3 PM."]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("what time is it");
     collect(&mut first).await;
     s.brain.add_result("d1", "3 PM");
@@ -597,10 +629,13 @@ async fn add_result_inserts_message_immediately_and_pending_clears() {
     s.brain.add_result("d1", "27 degrees");
     assert!(s.brain.pending().is_empty());
     let msgs = s.brain.messages();
-    assert_eq!(msgs.last().unwrap(), &json!({
-        "role": "user",
-        "content": "[Result for \"weather in Bangalore\"]: 27 degrees",
-    }));
+    assert_eq!(
+        msgs.last().unwrap(),
+        &json!({
+            "role": "user",
+            "content": "[Result for \"weather in Bangalore\"]: 27 degrees",
+        })
+    );
 }
 
 #[tokio::test]
@@ -620,17 +655,15 @@ async fn four_second_rule_folds_result_into_next_reply() {
     let s = setup(vec![
         tool_sse("weather in Bangalore", &[], "call_1", true),
         content_sse(&["In Bangalore it is 27 degrees. Anything else?"]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("weather in Bangalore");
     collect(&mut first).await;
     s.brain.add_result("d1", "27 degrees");
     s.advance(5.0);
     let mut second = s.brain.reply("what else");
     let items = collect(&mut second).await;
-    assert_eq!(items, vec![
-        clause("In Bangalore it is 27 degrees."),
-        clause("Anything else?"),
-    ]);
+    assert_eq!(items, vec![clause("In Bangalore it is 27 degrees."), clause("Anything else?"),]);
     let requests = s.server.requests();
     let sent = requests.last().unwrap()["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
     assert!(sent.contains("27 degrees"));
@@ -648,7 +681,8 @@ async fn interrupted_announcement_is_reannounced() {
         tool_sse("weather in Bangalore", &[], "call_1", true),
         content_sse(&["In Bangalore it is 27 degrees."]),
         content_sse(&["Bangalore weather is 27 degrees and sunny."]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("weather in Bangalore");
     collect(&mut first).await;
     s.brain.add_result("d1", "27 degrees");
@@ -662,9 +696,13 @@ async fn interrupted_announcement_is_reannounced() {
     let items = collect(&mut again).await;
     assert!(!items.is_empty());
     assert!(matches!(items[0], ReplyItem::Clause(_)));
-    let spoken: Vec<String> = items.into_iter().filter_map(|item| match item {
-        ReplyItem::Clause(c) => Some(c.text), _ => None,
-    }).collect();
+    let spoken: Vec<String> = items
+        .into_iter()
+        .filter_map(|item| match item {
+            ReplyItem::Clause(c) => Some(c.text),
+            _ => None,
+        })
+        .collect();
     s.brain.spoken(&spoken.join(" "), false);
     assert_eq!(s.server.requests().len(), 3);
     assert!(!s.brain.should_announce(0.0, false));
@@ -675,15 +713,20 @@ async fn spoken_non_interrupted_announcement_done() {
     let s = setup(vec![
         tool_sse("weather in Bangalore", &[], "call_1", true),
         content_sse(&["In Bangalore it is 27 degrees."]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("weather in Bangalore");
     collect(&mut first).await;
     s.brain.add_result("d1", "27 degrees");
     let mut announce = s.brain.announce();
     let items = collect(&mut announce).await;
-    let texts: Vec<String> = items.into_iter().filter_map(|item| match item {
-        ReplyItem::Clause(c) => Some(c.text), _ => None,
-    }).collect();
+    let texts: Vec<String> = items
+        .into_iter()
+        .filter_map(|item| match item {
+            ReplyItem::Clause(c) => Some(c.text),
+            _ => None,
+        })
+        .collect();
     assert_eq!(texts, vec!["In Bangalore it is 27 degrees."]);
     s.brain.spoken(&texts[0], false);
     assert!(!s.brain.should_announce(0.0, false));
@@ -691,15 +734,16 @@ async fn spoken_non_interrupted_announcement_done() {
 
 #[tokio::test]
 async fn barge_truncates_history_to_spoken_text() {
-    let s = setup(vec![
-        content_sse(&["First clause here. Second clause later."]),
-        content_sse(&["Okay."]),
-    ]).await;
+    let s = setup(vec![content_sse(&["First clause here. Second clause later."]), content_sse(&["Okay."])]).await;
     let mut first = s.brain.reply("tell me");
     let items = collect(&mut first).await;
-    let texts: Vec<String> = items.into_iter().filter_map(|item| match item {
-        ReplyItem::Clause(c) => Some(c.text), _ => None,
-    }).collect();
+    let texts: Vec<String> = items
+        .into_iter()
+        .filter_map(|item| match item {
+            ReplyItem::Clause(c) => Some(c.text),
+            _ => None,
+        })
+        .collect();
     assert_eq!(texts, vec!["First clause here.", "Second clause later."]);
     s.brain.spoken("First clause here.", true);
     let mut second = s.brain.reply("next question");
@@ -720,9 +764,12 @@ async fn partial_prefill_uses_apply_template_and_exact_cut() {
     s.server.wait("prefill", |st| st.prefill_requests.len() == 1).await;
     let templates = s.server.template_requests();
     let template = templates.last().unwrap();
-    assert_eq!(template["messages"].as_array().unwrap().last().unwrap(), &json!({
-        "role": "user", "content": "what's the wea",
-    }));
+    assert_eq!(
+        template["messages"].as_array().unwrap().last().unwrap(),
+        &json!({
+            "role": "user", "content": "what's the wea",
+        })
+    );
     assert_eq!(template["tools"][0]["function"]["name"], "delegate");
     assert_eq!(template["chat_template_kwargs"], json!({"enable_thinking": false}));
     let prefill = s.server.prefill_requests();
@@ -830,7 +877,8 @@ async fn announce_waits_for_running_prefill() {
     let s = setup_llama(vec![
         tool_sse("weather in Bangalore", &[], "call_1", true),
         content_sse(&["In Bangalore it is 27 degrees."]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("weather in Bangalore");
     collect(&mut first).await;
     s.brain.spoken("", false);
@@ -843,7 +891,9 @@ async fn announce_waits_for_running_prefill() {
             }
             tokio::task::yield_now().await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     s.server.set_prefill_hang(true);
     let (started, gate) = s.server.prefill_gates();
     s.brain.prefill("queued partial");
@@ -859,9 +909,13 @@ async fn announce_waits_for_running_prefill() {
     assert_eq!(s.server.requests().len(), 1);
     gate.open();
     let items = tokio::time::timeout(Duration::from_secs(2), task).await.unwrap().unwrap();
-    let texts: Vec<String> = items.into_iter().filter_map(|item| match item {
-        ReplyItem::Clause(c) => Some(c.text), _ => None,
-    }).collect();
+    let texts: Vec<String> = items
+        .into_iter()
+        .filter_map(|item| match item {
+            ReplyItem::Clause(c) => Some(c.text),
+            _ => None,
+        })
+        .collect();
     assert_eq!(texts, vec!["In Bangalore it is 27 degrees."]);
     s.server.wait("announce chat", |st| st.requests.len() == 2).await;
     assert_eq!(s.server.requests().len(), 2);
@@ -893,7 +947,8 @@ async fn result_prefill_uploads_full_rendered_prompt_once() {
     let s = setup_llama(vec![
         tool_sse("weather in Bangalore", &[], "call_1", true),
         content_sse(&["In Bangalore it is 27 degrees."]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("weather in Bangalore");
     collect(&mut first).await;
     s.brain.spoken("", false);
@@ -944,7 +999,8 @@ async fn mlx_warm_swallows_request_errors() {
         LlmConfig { url: "http://127.0.0.1:1/v1".into(), ..LlmConfig::default() },
         Arc::new(|_: &str, _: &str| {}),
         BrainOptions { clock: Arc::new(move || *clock.lock().unwrap()), ..BrainOptions::default() },
-    ).unwrap();
+    )
+    .unwrap();
     brain.warm().await;
 }
 
@@ -953,7 +1009,8 @@ async fn mlx_result_prefetch_posts_next_turn_chat_completion() {
     let s = setup(vec![
         tool_sse("weather in Bangalore", &[], "call_1", true),
         content_sse(&["In Bangalore it is 27 degrees."]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("weather in Bangalore");
     collect(&mut first).await;
     s.brain.spoken("", false);
@@ -977,8 +1034,7 @@ async fn mlx_result_prefetch_posts_next_turn_chat_completion() {
     assert!(body.get("cache_prompt").is_none());
     assert_eq!(body["tool_choice"], "auto");
     assert_eq!(body["tools"][0]["function"]["name"], "delegate");
-    let roles: Vec<&str> = body["messages"].as_array().unwrap().iter()
-        .map(|m| m["role"].as_str().unwrap()).collect();
+    let roles: Vec<&str> = body["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
     assert_eq!(roles, vec!["system", "user", "assistant", "tool", "user"]);
     assert_eq!(body["messages"][4]["content"], "[Result for \"weather in Bangalore\"]: 27 degrees");
     let mut announce = s.brain.announce();
@@ -1127,7 +1183,8 @@ async fn retract_reapplies_result_arriving_during_inflight_fragment_reply() {
         tool_sse("old request", &[], "call_1", true),
         content_sse(&["Partial fragment reply."]),
         content_sse(&["The old result is sunny."]),
-    ]).await;
+    ])
+    .await;
     let mut first = s.brain.reply("old question");
     let first_item = first.next().await.unwrap();
     assert!(matches!(first_item, Some(ReplyItem::Delegated(_))));
@@ -1142,10 +1199,17 @@ async fn retract_reapplies_result_arriving_during_inflight_fragment_reply() {
     drop(stream);
     s.brain.retract_last_turn();
 
-    let results: Vec<Value> = s.brain.messages().into_iter()
-        .filter(|msg| msg.get("role") == Some(&json!("user"))
-            && msg.get("content").and_then(Value::as_str)
-                .is_some_and(|content| content.starts_with("[Result for \"old request\"]")))
+    let results: Vec<Value> = s
+        .brain
+        .messages()
+        .into_iter()
+        .filter(|msg| {
+            msg.get("role") == Some(&json!("user"))
+                && msg
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .is_some_and(|content| content.starts_with("[Result for \"old request\"]"))
+        })
         .collect();
     assert_eq!(results.len(), 1);
     assert!(results[0]["content"].as_str().unwrap().contains("It is sunny."));

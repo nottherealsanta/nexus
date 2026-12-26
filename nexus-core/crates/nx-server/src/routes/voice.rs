@@ -269,9 +269,7 @@ pub fn speak(app: Arc<App>, mut ctx: Ctx) -> Reply {
         } else if manager_text {
             let stream_id = super::manager::view_text(&body, "stream_id", false)?.unwrap_or("").to_owned();
             let manager = crate::manager::service(&app.runtime)?;
-            manager
-                .require_holder(&stream_id)
-                .map_err(|error| CoreError::Forbidden(error.0))?;
+            manager.require_holder(&stream_id).map_err(|error| CoreError::Forbidden(error.0))?;
             let raw = match body.get("text") {
                 Some(Value::String(text)) => text,
                 _ => return Err(CoreError::Invalid("text must be a non-empty string".into())),
@@ -293,9 +291,7 @@ pub fn speak(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 if !app.speech().busy() {
                     break;
                 }
-                manager
-                    .require_holder(&stream_id)
-                    .map_err(|error| CoreError::Forbidden(error.0))?;
+                manager.require_holder(&stream_id).map_err(|error| CoreError::Forbidden(error.0))?;
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
             Ok(cleaned)

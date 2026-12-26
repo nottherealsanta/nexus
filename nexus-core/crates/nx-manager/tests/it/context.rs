@@ -32,7 +32,11 @@ async fn rig(enabled: bool) -> Rig {
 
 async fn settle(service: &Arc<nx_manager::service::ManagerService>) {
     until(
-        || !service.is_working() && service.queue_len() == 0 && service.current_call().is_some_and(|c| c.phase == "idle"),
+        || {
+            !service.is_working()
+                && service.queue_len() == 0
+                && service.current_call().is_some_and(|c| c.phase == "idle")
+        },
         "the Manager to settle",
     )
     .await;
@@ -54,18 +58,22 @@ async fn it_shows_the_episode_recap_state_and_the_recent_log() {
     let script: Script = Arc::new(|shared, session, _turn| {
         Box::pin(async move {
             let db = shared.store.db();
-            let call = ToolCall { id: "call_1".into(), name: "overview".into(), arguments: "{}".into(), ..Default::default() };
-            let assistant = Message::new(Role::Assistant, vec![
-                Part::Text(Text::new("Here is what is going on.")),
-                Part::Reasoning(Reasoning { summary: "Looked at the overview first.".into(), ..Default::default() }),
-                Part::ToolCall(call),
-            ]);
+            let call =
+                ToolCall { id: "call_1".into(), name: "overview".into(), arguments: "{}".into(), ..Default::default() };
+            let assistant = Message::new(
+                Role::Assistant,
+                vec![
+                    Part::Text(Text::new("Here is what is going on.")),
+                    Part::Reasoning(Reasoning {
+                        summary: "Looked at the overview first.".into(),
+                        ..Default::default()
+                    }),
+                    Part::ToolCall(call),
+                ],
+            );
             db.append_message(&session, &assistant, None, &[]).unwrap();
-            let result = ToolResult {
-                call_id: "call_1".into(),
-                output: "nothing is waiting".into(),
-                ..Default::default()
-            };
+            let result =
+                ToolResult { call_id: "call_1".into(), output: "nothing is waiting".into(), ..Default::default() };
             let tool = Message::new(Role::Tool, vec![Part::ToolResult(result)]);
             db.append_message(&session, &tool, None, &[]).unwrap();
             shared.emit(&session, "text_delta", json!({"text": "Here is what is going on."}))?;
@@ -84,8 +92,15 @@ async fn it_shows_the_episode_recap_state_and_the_recent_log() {
     assert_eq!(body["episodes"][0]["current"], true);
     let doc = body["document"].as_str().unwrap();
     for want in [
-        "Episodes", "Recap", "State snapshot and deltas", "State snapshot", "Recent log",
-        "what's going on?", "Tool overview", "result:", episode.id.as_str(),
+        "Episodes",
+        "Recap",
+        "State snapshot and deltas",
+        "State snapshot",
+        "Recent log",
+        "what's going on?",
+        "Tool overview",
+        "result:",
+        episode.id.as_str(),
         "Looked at the overview first.",
     ] {
         assert!(doc.contains(want), "missing {want:?}\n{doc}");
@@ -138,7 +153,11 @@ async fn archived_episode_starts_new_episode() {
 async fn recap_uses_the_model_and_falls_back_without_one() {
     let r = rig(true).await;
     let provider = ScriptedProvider::new(vec![ScriptedProvider::text("The user asked what is going on; I checked.")]);
-    r.service.set_provider_lookup(Arc::new(FixedLookup { provider: provider.clone(), model: "manager_demo".into(), error: None }));
+    r.service.set_provider_lookup(Arc::new(FixedLookup {
+        provider: provider.clone(),
+        model: "manager_demo".into(),
+        error: None,
+    }));
     r.runtime.push_script(assistant_events("I looked at it."));
     r.service.start(&r.stream, "tui", true).await.unwrap();
     r.service.say(&r.stream, &json!("what's going on?"), &json!("typed")).unwrap();

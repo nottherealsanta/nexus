@@ -109,14 +109,10 @@ fn failure_advice(error: &Value) -> (String, String) {
         };
         match &inner {
             Value::Object(map) => {
-                let code = map.get("code").filter(|v| truthy(Some(v))).or_else(|| map.get("type").filter(|v| truthy(Some(v))));
+                let code =
+                    map.get("code").filter(|v| truthy(Some(v))).or_else(|| map.get("type").filter(|v| truthy(Some(v))));
                 let text = map.get("message");
-                let parts: Vec<String> = code
-                    .into_iter()
-                    .chain(text)
-                    .filter(|v| truthy(Some(v)))
-                    .map(py_str)
-                    .collect();
+                let parts: Vec<String> = code.into_iter().chain(text).filter(|v| truthy(Some(v))).map(py_str).collect();
                 reason = parts.join(": ");
             }
             Value::String(text) => reason = text.clone(),
@@ -149,11 +145,7 @@ fn elapsed(seconds: f64) -> String {
 }
 
 fn tool_duration(seconds: f64) -> String {
-    if seconds < 60.0 {
-        format!("{:.1}s", seconds.max(0.0))
-    } else {
-        elapsed(seconds)
-    }
+    if seconds < 60.0 { format!("{:.1}s", seconds.max(0.0)) } else { elapsed(seconds) }
 }
 
 fn tool_call_text(name: &str, arguments: &Value) -> String {
@@ -262,10 +254,7 @@ impl Runtime {
     pub fn session_tool(&self, parent: &Session) -> Result<ToolSpec, CoreError> {
         let project = self.project(&parent.project_id)?;
         let found = self.agents(Some(&project.path))?;
-        let launchable: Vec<String> = found
-            .find(&parent.agent)
-            .map(|spec| found.launchable(spec))
-            .unwrap_or_default();
+        let launchable: Vec<String> = found.find(&parent.agent).map(|spec| found.launchable(spec)).unwrap_or_default();
         let records: Vec<Value> =
             launchable.iter().filter_map(|n| found.find(n)).map(snapshots::agent_summary).collect();
         let definition = crate::registry::session_definition(&Value::Array(records));
@@ -340,12 +329,13 @@ impl Runtime {
         }
         recorded.push(format!("{} (why: {})", fields[0], fields[1]));
         drop(state);
-        self.bus.publish(
-            "session.escalated",
-            json!({"needed": fields[0], "why": fields[1], "parent_id": child.parent_id}),
-            Publish::session(&child.id),
-        )
-        .map_err(tool_error)?;
+        self.bus
+            .publish(
+                "session.escalated",
+                json!({"needed": fields[0], "why": fields[1], "parent_id": child.parent_id}),
+                Publish::session(&child.id),
+            )
+            .map_err(tool_error)?;
         Ok("Escalation recorded for the agent that launched you. It grants nothing. Stop now and give a final \
             report: what you finished, what is left, and what you need."
             .to_owned())
@@ -439,10 +429,7 @@ impl Runtime {
         if !window_known {
             return Ok(format!("\n\n[Sub agent size: {steps}; context window unknown{subtree}]"));
         }
-        Ok(format!(
-            "\n\n[Sub agent size: context {}% full, {steps}{subtree}]",
-            percent.unwrap_or(0)
-        ))
+        Ok(format!("\n\n[Sub agent size: context {}% full, {steps}{subtree}]", percent.unwrap_or(0)))
     }
 
     /// The child launched by a particular `session` tool call, if still present.
@@ -475,9 +462,7 @@ impl Runtime {
         let mut candidates = self.read_db(|db| db.children(parent_id, "include"))?;
         let mut chain = HashSet::from([parent_id.to_owned()]);
         let mut ancestors = Vec::new();
-        let mut previous = self
-            .read_db(|db| db.session(parent_id))?
-            .and_then(|current| current.continued_from);
+        let mut previous = self.read_db(|db| db.session(parent_id))?.and_then(|current| current.continued_from);
         while let Some(prev) = previous.clone().filter(|p| !chain.contains(p)) {
             chain.insert(prev.clone());
             let Some(ancestor) = self.read_db(|db| db.session(&prev))? else { break };
@@ -639,7 +624,8 @@ impl Runtime {
             ));
         };
         let allowed: Vec<String> = parent_spec.map(|spec| found.launchable(spec)).unwrap_or_default();
-        if agent != nx_config::agents::FORK_AGENT && found.find(agent).is_some() && !allowed.iter().any(|a| a == agent) {
+        if agent != nx_config::agents::FORK_AGENT && found.find(agent).is_some() && !allowed.iter().any(|a| a == agent)
+        {
             let options = if allowed.is_empty() { "no agents".to_owned() } else { allowed.join(" or ") };
             return Err(ToolError::new(format!(
                 "refused: {} may launch {options}, not {}",
@@ -677,16 +663,12 @@ impl Runtime {
             let max_steps = match args.get("max_steps") {
                 None => FORK_MAX_STEPS,
                 Some(Value::Bool(_)) => {
-                    return Err(ToolError::new(format!(
-                        "max_steps must be an integer from 1 to {FORK_MAX_STEPS}"
-                    )));
+                    return Err(ToolError::new(format!("max_steps must be an integer from 1 to {FORK_MAX_STEPS}")));
                 }
                 Some(value) => match value.as_u64().filter(|v| (1..=FORK_MAX_STEPS as u64).contains(v)) {
                     Some(steps) => steps as usize,
                     None => {
-                        return Err(ToolError::new(format!(
-                            "max_steps must be an integer from 1 to {FORK_MAX_STEPS}"
-                        )));
+                        return Err(ToolError::new(format!("max_steps must be an integer from 1 to {FORK_MAX_STEPS}")));
                     }
                 },
             };
@@ -717,10 +699,8 @@ impl Runtime {
                 self.route_report(&child.id, &parent.id).map_err(tool_error)?;
             }
             let text = if is_fork(&child) {
-                let steps = child
-                    .fork_info()
-                    .and_then(|info| info["max_steps"].as_i64())
-                    .unwrap_or(FORK_MAX_STEPS as i64);
+                let steps =
+                    child.fork_info().and_then(|info| info["max_steps"].as_i64()).unwrap_or(FORK_MAX_STEPS as i64);
                 format!("{}{prompt}", fork_marker(&parent.id, steps))
             } else {
                 prompt.to_owned()
@@ -1000,7 +980,8 @@ impl Runtime {
             .iter()
             .map(|child| {
                 let status = if self.has_turn(&child.id) { "working" } else { "idle" };
-                let title = if collapse(&child.title).is_empty() { "(untitled)".to_owned() } else { collapse(&child.title) };
+                let title =
+                    if collapse(&child.title).is_empty() { "(untitled)".to_owned() } else { collapse(&child.title) };
                 format!(
                     "- {} ({}) {status}: {title} [updated {}]",
                     child.id,
@@ -1038,16 +1019,16 @@ impl Runtime {
         let now = now();
         let working = self.has_turn(child_id);
         let title = if collapse(&child.title).is_empty() { "(untitled)".to_owned() } else { collapse(&child.title) };
-        let mut lines =
-            vec![format!("{} ({}) {}: {title}", child.id, Runtime::child_label(&child), if working { "working" } else { "idle" })];
+        let mut lines = vec![format!(
+            "{} ({}) {}: {title}",
+            child.id,
+            Runtime::child_label(&child),
+            if working { "working" } else { "idle" }
+        )];
         let turns = self.read_db(|db| db.turns_for_session(child_id)).map_err(tool_error)?;
         let size = self.child_size_parts(child_id).map_err(tool_error)?;
         if working {
-            let turn = turns
-                .iter()
-                .rev()
-                .find(|t| t["status"] == "running")
-                .or_else(|| turns.last());
+            let turn = turns.iter().rev().find(|t| t["status"] == "running").or_else(|| turns.last());
             let mut segments = Vec::new();
             let mut first = "running".to_owned();
             if let Some(turn) = turn
@@ -1071,8 +1052,10 @@ impl Runtime {
             lines.push(format!("turn: {}", segments.join(" | ")));
             let running = self.read_db(|db| db.running_tool(child_id)).map_err(tool_error)?;
             if let Some(running) = running {
-                let mut line =
-                    format!("running now: {}", tool_call_text(running["name"].as_str().unwrap_or_default(), &running["arguments"]));
+                let mut line = format!(
+                    "running now: {}",
+                    tool_call_text(running["name"].as_str().unwrap_or_default(), &running["arguments"])
+                );
                 if let Some(started) = running["started"].as_f64() {
                     line += &format!(" for {}", elapsed(now - started));
                 }
@@ -1305,12 +1288,11 @@ impl Runtime {
                     Publish::session(&parent_id),
                 )
                 .await?;
-            let message = Message { role: Role::User, parts: vec![Part::Text(Text { text: notice, ..Text::default() })] };
+            let message =
+                Message { role: Role::User, parts: vec![Part::Text(Text { text: notice, ..Text::default() })] };
             let stored = self.store.db().append_message(&parent_id, &message, None, std::slice::from_ref(&meta))?;
             self.publish_message(&parent_id, &stored)?;
-            if resume
-                && let Some(parent) = self.read_db(|db| db.session(&parent_id))?
-            {
+            if resume && let Some(parent) = self.read_db(|db| db.session(&parent_id))? {
                 let result = if Runtime::resume_marker(&parent).is_some() {
                     self.resume_marked_session(&parent).map(drop)
                 } else {
@@ -1363,6 +1345,5 @@ impl Runtime {
         Ok(())
     }
 }
-
 
 // Last Python function ported in this range: _child_notice.

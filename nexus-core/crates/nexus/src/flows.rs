@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::client::{CallError, Client, Watch};
 use crate::error::{Error, Result};
-use crate::render::{BOLD, CYAN, DIM, RED, Renderer, RESET, YELLOW};
+use crate::render::{BOLD, CYAN, DIM, RED, RESET, Renderer, YELLOW};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -20,11 +20,7 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 
 fn py_resolve_simple(path: &str) -> String {
     let path = nx_base::paths::expand_user(path);
-    let absolute = if path.is_absolute() {
-        path
-    } else {
-        std::env::current_dir().unwrap_or_default().join(path)
-    };
+    let absolute = if path.is_absolute() { path } else { std::env::current_dir().unwrap_or_default().join(path) };
     if let Ok(real) = std::fs::canonicalize(&absolute) {
         return real.display().to_string();
     }
@@ -110,10 +106,7 @@ pub fn option_tokens(line: &str, question: &Value) -> Option<Vec<String>> {
         by_number.insert((i + 1).to_string(), id.clone());
         by_id.insert(id.clone(), id);
     }
-    let tokens: Vec<&str> = line
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|t| !t.is_empty())
-        .collect();
+    let tokens: Vec<&str> = line.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()).collect();
     let mut chosen: Vec<String> = Vec::new();
     for token in tokens {
         let option_id = by_number.get(token).or_else(|| by_id.get(token))?;
@@ -124,7 +117,11 @@ pub fn option_tokens(line: &str, question: &Value) -> Option<Vec<String>> {
     Some(chosen)
 }
 
-async fn abandon_question(client: &Client, session_id: &str, renderer: &Renderer) -> std::result::Result<(), CallError> {
+async fn abandon_question(
+    client: &Client,
+    session_id: &str,
+    renderer: &Renderer,
+) -> std::result::Result<(), CallError> {
     renderer.print(&format!("{YELLOW}no answer submitted; interrupting the turn{RESET}"));
     client.post(&format!("/api/session/{session_id}/interrupt"), &json!({})).await.map(|_| ())
 }
@@ -223,10 +220,7 @@ pub async fn question(
             let mut answer = Map::new();
             answer.insert("question_id".into(), Value::String(text(question, "id").to_string()));
             answer.insert("selected".into(), Value::Array(selected.iter().cloned().map(Value::String).collect()));
-            answer.insert(
-                "text".into(),
-                answer_text.map_or(Value::Null, Value::String),
-            );
+            answer.insert("text".into(), answer_text.map_or(Value::Null, Value::String));
             answers.push(Value::Object(answer));
             break;
         }
@@ -235,10 +229,7 @@ pub async fn question(
         return Ok(());
     }
     let body = json!({"answers": answers});
-    match client
-        .post(&format!("/api/session/{session_id}/question/{}", text(request, "id")), &body)
-        .await
-    {
+    match client.post(&format!("/api/session/{session_id}/question/{}", text(request, "id")), &body).await {
         Ok(_) => Ok(()),
         Err(CallError::Api(exc)) => {
             renderer.print(&format!("{RED}answer rejected: HTTP {}: {}{RESET}", exc.status, exc.message));
@@ -316,17 +307,12 @@ pub async fn open_session(client: &Client, args: &OpenArgs) -> std::result::Resu
             )));
         }
     } else {
-        let project = client
-            .post("/api/project", &json!({"path": resolve_path(&args.workspace)}))
-            .await
-            .map_err(display_err)?;
+        let project =
+            client.post("/api/project", &json!({"path": resolve_path(&args.workspace)})).await.map_err(display_err)?;
         let project_id = session_str(&project, "id").to_string();
         let existing = if args.cont {
             client
-                .get(
-                    "/api/session",
-                    &[("project".into(), project_id.clone()), ("archived".into(), "exclude".into())],
-                )
+                .get("/api/session", &[("project".into(), project_id.clone()), ("archived".into(), "exclude".into())])
                 .await
                 .map_err(display_err)?
         } else {
@@ -340,49 +326,37 @@ pub async fn open_session(client: &Client, args: &OpenArgs) -> std::result::Resu
         let first = existing.as_array().and_then(|a| a.first()).cloned();
         session = match first {
             Some(found) => found,
-            None => client
-                .post("/api/session", &Value::Object(body))
-                .await
-                .map_err(display_err)?,
+            None => client.post("/api/session", &Value::Object(body)).await.map_err(display_err)?,
         };
     }
     let sid = session_str(&session, "id").to_string();
     if let Some(agent) = &args.agent
-        && session.get("agent").and_then(Value::as_str) != Some(agent.as_str()) {
-            session = client
-                .post(&format!("/api/session/{sid}/agent"), &json!({"agent": agent}))
-                .await
-                .map_err(display_err)?;
-        }
+        && session.get("agent").and_then(Value::as_str) != Some(agent.as_str())
+    {
+        session =
+            client.post(&format!("/api/session/{sid}/agent"), &json!({"agent": agent})).await.map_err(display_err)?;
+    }
     if let Some(model) = &args.model
-        && session.get("model").and_then(Value::as_str) != Some(model.as_str()) {
-            session = client
-                .post(&format!("/api/session/{sid}/model"), &json!({"model": model}))
-                .await
-                .map_err(display_err)?;
-        }
+        && session.get("model").and_then(Value::as_str) != Some(model.as_str())
+    {
+        session =
+            client.post(&format!("/api/session/{sid}/model"), &json!({"model": model})).await.map_err(display_err)?;
+    }
     if let Some(effort) = &args.effort {
         let wanted = if effort.is_empty() { None } else { Some(effort.as_str()) };
         let current = session.get("effort").and_then(Value::as_str).filter(|s| !s.is_empty());
         if current != wanted {
-            session = client
-                .patch(&format!("/api/session/{sid}"), &json!({"effort": effort}))
-                .await
-                .map_err(display_err)?;
+            session =
+                client.patch(&format!("/api/session/{sid}"), &json!({"effort": effort})).await.map_err(display_err)?;
         }
     }
     if args.yes && session.get("permission").and_then(Value::as_str) != Some("allow") {
-        session = client
-            .patch(&format!("/api/session/{sid}"), &json!({"permission": "allow"}))
-            .await
-            .map_err(display_err)?;
+        session =
+            client.patch(&format!("/api/session/{sid}"), &json!({"permission": "allow"})).await.map_err(display_err)?;
     }
     if let Some(disable) = &args.disable {
-        let mut disabled: Vec<String> = disable
-            .split(',')
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty())
-            .collect();
+        let mut disabled: Vec<String> =
+            disable.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
         disabled.sort();
         disabled.dedup();
         let current: Vec<String> = session
@@ -439,7 +413,8 @@ pub async fn stream_turn<'a>(
                 continue;
             }
             let result = if request.kind == "question" {
-                question(&answer_client, &request.session_id, &request.request, &answer_renderer, &request.cancelled).await
+                question(&answer_client, &request.session_id, &request.request, &answer_renderer, &request.cancelled)
+                    .await
             } else {
                 ask(&answer_client, &request.session_id, &request.request, &answer_renderer, &request.cancelled).await
             };
@@ -480,10 +455,7 @@ pub async fn stream_turn<'a>(
     };
     let mut busy: HashSet<String> = HashSet::new();
     busy.insert(session_id.to_string());
-    let target_turn = started
-        .get("turn_id")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let target_turn = started.get("turn_id").and_then(Value::as_str).map(str::to_string);
     let mut root_started = false;
     let mut labels: HashMap<String, String> = HashMap::new();
     let mut current = session_id.to_string();
@@ -528,9 +500,11 @@ pub async fn stream_turn<'a>(
                     for row in &sessions {
                         let id = row.get("id").and_then(Value::as_str).unwrap_or("");
                         if let Some(parent) = row.get("parent_id").and_then(Value::as_str)
-                            && members.contains(parent) && !id.is_empty() {
-                                descendants.insert(id.to_string());
-                            }
+                            && members.contains(parent)
+                            && !id.is_empty()
+                        {
+                            descendants.insert(id.to_string());
+                        }
                     }
                     descendants = descendants.difference(&members).cloned().collect();
                     if descendants.is_empty() {
@@ -557,9 +531,7 @@ pub async fn stream_turn<'a>(
                             items
                                 .iter()
                                 .filter(|item| {
-                                    item.get("session_id")
-                                        .and_then(Value::as_str)
-                                        .is_some_and(|s| members.contains(s))
+                                    item.get("session_id").and_then(Value::as_str).is_some_and(|s| members.contains(s))
                                 })
                                 .cloned()
                                 .collect()
@@ -577,8 +549,7 @@ pub async fn stream_turn<'a>(
                 }
                 {
                     let mut readers = input_readers.lock().unwrap_or_else(|e| e.into_inner());
-                    let stale: Vec<String> =
-                        readers.keys().filter(|id| !pending.contains(*id)).cloned().collect();
+                    let stale: Vec<String> = readers.keys().filter(|id| !pending.contains(*id)).cloned().collect();
                     for wait_id in stale {
                         if let Some(cancelled) = readers.remove(&wait_id) {
                             cancelled.cancel(); // cancelled while the stream was away
@@ -600,7 +571,11 @@ pub async fn stream_turn<'a>(
                         drop(readers);
                         let _ = input_tx.send(PendingInput {
                             kind: label_kind,
-                            session_id: item.get("session_id").and_then(Value::as_str).unwrap_or(session_id).to_string(),
+                            session_id: item
+                                .get("session_id")
+                                .and_then(Value::as_str)
+                                .unwrap_or(session_id)
+                                .to_string(),
                             request: item,
                             cancelled,
                         });
@@ -609,15 +584,20 @@ pub async fn stream_turn<'a>(
                 renderer.brk();
                 renderer.print(&format!(
                     "{YELLOW}event stream resynced ({}); rebuilt state at event {}{RESET}",
-                    data.get("reason").map(|r| match r {
-                        Value::Null => "None".into(),
-                        Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    }).unwrap_or_else(|| "None".into()),
-                    snapshot.pointer("/watermark/head").map(|h| match h {
-                        Value::Null => "None".into(),
-                        other => other.to_string(),
-                    }).unwrap_or_else(|| "None".into())
+                    data.get("reason")
+                        .map(|r| match r {
+                            Value::Null => "None".into(),
+                            Value::String(s) => s.clone(),
+                            other => other.to_string(),
+                        })
+                        .unwrap_or_else(|| "None".into()),
+                    snapshot
+                        .pointer("/watermark/head")
+                        .map(|h| match h {
+                            Value::Null => "None".into(),
+                            other => other.to_string(),
+                        })
+                        .unwrap_or_else(|| "None".into())
                 ));
                 if busy.is_empty() {
                     renderer.brk();
@@ -627,22 +607,19 @@ pub async fn stream_turn<'a>(
             }
             if sid == session_id && kind == "session.status" && !root_started {
                 let status = text(&data, "status");
-                let turn_matches = target_turn.is_none()
-                    || data.get("turn_id").and_then(Value::as_str) == target_turn.as_deref();
+                let turn_matches =
+                    target_turn.is_none() || data.get("turn_id").and_then(Value::as_str) == target_turn.as_deref();
                 if status == "busy" && turn_matches {
                     root_started = true;
                 } else {
                     continue; // a previous turn may finish between subscription and the POST
                 }
             }
-            if kind == "session.created" && data.get("parent_id").and_then(Value::as_str).is_some_and(|p| !p.is_empty()) {
+            if kind == "session.created" && data.get("parent_id").and_then(Value::as_str).is_some_and(|p| !p.is_empty())
+            {
                 labels.insert(
                     sid.clone(),
-                    format!(
-                        "child {sid} · agent {} · {}",
-                        text(&data, "agent"),
-                        text(&data, "model")
-                    ),
+                    format!("child {sid} · agent {} · {}", text(&data, "agent"), text(&data, "model")),
                 );
             }
             if sid != current && !matches!(kind.as_str(), "session.status" | "session.created" | "session.updated") {
@@ -661,10 +638,7 @@ pub async fn stream_turn<'a>(
                 if answering.is_cancelled() {
                     cancelled.cancel();
                 }
-                input_readers
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(id, cancelled.clone());
+                input_readers.lock().unwrap_or_else(|e| e.into_inner()).insert(id, cancelled.clone());
                 let _ = input_tx.send(PendingInput {
                     kind: if kind == "question.asked" { "question" } else { "permission" },
                     session_id: sid.clone(),
@@ -675,9 +649,7 @@ pub async fn stream_turn<'a>(
             }
             if kind == "question.replied" || kind == "permission.replied" {
                 let id = text(&data, "id");
-                if let Some(cancelled) =
-                    input_readers.lock().unwrap_or_else(|e| e.into_inner()).remove(id)
-                {
+                if let Some(cancelled) = input_readers.lock().unwrap_or_else(|e| e.into_inner()).remove(id) {
                     cancelled.cancel();
                 }
             }
@@ -713,14 +685,7 @@ pub async fn send(client: &Client, session_id: &str, text: &str, renderer: &Arc<
     let body = text.to_string();
     stream_turn(client, session_id, renderer, "prompt", move || {
         Box::pin(async move {
-            c.call(
-                "POST",
-                &format!("/api/session/{sid}/prompt"),
-                Some(&json!({"text": body})),
-                Some(&key),
-                &[],
-            )
-            .await
+            c.call("POST", &format!("/api/session/{sid}/prompt"), Some(&json!({"text": body})), Some(&key), &[]).await
         })
     })
     .await
@@ -733,14 +698,7 @@ pub async fn continue_turn(client: &Client, session_id: &str, renderer: &Arc<Ren
     let sid = session_id.to_string();
     stream_turn(client, session_id, renderer, "continuation", move || {
         Box::pin(async move {
-            c.call(
-                "POST",
-                &format!("/api/session/{sid}/continue"),
-                Some(&json!({})),
-                Some(&key),
-                &[],
-            )
-            .await
+            c.call("POST", &format!("/api/session/{sid}/continue"), Some(&json!({})), Some(&key), &[]).await
         })
     })
     .await
@@ -765,8 +723,8 @@ mod tests {
         let resolved = resolve_path(".");
         assert!(resolved.starts_with('/'));
         let home = resolve_path("~");
-        let expected = std::fs::canonicalize(nx_base::paths::user_home())
-            .unwrap_or_else(|_| nx_base::paths::user_home());
+        let expected =
+            std::fs::canonicalize(nx_base::paths::user_home()).unwrap_or_else(|_| nx_base::paths::user_home());
         assert_eq!(home, expected.display().to_string());
     }
 }

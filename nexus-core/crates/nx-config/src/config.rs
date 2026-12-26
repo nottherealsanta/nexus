@@ -25,9 +25,32 @@ pub static CASCADE_EXTRA_BODY_DEFAULT: LazyLock<Value> =
 pub const BROWSER_ENGINES: [&str; 4] = ["auto", "cef", "chrome-for-testing", "system"];
 pub const DEFAULT_VOICE: &str = "default";
 pub const VOICES: [&str; 26] = [
-    DEFAULT_VOICE, "Zoey", "Juniper", "Everly", "Harper", "Hadley", "Delia", "Easton", "Micah", "Trevor", "Russell",
-    "Preston", "Miles", "Maeve", "Freya", "Pippa", "Elodie-Rose", "Imogen", "Lottie", "Bryony", "Alfie", "Hugh",
-    "Edwin", "Spencer", "Toby", "Teddy",
+    DEFAULT_VOICE,
+    "Zoey",
+    "Juniper",
+    "Everly",
+    "Harper",
+    "Hadley",
+    "Delia",
+    "Easton",
+    "Micah",
+    "Trevor",
+    "Russell",
+    "Preston",
+    "Miles",
+    "Maeve",
+    "Freya",
+    "Pippa",
+    "Elodie-Rose",
+    "Imogen",
+    "Lottie",
+    "Bryony",
+    "Alfie",
+    "Hugh",
+    "Edwin",
+    "Spencer",
+    "Toby",
+    "Teddy",
 ];
 const PROVIDERS: [&str; 9] =
     ["codex", "claude", "grok", "copilot", "opencode", "openai", "groq", "nvidia", "opendesign"];
@@ -121,7 +144,8 @@ fn split_ref(reference: &str) -> Option<(&str, &str)> {
     // The offline mock is in the provider table only in development, as `nx_llm::providers`.
     let mock = provider == "mock"
         && std::env::var("NEXUS10_DEV").is_ok_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
-    let known = mock || PROVIDERS.contains(&provider) || WORKER_PROVIDERS.contains(&provider) || extra_account(provider);
+    let known =
+        mock || PROVIDERS.contains(&provider) || WORKER_PROVIDERS.contains(&provider) || extra_account(provider);
     known.then_some((provider, model))
 }
 
@@ -159,7 +183,8 @@ pub fn normalize_wake_acknowledgements(value: &Value) -> Option<Vec<String>> {
 }
 
 fn slug(text: &str, extra: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || extra.as_bytes().contains(&b))
+    !text.is_empty()
+        && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || extra.as_bytes().contains(&b))
 }
 
 fn model_ref(text: &str) -> bool {
@@ -205,8 +230,7 @@ fn valid(section: &str, key: &str, value: &Value) -> bool {
                         && by_model.as_object().is_some_and(|m| {
                             (1..=40).contains(&m.len())
                                 && m.iter().all(|(r, effort)| {
-                                    model_ref(r)
-                                        && effort.as_str().is_some_and(|e| e.len() <= 20 && slug(e, "_-"))
+                                    model_ref(r) && effort.as_str().is_some_and(|e| e.len() <= 20 && slug(e, "_-"))
                                 })
                         })
                 })
@@ -228,9 +252,9 @@ fn valid(section: &str, key: &str, value: &Value) -> bool {
                         })
                 })
         }),
-        ("ui", "favorite_models") => value.as_array().is_some_and(|a| {
-            a.len() <= 200 && unique(a) && a.iter().all(|v| v.as_str().is_some_and(model_ref))
-        }),
+        ("ui", "favorite_models") => value
+            .as_array()
+            .is_some_and(|a| a.len() <= 200 && unique(a) && a.iter().all(|v| v.as_str().is_some_and(model_ref))),
         ("ui", "time_format") => one_of(&["24h", "12h", "system"]),
         ("ui", "reduced_motion" | "onboarded") => value.is_boolean(),
         ("ui", _) => one_of(&["low", "medium", "high"]),
@@ -243,9 +267,9 @@ fn valid(section: &str, key: &str, value: &Value) -> bool {
         ("automations", "enabled") => value.is_boolean(),
         ("automations", _) => text.is_some_and(|t| t.chars().count() <= 200 && (t.is_empty() || t.contains('/'))),
         ("pwa", _) => value.is_boolean(),
-        ("web", "search_url") => text.is_some_and(|t| {
-            (t.starts_with("http://") || t.starts_with("https://")) && t.chars().count() <= 2048
-        }),
+        ("web", "search_url") => {
+            text.is_some_and(|t| (t.starts_with("http://") || t.starts_with("https://")) && t.chars().count() <= 2048)
+        }
         ("web", _) => value.is_number() && value.as_f64().is_some_and(|v| (1.0..=60.0).contains(&v)),
         ("defaults", "permission") => one_of(&["allow", "ask"]),
         ("defaults", _) => value.is_string(),
@@ -259,8 +283,7 @@ fn valid(section: &str, key: &str, value: &Value) -> bool {
         }
         ("manager", "cascade_extra_body") => value.as_object().is_some_and(|m| m.len() <= 100),
         ("manager", "model") => text.is_some_and(|t| {
-            model_ref(t)
-                && split_ref(t).is_some_and(|(p, m)| !py_strip(m).is_empty() && !WORKER_PROVIDERS.contains(&p))
+            model_ref(t) && split_ref(t).is_some_and(|(p, m)| !py_strip(m).is_empty() && !WORKER_PROVIDERS.contains(&p))
         }),
         ("manager", "idle_episode_minutes") => int_in(value, 1, 1440),
         ("manager", "max_episode_tokens") => int_in(value, 2000, 200_000),

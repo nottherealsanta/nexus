@@ -60,9 +60,11 @@ impl std::fmt::Display for AcpError {
             Self::Response { method, code, message, .. } => {
                 write!(f, "ACP {} failed ({code}): {message}", safe_text(method, 100))
             }
-            Self::Process(text) | Self::Protocol(text) | Self::Timeout(text) | Self::Callback(text) | Self::Invalid(text) => {
-                f.write_str(text)
-            }
+            Self::Process(text)
+            | Self::Protocol(text)
+            | Self::Timeout(text)
+            | Self::Callback(text)
+            | Self::Invalid(text) => f.write_str(text),
         }
     }
 }
@@ -508,7 +510,8 @@ impl AcpClient {
         if options.args.iter().any(|a| a.contains('\0')) {
             return Err(invalid("ACP arguments must be strings without NUL"));
         }
-        options.cwd = std::fs::canonicalize(&options.cwd).map_err(|_| invalid("ACP cwd must be an existing directory"))?;
+        options.cwd =
+            std::fs::canonicalize(&options.cwd).map_err(|_| invalid("ACP cwd must be an existing directory"))?;
         if !options.cwd.is_dir() {
             return Err(invalid("ACP cwd must be a directory"));
         }
@@ -595,8 +598,7 @@ impl AcpClient {
         let params = json!({"protocolVersion": PROTOCOL_VERSION, "clientCapabilities": client_capabilities});
         let result = self.request("initialize", params, timeout).await?;
         if result["protocolVersion"].as_i64() != Some(PROTOCOL_VERSION) {
-            let error =
-                AcpError::Protocol(format!("ACP agent did not negotiate protocol version {PROTOCOL_VERSION}"));
+            let error = AcpError::Protocol(format!("ACP agent did not negotiate protocol version {PROTOCOL_VERSION}"));
             self.inner.fail(error.clone());
             return Err(error);
         }

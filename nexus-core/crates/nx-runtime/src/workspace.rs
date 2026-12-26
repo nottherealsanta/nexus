@@ -234,9 +234,9 @@ impl Runtime {
         let original = text(&change["notice"]);
         change["from"] = session.directory.clone().into();
         let record = snapshots::read_instruction_file(Path::new(&to));
-        let git = change["repository"].as_str().is_some_and(|r| !r.is_empty()).then(|| {
-            json!({"branch": change["branch"], "repository": change["repository"], "worktree": change["worktree"]})
-        });
+        let git = change["repository"].as_str().is_some_and(|r| !r.is_empty()).then(
+            || json!({"branch": change["branch"], "repository": change["repository"], "worktree": change["worktree"]}),
+        );
         let section = self.move_instructions(&session, &record)?;
         let notice = workspace_control::directory_notice(&session.directory, &to, git.as_ref(), &section, &source);
         // Before the move, so an old session freezes the old directory.
@@ -308,9 +308,8 @@ impl Runtime {
     pub async fn list_worktrees(&self, session_id: &str, fresh: bool) -> CoreResult<Value> {
         let session = self.session(session_id)?;
         let notify = self.worktree_notify(&session.project_id);
-        let mut data = worktrees::listing(Path::new(&session.directory), Some(&notify), fresh)
-            .await
-            .map_err(tool_error)?;
+        let mut data =
+            worktrees::listing(Path::new(&session.directory), Some(&notify), fresh).await.map_err(tool_error)?;
         data["session_directory"] = session.directory.into();
         self.publish_async("worktree.listed", data.clone(), Some(session_id)).await?;
         Ok(data)
@@ -408,7 +407,10 @@ impl Runtime {
         let projects = self.read_db(|db| db.projects(false))?;
         let projects = sorted(projects.into_iter().filter(|p| under(&p.path)).map(|p| p.id).collect());
         if !projects.is_empty() {
-            return refuse(format!("it is the path of project(s) {}; remove those projects first", projects.join(", ")));
+            return refuse(format!(
+                "it is the path of project(s) {}; remove those projects first",
+                projects.join(", ")
+            ));
         }
         let pending = sorted(
             self.state()
@@ -471,9 +473,8 @@ impl Runtime {
     pub async fn review_worktree(&self, project_id: &str, worktree: &str, base: Option<&str>) -> CoreResult<Value> {
         let project = self.project(project_id)?;
         let _lock = self.worktree_lock.lock().await;
-        let mut data = worktree_merge::review(Path::new(&project.path), Path::new(worktree), base)
-            .await
-            .map_err(tool_error)?;
+        let mut data =
+            worktree_merge::review(Path::new(&project.path), Path::new(worktree), base).await.map_err(tool_error)?;
         let at = |key: &str| PathBuf::from(data[key].as_str().unwrap_or_default());
         let live = json!({"worktree": self.git_live_sessions(&at("worktree"))?,
                           "base": self.git_live_sessions(&at("base_worktree"))?});
@@ -506,9 +507,11 @@ impl Runtime {
         let (root, base_root) = (PathBuf::from(text("worktree")), PathBuf::from(text("base_worktree")));
         let live = json!({"worktree": self.git_live_sessions(&root)?, "base": self.git_live_sessions(&base_root)?});
         let unconfirmed = ["worktree", "base"].iter().any(|part| {
-            live[*part]["working"].as_array().into_iter().flatten().any(|item| {
-                !confirmed_live.iter().any(|id| item["id"] == id.as_str())
-            })
+            live[*part]["working"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|item| !confirmed_live.iter().any(|id| item["id"] == id.as_str()))
         });
         if unconfirmed {
             return Err(CoreError::Conflict {
@@ -522,16 +525,10 @@ impl Runtime {
         }
         let _removing = Removing::new(self, root.clone());
         let reviewed_base = text("base");
-        let mut result = worktree_merge::integrate(
-            project_path,
-            &root,
-            expected_head,
-            mode,
-            Some(&reviewed_base),
-            message,
-        )
-        .await
-        .map_err(tool_error)?;
+        let mut result =
+            worktree_merge::integrate(project_path, &root, expected_head, mode, Some(&reviewed_base), message)
+                .await
+                .map_err(tool_error)?;
         worktrees::invalidate(&[root.clone(), base_root.clone()]);
         result["removed"] = json!({"worktree": false, "branch": false, "error": null});
         let base_text = base_root.to_string_lossy();

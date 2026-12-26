@@ -168,13 +168,17 @@ pub fn rename_at(src: &OwnedFd, from: impl AsRef<OsStr>, dst: &OwnedFd, to: impl
 }
 
 /// Rename without replacing a destination, atomically against other writers.
-pub fn rename_exclusive(src: &OwnedFd, from: impl AsRef<OsStr>, dst: &OwnedFd, to: impl AsRef<OsStr>) -> io::Result<()> {
+pub fn rename_exclusive(
+    src: &OwnedFd,
+    from: impl AsRef<OsStr>,
+    dst: &OwnedFd,
+    to: impl AsRef<OsStr>,
+) -> io::Result<()> {
     let (from, to) = (cstr(from)?, cstr(to)?);
     // SAFETY: valid descriptors and names.
     #[cfg(target_os = "macos")]
-    let result = unsafe {
-        libc::renameatx_np(src.as_raw_fd(), from.as_ptr(), dst.as_raw_fd(), to.as_ptr(), libc::RENAME_EXCL)
-    };
+    let result =
+        unsafe { libc::renameatx_np(src.as_raw_fd(), from.as_ptr(), dst.as_raw_fd(), to.as_ptr(), libc::RENAME_EXCL) };
     #[cfg(target_os = "linux")]
     let result = unsafe {
         libc::syscall(libc::SYS_renameat2, src.as_raw_fd(), from.as_ptr(), dst.as_raw_fd(), to.as_ptr(), 1u32) as i32
@@ -192,8 +196,7 @@ pub fn readlink_at(dir: &OwnedFd, name: impl AsRef<OsStr>) -> io::Result<OsStrin
     let name = cstr(name)?;
     let mut buffer = vec![0u8; 16 * 1024];
     // SAFETY: the buffer length is passed with the buffer.
-    let length =
-        unsafe { libc::readlinkat(dir.as_raw_fd(), name.as_ptr(), buffer.as_mut_ptr().cast(), buffer.len()) };
+    let length = unsafe { libc::readlinkat(dir.as_raw_fd(), name.as_ptr(), buffer.as_mut_ptr().cast(), buffer.len()) };
     if length < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -303,8 +306,7 @@ pub fn realpath(path: impl AsRef<Path>) -> PathBuf {
                 if target.is_absolute() {
                     out = PathBuf::from("/");
                 }
-                let parts: Vec<OsString> =
-                    target.iter().filter(|p| *p != "/").map(OsStr::to_os_string).collect();
+                let parts: Vec<OsString> = target.iter().filter(|p| *p != "/").map(OsStr::to_os_string).collect();
                 pending.extend(parts.into_iter().rev());
             }
             _ => out = next,

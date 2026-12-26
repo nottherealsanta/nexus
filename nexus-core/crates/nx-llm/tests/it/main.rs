@@ -16,11 +16,11 @@ use nx_llm::auth::{AuthError, HeaderSource};
 use nx_llm::cache_warmer::{CacheWarmer, Refresh, WarmerTimes};
 use nx_llm::chat::ChatProvider;
 use nx_llm::http::Headers;
-use nx_llm::providers::{self, Dialect, COPILOT_RESPONSES};
+use nx_llm::providers::{self, COPILOT_RESPONSES, Dialect};
 use nx_llm::responses::ResponsesProvider;
-use nx_llm::retry::{is_network, Retry};
+use nx_llm::retry::{Retry, is_network};
 use nx_types::*;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -80,8 +80,7 @@ async fn serve(status: u64, headers: Map<String, Value>, body: String) -> (Strin
             .filter_map(|l| l.split_once(": "))
             .map(|(k, v)| (k.to_lowercase(), v.to_string()))
             .collect();
-        let length: usize =
-            request.iter().find(|(k, _)| k == "content-length").map_or(0, |(_, v)| v.parse().unwrap());
+        let length: usize = request.iter().find(|(k, _)| k == "content-length").map_or(0, |(_, v)| v.parse().unwrap());
         while data.len() < head_end + length {
             let n = socket.read(&mut chunk).await.unwrap();
             data.extend_from_slice(&chunk[..n]);
@@ -123,9 +122,7 @@ fn part(p: &Value) -> Part {
             collapsed: p["collapsed"] == true,
             label: text(p, "label"),
         }),
-        "reasoning" => {
-            Part::Reasoning(Reasoning { summary: s("summary"), origin: text(p, "origin"), raw: raw(p) })
-        }
+        "reasoning" => Part::Reasoning(Reasoning { summary: s("summary"), origin: text(p, "origin"), raw: raw(p) }),
         "tool_call" => Part::ToolCall(ToolCall {
             id: s("id"),
             name: s("name"),
@@ -187,10 +184,10 @@ fn request(spec: &Value) -> Request {
             tool_choice: text(d, "tool_choice"),
             forced_tool: text(d, "forced_tool"),
             stable_system_chars: d["stable_system_chars"].as_u64().map(|n| n as usize),
-            task_budget: d.get("task_budget").filter(|b| !b.is_null()).map(|b| TokenTaskBudget {
-                total: b["total"].as_i64().unwrap(),
-                remaining: b["remaining"].as_i64(),
-            }),
+            task_budget: d
+                .get("task_budget")
+                .filter(|b| !b.is_null())
+                .map(|b| TokenTaskBudget { total: b["total"].as_i64().unwrap(), remaining: b["remaining"].as_i64() }),
         }),
     }
 }
@@ -227,9 +224,8 @@ fn dump(event: Event) -> Value {
 
 fn options(value: &Value) -> (String, MessagesOptions) {
     let mut options = MessagesOptions::default();
-    let names = |key: &str| {
-        value[key].as_array().into_iter().flatten().map(|v| v.as_str().unwrap().to_string()).collect()
-    };
+    let names =
+        |key: &str| value[key].as_array().into_iter().flatten().map(|v| v.as_str().unwrap().to_string()).collect();
     options.eager_tools = names("eager_tools");
     options.strict_tools = names("strict_tools");
     options.cache = value["cache"].as_bool().unwrap_or(true);
@@ -363,13 +359,8 @@ async fn transport_failures_are_network_errors_and_statuses_are_not() {
             } else {
                 Box::new(ResponsesProvider::new("p", &url, Arc::new(Auth), Default::default()))
             };
-            let error = provider
-                .stream(hello.clone())
-                .filter_map(|item| async { item.err() })
-                .boxed()
-                .next()
-                .await
-                .unwrap();
+            let error =
+                provider.stream(hello.clone()).filter_map(|item| async { item.err() }).boxed().next().await.unwrap();
             assert_eq!(is_network(&error), down, "{error:?}");
             assert_eq!(error.network_kind.as_deref(), down.then_some("ConnectError"));
             assert_eq!(error.status, (!down).then_some(503));
@@ -643,16 +634,26 @@ fn context_estimates_price_opaque_payloads_flat() {
     let blob = "A".repeat(400_000);
     assert!(used(json!({"input": "hello"})) > 0);
     assert_eq!(budget(&json!({}), Some(200_000), Some(0))["used"], 0);
-    assert_eq!(budget(&json!({"input": "hello"}), Some(200_000), Some(123)),
-               json!({"used": 123, "window": 200_000, "exact": true}));
+    assert_eq!(
+        budget(&json!({"input": "hello"}), Some(200_000), Some(123)),
+        json!({"used": 123, "window": 200_000, "exact": true})
+    );
     assert!(used(json!({"input": [{"image_url": format!("data:image/png;base64,{blob}")}]})) < 2000);
-    assert!(used(json!({"input": [{"type": "reasoning", "id": "r", "summary": [], "encrypted_content": blob}]})) < 1000);
+    assert!(
+        used(json!({"input": [{"type": "reasoning", "id": "r", "summary": [], "encrypted_content": blob}]})) < 1000
+    );
     assert_eq!(used(json!({"messages": [], "reasoning_effort": "low"})), used(json!({"messages": []})));
     let image = json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": blob}});
-    assert!(used(json!({"model": "claude-haiku-4-5", "stream": true, "max_tokens": 128,
-                        "messages": [{"content": [image]}]})) < 2000);
-    assert!(used(json!({"messages": [{"content": [{"type": "image",
-                        "source": {"type": "base64", "data": blob}}]}]})) > 100_000);
+    assert!(
+        used(json!({"model": "claude-haiku-4-5", "stream": true, "max_tokens": 128,
+                        "messages": [{"content": [image]}]}))
+            < 2000
+    );
+    assert!(
+        used(json!({"messages": [{"content": [{"type": "image",
+                        "source": {"type": "base64", "data": blob}}]}]}))
+            > 100_000
+    );
 }
 
 /// Without a catalog the name decides; with one, its `npm` package, re-read when the file changes.

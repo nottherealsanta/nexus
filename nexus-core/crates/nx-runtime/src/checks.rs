@@ -217,9 +217,8 @@ const CONTROL: [&str; 13] =
     ["if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select"];
 const UV_VALUE: [&str; 9] =
     ["--extra", "--with", "--project", "--directory", "--group", "--python", "-p", "--package", "--env-file"];
-const NOT_A_RUN: [&str; 10] = [
-    "--help", "-h", "--version", "-V", "--collect-only", "--co", "--fixtures", "--init", "--showConfig", "--list",
-];
+const NOT_A_RUN: [&str; 10] =
+    ["--help", "-h", "--version", "-V", "--collect-only", "--co", "--fixtures", "--init", "--showConfig", "--list"];
 
 fn is_control(word: &str) -> bool {
     CONTROL.contains(&word) || word == "function"
@@ -316,13 +315,27 @@ fn recognize_words(words: &[String]) -> Option<Recognized> {
         "pytest" | "py.test" => found("test", "pytest"),
         "unittest" => found("test", "unittest"),
         "vitest" | "jest" => {
-            if first == "list" || first == "init" { None } else { found("test", &base) }
+            if first == "list" || first == "init" {
+                None
+            } else {
+                found("test", &base)
+            }
         }
         "tsc" => {
-            if args.iter().any(|a| ["-v", "-w", "--watch"].contains(a)) { None } else { found("types", "tsc") }
+            if args.iter().any(|a| ["-v", "-w", "--watch"].contains(a)) {
+                None
+            } else {
+                found("types", "tsc")
+            }
         }
         "mypy" | "pyright" => found("types", &base),
-        "ty" => if first == "check" { found("types", "ty") } else { None },
+        "ty" => {
+            if first == "check" {
+                found("types", "ty")
+            } else {
+                None
+            }
+        }
         "eslint" => found("lint", "eslint"),
         "ruff" => {
             if first == "check" && !args.contains(&"--show-settings") {
@@ -431,11 +444,33 @@ fn recognize_words(words: &[String]) -> Option<Recognized> {
 }
 
 const NOISE: [&str; 16] = [
-    "--", "-q", "-qq", "-v", "-vv", "-s", "-x", "--quiet", "--verbose", "--no-header", "--nocapture", "--locked",
-    "--frozen", "--offline", "--release", "--no-fail-fast",
+    "--",
+    "-q",
+    "-qq",
+    "-v",
+    "-vv",
+    "-s",
+    "-x",
+    "--quiet",
+    "--verbose",
+    "--no-header",
+    "--nocapture",
+    "--locked",
+    "--frozen",
+    "--offline",
+    "--release",
+    "--no-fail-fast",
 ];
 const NOISE_VALUE: [&str; 10] = [
-    "--tb", "-j", "--jobs", "--color", "--config", "--message-format", "--durations", "--maxfail", "--timeout",
+    "--tb",
+    "-j",
+    "--jobs",
+    "--color",
+    "--config",
+    "--message-format",
+    "--durations",
+    "--maxfail",
+    "--timeout",
     "--target-dir",
 ];
 const WIDEN: [&str; 5] = ["--all-targets", "--workspace", "--all", "--all-features", "--strict"];
@@ -450,7 +485,9 @@ fn narrowing(kind: &str, name: &str, words: &[String]) -> (Vec<String>, Vec<Stri
     let mut args = words.iter().skip(at + 1).map(String::as_str);
     while let Some(arg) = args.next() {
         let flag = arg.split('=').next().unwrap_or_default();
-        if NOISE_VALUE.contains(&flag) || flag == "--manifest-path" || (tool == "pytest" && (flag == "-n" || flag == "-p"))
+        if NOISE_VALUE.contains(&flag)
+            || flag == "--manifest-path"
+            || (tool == "pytest" && (flag == "-n" || flag == "-p"))
         {
             if !arg.contains('=') {
                 args.next();
@@ -586,10 +623,8 @@ pub fn find(command: &str, directory: &str, listed: &[(String, String)]) -> Foun
             found.odd = true;
         }
         if first == "cd" || first == "pushd" {
-            let target = words[1..]
-                .iter()
-                .find(|w| *w != "--" && !w.starts_with('-') || *w == "-")
-                .map_or("~", String::as_str);
+            let target =
+                words[1..].iter().find(|w| *w != "--" && !w.starts_with('-') || *w == "-").map_or("~", String::as_str);
             here = moved_to(here.as_deref(), target);
             if here.as_deref().is_some_and(|here| !Path::new(here).is_dir()) {
                 found.missing_directory = true;
@@ -726,11 +761,8 @@ fn from_codes(found: &Found, exit_code: i64, codes: &[i64]) -> Option<Judgement>
         return None;
     }
     let mut last = found.checks.iter().filter(|c| c.index >= start).peekable();
-    let skipped = found
-        .checks
-        .iter()
-        .filter(|c| c.index < start)
-        .any(|c| commands[c.index..start].iter().any(|s| s.op != "&&"));
+    let skipped =
+        found.checks.iter().filter(|c| c.index < start).any(|c| commands[c.index..start].iter().any(|s| s.op != "&&"));
     if last.peek().is_none() || skipped {
         return None;
     }
@@ -1045,9 +1077,24 @@ fn save(db: &Connection, row: &Row, outcome: &Outcome) -> rusqlite::Result<()> {
          directory, started, finished, result, exit_code, reason, commit_oid, dirty, fingerprint) \
          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
-            row.id, row.session_id, row.root, row.turn_id, row.call_id, row.kind, row.name, row.items, row.command,
-            row.directory, row.started, outcome.finished, outcome.result, outcome.exit_code, outcome.reason,
-            outcome.commit, outcome.dirty.map(i64::from), outcome.fingerprint
+            row.id,
+            row.session_id,
+            row.root,
+            row.turn_id,
+            row.call_id,
+            row.kind,
+            row.name,
+            row.items,
+            row.command,
+            row.directory,
+            row.started,
+            outcome.finished,
+            outcome.result,
+            outcome.exit_code,
+            outcome.reason,
+            outcome.commit,
+            outcome.dirty.map(i64::from),
+            outcome.fingerprint
         ],
     )?;
     Ok(())
@@ -1145,7 +1192,10 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch("pragma foreign_keys = on; pragma synchronous = normal; pragma wal_autocheckpoint = 0")?;
     db.execute_batch(SCHEMA)?;
-    db.execute("update check_run set result = 'unclear', reason = 'Core stopped while it ran' where result = 'running'", [])?;
+    db.execute(
+        "update check_run set result = 'unclear', reason = 'Core stopped while it ran' where result = 'running'",
+        [],
+    )?;
     Ok(db)
 }
 

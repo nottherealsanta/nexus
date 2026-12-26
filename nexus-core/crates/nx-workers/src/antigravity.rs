@@ -41,8 +41,7 @@ const SETUP_UPDATE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const ACP_MODES: [&str; 4] = ["default", "accept-edits", "auto", "plan"];
 /// A resumed child may switch between these; the mode is re-applied and confirmed by session/set_mode every run.
 pub const RESUME_SWITCHABLE_MODES: [&str; 2] = ["default", "auto"];
-pub const AUTH_INSTRUCTION: &str =
-    "Antigravity ACP is not signed in. Run `agy acp --login` interactively, then retry.";
+pub const AUTH_INSTRUCTION: &str = "Antigravity ACP is not signed in. Run `agy acp --login` interactively, then retry.";
 const RESOLVE_INSTRUCTION: &str = "Run `agy` interactively in the workspace to resolve sign-in, trust or permissions.";
 
 static MODEL: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"));
@@ -51,11 +50,15 @@ static VERSION: LazyLock<Regex> = LazyLock::new(|| re(r"\b([0-9]+)\.([0-9]+)\.([
 static ASK: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)permission|approv|confirm|consent|login|auth|trust|prompt|question"));
 static ATTENTION: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)not (?:logged|signed) in|(?:log|sign) ?in (?:is )?required|please (?:log|sign) ?in|authentication (?:required|failed)|unauthenticated|credentials? (?:expired|missing|invalid)|trust (?:this|the) (?:folder|workspace|directory)|untrusted (?:folder|workspace|directory)|permission (?:required|prompt|request)|requires? (?:your )?(?:approval|permission)")
+    re(
+        r"(?i)not (?:logged|signed) in|(?:log|sign) ?in (?:is )?required|please (?:log|sign) ?in|authentication (?:required|failed)|unauthenticated|credentials? (?:expired|missing|invalid)|trust (?:this|the) (?:folder|workspace|directory)|untrusted (?:folder|workspace|directory)|permission (?:required|prompt|request)|requires? (?:your )?(?:approval|permission)",
+    )
 });
 static MODE_FALLBACK: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)--mode \S+ is not available[^\n]*"));
 static ACP_AUTH: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)authentication required|not (?:logged|signed) in|(?:log|sign) ?in (?:is )?required|unauthenticated|credentials? (?:expired|missing|invalid)")
+    re(
+        r"(?i)authentication required|not (?:logged|signed) in|(?:log|sign) ?in (?:is )?required|unauthenticated|credentials? (?:expired|missing|invalid)",
+    )
 });
 static ACP_ID: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"));
 static CONVERSATION: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"));
@@ -290,7 +293,8 @@ impl StreamParser {
     fn step(&mut self, data: &Value) -> Vec<WorkerEvent> {
         let (kind, state) = (&data["step_type"], &data["state"]);
         let Some(index) = data["step_index"].as_u64().filter(|&i| i < MAX_STEPS) else {
-            self.error = Some("invalid step index or transport step-record limit reached (not an agent step limit)".into());
+            self.error =
+                Some("invalid step index or transport step-record limit reached (not an agent step limit)".into());
             return Vec::new();
         };
         match kind.as_str() {
@@ -548,8 +552,17 @@ impl AntigravityWorker {
         effort: Option<&str>,
     ) -> Vec<String> {
         let mut argv: Vec<String> = [
-            &self.executable, "--input-format", "stream-json", "--output-format", "stream-json", "--model", model,
-            "--mode", policy.permission_mode(), "--print-timeout", "0s",
+            &self.executable,
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--model",
+            model,
+            "--mode",
+            policy.permission_mode(),
+            "--print-timeout",
+            "0s",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -661,7 +674,8 @@ impl AntigravityWorker {
                 }
             }
             if exited && !ended && !broken && !stream.drain().await? {
-                stream.parser.error = Some("agy exited but its stdout remained open; descendants may still be running".into());
+                stream.parser.error =
+                    Some("agy exited but its stdout remained open; descendants may still be running".into());
             }
             // Close stdin so the CLI can exit.
             let unsent = sent.is_none();
@@ -691,7 +705,8 @@ impl AntigravityWorker {
                         if !status.success() {
                             use std::os::unix::process::ExitStatusExt;
                             let code = status.code().unwrap_or_else(|| -status.signal().unwrap_or(0));
-                            stream.parser.error = Some(format!("agy exited with code {code} after its terminal result"));
+                            stream.parser.error =
+                                Some(format!("agy exited with code {code} after its terminal result"));
                         }
                     }
                 }
@@ -849,7 +864,11 @@ fn acp_tool_name(tool: &Value) -> String {
 fn permission_option(options: &Value, allow: bool) -> Option<String> {
     let wanted = if allow { "allow_once" } else { "reject_once" };
     options.as_array()?.iter().find_map(|option| {
-        (option["kind"] == wanted).then(|| option["optionId"].as_str()).flatten().filter(|v| !v.is_empty()).map(str::to_owned)
+        (option["kind"] == wanted)
+            .then(|| option["optionId"].as_str())
+            .flatten()
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
     })
 }
 
@@ -871,8 +890,7 @@ fn content_text(content: &Value) -> (String, Option<String>) {
         Some(kind @ ("image" | "audio")) => return (format!("[{kind}]"), None),
         _ => {}
     }
-    let note = (!kind.is_null())
-        .then(|| format!("ACP content type {} is wire-only", py_repr(&safe_value(kind, 80))));
+    let note = (!kind.is_null()).then(|| format!("ACP content type {} is wire-only", py_repr(&safe_value(kind, 80))));
     (String::new(), note)
 }
 
@@ -1305,7 +1323,10 @@ impl Handlers {
             self.deny(&title, false);
             return match permission_option(options, false) {
                 Some(id) => selected(id),
-                None => cancelled("Antigravity offered no per-call reject option; Nexus cancelled the request in Auto mode").await,
+                None => {
+                    cancelled("Antigravity offered no per-call reject option; Nexus cancelled the request in Auto mode")
+                        .await
+                }
             };
         }
         let Some(approve) = &self.approve else {
@@ -1504,12 +1525,15 @@ impl AntigravityAcpWorker {
                     if *code == -32000 || error.to_string().to_lowercase().contains("auth") {
                         attention = Some(AUTH_INSTRUCTION.to_owned());
                     } else {
-                        failure = Some(format!("Antigravity ACP request failed: {}", safe_acp(&error.to_string(), 1000)));
+                        failure =
+                            Some(format!("Antigravity ACP request failed: {}", safe_acp(&error.to_string(), 1000)));
                     }
                 }
                 _ if ACP_AUTH.is_match(&diagnostics) => attention = Some(AUTH_INSTRUCTION.to_owned()),
                 AcpError::Invalid(text) => emit_failure = Some(invalid(text.clone())),
-                _ => failure = Some(format!("Antigravity ACP transport failed: {}", safe_acp(&error.to_string(), 1000))),
+                _ => {
+                    failure = Some(format!("Antigravity ACP transport failed: {}", safe_acp(&error.to_string(), 1000)))
+                }
             },
         }
         let cancelled = prompt_result.is_none() && run.cancel.is_cancelled();
@@ -1641,7 +1665,9 @@ impl AntigravityAcpWorker {
         let (result, session_id) = match run.resume {
             Some(resume) => {
                 if session_caps.get("resume").is_none() {
-                    return setup("the ACP agent does not advertise session/resume; this sub agent cannot be continued");
+                    return setup(
+                        "the ACP agent does not advertise session/resume; this sub agent cannot be continued",
+                    );
                 }
                 let params = json!({"sessionId": resume, "cwd": directory, "mcpServers": []});
                 (client.request("session/resume", params, None).await?, resume.to_owned())
@@ -1773,10 +1799,7 @@ impl AntigravityAcpWorker {
         }
         client.flush_notifications().await;
         if let Some(mode) = lock(&handlers.turn).updates.mode.as_deref().filter(|m| *m != mode_wanted) {
-            return setup(format!(
-                "the ACP agent changed to mode {} after the requested mode",
-                repr_safe(mode, 100)
-            ));
+            return setup(format!("the ACP agent changed to mode {} after the requested mode", repr_safe(mode, 100)));
         }
         if strict {
             // The live probe sends session/set_model and then session/set_mode before its config_option_update;

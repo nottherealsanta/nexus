@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use nx_base::json::{PyOptions, loads, py_dumps};
-use nx_types::{Event, Message, Part, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall, ToolResult, Usage};
+use nx_types::{
+    Event, Message, Part, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall, ToolResult, Usage,
+};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -26,12 +28,23 @@ static EFFORT_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"-(low|medium|high)
 pub enum AgentEvent {
     /// A copy of the worker row to persist and show.
     WorkerState(Value),
-    MessageAdded { message: Message, notices: Vec<Value> },
+    MessageAdded {
+        message: Message,
+        notices: Vec<Value>,
+    },
     StepStart(u32),
-    ToolStart { call: ToolCall, arguments: Value },
-    ToolEnd { call: ToolCall, result: ToolResult },
+    ToolStart {
+        call: ToolCall,
+        arguments: Value,
+    },
+    ToolEnd {
+        call: ToolCall,
+        result: ToolResult,
+    },
     /// Always an `end_turn`.
-    TurnEnd { steps: u32 },
+    TurnEnd {
+        steps: u32,
+    },
     /// `PartDone`, `Usage`, `Done`, `TextDelta`, `ReasoningDelta`, `ToolCallStarted`, `ToolArgsDelta` or `WireEvent`.
     Stream(Event),
 }
@@ -251,10 +264,12 @@ impl ExternalAgent {
         match &marker {
             Some(marker) if marker == ACP_TRANSPORT => {
                 if resume.is_none() && existing {
-                    return Ok(Err("This Antigravity ACP sub agent has no saved CLI session id from its previous turn. \
+                    return Ok(Err(
+                        "This Antigravity ACP sub agent has no saved CLI session id from its previous turn. \
                         Continuing would start a new CLI context and diverge from the visible timeline. Its history \
                         remains readable; start a new sub agent session."
-                        .into()));
+                            .into(),
+                    ));
                 }
             }
             // A new Antigravity child uses ACP from this turn on.
@@ -270,22 +285,25 @@ impl ExternalAgent {
                 if marker.is_none() {
                     self.worker.insert("transport".into(), LEGACY_TRANSPORT.into());
                 }
-                return Ok(Err("This Antigravity session was created by the legacy transport and cannot be continued. \
+                return Ok(Err(
+                    "This Antigravity session was created by the legacy transport and cannot be continued. \
                     Its history remains readable; start a new sub agent session."
-                    .into()));
+                        .into(),
+                ));
             }
         }
-        let effort =
-            if EFFORT_SUFFIX.is_match(&self.model) { None } else { self.reasoning_effort.as_deref() };
+        let effort = if EFFORT_SUFFIX.is_match(&self.model) { None } else { self.reasoning_effort.as_deref() };
         // The session policy picks the mode on every turn, so a child created in the prompting mode moves to Auto
         // when its policy is allow (and back to prompting under ask).
         let mode = if self.permission == "ask" { "default" } else { "auto" };
         let policy = AcpPolicy::new(mode, effort).map_err(invalid)?;
         if resume.is_some() {
             if !acp_resumable(&Value::Object(self.worker.clone())) {
-                return Ok(Err("This Antigravity ACP session's transport or policy could not be verified, so it cannot \
+                return Ok(Err(
+                    "This Antigravity ACP session's transport or policy could not be verified, so it cannot \
                     be continued. Its history remains readable; start a new sub agent session."
-                    .into()));
+                        .into(),
+                ));
             }
             if !policy.resumes(text(&self.worker, "policy_fingerprint"), &self.model, workspace) {
                 return Ok(Err("This Antigravity ACP session was created with a different model, mode, effort or \
@@ -307,9 +325,7 @@ impl ExternalAgent {
         let out = Out(events);
         self.registry.require(&self.pid).map_err(invalid)?;
         let Some(message) = user else {
-            return Err(provider(
-                "External workers cannot continue without a user message; send a follow-up instead",
-            ));
+            return Err(provider("External workers cannot continue without a user message; send a follow-up instead"));
         };
         let mut prompt = Vec::new();
         for part in &message.parts {
@@ -467,8 +483,7 @@ impl ExternalAgent {
         response.results.insert(id.into(), result.clone());
         out.send(AgentEvent::ToolEnd { call, result }).await?;
         if !response.open_calls.is_empty() && !response.unanswered() {
-            let parts =
-                response.open_calls.iter().map(|c| Part::ToolResult(response.results[c].clone())).collect();
+            let parts = response.open_calls.iter().map(|c| Part::ToolResult(response.results[c].clone())).collect();
             self.save(out, Role::Tool, parts).await?;
         }
         Ok(())
@@ -704,10 +719,8 @@ impl ExternalAgent {
             "transcript_path": data["transcript_path"]});
         let (records, turn) = (self.records.clone(), self.turn_id.clone());
         let written = tokio::task::spawn_blocking(move || {
-            let mut ordered = Map::from_iter([
-                ("pid".to_owned(), json!(pid)),
-                ("started".to_owned(), json!(process_start(pid))),
-            ]);
+            let mut ordered =
+                Map::from_iter([("pid".to_owned(), json!(pid)), ("started".to_owned(), json!(process_start(pid)))]);
             ordered.extend(record.as_object().cloned().unwrap_or_default());
             records.write(&turn, &ordered)
         })

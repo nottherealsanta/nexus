@@ -33,13 +33,9 @@ impl Runtime {
         self.save_worker(session_id, worker.clone())?;
         if worker["status"] == "needs_attention" {
             let session = self.session(session_id)?;
-            let needed =
-                worker["error"].as_str().filter(|text| !text.is_empty()).unwrap_or("CLI attention required");
-            self.escalate(
-                &session,
-                &json!({"needed": needed, "why": attention_why(worker)}),
-            )
-            .map_err(|error| CoreError::Tool(error.0))?;
+            let needed = worker["error"].as_str().filter(|text| !text.is_empty()).unwrap_or("CLI attention required");
+            self.escalate(&session, &json!({"needed": needed, "why": attention_why(worker)}))
+                .map_err(|error| CoreError::Tool(error.0))?;
         }
         Ok(())
     }
@@ -51,8 +47,7 @@ impl Runtime {
             return service;
         }
         let core: Arc<dyn nx_types::CoreApi> = self.shared();
-        let service =
-            Arc::new(AutomationService::new(core, self.store.clone(), AutomationOptions::default()));
+        let service = Arc::new(AutomationService::new(core, self.store.clone(), AutomationOptions::default()));
         let mut table = services().lock().unwrap_or_else(|p| p.into_inner());
         table.retain(|_, weak| weak.strong_count() > 0);
         if let Some(existing) = table.get(&key).and_then(Weak::upgrade) {
@@ -65,9 +60,7 @@ impl Runtime {
     /// The `automation` tool (`run_automation` in `_agent`).
     pub(crate) async fn automation_tool(&self, session: &Session, args: &Value) -> Result<ToolOutput, ToolError> {
         if session.launched_by == "automation" {
-            return Err(ToolError::new(
-                "an automation's run cannot manage automations; only a person can start one",
-            ));
+            return Err(ToolError::new("an automation's run cannot manage automations; only a person can start one"));
         }
         let service = self.automation_service();
         let text = nx_services::automations::tool::run(&service, args, &session.project_id).await?;
@@ -81,5 +74,4 @@ impl Runtime {
             .notify(session_id, args)
             .map_err(|error| ToolError::new(error.message().trim_matches(['\'', '"']).to_owned()))
     }
-
 }

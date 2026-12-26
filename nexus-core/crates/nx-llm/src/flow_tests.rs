@@ -52,8 +52,14 @@ async fn scratch() -> Scratch {
         std::env::set_var("NEXUS10_CLAUDE_CLI", home.join("no-claude"));
         std::env::set_var("NEXUS_GROK_CLIENT_VERSION", "1.2.3");
         for name in [
-            "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "OPENCODE_API_KEY",
-            "OPENAI_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "OPENDESIGN_API_KEY",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+            "OPENCODE_API_KEY",
+            "OPENAI_API_KEY",
+            "GROQ_API_KEY",
+            "NVIDIA_API_KEY",
+            "OPENDESIGN_API_KEY",
         ] {
             std::env::remove_var(name);
         }
@@ -156,8 +162,11 @@ const GITHUB_TOKEN: &str = "/github.com/login/oauth/access_token";
 const MODELS: &str = "/api.githubcopilot.com/models";
 
 fn device(expires_in: u32, interval: u32) -> (u16, Value) {
-    (200, json!({"device_code": "dev", "user_code": "AB-12", "verification_uri": "https://github.com/login/device",
-                 "interval": interval, "expires_in": expires_in}))
+    (
+        200,
+        json!({"device_code": "dev", "user_code": "AB-12", "verification_uri": "https://github.com/login/device",
+                 "interval": interval, "expires_in": expires_in}),
+    )
 }
 
 fn error(name: &str) -> (u16, Value) {
@@ -259,7 +268,13 @@ async fn grok_sign_in_and_rotating_refresh() {
         SKEW.set(SKEW.get() + 3600.0);
         fake.on(GROK_TOKEN, &[(200, answer)]);
         assert_eq!(header(&auth.headers().await.unwrap(), "authorization"), format!("Bearer {access}"));
-        assert!(fake.requests(GROK_TOKEN).last().unwrap().1.ends_with(&format!("refresh_token={sent}&client_id=b1a00492-073a-47ea-816f-4c329264a828")));
+        assert!(
+            fake.requests(GROK_TOKEN)
+                .last()
+                .unwrap()
+                .1
+                .ends_with(&format!("refresh_token={sent}&client_id=b1a00492-073a-47ea-816f-4c329264a828"))
+        );
         assert_eq!(refresh_token(), stored);
     }
     SKEW.set(SKEW.get() + 3600.0);

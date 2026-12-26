@@ -449,9 +449,8 @@ impl LspManager {
     /// Stop matching running servers (all when neither is given); returns how many were stopped.
     pub async fn stop(&self, language: Option<&str>, root: Option<&Path>) -> usize {
         let root = root.map(|r| resolve(r).to_string_lossy().into_owned());
-        let matches = |l: &str, r: &str| {
-            language.is_none_or(|want| want == l) && root.as_ref().is_none_or(|want| want == r)
-        };
+        let matches =
+            |l: &str, r: &str| language.is_none_or(|want| want == l) && root.as_ref().is_none_or(|want| want == r);
         let victims = {
             let mut state = lock(&self.inner.state);
             let victims: Vec<_> =
@@ -519,10 +518,15 @@ impl Inner {
 
     fn live_entries(&self) -> Vec<Arc<Entry>> {
         let state = lock(&self.state);
-        state.entries.iter().filter(|e| {
-            let s = e.state();
-            !s.stopping && !s.stale && s.client.is_some()
-        }).cloned().collect()
+        state
+            .entries
+            .iter()
+            .filter(|e| {
+                let s = e.state();
+                !s.stopping && !s.stale && s.client.is_some()
+            })
+            .cloned()
+            .collect()
     }
 
     fn env_for(&self, entry: &Entry) -> Vec<(String, String)> {
@@ -678,14 +682,14 @@ impl Inner {
             let status = state.client.as_ref().map(|c| c.server_status()).unwrap_or_default();
             let health = status.get("health").and_then(Value::as_str);
             let message = status.get("message").and_then(Value::as_str).unwrap_or("").to_owned();
-            if state.lock_failure.is_none() && matches!(health, Some("warning" | "error")) && is_lock_failure(&message) {
+            if state.lock_failure.is_none() && matches!(health, Some("warning" | "error")) && is_lock_failure(&message)
+            {
                 state.lock_failure = Some(message.clone());
             }
             let quiescent = status.get("quiescent").and_then(Value::as_bool).unwrap_or(false);
             let (outcome, reason) = if let Some(failure) = &state.lock_failure {
-                let reason = format!(
-                    "Rust workspace needs an updated Cargo.lock and --locked prevents writing it: {failure}"
-                );
+                let reason =
+                    format!("Rust workspace needs an updated Cargo.lock and --locked prevents writing it: {failure}");
                 ("unavailable", Some(reason))
             } else if quiescent && health == Some("ok") {
                 ("ok", None)
@@ -713,7 +717,8 @@ impl Inner {
             settle(true, None);
             return StartOutcome::new("ok", None);
         }
-        let reason = if state.progress_seen { "waiting for progress completion" } else { "waiting for progress to start" };
+        let reason =
+            if state.progress_seen { "waiting for progress completion" } else { "waiting for progress to start" };
         StartOutcome::new("indexing", settle(false, Some(reason.into())))
     }
 
@@ -976,7 +981,11 @@ impl Inner {
                         DELETED
                     }
                     Some(found) => {
-                        if state.files.insert(path.clone(), found).is_some() || opened { CHANGED } else { CREATED }
+                        if state.files.insert(path.clone(), found).is_some() || opened {
+                            CHANGED
+                        } else {
+                            CREATED
+                        }
                     }
                 };
                 changes.retain(|(known, _)| known != path);
@@ -1037,8 +1046,7 @@ impl Inner {
                 }
                 if complete {
                     let seen: HashSet<&PathBuf> = found.iter().map(|(path, _)| path).collect();
-                    let mut gone: Vec<PathBuf> =
-                        state.files.keys().filter(|p| !seen.contains(p)).cloned().collect();
+                    let mut gone: Vec<PathBuf> = state.files.keys().filter(|p| !seen.contains(p)).cloned().collect();
                     gone.sort();
                     for path in gone {
                         state.files.remove(&path);
@@ -1048,9 +1056,8 @@ impl Inner {
                 changes
             };
             self.apply_changes(entry, &changes).await;
-            let moved = changes
-                .iter()
-                .any(|(path, kind)| *kind != CHANGED || !entry.spec.extensions.contains(&suffix(path)));
+            let moved =
+                changes.iter().any(|(path, kind)| *kind != CHANGED || !entry.spec.extensions.contains(&suffix(path)));
             Some((complete, moved))
         };
         tokio::time::timeout(SYNC_BUDGET * 3, work).await.ok().flatten().unwrap_or((false, true))
@@ -1246,7 +1253,11 @@ impl Inner {
                 }
                 let waiting = || {
                     let reason = stale_reason.clone().unwrap_or_else(|| "server is stale".into());
-                    AcquireResult::of(&existing, "indexing", Some(format!("{reason}; waiting for active lookups to finish")))
+                    AcquireResult::of(
+                        &existing,
+                        "indexing",
+                        Some(format!("{reason}; waiting for active lookups to finish")),
+                    )
                 };
                 if active > 0 {
                     let mut zero = existing.active_zero.subscribe();
@@ -1477,7 +1488,9 @@ impl Inner {
                     .find_map(|e| {
                         let s = e.state();
                         let any = s.stale || s.reason.is_some() || s.lock_failure.is_some();
-                        any.then(|| s.stale_reason.clone().or_else(|| s.reason.clone()).or_else(|| s.lock_failure.clone()))
+                        any.then(|| {
+                            s.stale_reason.clone().or_else(|| s.reason.clone()).or_else(|| s.lock_failure.clone())
+                        })
                     })
                     .flatten()
                     .into();

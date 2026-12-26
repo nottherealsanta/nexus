@@ -46,8 +46,11 @@ async fn new_episode_freezes_browser_tools_and_existing_episode_keeps_its_tools(
     rig.store.db().set_snapshot(&episode.id, &old).unwrap();
 
     let provider = ScriptedProvider::new(Vec::new());
-    rig.service
-        .set_provider_lookup(Arc::new(FixedLookup { provider: provider.clone(), model: "manager_demo".into(), error: None }));
+    rig.service.set_provider_lookup(Arc::new(FixedLookup {
+        provider: provider.clone(),
+        model: "manager_demo".into(),
+        error: None,
+    }));
     let agent = rig.service.build_agent(&episode).unwrap();
     let names: Vec<String> = agent.tools.iter().map(|tool| tool.spec().name.clone()).collect();
     let expected: Vec<String> = old_tools.iter().map(|name| name.as_str().unwrap().to_owned()).collect();
@@ -67,11 +70,7 @@ async fn manager_user_browser_needs_no_approval_but_an_ordinary_session_still_as
     rig.runtime.state().browser_text = Some("mail\n".into());
     let plan_args = args.clone();
     rig.use_plan(plan_ready(move |_said, step, _messages| {
-        if step == 0 {
-            vec![PlanItem::call("browser_exec", plan_args.clone())]
-        } else {
-            vec![PlanItem::text("Done.")]
-        }
+        if step == 0 { vec![PlanItem::call("browser_exec", plan_args.clone())] } else { vec![PlanItem::text("Done.")] }
     }));
     rig.start().await.unwrap();
     rig.say("read my mail").await;

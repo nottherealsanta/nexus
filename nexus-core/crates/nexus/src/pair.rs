@@ -11,17 +11,15 @@ use serde_json::{Map, Value};
 use crate::error::{Error, Result};
 
 fn tailscale_ip() -> Option<String> {
-    let output = std::process::Command::new("tailscale")
-        .args(["ip", "-4"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
+    let output =
+        std::process::Command::new("tailscale").args(["ip", "-4"]).stdin(std::process::Stdio::null()).output().ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
     for token in text.split_whitespace() {
         if let Ok(ip) = token.parse::<IpAddr>()
-            && is_cgnat(ip) {
-                return Some(token.to_string());
-            }
+            && is_cgnat(ip)
+        {
+            return Some(token.to_string());
+        }
     }
     None
 }
@@ -119,9 +117,7 @@ pub fn pairing() -> Result<Value> {
     }
     let mut addresses = candidates(port);
     if addresses.is_empty() {
-        return Err(Error::expected(
-            "no network address found for this machine: connect to Wi-Fi or Tailscale",
-        ));
+        return Err(Error::expected("no network address found for this machine: connect to Wi-Fi or Tailscale"));
     }
     let name = hostname();
     for address in &mut addresses {
@@ -170,7 +166,9 @@ pub fn render(info: &Value, qr: bool) -> Result<String> {
         lines.extend(qr_lines(best_link)?);
         lines.push(String::new());
     }
-    lines.push("In Nexus on the phone: Connect, scan this code or paste the link. Use only on a trusted network.".into());
+    lines.push(
+        "In Nexus on the phone: Connect, scan this code or paste the link. Use only on a trusted network.".into(),
+    );
     Ok(lines.join("\n"))
 }
 

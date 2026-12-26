@@ -40,9 +40,9 @@ fn parse(raw: &[u8]) -> Result<Option<(String, String)>, ExpiredCredentials> {
     }
     let Ok(value) = serde_json::from_slice::<Value>(raw) else { return Ok(None) };
     let credential = &value["claudeAiOauth"];
-    let token = credential["accessToken"].as_str().filter(|t| {
-        !t.is_empty() && t.len() <= 16384 && !t.chars().any(nx_base::compat::is_py_space)
-    });
+    let token = credential["accessToken"]
+        .as_str()
+        .filter(|t| !t.is_empty() && t.len() <= 16384 && !t.chars().any(nx_base::compat::is_py_space));
     let Some(token) = token else { return Ok(None) };
     if credential["expiresAt"].as_f64().is_some_and(|at| at / 1000.0 <= now()) {
         return Err(ExpiredCredentials);
@@ -68,8 +68,8 @@ pub fn oauth_credentials(env: &[(String, String)]) -> Result<Option<(String, Str
         }
     }
     let mut raw = Vec::new();
-    let read = File::open(root.join(".credentials.json"))
-        .and_then(|f| f.take(MAX_CREDENTIALS + 1).read_to_end(&mut raw));
+    let read =
+        File::open(root.join(".credentials.json")).and_then(|f| f.take(MAX_CREDENTIALS + 1).read_to_end(&mut raw));
     if read.is_err() {
         return Ok(None);
     }
@@ -94,9 +94,8 @@ fn open_pty() -> std::io::Result<(OwnedFd, OwnedFd)> {
     let (mut master, mut slave) = (-1, -1);
     let mut size = libc::winsize { ws_row: 200, ws_col: 160, ws_xpixel: 0, ws_ypixel: 0 };
     // SAFETY: the out pointers are valid and the name and termios pointers may be null.
-    let status = unsafe {
-        libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut size)
-    };
+    let status =
+        unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut size) };
     if status != 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -253,7 +252,8 @@ async fn drive(mut master: File, probe: &mut Probe, times: ProbeTimes) -> Option
                 // Never type into login, onboarding or unknown confirmation dialogs.
                 let prompt =
                     stripped().any(|l| l == "❯" || l.starts_with("❯\u{a0}Try \"") || l.starts_with("❯ Try \""));
-                let dialog = ["Choose the text style", "Press Enter to continue", "Select login method", "Do you trust"];
+                let dialog =
+                    ["Choose the text style", "Press Enter to continue", "Select login method", "Do you trust"];
                 if !prompt || dialog.iter().any(|w| panel.contains(w)) {
                     return None;
                 }

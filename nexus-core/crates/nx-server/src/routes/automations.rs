@@ -26,7 +26,9 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, CoreError> + Send + 'static) -> Result<T, CoreError> {
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, CoreError> + Send + 'static,
+) -> Result<T, CoreError> {
     tokio::task::spawn_blocking(f).await.map_err(super::fs::join)?
 }
 
@@ -61,13 +63,11 @@ pub fn attention_seen(app: Arc<App>, mut ctx: Ctx) -> Reply {
         let marked = server.attention.unseen_ids(ids.as_deref());
         server.attention.seen(&marked);
         for sid in &marked {
-            app.runtime
-                .bus
-                .publish(
-                    "session.seen",
-                    json!({"session": sid, "root": sid}),
-                    Publish::session(sid.clone()).live(),
-                )?;
+            app.runtime.bus.publish(
+                "session.seen",
+                json!({"session": sid, "root": sid}),
+                Publish::session(sid.clone()).live(),
+            )?;
         }
         server.attention.settle().await;
         Ok(HttpResponse::json(200, &json!({"seen": marked})))
@@ -98,10 +98,10 @@ pub fn automations(app: Arc<App>, mut ctx: Ctx) -> Reply {
             .to_owned();
         let name = body.get("name").cloned().unwrap_or(Value::Null);
         let content = body.get("content").cloned().unwrap_or(Value::Null);
-        let project = if scope == "project" { body.get("project").and_then(Value::as_str).map(str::to_owned) } else { None };
+        let project =
+            if scope == "project" { body.get("project").and_then(Value::as_str).map(str::to_owned) } else { None };
         let service = server.automations.clone();
-        let detail =
-            blocking(move || service.write(&scope, &name, &content, project.as_deref(), true)).await?;
+        let detail = blocking(move || service.write(&scope, &name, &content, project.as_deref(), true)).await?;
         Ok(HttpResponse::json(201, &detail))
     })
 }
@@ -131,10 +131,7 @@ pub fn automation_one(app: Arc<App>, mut ctx: Ctx) -> Reply {
         let project_id = current.get("project_id").and_then(Value::as_str).map(str::to_owned);
         let content = body.get("content").cloned().unwrap_or(Value::Null);
         let service = server.automations.clone();
-        let detail = blocking(move || {
-            service.write(&scope, &name, &content, project_id.as_deref(), false)
-        })
-        .await?;
+        let detail = blocking(move || service.write(&scope, &name, &content, project_id.as_deref(), false)).await?;
         Ok(HttpResponse::json(200, &detail))
     })
 }
@@ -197,4 +194,3 @@ pub fn scheduled_send_now(app: Arc<App>, ctx: Ctx) -> Reply {
         Ok(HttpResponse::json(200, &json!({"scheduled_send": record})))
     })
 }
-

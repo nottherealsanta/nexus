@@ -37,7 +37,8 @@ pub fn warning_bytes() -> u64 {
 
 /// In development only: while this file exists the disk reads as low, so a check can start and end the warning.
 pub fn dev_low_file() -> Option<PathBuf> {
-    let dev = std::env::var("NEXUS10_DEV").is_ok_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+    let dev =
+        std::env::var("NEXUS10_DEV").is_ok_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
     std::env::var_os("NEXUS_DEV_DISK_LOW").filter(|_| dev).map(PathBuf::from)
 }
 
@@ -237,8 +238,17 @@ pub fn is_disk_full_sqlite(code: Option<i32>, text: &str) -> bool {
 }
 
 pub fn event_data(snapshot: &Value, build_folders: Option<Vec<Value>>) -> Value {
-    const KEYS: [&str; 9] = ["state", "previous_state", "free_bytes", "path", "warning_bytes", "critical_bytes",
-                             "volumes", "message", "checked_at"];
+    const KEYS: [&str; 9] = [
+        "state",
+        "previous_state",
+        "free_bytes",
+        "path",
+        "warning_bytes",
+        "critical_bytes",
+        "volumes",
+        "message",
+        "checked_at",
+    ];
     let mut data = Value::Object(KEYS.iter().map(|k| (k.to_string(), snapshot[*k].clone())).collect());
     if let Some(folders) = build_folders {
         data["build_folders"] = folders.into();

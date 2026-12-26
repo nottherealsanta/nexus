@@ -123,7 +123,8 @@ impl ManagerService {
             turn.local = utterance.local;
             state.turn = Some(turn);
         }
-        let _guard = TurnGuard { service: self, call_id: call.call_id.clone(), turn_id: turn_id.clone(), delegation_id };
+        let _guard =
+            TurnGuard { service: self, call_id: call.call_id.clone(), turn_id: turn_id.clone(), delegation_id };
         self.set_phase(&call.call_id, "thinking");
         let message = match AssertUnwindSafe(self.execute(call, &turn_id)).catch_unwind().await {
             Ok(Ok(())) => return,
@@ -148,10 +149,7 @@ impl ManagerService {
                 let blocked = state.turn.is_some()
                     || !state.voice_work.is_empty()
                     || call.speaking
-                    || state
-                        .live
-                        .as_ref()
-                        .is_some_and(|live| live.pending() > 0 || live.pending_delegations() > 0);
+                    || state.live.as_ref().is_some_and(|live| live.pending() > 0 || live.pending_delegations() > 0);
                 (state.last_activity + timeout - (self.clock)(), blocked, call.stream_id.clone())
             };
             let wait = if remaining > 0.0 {

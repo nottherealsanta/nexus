@@ -284,7 +284,14 @@ async fn crawl(server: &'static Server, args: &Value) -> Result<String, ToolErro
     Ok(render_crawl(&url, &documents, errors.len(), &result["status"], stopped, pages))
 }
 
-pub(crate) fn render_crawl(url: &str, documents: &[&Value], failed: usize, state: &Value, stopped: bool, limit: i64) -> String {
+pub(crate) fn render_crawl(
+    url: &str,
+    documents: &[&Value],
+    failed: usize,
+    state: &Value,
+    stopped: bool,
+    limit: i64,
+) -> String {
     let mut header =
         vec![format!("Crawl of: {}", display_url(url)), format!("Pages: {} (limit {limit})", documents.len())];
     if failed > 0 {

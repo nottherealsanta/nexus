@@ -9,8 +9,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use nx_store::SessionUpdate;
 use nx_types::{
-    CoreError, CoreResult, EventSink, Message, Part, Provider, Publish, Request, Role, Session, Text,
-    ToolCall, ToolError,
+    CoreError, CoreResult, EventSink, Message, Part, Provider, Publish, Request, Role, Session, Text, ToolCall,
+    ToolError,
 };
 use serde_json::{Value, json};
 
@@ -140,10 +140,7 @@ impl Runtime {
         let first: String = first.chars().take(2000).collect();
         let prompt = Message::new(
             Role::User,
-            vec![Part::Text(Text::new(format!(
-                "{}\n\nMessage:\n{first}",
-                nx_llm::oneshot::TITLE_INSTRUCTION
-            )))],
+            vec![Part::Text(Text::new(format!("{}\n\nMessage:\n{first}", nx_llm::oneshot::TITLE_INSTRUCTION)))],
         );
         let values = match crate::common::config_values() {
             Ok(values) => values,
@@ -159,7 +156,12 @@ impl Runtime {
         for reference in refs {
             let Ok((provider, model)) = self.oneshot_provider(&reference) else { continue };
             let request = title_request(model, prompt.clone());
-            let result = match tokio::time::timeout(Duration::from_secs(TITLE_TIMEOUT_S), nx_llm::oneshot::ask(provider.as_ref(), request)).await {
+            let result = match tokio::time::timeout(
+                Duration::from_secs(TITLE_TIMEOUT_S),
+                nx_llm::oneshot::ask(provider.as_ref(), request),
+            )
+            .await
+            {
                 Ok(Ok(result)) => result,
                 _ => continue,
             };
@@ -205,7 +207,12 @@ impl Runtime {
             }
             let Ok((provider, model)) = self.oneshot_provider(&reference) else { continue };
             let request = title_request(model, prompt.clone());
-            let result = match tokio::time::timeout(Duration::from_secs(TITLE_TIMEOUT_S), nx_llm::oneshot::ask(provider.as_ref(), request)).await {
+            let result = match tokio::time::timeout(
+                Duration::from_secs(TITLE_TIMEOUT_S),
+                nx_llm::oneshot::ask(provider.as_ref(), request),
+            )
+            .await
+            {
                 Ok(Ok(result)) => result,
                 _ => continue,
             };
@@ -240,10 +247,8 @@ impl Runtime {
         let built = self.oneshot_agent(&child)?;
         let request = built.agent.request(&NoHost);
         let body = built.agent.provider.body(&request).map_err(|e| CoreError::Upstream(e.message))?;
-        let inherited_context = nx_base::json::py_dumps(
-            &body,
-            &nx_base::json::PyOptions::default().unicode().indented(2),
-        );
+        let inherited_context =
+            nx_base::json::py_dumps(&body, &nx_base::json::PyOptions::default().unicode().indented(2));
         let info = child.fork_info().unwrap_or(Value::Null);
         let inherited = info["inherited"].clone();
         self.bus
@@ -274,14 +279,15 @@ impl Runtime {
         let partial = self.state().live_partials.get(session_id).map(|partial| partial.json());
         let turns = self.store.db().turn_summaries(session_id, None, None, 1)?;
         let turns = turns["turns"].as_array().cloned().unwrap_or_default();
-        let error = self.state().errors.get(session_id).cloned().or_else(|| {
-            turns.last().and_then(|turn| turn["error"]["message"].as_str().map(str::to_owned))
-        });
+        let error = self
+            .state()
+            .errors
+            .get(session_id)
+            .cloned()
+            .or_else(|| turns.last().and_then(|turn| turn["error"]["message"].as_str().map(str::to_owned)));
         let messages = self.store.db().messages(session_id)?;
         let messages: Vec<Value> = messages.iter().skip(inherited).map(crate::common::message_json).collect();
-        let events = self.store
-            .db()
-            .events(session_id, 0, 1000, Some(&["tool_start", "tool_end", "code.call"]))?;
+        let events = self.store.db().events(session_id, 0, 1000, Some(&["tool_start", "tool_end", "code.call"]))?;
         let head = self.store.db().log_head()?;
         Ok(json!({
             "session": session_id,
@@ -296,4 +302,3 @@ impl Runtime {
         }))
     }
 }
-

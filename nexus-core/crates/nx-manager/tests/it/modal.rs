@@ -148,11 +148,7 @@ async fn diff_card_fetches_session_changes_or_takes_manager_text() {
     rig.say("hello").await;
     set_modal_turn(&rig);
 
-    rig.service
-        .tools
-        .call(&rig.service, "show", json!({"type": "diff", "handle": handle}), None)
-        .await
-        .unwrap();
+    rig.service.tools.call(&rig.service, "show", json!({"type": "diff", "handle": handle}), None).await.unwrap();
     let card = card_payload(&rig);
     assert_eq!(card["type"], json!("diff"));
     assert_eq!(card["kind"], json!("diff"));
@@ -173,12 +169,7 @@ async fn diff_card_fetches_session_changes_or_takes_manager_text() {
 
     rig.service
         .tools
-        .call(
-            &rig.service,
-            "show",
-            json!({"type": "diff", "diff": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"}),
-            None,
-        )
+        .call(&rig.service, "show", json!({"type": "diff", "diff": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"}), None)
         .await
         .unwrap();
     let card = card_payload(&rig);
@@ -187,11 +178,7 @@ async fn diff_card_fetches_session_changes_or_takes_manager_text() {
     assert!(card["diff"].as_str().unwrap().contains("+b"));
 
     let long = "+".repeat(DIFF_CHARS + 100);
-    rig.service
-        .tools
-        .call(&rig.service, "show", json!({"type": "diff", "diff": long}), None)
-        .await
-        .unwrap();
+    rig.service.tools.call(&rig.service, "show", json!({"type": "diff", "diff": long}), None).await.unwrap();
     assert_eq!(card_payload(&rig)["clipped"], json!(true));
 }
 
@@ -277,12 +264,7 @@ async fn dismiss_without_stream_keeps_last_card_for_reopen() {
     set_modal_turn(&rig);
     rig.service
         .tools
-        .call(
-            &rig.service,
-            "show",
-            json!({"type": "markdown", "title": "Note", "markdown": "body"}),
-            None,
-        )
+        .call(&rig.service, "show", json!({"type": "markdown", "title": "Note", "markdown": "body"}), None)
         .await
         .unwrap();
     let card = card_payload(&rig);

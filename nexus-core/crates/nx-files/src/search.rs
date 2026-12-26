@@ -159,8 +159,7 @@ fn start_build(state: &mut State, root: PathBuf) -> watch::Receiver<Option<Arc<I
     tokio::spawn(async move {
         let visible = git_visible(&root).await;
         let walk_root = root.clone();
-        let built =
-            tokio::task::spawn_blocking(move || Index::new(walk_visible(&walk_root, visible.as_ref()))).await;
+        let built = tokio::task::spawn_blocking(move || Index::new(walk_visible(&walk_root, visible.as_ref()))).await;
         let mut state = self::state();
         state.building.remove(&root);
         let Ok(index) = built else { return };

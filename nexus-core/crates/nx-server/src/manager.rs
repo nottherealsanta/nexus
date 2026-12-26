@@ -79,9 +79,7 @@ impl nx_tools::Settings for WebSettings {
     }
 
     fn web_search_url(&self) -> String {
-        web_value("search_url")
-            .as_str()
-            .map_or_else(|| nx_tools::DefaultSettings.web_search_url(), str::to_owned)
+        web_value("search_url").as_str().map_or_else(|| nx_tools::DefaultSettings.web_search_url(), str::to_owned)
     }
 
     fn cargo_env(&self, _workspace: &Path) -> Vec<(String, String)> {
@@ -144,10 +142,7 @@ pub(crate) fn service(runtime: &Arc<Runtime>) -> Result<Arc<ManagerService>, Cor
 }
 
 /// Construct the Manager service for this runtime with the server's seams.
-pub(crate) fn install(
-    runtime: &Arc<Runtime>,
-    views: Arc<SharedViews>,
-) -> Result<Arc<ManagerService>, CoreError> {
+pub(crate) fn install(runtime: &Arc<Runtime>, views: Arc<SharedViews>) -> Result<Arc<ManagerService>, CoreError> {
     let config = nx_config::ConfigFile::user().map_err(|error| CoreError::Internal(error.to_string()))?;
     let clock: nx_manager::retrieval::Clock = nx_services::system_clock();
     let core: Arc<dyn CoreApi> = runtime.clone();

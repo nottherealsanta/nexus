@@ -7,8 +7,10 @@
 
 use crate::live::cascade_prompt::{self, STARTED_NOTE, SYSTEM_PROMPT};
 use nx_base::json::{PyOptions, dumps, py_dumps};
-use nx_config::config::{CASCADE_BACKEND_DEFAULT, CASCADE_EXTRA_BODY_DEFAULT, CASCADE_MODEL_DEFAULT,
-    CASCADE_REASONING_EFFORT_DEFAULT, CASCADE_URL_DEFAULT};
+use nx_config::config::{
+    CASCADE_BACKEND_DEFAULT, CASCADE_EXTRA_BODY_DEFAULT, CASCADE_MODEL_DEFAULT, CASCADE_REASONING_EFFORT_DEFAULT,
+    CASCADE_URL_DEFAULT,
+};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -33,13 +35,18 @@ pub const SUMMARY_SYSTEM: &str = "Summarise the earlier part of this voice conve
 /// Longest SSE line accepted from the model server.
 const MAX_LINE_BYTES: usize = 1 << 20;
 
-static MECHANISM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+static MECHANISM_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
     r"(?i)\b(?:delegat(?:e|es|ed|ing)|manager|tools?|functions?)\b|\b(?:can['’]?t|cannot|can\s+not|unable\s+to)\s+(?:search|browse|access)\b|\b(?:search|browse)(?:ing)?\s+the\s+web\s+directly\b"
-).expect("constant mechanism regex"));
-static REFUSAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+).expect("constant mechanism regex")
+});
+static REFUSAL_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
     r"(?i)(?:(?:don['’]?t|do\s+not|doesn['’]?t|does\s+not)\s+have\s+(?:any\s+)?(?:access|way|ability|info|information|visibility)|(?:can['’]?t|cannot|can\s+not|unable\s+to)\s+(?:see|access|view|read|check|reach)|no\s+access(?:\s+to)?).{0,80}?\b(?:computer|projects?|sessions?|files?|system|machine)\b|\b(?:computer|projects?|sessions?|files?|system|machine)\b.{0,80}?(?:(?:don['’]?t|do\s+not|doesn['’]?t|does\s+not)\s+have\s+(?:any\s+)?(?:access|way|ability|info|information|visibility)|(?:can['’]?t|cannot|can\s+not|unable\s+to)\s+(?:see|access|view|read|check|reach)|no\s+access(?:\s+to)?)"
-).expect("constant refusal regex"));
-static WORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9]+(?:['’][A-Za-z]+)?").expect("constant word regex"));
+).expect("constant refusal regex")
+});
+static WORD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9]+(?:['’][A-Za-z]+)?").expect("constant word regex"));
 static NORM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[a-z0-9]+").expect("constant norm regex"));
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,11 +93,21 @@ impl LlmConfig {
     pub fn from_settings(settings: &Value) -> Self {
         let mut config = Self::default();
         let text = |key: &str| settings.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_owned);
-        if let Some(v) = text("cascade_url") { config.url = v; }
-        if let Some(v) = text("cascade_model") { config.model = v; }
-        if let Some(v) = text("cascade_backend") { config.backend = v; }
-        if let Some(v) = text("cascade_reasoning_effort") { config.reasoning_effort = v; }
-        if let Some(v) = settings.get("cascade_extra_body").filter(|v| v.is_object()) { config.extra_body = v.clone(); }
+        if let Some(v) = text("cascade_url") {
+            config.url = v;
+        }
+        if let Some(v) = text("cascade_model") {
+            config.model = v;
+        }
+        if let Some(v) = text("cascade_backend") {
+            config.backend = v;
+        }
+        if let Some(v) = text("cascade_reasoning_effort") {
+            config.reasoning_effort = v;
+        }
+        if let Some(v) = settings.get("cascade_extra_body").filter(|v| v.is_object()) {
+            config.extra_body = v.clone();
+        }
         config
     }
 }
@@ -116,16 +133,28 @@ impl std::fmt::Display for CascadeError {
 impl std::error::Error for CascadeError {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Clause { pub text: String }
+pub struct Clause {
+    pub text: String,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Delegated { pub id: String, pub text: String, pub ack: bool }
+pub struct Delegated {
+    pub id: String,
+    pub text: String,
+    pub ack: bool,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ReplyItem { Clause(Clause), Delegated(Delegated) }
+pub enum ReplyItem {
+    Clause(Clause),
+    Delegated(Delegated),
+}
 
 /// Incremental clause splitter for TTS: sentence ends and, once for the first clause, the first comma after
 /// at least four words. Decimal points and thousands commas never split.
 #[derive(Clone, Debug, Default)]
-pub struct ClauseSplitter { buf: String, split_count: usize }
+pub struct ClauseSplitter {
+    buf: String,
+    split_count: usize,
+}
 
 impl ClauseSplitter {
     pub fn feed(&mut self, text: &str) -> Vec<String> {
@@ -186,7 +215,8 @@ impl ClauseSplitter {
             let mut found = None;
             let mut chars = self.buf.char_indices().peekable();
             while let Some((at, ch)) = chars.next() {
-                if ch == ',' && chars.peek().is_some_and(|(_, c)| c.is_whitespace())
+                if ch == ','
+                    && chars.peek().is_some_and(|(_, c)| c.is_whitespace())
                     && WORD_RE.find_iter(&self.buf[..at]).count() >= 4
                 {
                     found = Some(at + 1);
@@ -273,8 +303,12 @@ pub(crate) fn similarity(a: &str, b: &str) -> f64 {
         for (i, c) in a.iter().enumerate().take(ahi).skip(alo) {
             let mut next = HashMap::new();
             for &j in index.get(c).map(Vec::as_slice).unwrap_or_default() {
-                if j < blo { continue; }
-                if j >= bhi { break; }
+                if j < blo {
+                    continue;
+                }
+                if j >= bhi {
+                    break;
+                }
                 let k = j.checked_sub(1).and_then(|p| lengths.get(&p)).copied().unwrap_or(0) + 1;
                 next.insert(j, k);
                 if k > size {
@@ -289,10 +323,16 @@ pub(crate) fn similarity(a: &str, b: &str) -> f64 {
         while besti + size < ahi && bestj + size < bhi && a[besti + size] == b[bestj + size] {
             size += 1;
         }
-        if size == 0 { continue; }
+        if size == 0 {
+            continue;
+        }
         matches += size;
-        if alo < besti && blo < bestj { ranges.push((alo, besti, blo, bestj)); }
-        if besti + size < ahi && bestj + size < bhi { ranges.push((besti + size, ahi, bestj + size, bhi)); }
+        if alo < besti && blo < bestj {
+            ranges.push((alo, besti, blo, bestj));
+        }
+        if besti + size < ahi && bestj + size < bhi {
+            ranges.push((besti + size, ahi, bestj + size, bhi));
+        }
     }
     2.0 * matches as f64 / (a.len() + b.len()) as f64
 }
@@ -317,40 +357,89 @@ pub struct BrainOptions {
 }
 impl Default for BrainOptions {
     fn default() -> Self {
-        Self { clock: system_clock(), system_prompt: None, context_tokens: CTX_BUDGET_TOKENS,
-            initial_messages: Vec::new(), on_summary: None,
-            prefill_wait: Duration::from_secs_f64(PREFILL_WAIT_CEILING_S) }
+        Self {
+            clock: system_clock(),
+            system_prompt: None,
+            context_tokens: CTX_BUDGET_TOKENS,
+            initial_messages: Vec::new(),
+            on_summary: None,
+            prefill_wait: Duration::from_secs_f64(PREFILL_WAIT_CEILING_S),
+        }
     }
 }
 
 #[derive(Clone)]
-struct Msg { key: u64, value: Value }
+struct Msg {
+    key: u64,
+    value: Value,
+}
 impl Msg {
-    fn text(&self, key: &str) -> &str { self.value.get(key).and_then(Value::as_str).unwrap_or("") }
-    fn has_calls(&self) -> bool { self.value.get("tool_calls").and_then(Value::as_array).is_some_and(|v| !v.is_empty()) }
+    fn text(&self, key: &str) -> &str {
+        self.value.get(key).and_then(Value::as_str).unwrap_or("")
+    }
+    fn has_calls(&self) -> bool {
+        self.value.get("tool_calls").and_then(Value::as_array).is_some_and(|v| !v.is_empty())
+    }
 }
 #[derive(Clone)]
-struct Record { id: String, text: String, norm: String, created: f64, result: Option<String> }
+struct Record {
+    id: String,
+    text: String,
+    norm: String,
+    created: f64,
+    result: Option<String>,
+}
 #[derive(Clone)]
-struct Item { id: String, request: String, text: String, arrived: f64 }
+struct Item {
+    id: String,
+    request: String,
+    text: String,
+    arrived: f64,
+}
 #[derive(Clone)]
-enum Prefill { Warm, Partial(Vec<Value>, String), Result(Vec<Value>) }
+enum Prefill {
+    Warm,
+    Partial(Vec<Value>, String),
+    Result(Vec<Value>),
+}
 
 #[derive(Clone)]
 struct Snapshot {
-    messages: Vec<Msg>, pending: Vec<Record>, recent: Vec<Record>, queue: VecDeque<Item>, delegate_seq: u64,
-    inline: Vec<Item>, deferred: Vec<String>, dirty: bool, last: Option<u64>, last_reply: Vec<u64>,
-    announce: Option<Item>, results_added: Vec<(String, String)>,
+    messages: Vec<Msg>,
+    pending: Vec<Record>,
+    recent: Vec<Record>,
+    queue: VecDeque<Item>,
+    delegate_seq: u64,
+    inline: Vec<Item>,
+    deferred: Vec<String>,
+    dirty: bool,
+    last: Option<u64>,
+    last_reply: Vec<u64>,
+    announce: Option<Item>,
+    results_added: Vec<(String, String)>,
 }
 
 #[derive(Default)]
 struct State {
-    messages: Vec<Msg>, next_key: u64,
-    pending: Vec<Record>, recent: Vec<Record>, queue: VecDeque<Item>, delegate_seq: u64,
+    messages: Vec<Msg>,
+    next_key: u64,
+    pending: Vec<Record>,
+    recent: Vec<Record>,
+    queue: VecDeque<Item>,
+    delegate_seq: u64,
     attempts: HashMap<String, u8>,
-    running: Option<(u64, watch::Receiver<()>)>, queued: Option<Prefill>, prefill_seq: u64, missing_logged: bool,
-    stream_active: bool, in_reply: bool, dirty: bool,
-    last: Option<u64>, last_reply: Vec<u64>, announce: Option<Item>, inline: Vec<Item>, deferred: Vec<String>,
+    running: Option<(u64, watch::Receiver<()>)>,
+    queued: Option<Prefill>,
+    prefill_seq: u64,
+    missing_logged: bool,
+    stream_active: bool,
+    in_reply: bool,
+    dirty: bool,
+    last: Option<u64>,
+    last_reply: Vec<u64>,
+    announce: Option<Item>,
+    inline: Vec<Item>,
+    deferred: Vec<String>,
     snapshot: Option<Box<Snapshot>>,
     stats: BrainStats,
 }
@@ -371,20 +460,32 @@ impl State {
         self.messages.push(Msg { key: self.next_key, value });
         self.next_key
     }
-    fn msg(&mut self, key: u64) -> Option<&mut Msg> { self.messages.iter_mut().find(|m| m.key == key) }
-    fn set_content(&mut self, key: u64, content: &str) {
-        if let Some(msg) = self.msg(key) { msg.value["content"] = json!(content); }
+    fn msg(&mut self, key: u64) -> Option<&mut Msg> {
+        self.messages.iter_mut().find(|m| m.key == key)
     }
-    fn values(&self) -> Vec<Value> { self.messages.iter().map(|m| m.value.clone()).collect() }
+    fn set_content(&mut self, key: u64, content: &str) {
+        if let Some(msg) = self.msg(key) {
+            msg.value["content"] = json!(content);
+        }
+    }
+    fn values(&self) -> Vec<Value> {
+        self.messages.iter().map(|m| m.value.clone()).collect()
+    }
     fn discard(&mut self, key: u64) {
         self.messages.retain(|m| m.key != key);
-        if self.last == Some(key) { self.last = None; }
+        if self.last == Some(key) {
+            self.last = None;
+        }
     }
     /// Store the sanitised text, or drop the message when nothing is left and it made no call.
     fn settle(&mut self, key: u64, text: &str) {
         let cleaned = sanitize_assistant_text(text);
         let calls = self.msg(key).is_some_and(|m| m.has_calls());
-        if cleaned.is_empty() && !calls { self.discard(key); } else { self.set_content(key, &cleaned); }
+        if cleaned.is_empty() && !calls {
+            self.discard(key);
+        } else {
+            self.set_content(key, &cleaned);
+        }
     }
     fn apply_spoken_many(&mut self, keys: &[u64], spoken: &str) {
         let mut remaining: Vec<char> = sanitize_assistant_text(spoken).chars().collect();
@@ -396,12 +497,18 @@ impl State {
                 msg.value["content"] = json!(remaining[..take].iter().collect::<String>());
                 remaining = remaining[take..].iter().copied().skip_while(|c| c.is_whitespace()).collect();
             }
-            if msg.text("content").is_empty() && !msg.has_calls() { self.discard(key); }
+            if msg.text("content").is_empty() && !msg.has_calls() {
+                self.discard(key);
+            }
         }
     }
     fn requeue(&mut self, item: Item) {
-        if self.attempts.get(&item.id).copied().unwrap_or(0) >= MAX_ANNOUNCE_ATTEMPTS { return; }
-        if self.queue.iter().any(|q| q.id == item.id) { return; }
+        if self.attempts.get(&item.id).copied().unwrap_or(0) >= MAX_ANNOUNCE_ATTEMPTS {
+            return;
+        }
+        if self.queue.iter().any(|q| q.id == item.id) {
+            return;
+        }
         self.queue.push_front(item);
     }
     fn flush_deferred(&mut self) {
@@ -413,8 +520,11 @@ impl State {
     fn duplicate(&mut self, text: &str, now: f64) -> Option<Record> {
         self.recent.retain(|r| now - r.created <= DEDUPE_WINDOW_S);
         let norm = norm_request(text);
-        if norm.is_empty() { return None; }
-        self.recent.iter()
+        if norm.is_empty() {
+            return None;
+        }
+        self.recent
+            .iter()
             .find(|r| !r.norm.is_empty() && (r.norm == norm || similarity(&norm, &r.norm) >= DEDUPE_RATIO))
             .cloned()
     }
@@ -430,14 +540,20 @@ impl State {
     }
     /// Indexes of the real user turns (not the system prompt, results or summaries).
     fn turn_starts(&self, skip: &[&str]) -> Vec<usize> {
-        self.messages.iter().enumerate()
-            .filter(|(i, m)| *i > 0 && m.text("role") == "user" && !skip.iter().any(|p| m.text("content").starts_with(p)))
+        self.messages
+            .iter()
+            .enumerate()
+            .filter(|(i, m)| {
+                *i > 0 && m.text("role") == "user" && !skip.iter().any(|p| m.text("content").starts_with(p))
+            })
             .map(|(i, _)| i)
             .collect()
     }
     fn drop_history(&mut self) {
         let starts = self.turn_starts(&["[Result for "]);
-        if starts.len() > TRIM_CHUNK_TURNS { self.messages.drain(1..starts[TRIM_CHUNK_TURNS]); }
+        if starts.len() > TRIM_CHUNK_TURNS {
+            self.messages.drain(1..starts[TRIM_CHUNK_TURNS]);
+        }
     }
 }
 
@@ -452,27 +568,44 @@ struct Inner {
 
 /// The conversation engine. Clones share one conversation.
 #[derive(Clone)]
-pub struct CascadeBrain { inner: Arc<Inner> }
+pub struct CascadeBrain {
+    inner: Arc<Inner>,
+}
 
 impl CascadeBrain {
     pub fn new(config: LlmConfig, delegate: DelegateFn) -> Result<Self, CascadeError> {
         Self::with_options(config, delegate, BrainOptions::default())
     }
 
-    pub fn with_prompt(config: LlmConfig, delegate: DelegateFn, system_prompt: &str, context_tokens: usize,
-        initial_messages: Vec<Value>) -> Result<Self, CascadeError> {
-        Self::with_options(config, delegate, BrainOptions {
-            system_prompt: Some(system_prompt.to_owned()), context_tokens, initial_messages,
-            ..BrainOptions::default()
-        })
+    pub fn with_prompt(
+        config: LlmConfig,
+        delegate: DelegateFn,
+        system_prompt: &str,
+        context_tokens: usize,
+        initial_messages: Vec<Value>,
+    ) -> Result<Self, CascadeError> {
+        Self::with_options(
+            config,
+            delegate,
+            BrainOptions {
+                system_prompt: Some(system_prompt.to_owned()),
+                context_tokens,
+                initial_messages,
+                ..BrainOptions::default()
+            },
+        )
     }
 
     pub fn with_options(config: LlmConfig, delegate: DelegateFn, options: BrainOptions) -> Result<Self, CascadeError> {
         let timeout = Duration::try_from_secs_f64(config.timeout_s).unwrap_or(Duration::from_secs(30));
-        let client = reqwest::Client::builder().connect_timeout(timeout).read_timeout(timeout).build()
+        let client = reqwest::Client::builder()
+            .connect_timeout(timeout)
+            .read_timeout(timeout)
+            .build()
             .map_err(CascadeError::network)?;
         let system_prompt = options.system_prompt.clone().unwrap_or_else(|| SYSTEM_PROMPT.to_owned());
-        let context_tokens = if options.context_tokens == 0 { CTX_BUDGET_TOKENS } else { options.context_tokens.max(1024) };
+        let context_tokens =
+            if options.context_tokens == 0 { CTX_BUDGET_TOKENS } else { options.context_tokens.max(1024) };
         let options = BrainOptions { context_tokens, ..options };
         let mut state = State::default();
         state.push(json!({"role": "system", "content": system_prompt}));
@@ -485,23 +618,43 @@ impl CascadeBrain {
             };
             state.push(json!({"role": role, "content": content}));
         }
-        Ok(Self { inner: Arc::new(Inner { config, delegate: Mutex::new(delegate), system_prompt, client,
-            state: Mutex::new(state), options }) })
+        Ok(Self {
+            inner: Arc::new(Inner {
+                config,
+                delegate: Mutex::new(delegate),
+                system_prompt,
+                client,
+                state: Mutex::new(state),
+                options,
+            }),
+        })
     }
 
-    fn state(&self) -> MutexGuard<'_, State> { self.inner.state.lock().unwrap_or_else(PoisonError::into_inner) }
-    fn now(&self) -> f64 { (self.inner.options.clock)() }
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    fn now(&self) -> f64 {
+        (self.inner.options.clock)()
+    }
 
     /// Replace the delegation callback (the adapter silences it while closing).
     pub fn set_delegate(&self, delegate: DelegateFn) {
         *self.inner.delegate.lock().unwrap_or_else(PoisonError::into_inner) = delegate;
     }
-    pub fn config(&self) -> &LlmConfig { &self.inner.config }
-    pub fn stats(&self) -> BrainStats { self.state().stats.clone() }
-    pub fn messages(&self) -> Vec<Value> { self.state().values() }
+    pub fn config(&self) -> &LlmConfig {
+        &self.inner.config
+    }
+    pub fn stats(&self) -> BrainStats {
+        self.state().stats.clone()
+    }
+    pub fn messages(&self) -> Vec<Value> {
+        self.state().values()
+    }
 
     /// Unanswered delegation ids, in delegation order.
-    pub fn pending(&self) -> Vec<String> { self.state().pending.iter().map(|r| r.id.clone()).collect() }
+    pub fn pending(&self) -> Vec<String> {
+        self.state().pending.iter().map(|r| r.id.clone()).collect()
+    }
 
     /// Call start warmup: one tiny real request for mlx, a prompt-prefix prefill for llama.cpp.
     pub async fn warm(&self) {
@@ -517,14 +670,20 @@ impl CascadeBrain {
 
     /// Best-effort exact-prefix prefill of the user's partial turn; newest pending wins (llama.cpp only).
     pub fn prefill(&self, partial_user_text: &str) {
-        if partial_user_text.is_empty() || self.inner.config.backend == "mlx" { return; }
+        if partial_user_text.is_empty() || self.inner.config.backend == "mlx" {
+            return;
+        }
         let messages = self.state().values();
         self.submit_prefill(Prefill::Partial(messages, partial_user_text.to_owned()));
     }
 
-    pub fn reply(&self, user_text: &str) -> Reply { Reply::new(self.clone(), Some(user_text.to_owned())) }
+    pub fn reply(&self, user_text: &str) -> Reply {
+        Reply::new(self.clone(), Some(user_text.to_owned()))
+    }
     /// Speak the oldest queued result; yields clauses only.
-    pub fn announce(&self) -> Reply { Reply::new(self.clone(), None) }
+    pub fn announce(&self) -> Reply {
+        Reply::new(self.clone(), None)
+    }
 
     /// Insert a finished delegation result into history now and queue it for announcement.
     pub fn add_result(&self, delegation_id: &str, text: &str) {
@@ -538,13 +697,19 @@ impl CascadeBrain {
             }
             let body: String = text.chars().take(RESULT_TEXT_LIMIT).collect();
             record.result = Some(body.clone());
-            if let Some(recent) = s.recent.iter_mut().find(|r| r.id == record.id) { recent.result = Some(body.clone()); }
+            if let Some(recent) = s.recent.iter_mut().find(|r| r.id == record.id) {
+                recent.result = Some(body.clone());
+            }
             let content = result_content(&record.text, &body);
             let safe = !s.in_reply || s.messages.last().is_some_and(|m| m.text("role") == "tool");
             let mut prefill = false;
             if safe {
                 s.push(json!({"role": "user", "content": content}));
-                if s.stream_active { s.dirty = true; } else { prefill = true; }
+                if s.stream_active {
+                    s.dirty = true;
+                } else {
+                    prefill = true;
+                }
             } else {
                 // Keep the in-flight assistant reply ordered before the result message.
                 s.deferred.push(content);
@@ -553,10 +718,14 @@ impl CascadeBrain {
             s.queue.push_back(Item { id: record.id, request: record.text, text: body, arrived: now });
             prefill
         };
-        if prefill { self.schedule_result_prefill(); }
+        if prefill {
+            self.schedule_result_prefill();
+        }
     }
 
-    pub fn has_pending_announcement(&self) -> bool { !self.state().queue.is_empty() }
+    pub fn has_pending_announcement(&self) -> bool {
+        !self.state().queue.is_empty()
+    }
 
     /// True when a pending result may be announced now (nobody speaking, user quiet).
     pub fn should_announce(&self, user_speech_prob: f32, bot_speaking: bool) -> bool {
@@ -569,8 +738,12 @@ impl CascadeBrain {
         let text = text.trim();
         let mut s = self.state();
         if let Some(item) = s.announce.take() {
-            if let Some(key) = s.last.take() { s.settle(key, text); }
-            if text.is_empty() { s.requeue(item); }
+            if let Some(key) = s.last.take() {
+                s.settle(key, text);
+            }
+            if text.is_empty() {
+                s.requeue(item);
+            }
             return;
         }
         let keys: Vec<u64> = s.last_reply.iter().copied().filter(|k| s.messages.iter().any(|m| m.key == *k)).collect();
@@ -583,7 +756,9 @@ impl CascadeBrain {
         s.last_reply.clear();
         let inline = std::mem::take(&mut s.inline);
         if text.is_empty() {
-            for item in inline.into_iter().rev() { s.requeue(item); }
+            for item in inline.into_iter().rev() {
+                s.requeue(item);
+            }
         }
     }
 
@@ -593,8 +768,20 @@ impl CascadeBrain {
         let added = {
             let mut s = self.state();
             let Some(snapshot) = s.snapshot.take() else { return };
-            let Snapshot { messages, pending, recent, queue, delegate_seq, inline, deferred, dirty, last,
-                last_reply, announce, results_added } = *snapshot;
+            let Snapshot {
+                messages,
+                pending,
+                recent,
+                queue,
+                delegate_seq,
+                inline,
+                deferred,
+                dirty,
+                last,
+                last_reply,
+                announce,
+                results_added,
+            } = *snapshot;
             s.messages = messages;
             s.pending = pending;
             s.recent = recent;
@@ -611,7 +798,9 @@ impl CascadeBrain {
             results_added
         };
         // Results that arrived during the retracted turn belong to the conversation: replay them once.
-        for (id, text) in added { self.add_result(&id, &text); }
+        for (id, text) in added {
+            self.add_result(&id, &text);
+        }
     }
 
     fn backend_params(&self) -> Map<String, Value> {
@@ -631,8 +820,13 @@ impl CascadeBrain {
 
     fn sampling(&self, body: &mut Map<String, Value>) {
         let c = &self.inner.config;
-        for (key, value) in [("temperature", json!(c.temperature)), ("top_p", json!(c.top_p)),
-            ("top_k", json!(c.top_k)), ("min_p", json!(c.min_p)), ("presence_penalty", json!(c.presence_penalty))] {
+        for (key, value) in [
+            ("temperature", json!(c.temperature)),
+            ("top_p", json!(c.top_p)),
+            ("top_k", json!(c.top_k)),
+            ("min_p", json!(c.min_p)),
+            ("presence_penalty", json!(c.presence_penalty)),
+        ] {
             body.insert(key.into(), value);
         }
     }
@@ -653,7 +847,9 @@ impl CascadeBrain {
     fn post(&self, endpoint: &str, body: Map<String, Value>) -> reqwest::RequestBuilder {
         self.inner.client.post(endpoint).header("content-type", "application/json").body(dumps(&Value::Object(body)))
     }
-    fn chat_endpoint(&self) -> String { format!("{}/chat/completions", self.inner.config.url.trim_end_matches('/')) }
+    fn chat_endpoint(&self) -> String {
+        format!("{}/chat/completions", self.inner.config.url.trim_end_matches('/'))
+    }
     fn root_url(&self) -> String {
         let url = self.inner.config.url.trim_end_matches('/');
         url.strip_suffix("/v1").unwrap_or(url).to_owned()
@@ -664,7 +860,9 @@ impl CascadeBrain {
         let response = self.post(endpoint, body).send().await.ok()?;
         let ok = response.status().is_success();
         let bytes = response.bytes().await.ok()?;
-        if !ok { return None; }
+        if !ok {
+            return None;
+        }
         serde_json::from_slice(&bytes).ok()
     }
 
@@ -697,8 +895,10 @@ impl CascadeBrain {
         } else {
             match request {
                 Prefill::Warm => {
-                    let messages = vec![json!({"role": "system", "content": self.inner.system_prompt}),
-                        json!({"role": "user", "content": WARM_PLACEHOLDER})];
+                    let messages = vec![
+                        json!({"role": "system", "content": self.inner.system_prompt}),
+                        json!({"role": "user", "content": WARM_PLACEHOLDER}),
+                    ];
                     let Some(prompt) = self.apply_template(messages).await else { return };
                     let Some(at) = prompt.find(WARM_PLACEHOLDER) else { return };
                     self.completion_prefill(&prompt[..at]).await;
@@ -710,7 +910,9 @@ impl CascadeBrain {
                     let Some(at) = prompt.rfind(&partial) else {
                         let first = !std::mem::replace(&mut self.state().missing_logged, true);
                         if first {
-                            tracing::warn!("cascade partial prefill text not found in the rendered prompt; skipping partial prefills");
+                            tracing::warn!(
+                                "cascade partial prefill text not found in the rendered prompt; skipping partial prefills"
+                            );
                         }
                         return;
                     };
@@ -730,8 +932,10 @@ impl CascadeBrain {
     }
 
     async fn warm_mlx(&self) {
-        let messages = vec![json!({"role": "system", "content": self.inner.system_prompt}),
-            json!({"role": "user", "content": WARM_PLACEHOLDER})];
+        let messages = vec![
+            json!({"role": "system", "content": self.inner.system_prompt}),
+            json!({"role": "user", "content": WARM_PLACEHOLDER}),
+        ];
         let mut body = Map::new();
         body.insert("model".into(), json!(self.inner.config.model));
         body.insert("messages".into(), Value::Array(messages));
@@ -756,15 +960,23 @@ impl CascadeBrain {
         runtime.spawn(async move {
             brain.execute_prefill(request).await;
             let mut s = brain.state();
-            if s.running.as_ref().is_some_and(|(running, _)| *running == id) { s.running = None; }
-            if let Some(next) = s.queued.take() { brain.start_prefill(&mut s, next); }
+            if s.running.as_ref().is_some_and(|(running, _)| *running == id) {
+                s.running = None;
+            }
+            if let Some(next) = s.queued.take() {
+                brain.start_prefill(&mut s, next);
+            }
             drop(done);
         });
     }
 
     fn submit_prefill(&self, request: Prefill) {
         let mut s = self.state();
-        if s.running.is_none() { self.start_prefill(&mut s, request); } else { s.queued = Some(request); }
+        if s.running.is_none() {
+            self.start_prefill(&mut s, request);
+        } else {
+            s.queued = Some(request);
+        }
     }
 
     /// Wait (optionally bounded) for the running prefill; never cancels it. False on timeout.
@@ -773,7 +985,10 @@ impl CascadeBrain {
         let Some(mut done) = running else { return true };
         match limit {
             Some(limit) => tokio::time::timeout(limit, done.changed()).await.is_ok(),
-            None => { let _ = done.changed().await; true }
+            None => {
+                let _ = done.changed().await;
+                true
+            }
         }
     }
 
@@ -784,11 +999,16 @@ impl CascadeBrain {
             s.stats.last_waited_for_prefill_ms = 0.0;
             s.running.is_some()
         };
-        if !running { return; }
+        if !running {
+            return;
+        }
         let started = tokio::time::Instant::now();
         let limit = self.inner.options.prefill_wait;
         if !self.wait_running(Some(limit)).await {
-            tracing::warn!("cascade reply proceeding after waiting {:.2}s for an in-flight prefill", limit.as_secs_f64());
+            tracing::warn!(
+                "cascade reply proceeding after waiting {:.2}s for an in-flight prefill",
+                limit.as_secs_f64()
+            );
         }
         self.state().stats.last_waited_for_prefill_ms = (started.elapsed().as_secs_f64() * 10_000.0).round() / 10.0;
     }
@@ -796,7 +1016,9 @@ impl CascadeBrain {
     fn schedule_result_prefill(&self) {
         let messages = {
             let s = self.state();
-            if s.stream_active { return; }
+            if s.stream_active {
+                return;
+            }
             s.values()
         };
         self.submit_prefill(Prefill::Result(messages));
@@ -808,17 +1030,24 @@ impl CascadeBrain {
             let role = msg.get("role").and_then(Value::as_str).unwrap_or("");
             let mut content = msg.get("content").and_then(Value::as_str).unwrap_or("").trim().to_owned();
             if let Some(calls) = msg.get("tool_calls").filter(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
-                content = format!("{content}\n[tool calls] {}", py_dumps(calls, &PyOptions::default().unicode())).trim().to_owned();
+                content = format!("{content}\n[tool calls] {}", py_dumps(calls, &PyOptions::default().unicode()))
+                    .trim()
+                    .to_owned();
             }
-            if !content.is_empty() { lines.push(format!("{role}: {content}")); }
+            if !content.is_empty() {
+                lines.push(format!("{role}: {content}"));
+            }
         }
         let transcript = lines.join("\n");
         let skip = transcript.chars().count().saturating_sub(12_000);
         let transcript: String = transcript.chars().skip(skip).collect();
         let mut body = Map::new();
         body.insert("model".into(), json!(self.inner.config.model));
-        body.insert("messages".into(), json!([{"role": "system", "content": SUMMARY_SYSTEM},
-            {"role": "user", "content": transcript}]));
+        body.insert(
+            "messages".into(),
+            json!([{"role": "system", "content": SUMMARY_SYSTEM},
+            {"role": "user", "content": transcript}]),
+        );
         body.insert("temperature".into(), json!(0.2));
         body.insert("max_tokens".into(), json!(self.inner.config.max_tokens));
         body.insert("stream".into(), json!(false));
@@ -832,32 +1061,51 @@ impl CascadeBrain {
         let (old, cut_key) = {
             let mut s = self.state();
             let budget = (self.inner.options.context_tokens.max(1024) as f64 * COMPACT_AT) as usize;
-            if s.stream_active || s.estimate_tokens() <= budget { return; }
+            if s.stream_active || s.estimate_tokens() <= budget {
+                return;
+            }
             let starts = s.turn_starts(&["[Result for ", "<conversation_summary>"]);
             let cut = (starts.len() > KEEP_RECENT_TURNS).then(|| starts[starts.len() - KEEP_RECENT_TURNS]);
             match cut.filter(|&cut| cut > 1) {
-                Some(cut) => (s.messages[1..cut].iter().map(|m| m.value.clone()).collect::<Vec<_>>(), s.messages[cut].key),
-                None => { s.drop_history(); return; }
+                Some(cut) => {
+                    (s.messages[1..cut].iter().map(|m| m.value.clone()).collect::<Vec<_>>(), s.messages[cut].key)
+                }
+                None => {
+                    s.drop_history();
+                    return;
+                }
             }
         };
         let summary = self.summarize(&old).await;
         {
             let mut s = self.state();
-            let Some(summary) = summary.as_deref() else { s.drop_history(); return };
+            let Some(summary) = summary.as_deref() else {
+                s.drop_history();
+                return;
+            };
             // Anything appended while summarising (a late result) stays.
             let Some(cut) = s.messages.iter().position(|m| m.key == cut_key) else { return };
             s.next_key += 1;
-            let message = Msg { key: s.next_key, value: json!({"role": "user",
-                "content": format!("<conversation_summary>\n{summary}\n</conversation_summary>")}) };
+            let message = Msg {
+                key: s.next_key,
+                value: json!({"role": "user",
+                "content": format!("<conversation_summary>\n{summary}\n</conversation_summary>")}),
+            };
             s.messages.splice(1..cut, [message]);
         }
-        if let (Some(save), Some(summary)) = (&self.inner.options.on_summary, summary.as_deref()) { save(summary); }
+        if let (Some(save), Some(summary)) = (&self.inner.options.on_summary, summary.as_deref()) {
+            save(summary);
+        }
         self.schedule_result_prefill();
     }
 }
 
 /// One server-sent completion stream; `chunk()` is cancel safe, so a dropped `next` loses nothing.
-struct Sse { response: reqwest::Response, buffer: Vec<u8>, done: bool }
+struct Sse {
+    response: reqwest::Response,
+    buffer: Vec<u8>,
+    done: bool,
+}
 
 impl Sse {
     /// The next delta carrying content or tool calls.
@@ -865,10 +1113,16 @@ impl Sse {
         loop {
             while let Some(end) = self.buffer.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = self.buffer.drain(..=end).collect();
-                if let Some(delta) = self.line(&line, brain) { return Ok(Some(delta)); }
-                if self.done { return Ok(None); }
+                if let Some(delta) = self.line(&line, brain) {
+                    return Ok(Some(delta));
+                }
+                if self.done {
+                    return Ok(None);
+                }
             }
-            if self.buffer.len() > MAX_LINE_BYTES { return Err(CascadeError::network("stream line too long")); }
+            if self.buffer.len() > MAX_LINE_BYTES {
+                return Err(CascadeError::network("stream line too long"));
+            }
             match self.response.chunk().await.map_err(CascadeError::network)? {
                 Some(chunk) => self.buffer.extend_from_slice(&chunk),
                 None => {
@@ -881,11 +1135,16 @@ impl Sse {
     }
     fn line(&mut self, line: &[u8], brain: &CascadeBrain) -> Option<Value> {
         let data = std::str::from_utf8(line).ok()?.strip_prefix("data:")?.trim();
-        if data == "[DONE]" { self.done = true; return None; }
+        if data == "[DONE]" {
+            self.done = true;
+            return None;
+        }
         let object: Value = serde_json::from_str(data).ok()?;
         if let Some(timings) = object.get("timings").filter(|v| v.is_object()) {
             let mut s = brain.state();
-            if let Some(n) = timings.get("prompt_n").and_then(Value::as_i64) { s.stats.last_prompt_n = Some(n); }
+            if let Some(n) = timings.get("prompt_n").and_then(Value::as_i64) {
+                s.stats.last_prompt_n = Some(n);
+            }
             s.stats.last_timings = Some(timings.clone());
         }
         // Servers send one choice; further ones are ignored.
@@ -897,7 +1156,10 @@ impl Sse {
 }
 
 #[derive(Default)]
-struct ToolCall { name: String, arguments: String }
+struct ToolCall {
+    name: String,
+    arguments: String,
+}
 
 #[derive(Default)]
 struct Attempt {
@@ -911,9 +1173,22 @@ struct Attempt {
     flushed: bool,
 }
 
-struct Turn { key: u64, request: Vec<Value>, allow_tools: bool, number: u8, attempt: Attempt }
-struct Outcome { text: String, calls: Vec<String>, any_text: bool }
-enum Step { Clause(Clause), Done(Outcome) }
+struct Turn {
+    key: u64,
+    request: Vec<Value>,
+    allow_tools: bool,
+    number: u8,
+    attempt: Attempt,
+}
+struct Outcome {
+    text: String,
+    calls: Vec<String>,
+    any_text: bool,
+}
+enum Step {
+    Clause(Clause),
+    Done(Outcome),
+}
 
 impl Turn {
     fn new(key: u64, request: Vec<Value>, allow_tools: bool) -> Self {
@@ -924,11 +1199,15 @@ impl Turn {
         loop {
             if let Some(raw) = self.attempt.raw.pop_front() {
                 let text = sanitize_assistant_text(&raw);
-                if text.is_empty() { continue; }
+                if text.is_empty() {
+                    continue;
+                }
                 if self.attempt.parts.is_empty() && is_access_refusal(&text) {
                     brain.state().set_content(self.key, "");
                     if self.allow_tools && self.number == 0 {
-                        tracing::warn!("cascade reply refused computer access ({text:?}); retrying with tool_choice=required");
+                        tracing::warn!(
+                            "cascade reply refused computer access ({text:?}); retrying with tool_choice=required"
+                        );
                         self.number = 1;
                         self.attempt = Attempt::default();
                         continue;
@@ -942,11 +1221,17 @@ impl Turn {
                 return Ok(Step::Clause(Clause { text }));
             }
             for delta in std::mem::take(&mut self.attempt.delta_calls) {
-                if !self.allow_tools { continue; }
+                if !self.allow_tools {
+                    continue;
+                }
                 let index = delta.get("index").and_then(Value::as_i64).unwrap_or(0);
                 let call = self.attempt.calls.entry(index).or_default();
-                if let Some(name) = delta.pointer("/function/name").and_then(Value::as_str) { call.name.push_str(name); }
-                if let Some(args) = delta.pointer("/function/arguments").and_then(Value::as_str) { call.arguments.push_str(args); }
+                if let Some(name) = delta.pointer("/function/name").and_then(Value::as_str) {
+                    call.name.push_str(name);
+                }
+                if let Some(args) = delta.pointer("/function/arguments").and_then(Value::as_str) {
+                    call.arguments.push_str(args);
+                }
             }
             if !self.attempt.opened {
                 let choice = if self.number == 0 { "auto" } else { "required" };
@@ -990,7 +1275,9 @@ impl Turn {
                         Some(Value::Null) | None => String::new(),
                         Some(other) => other.to_string(),
                     };
-                    if request.is_empty() { request = call.arguments.trim().trim_matches('"').to_owned(); }
+                    if request.is_empty() {
+                        request = call.arguments.trim().trim_matches('"').to_owned();
+                    }
                     let request = norm_ws(&request);
                     (!request.is_empty()).then_some((call.name, request))
                 })
@@ -1022,45 +1309,84 @@ pub struct Reply {
 
 impl Reply {
     fn new(brain: CascadeBrain, user_text: Option<String>) -> Self {
-        Self { brain, user_text, started: false, finished: false, emitted: false, completed: false, rounds: 0,
-            turn: None, delegated: VecDeque::new() }
+        Self {
+            brain,
+            user_text,
+            started: false,
+            finished: false,
+            emitted: false,
+            completed: false,
+            rounds: 0,
+            turn: None,
+            delegated: VecDeque::new(),
+        }
     }
 
     pub async fn next(&mut self) -> Result<Option<ReplyItem>, CascadeError> {
-        if self.finished { return Ok(None); }
+        if self.finished {
+            return Ok(None);
+        }
         match self.step().await {
-            Ok(Some(item)) => { self.emitted = true; Ok(Some(item)) }
-            Ok(None) => { self.completed = true; self.finish(); Ok(None) }
-            Err(error) => { self.finish(); Err(error) }
+            Ok(Some(item)) => {
+                self.emitted = true;
+                Ok(Some(item))
+            }
+            Ok(None) => {
+                self.completed = true;
+                self.finish();
+                Ok(None)
+            }
+            Err(error) => {
+                self.finish();
+                Err(error)
+            }
         }
     }
 
     async fn start(&mut self) -> bool {
         let brain = self.brain.clone();
-        if self.user_text.is_none() && brain.state().queue.is_empty() { return false; }
+        if self.user_text.is_none() && brain.state().queue.is_empty() {
+            return false;
+        }
         brain.wait_for_prefill().await;
-        if self.user_text.is_none() && brain.state().queue.is_empty() { return false; }
+        if self.user_text.is_none() && brain.state().queue.is_empty() {
+            return false;
+        }
         brain.maybe_compact().await;
         let now = brain.now();
         let mut s = brain.state();
         match &self.user_text {
             Some(user_text) => {
                 s.snapshot = Some(Box::new(Snapshot {
-                    messages: s.messages.clone(), pending: s.pending.clone(), recent: s.recent.clone(),
-                    queue: s.queue.clone(), delegate_seq: s.delegate_seq, inline: s.inline.clone(),
-                    deferred: s.deferred.clone(), dirty: s.dirty, last: s.last, last_reply: s.last_reply.clone(),
-                    announce: s.announce.clone(), results_added: Vec::new(),
+                    messages: s.messages.clone(),
+                    pending: s.pending.clone(),
+                    recent: s.recent.clone(),
+                    queue: s.queue.clone(),
+                    delegate_seq: s.delegate_seq,
+                    inline: s.inline.clone(),
+                    deferred: s.deferred.clone(),
+                    dirty: s.dirty,
+                    last: s.last,
+                    last_reply: s.last_reply.clone(),
+                    announce: s.announce.clone(),
+                    results_added: Vec::new(),
                 }));
                 // Inline results of the previous turn that were never confirmed as spoken go back.
-                for item in std::mem::take(&mut s.inline) { s.requeue(item); }
+                for item in std::mem::take(&mut s.inline) {
+                    s.requeue(item);
+                }
                 s.last = None;
                 s.last_reply.clear();
                 let mut content = user_text.clone();
-                let (overdue, rest): (Vec<Item>, Vec<Item>) = s.queue.drain(..).partition(|i| now - i.arrived > INLINE_RESULT_DELAY_S);
+                let (overdue, rest): (Vec<Item>, Vec<Item>) =
+                    s.queue.drain(..).partition(|i| now - i.arrived > INLINE_RESULT_DELAY_S);
                 s.queue = rest.into();
                 if !overdue.is_empty() {
-                    for item in &overdue { *s.attempts.entry(item.id.clone()).or_default() += 1; }
-                    let notes = overdue.iter().map(|i| result_content(&i.request, &i.text)).collect::<Vec<_>>().join(" ");
+                    for item in &overdue {
+                        *s.attempts.entry(item.id.clone()).or_default() += 1;
+                    }
+                    let notes =
+                        overdue.iter().map(|i| result_content(&i.request, &i.text)).collect::<Vec<_>>().join(" ");
                     content = format!("{notes}\n[Result ready, mention this first in your reply]\n{user_text}");
                     s.inline = overdue;
                 }
@@ -1095,9 +1421,13 @@ impl Reply {
     }
 
     async fn step(&mut self) -> Result<Option<ReplyItem>, CascadeError> {
-        if !self.started && !self.start().await { return Ok(None); }
+        if !self.started && !self.start().await {
+            return Ok(None);
+        }
         loop {
-            if let Some(item) = self.delegated.pop_front() { return Ok(Some(ReplyItem::Delegated(item))); }
+            if let Some(item) = self.delegated.pop_front() {
+                return Ok(Some(ReplyItem::Delegated(item)));
+            }
             if self.turn.is_none() {
                 if self.user_text.is_none() || self.rounds >= 2 || (self.rounds == 1 && self.completed) {
                     return Ok(None);
@@ -1115,8 +1445,12 @@ impl Reply {
                 self.brain.state().settle(key, &outcome.text);
                 return Ok(None);
             }
-            if !self.after_turn(key, outcome) { self.completed = true; }
-            if self.completed && self.delegated.is_empty() { return Ok(None); }
+            if !self.after_turn(key, outcome) {
+                self.completed = true;
+            }
+            if self.completed && self.delegated.is_empty() {
+                return Ok(None);
+            }
         }
     }
 
@@ -1130,7 +1464,11 @@ impl Reply {
             return false;
         };
         if let Some(duplicate) = s.duplicate(first, now) {
-            if outcome.text.is_empty() { s.discard(key); } else { s.settle(key, &outcome.text); }
+            if outcome.text.is_empty() {
+                s.discard(key);
+            } else {
+                s.settle(key, &outcome.text);
+            }
             // Duplicate of a still pending delegation: no new delegation or acknowledgement.
             let Some(result) = duplicate.result else { return false };
             s.push(json!({"role": "user", "content": format!(
@@ -1155,7 +1493,13 @@ impl Reply {
             s.push(json!({"role": "tool", "tool_call_id": id, "content": STARTED_NOTE}));
         }
         for (id, request) in &made {
-            let record = Record { id: id.clone(), text: request.clone(), norm: norm_request(request), created: now, result: None };
+            let record = Record {
+                id: id.clone(),
+                text: request.clone(),
+                norm: norm_request(request),
+                created: now,
+                result: None,
+            };
             s.pending.push(record.clone());
             s.recent.push(record);
         }
@@ -1169,9 +1513,13 @@ impl Reply {
     }
 
     fn finish(&mut self) {
-        if self.finished { return; }
+        if self.finished {
+            return;
+        }
         self.finished = true;
-        if !self.started { return; }
+        if !self.started {
+            return;
+        }
         let prefill = {
             let mut s = self.brain.state();
             if self.user_text.is_some() {
@@ -1181,18 +1529,24 @@ impl Reply {
                 }
                 s.in_reply = false;
             } else if let Some(key) = s.last {
-                if s.msg(key).is_some_and(|m| m.text("content").is_empty() && !m.has_calls()) { s.discard(key); }
+                if s.msg(key).is_some_and(|m| m.text("content").is_empty() && !m.has_calls()) {
+                    s.discard(key);
+                }
             }
             s.stream_active = false;
             s.flush_deferred();
             std::mem::replace(&mut s.dirty, false)
         };
-        if prefill { self.brain.schedule_result_prefill(); }
+        if prefill {
+            self.brain.schedule_result_prefill();
+        }
     }
 }
 
 impl Drop for Reply {
-    fn drop(&mut self) { self.finish(); }
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 #[cfg(test)]

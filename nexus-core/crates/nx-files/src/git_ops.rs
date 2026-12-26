@@ -59,8 +59,16 @@ fn shell_join(args: &[&str]) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn record(root: &Path, action: &str, args: &[&str], exit: i32, stdout: &str, stderr: &str, mut clipped: bool,
-          started: Instant) {
+fn record(
+    root: &Path,
+    action: &str,
+    args: &[&str],
+    exit: i32,
+    stdout: &str,
+    stderr: &str,
+    mut clipped: bool,
+    started: Instant,
+) {
     let mut output = stdout.to_string();
     if !stderr.is_empty() {
         if !output.is_empty() && !output.ends_with('\n') {
@@ -137,9 +145,7 @@ pub async fn registered(project: &Path, target: &Path) -> Result<PathBuf> {
     if sys::replaced(target) || sys::replaced(&candidate) {
         return fail(sys::REPLACED);
     }
-    let found = entries
-        .iter()
-        .any(|e| sys::realpath(worktrees::entry_path(e)) == candidate && !e.contains_key("bare"));
+    let found = entries.iter().any(|e| sys::realpath(worktrees::entry_path(e)) == candidate && !e.contains_key("bare"));
     if found && candidate.is_dir() {
         return Ok(candidate);
     }
@@ -264,8 +270,13 @@ pub async fn status(project: &Path, target: &Path) -> Result<Value> {
         change["removed"] = (staged[1] + unstaged[1]).into();
     }
     let refs = git(
-        &[NO_LOCKS, "for-each-ref", "--format=%(refname)%00%(upstream:short)%00%(upstream)%00%(HEAD)",
-          "refs/heads", "refs/remotes"],
+        &[
+            NO_LOCKS,
+            "for-each-ref",
+            "--format=%(refname)%00%(upstream:short)%00%(upstream)%00%(HEAD)",
+            "refs/heads",
+            "refs/remotes",
+        ],
         &root,
     )
     .await?;
@@ -348,8 +359,7 @@ pub async fn index(project: &Path, target: &Path, action: &str, paths: &Value) -
     let names = repo_paths(paths, usage)?;
     ensure_normal(&root).await?;
     // Literal pathspecs prevent names containing wildcard or magic syntax expanding.
-    let head: &[&str] =
-        if action == "stage" { &[LITERAL, "add", "--"] } else { &[LITERAL, "reset", "-q", "--"] };
+    let head: &[&str] = if action == "stage" { &[LITERAL, "add", "--"] } else { &[LITERAL, "reset", "-q", "--"] };
     run_action(&root, action, &[head, &names].concat(), GIT_TIMEOUT, None).await?;
     status(project, &root).await
 }
@@ -499,9 +509,8 @@ pub async fn resolve(project: &Path, target: &Path, path: &Value, keep: &Value) 
 
 async fn checkout_remote(root: &Path, branch: &Value) -> Result<Vec<String>> {
     let odd = |c: char| nx_base::compat::is_py_space(c) || (c as u32) < 32;
-    let Some(branch) = branch
-        .as_str()
-        .filter(|b| !b.is_empty() && !b.starts_with('-') && !b.chars().any(odd) && !b.contains("@{"))
+    let Some(branch) =
+        branch.as_str().filter(|b| !b.is_empty() && !b.starts_with('-') && !b.chars().any(odd) && !b.contains("@{"))
     else {
         return fail("a remote branch name is required");
     };
@@ -759,8 +768,8 @@ pub(crate) async fn read_diff_section(
     if !cached && section.0.is_empty() {
         let (ok, _) = git_ok(&[NO_LOCKS, LITERAL, "ls-files", "--error-unmatch", "--", name], root).await?;
         if !ok {
-            let args = [LITERAL, NO_LOCKS, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--",
-                        "/dev/null", name];
+            let args =
+                [LITERAL, NO_LOCKS, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--", "/dev/null", name];
             section = diff_command(root, &args, limit).await?;
         }
     }

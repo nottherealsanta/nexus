@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 
 use nx_base::json::{PyOptions, py_dumps};
 use nx_types::{
-    Event, EventStream, Message, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text,
-    ToolCall, Usage,
+    Event, EventStream, Message, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall,
+    Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -166,9 +166,8 @@ impl MockProvider {
             index = assistants(&request.messages[marker..]);
         }
         let steps = scenario.actors.iter().find(|(n, _)| *n == actor).map(|(_, s)| s.as_slice()).unwrap_or_default();
-        let mut step = steps.get(index).cloned().unwrap_or_else(|| {
-            say(format!("[mock] {} script finished.", scenario.name))
-        });
+        let mut step =
+            steps.get(index).cloned().unwrap_or_else(|| say(format!("[mock] {} script finished.", scenario.name)));
         let context = Ctx { scenario: scenario.name, actor, step: index, messages: &request.messages };
         for _ in 0..8 {
             match step {
@@ -241,8 +240,7 @@ impl MockProvider {
             sink.put(Event::ToolArgsDelta { id: id.clone(), delta: arguments.clone() }).await;
             sink.put(wire("tool.done", json!({"id": id, "name": call.name, "arguments": arguments}))).await;
             let raw = json!({"type": "mock_call", "id": id, "name": call.name, "arguments": arguments});
-            let part =
-                ToolCall { id, name: call.name.clone(), arguments, origin: origin.clone(), raw: Some(raw) };
+            let part = ToolCall { id, name: call.name.clone(), arguments, origin: origin.clone(), raw: Some(raw) };
             sink.put(Event::PartDone(Part::ToolCall(part))).await;
         }
         let (input, output) = turn.usage.unwrap_or_else(|| {

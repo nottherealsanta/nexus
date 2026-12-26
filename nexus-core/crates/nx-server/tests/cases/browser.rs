@@ -104,8 +104,12 @@ async fn the_extension_socket_needs_a_hello_with_the_token() {
     let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
     let url = format!("ws://{address}/api/browser/ext/connect");
 
-    for hello in [json!({"type": "hello", "token": "nope"}), json!({"type": "ping"}), json!({"type": "hello"}),
-                  json!({"type": "hello", "token": TOKEN})] {
+    for hello in [
+        json!({"type": "hello", "token": "nope"}),
+        json!({"type": "ping"}),
+        json!({"type": "hello"}),
+        json!({"type": "hello", "token": TOKEN}),
+    ] {
         let (mut socket, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
         socket.send(Frame::text(hello.to_string())).await.unwrap();
         match within(socket.next()).await {
@@ -180,7 +184,10 @@ async fn shared_control_is_local_and_only_for_owned_tabs() {
         async move { post(&app, &format!("/api/browser/tabs/T1/{path}"), sent).await }
     };
     for x in [json!(true), json!("1"), json!(1e7), Value::Null] {
-        assert_eq!(hit("hit-test/point", json!({"x": x, "y": 1})).await, error("x must be a number of viewport CSS pixels"));
+        assert_eq!(
+            hit("hit-test/point", json!({"x": x, "y": 1})).await,
+            error("x must be a number of viewport CSS pixels")
+        );
     }
     assert_eq!(
         hit("hit-test/rect", json!({"x": 1, "y": 1, "w": 0, "h": 1})).await,
@@ -242,8 +249,14 @@ async fn a_session_serves_only_local_images_its_messages_name() {
     let absolute = sibling.join("preview.png").to_string_lossy().into_owned();
     let encoded = format!("file://{}/pre%76iew.png", sibling.to_string_lossy().replace(' ', "%20"));
     let good = ["../other images/preview.png", "../other images/résumé.PNG", &absolute, &encoded];
-    let bad = [("../other images/notes.txt", 415), ("../other images/missing.png", 404), ("dir.png", 400),
-               ("https://example.com/a.png", 400), ("data:image/png;base64,AAAA", 400), ("big.png", 413)];
+    let bad = [
+        ("../other images/notes.txt", 415),
+        ("../other images/missing.png", 404),
+        ("dir.png", 400),
+        ("https://example.com/a.png", 400),
+        ("data:image/png;base64,AAAA", 400),
+        ("big.png", 413),
+    ];
     let text = good.iter().copied().chain(bad.iter().map(|b| b.0)).map(|s| format!("![x]({s})")).collect::<String>();
     let message = Message::new(Role::Assistant, vec![Part::Text(Text { text, ..Text::default() })]);
     env.store.peek(|db| db.append_message(&sid, &message, None, &[])).unwrap();
@@ -255,8 +268,12 @@ async fn a_session_serves_only_local_images_its_messages_name() {
     for src in good {
         let (status, headers, bytes) = image(&sid, src).await;
         assert_eq!((status, bytes.as_slice()), (200, PNG), "{src}");
-        for wanted in [("content-type", "image/png"), ("x-content-type-options", "nosniff"),
-                       ("cache-control", "private, max-age=60"), ("content-security-policy", "sandbox")] {
+        for wanted in [
+            ("content-type", "image/png"),
+            ("x-content-type-options", "nosniff"),
+            ("cache-control", "private, max-age=60"),
+            ("content-security-policy", "sandbox"),
+        ] {
             assert!(headers.iter().any(|(k, v)| (k.as_str(), v.as_str()) == wanted), "{wanted:?} {headers:?}");
         }
     }

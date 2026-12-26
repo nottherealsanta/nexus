@@ -120,12 +120,7 @@ pub fn audit(app: Arc<App>, ctx: Ctx) -> Reply {
         let limit = int_text(raw).map_err(|_| CoreError::Invalid("limit must be an integer".into()))?;
         let limit = limit.clamp(1, 500) as usize;
         let tool = ctx.query.get("tool").filter(|tool| !tool.is_empty()).map(str::to_owned);
-        let rows = app
-            .runtime
-            .store
-            .r(move |db| db.audit(limit, tool.as_deref()))
-            .await
-            .map_err(CoreError::from)?;
+        let rows = app.runtime.store.r(move |db| db.audit(limit, tool.as_deref())).await.map_err(CoreError::from)?;
         ok(&Value::Array(rows.into_iter().map(Value::Object).collect()))
     })
 }
@@ -239,8 +234,7 @@ pub fn consent(app: Arc<App>, mut ctx: Ctx) -> Reply {
             }
         };
         let service = manager(&app)?;
-        let reference =
-            if codex { "codex/gpt-live".to_owned() } else { service.settings().model };
+        let reference = if codex { "codex/gpt-live".to_owned() } else { service.settings().model };
         let result = service.consent.set(&reference, accept).map_err(CoreError::Invalid)?;
         ok(&result)
     })
@@ -252,10 +246,7 @@ pub fn session(app: Arc<App>, ctx: Ctx) -> Reply {
         if ctx.method == "POST" {
             return ok_no_store(&service.debug_session().await);
         }
-        let value = service
-            .current_episode()
-            .map(|session| service.session_json(&session))
-            .unwrap_or(Value::Null);
+        let value = service.current_episode().map(|session| service.session_json(&session)).unwrap_or(Value::Null);
         ok_no_store(&value)
     })
 }
@@ -334,10 +325,8 @@ pub fn stop(app: Arc<App>, mut ctx: Ctx) -> Reply {
         let body = ctx.body().await?;
         let stream_id = view_text(&body, "stream_id", true)?.unwrap_or_default();
         let call_id = view_text(&body, "call_id", false)?.map(str::to_owned);
-        let ignored = manager(&app)?
-            .stop(stream_id, call_id.as_deref())
-            .await
-            .map_err(|error| CoreError::Forbidden(error.0))?;
+        let ignored =
+            manager(&app)?.stop(stream_id, call_id.as_deref()).await.map_err(|error| CoreError::Forbidden(error.0))?;
         if ignored {
             return ok(&json!({"ok": true, "ignored": true}));
         }
@@ -397,9 +386,7 @@ pub fn card_dismiss(app: Arc<App>, mut ctx: Ctx) -> Reply {
         let body = ctx.body().await?;
         let card_id = view_text(&body, "card_id", true)?.unwrap_or_default();
         let stream_id = view_text(&body, "stream_id", false)?.map(str::to_owned);
-        manager(&app)?
-            .dismiss_card(stream_id.as_deref(), card_id)
-            .map_err(|error| CoreError::Forbidden(error.0))?;
+        manager(&app)?.dismiss_card(stream_id.as_deref(), card_id).map_err(|error| CoreError::Forbidden(error.0))?;
         no_content()
     })
 }
@@ -426,13 +413,9 @@ pub fn navigate_result(app: Arc<App>, mut ctx: Ctx) -> Reply {
             Some(Value::String(reason)) => Some(reason.clone()),
             Some(_) => return Err(CoreError::Invalid("ok must be a boolean and reason a string".into())),
         };
-        let reason = reason.filter(|reason| !reason.is_empty()).map(|reason| {
-            if reason.chars().count() > 300 {
-                reason.chars().take(300).collect()
-            } else {
-                reason
-            }
-        });
+        let reason = reason
+            .filter(|reason| !reason.is_empty())
+            .map(|reason| if reason.chars().count() > 300 { reason.chars().take(300).collect() } else { reason });
         let request_id = view_text(&body, "request_id", true)?.unwrap_or_default();
         let stream_id = view_text(&body, "stream_id", true)?.unwrap_or_default();
         manager(&app)?
@@ -441,4 +424,3 @@ pub fn navigate_result(app: Arc<App>, mut ctx: Ctx) -> Reply {
         no_content()
     })
 }
-

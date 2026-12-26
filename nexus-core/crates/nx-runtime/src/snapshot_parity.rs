@@ -96,8 +96,15 @@ fn compare() {
                     .replace("crates/nx-config/../../", "")
             };
             for key in [
-                "system_prompt", "tools", "tool_order", "granted_tools", "control", "child_agents", "skills",
-                "workspace", "messaging",
+                "system_prompt",
+                "tools",
+                "tool_order",
+                "granted_tools",
+                "control",
+                "child_agents",
+                "skills",
+                "workspace",
+                "messaging",
             ] {
                 assert_eq!(shown(&snapshot[key]), expected(&case[key]), "{label} {key}");
             }

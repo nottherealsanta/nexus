@@ -241,8 +241,9 @@ pub fn call_keys(tool: &str, args: &Value, workspace: &Path) -> Result<Option<Ve
             }
             Some(vec![format!("{}://{authority}{}", parts.scheme, parts.path)])
         }),
-        "web_search" => text("query")
-            .map(|q| vec![q.split(is_py_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")]),
+        "web_search" => {
+            text("query").map(|q| vec![q.split(is_py_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")])
+        }
         _ => None,
     })
 }

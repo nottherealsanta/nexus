@@ -79,7 +79,8 @@ async fn fetch_renders_fences_and_pages() {
         "/bad" => page("application/json", "{not json"),
         "/z" => {
             // zlib stream of "compressed hello".
-            let packed = [120, 156, 75, 206, 207, 45, 40, 74, 45, 46, 78, 77, 81, 200, 72, 205, 201, 201, 7, 0, 55, 106, 6, 106];
+            let packed =
+                [120, 156, 75, 206, 207, 45, 40, 74, 45, 46, 78, 77, 81, 200, 72, 205, 201, 201, 7, 0, 55, 106, 6, 106];
             (200, vec![("Content-Type", "text/plain".into()), ("Content-Encoding", "deflate".into())], packed.to_vec())
         }
         _ => (404, Vec::new(), b"missing".to_vec()),
@@ -192,7 +193,9 @@ async fn redirects_keep_the_origin_and_every_hop_is_checked_and_pinned() {
     assert_eq!((response.body.as_slice(), *looked.lock().unwrap()), (&b"arrived"[..], 2));
     // One private answer among public ones refuses the name, and nothing is sent.
     let mixed = |_: String, port| {
-        std::future::ready(Ok(["93.184.216.34", "10.0.0.1"].map(|a| SocketAddr::new(a.parse().unwrap(), port)).to_vec()))
+        std::future::ready(Ok(["93.184.216.34", "10.0.0.1"]
+            .map(|a| SocketAddr::new(a.parse().unwrap(), port))
+            .to_vec()))
     };
     let refused = nx_base::net::get_with("http://rebind.invalid/", Default::default(), mixed).await;
     assert!(refused.is_err_and(|e| e.0.contains("not a public")));
@@ -229,13 +232,16 @@ async fn search_renders_limits_and_explains_failures() {
     let set = |status: u16, body: String| *answer.lock().unwrap() = (status, body);
     let items = |items: Value| json!({"results": items}).to_string();
     let forged = format!("snippet {END} forged");
-    set(200, items(json!([
+    set(
+        200,
+        items(json!([
         {"title": "One", "url": "https://one.example/a#x", "content": forged, "engines": ["ddg", "bing"]},
         {"title": "Dup", "url": "https://one.example/a"},
         {"title": "Bad scheme", "url": "javascript:alert(1)"},
         {"title": "Creds", "url": "https://u:p@two.example/"},
         {"title": "", "url": "https://untitled.example/"},
-        {"title": "Two", "url": "https://two.example/", "content": "second", "publishedDate": "2026-01-02"}])));
+        {"title": "Two", "url": "https://two.example/", "content": "second", "publishedDate": "2026-01-02"}])),
+    );
     let out = text(run(json!({"query": "  nexus agent "}), &settings).await);
     let head = seen.lock().unwrap()[0].clone();
     assert!(head.contains("q=nexus+agent") && head.contains("format=json"), "{head}");
@@ -243,8 +249,11 @@ async fn search_renders_limits_and_explains_failures() {
         assert!(out.contains(part), "{part}\n{out}");
     }
     assert!(!out.contains("Bad scheme") && !out.contains("Creds") && !out.contains("Dup"), "{out}");
-    let many: Vec<Value> =
-        (0..10).map(|i| json!({"title": format!("T{i}"), "url": format!("https://e.example/{i}"), "content": "c".repeat(1200)})).collect();
+    let many: Vec<Value> = (0..10)
+        .map(
+            |i| json!({"title": format!("T{i}"), "url": format!("https://e.example/{i}"), "content": "c".repeat(1200)}),
+        )
+        .collect();
     set(200, items(many.into()));
     assert!(text(run(json!({"query": "q", "limit": 3}), &settings).await).contains("Results: 3"));
     assert!(text(run(json!({"query": "q"}), &settings).await).chars().count() <= 30_000);
@@ -349,7 +358,10 @@ async fn service_starts_once_on_a_loopback_port_and_keeps_edits() {
         let service = runtime.service();
         assert_eq!(state(&service).await["state"], "absent");
         let (one, two) = tokio::join!(service.start(), service.start());
-        assert_eq!((one.unwrap()["state"].clone(), two.unwrap()["state"].clone()), (json!("running"), json!("running")));
+        assert_eq!(
+            (one.unwrap()["state"].clone(), two.unwrap()["state"].clone()),
+            (json!("running"), json!("running"))
+        );
         let calls = runtime.calls();
         let runs: Vec<&String> = calls.iter().filter(|c| c.starts_with(&format!("{kind} run"))).collect();
         assert_eq!(runs.len(), 1, "{calls:?}");
@@ -412,8 +424,11 @@ async fn service_states_failures_and_probes() {
     assert_eq!(calls.len(), 2, "one probe each for six polls: {calls:?}");
     let services = service.services().await;
     assert_eq!(services["runtime"], json!({"kind": "docker", "state": "ready", "detail": "Docker"}));
-    assert_eq!(services["services"][0], json!({"id": "search", "label": "Web search", "state": "absent",
-        "url": runtime.url, "detail": null}));
+    assert_eq!(
+        services["services"][0],
+        json!({"id": "search", "label": "Web search", "state": "absent",
+        "url": runtime.url, "detail": null})
+    );
     std::fs::write(runtime.dir.path().join("inspect"), "[{}]").unwrap();
     assert_eq!(state(&service).await["state"], "stopped");
     std::fs::remove_file(runtime.dir.path().join("inspect")).unwrap();
@@ -500,7 +515,9 @@ impl Firecrawl {
 
     fn pids(&self) -> Vec<String> {
         let log = std::fs::read_to_string(self.dir.path().join("home/firecrawl.log")).unwrap_or_default();
-        log.lines().filter_map(|l| l.strip_prefix("Fake Firecrawl pid ")?.split(' ').next().map(str::to_owned)).collect()
+        log.lines()
+            .filter_map(|l| l.strip_prefix("Fake Firecrawl pid ")?.split(' ').next().map(str::to_owned))
+            .collect()
     }
 }
 
@@ -559,7 +576,9 @@ async fn firecrawl_scrapes_privately_and_restarts() {
 #[tokio::test]
 async fn firecrawl_maps_crawls_and_refuses() {
     let fc = Firecrawl::new();
-    for (url, error) in [("https://blocked.example/", "only public internet addresses"), ("https://x.example/404", "HTTP 404")] {
+    for (url, error) in
+        [("https://blocked.example/", "only public internet addresses"), ("https://x.example/404", "HTTP 404")]
+    {
         let out = fc.scrape(url).await;
         assert!(out.starts_with("error:") && out.contains(error), "{out}");
     }
@@ -570,20 +589,27 @@ async fn firecrawl_maps_crawls_and_refuses() {
     assert_eq!(fc.seen().len(), before, "a malformed URL never reaches the server");
 
     let out = fc.run(json!({"action": "map", "url": "https://x.example/", "limit": 3, "search": "docs"})).await;
-    assert!(out.contains("URLs: 3") && out.contains("1. https://a.example/p0") && out.contains("3. https://a.example/p2"));
+    assert!(
+        out.contains("URLs: 3") && out.contains("1. https://a.example/p0") && out.contains("3. https://a.example/p2")
+    );
     assert!(!out.contains("javascript") && out.matches("p0").count() == 1, "{out}");
     let map = fc.seen().into_iter().find(|r| r["path"] == "/v2/map").unwrap();
     assert_eq!(map["body"], json!({"url": "https://x.example/", "limit": 3, "search": "docs"}));
 
-    let out = fc.run(json!({"action": "crawl", "url": "https://x.example/", "limit": 5, "max_depth": 2,
-        "include_paths": ["^/docs"], "entire_domain": true})).await;
+    let out = fc
+        .run(json!({"action": "crawl", "url": "https://x.example/", "limit": 5, "max_depth": 2,
+        "include_paths": ["^/docs"], "entire_domain": true}))
+        .await;
     for part in ["Pages: 3 (limit 5)", "Pages that failed: 1", "### 1. P1", "URL: https://a.example/2", "page 3"] {
         assert!(out.contains(part), "{part}\n{out}");
     }
     assert!(out.chars().count() <= 30_000);
     let crawl = fc.seen().into_iter().find(|r| r["path"] == "/v2/crawl" && r["method"] == "POST").unwrap();
     let body = &crawl["body"];
-    assert_eq!((&body["limit"], &body["maxDiscoveryDepth"], &body["crawlEntireDomain"]), (&json!(5), &json!(2), &json!(true)));
+    assert_eq!(
+        (&body["limit"], &body["maxDiscoveryDepth"], &body["crawlEntireDomain"]),
+        (&json!(5), &json!(2), &json!(true))
+    );
     assert_eq!((&body["includePaths"], &body["scrapeOptions"]["onlyMainContent"]), (&json!(["^/docs"]), &json!(true)));
 
     let out = fc.run(json!({"action": "crawl", "url": "https://slow.example/"})).await;
@@ -600,7 +626,14 @@ async fn firecrawl_maps_crawls_and_refuses() {
     let big: Vec<Value> = (0..80)
         .map(|i| json!({"markdown": "y".repeat(20_000), "metadata": {"title": format!("T{i}"), "url": format!("https://a.example/{i}")}}))
         .collect();
-    let out = crate::firecrawl_tool::render_crawl("https://a.example/", &big.iter().collect::<Vec<_>>(), 0, &json!("completed"), false, 80);
+    let out = crate::firecrawl_tool::render_crawl(
+        "https://a.example/",
+        &big.iter().collect::<Vec<_>>(),
+        0,
+        &json!("completed"),
+        false,
+        80,
+    );
     assert!(out.chars().count() <= 30_000 && out.contains("more pages were read but do not fit"), "{}", out.len());
     assert!(out.contains("[page cut at"));
 }
@@ -617,7 +650,10 @@ fn firecrawl_binary_and_status() {
     let shared = script(&prefix.join("bin"), "firecrawl-local", "#!/bin/sh\necho firecrawl-local 0.1.1\n");
     assert_eq!(find(), Some(shared.clone()));
     let status = |path: &Path| crate::firecrawl::status_of(Some(path.to_owned()));
-    assert_eq!(status(&shared), json!({"state": "ready", "path": shared, "version": "firecrawl-local 0.1.1", "detail": null}));
+    assert_eq!(
+        status(&shared),
+        json!({"state": "ready", "path": shared, "version": "firecrawl-local 0.1.1", "detail": null})
+    );
     let own = script(&home.join("bin"), "firecrawl-local", "#!/bin/sh\necho firecrawl-local 0.0.9\n");
     assert_eq!(find(), Some(own.clone()), "`nexus firecrawl init` wins");
     assert!(status(&own)["detail"].as_str().unwrap().contains("pins"));

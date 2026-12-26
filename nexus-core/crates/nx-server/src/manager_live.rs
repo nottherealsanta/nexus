@@ -41,8 +41,7 @@ pub struct Seams {
     pub transcribe: Transcribe,
 }
 
-pub type Transcribe =
-    Arc<dyn Fn(Vec<u8>) -> futures::future::BoxFuture<'static, Result<String, String>> + Send + Sync>;
+pub type Transcribe = Arc<dyn Fn(Vec<u8>) -> futures::future::BoxFuture<'static, Result<String, String>> + Send + Sync>;
 
 pub struct CascadeParts {
     pub speech: Arc<dyn CascadeSpeech>,
@@ -332,7 +331,9 @@ impl DuplexHost for CallHost {
 
     fn is_current(&self) -> bool {
         let (Some(service), Some(front)) = (self.service.upgrade(), self.front.get()) else { return false };
-        service.with_state(|state| state.live.as_ref().is_some_and(|live| std::ptr::addr_eq(Arc::as_ptr(live), front.as_ptr())))
+        service.with_state(|state| {
+            state.live.as_ref().is_some_and(|live| std::ptr::addr_eq(Arc::as_ptr(live), front.as_ptr()))
+        })
     }
 
     fn note_activity(&self) {
@@ -482,8 +483,11 @@ fn front(
         "cascade" => {
             let values = host.values();
             let text = |key: &str| values[key].as_str().filter(|text| !text.is_empty()).map(str::to_owned);
-            let mut config =
-                LlmConfig { url: settings.cascade_url.clone(), model: settings.cascade_model.clone(), ..Default::default() };
+            let mut config = LlmConfig {
+                url: settings.cascade_url.clone(),
+                model: settings.cascade_model.clone(),
+                ..Default::default()
+            };
             if let Some(backend) = text("cascade_backend") {
                 config.backend = backend;
             }

@@ -109,11 +109,8 @@ impl Inner {
         if !selected.is_empty() {
             // check-ignore leaves tracked files visible even when a later ignore rule matches.
             let excluded = ignored_paths(root, &selected).await;
-            let visible: Vec<String> = selected
-                .iter()
-                .filter(|n| !excluded.contains(*n))
-                .map(|n| n.to_string_lossy().into_owned())
-                .collect();
+            let visible: Vec<String> =
+                selected.iter().filter(|n| !excluded.contains(*n)).map(|n| n.to_string_lossy().into_owned()).collect();
             if !visible.is_empty() || names.len() > MAX_PATHS {
                 search::invalidate_index(Some(root));
                 let omitted = names.len().saturating_sub(MAX_PATHS);

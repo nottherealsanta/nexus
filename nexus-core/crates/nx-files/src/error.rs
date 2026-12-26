@@ -6,11 +6,23 @@ use serde_json::{Value, json};
 pub enum FileError {
     Value(String),
     /// A file the built-in editor cannot show: binary, not UTF-8, or over the size limit.
-    NotText { message: String, mime: Option<String>, size: Option<u64>, reason: &'static str },
+    NotText {
+        message: String,
+        mime: Option<String>,
+        size: Option<u64>,
+        reason: &'static str,
+    },
     /// A host-scoped file operation failed with an HTTP status and stable error code.
-    Fs { message: String, code: &'static str, status: u16 },
+    Fs {
+        message: String,
+        code: &'static str,
+        status: u16,
+    },
     /// The file is not at the revision the writer read; nothing was written.
-    Stale { message: String, revision: Option<String> },
+    Stale {
+        message: String,
+        revision: Option<String>,
+    },
 }
 
 impl FileError {

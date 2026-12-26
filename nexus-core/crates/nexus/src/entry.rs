@@ -11,11 +11,7 @@ use std::path::PathBuf;
 pub fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
-        let candidate = if dir.as_os_str().is_empty() {
-            PathBuf::from(name)
-        } else {
-            dir.join(name)
-        };
+        let candidate = if dir.as_os_str().is_empty() { PathBuf::from(name) } else { dir.join(name) };
         let Ok(meta) = std::fs::metadata(&candidate) else { continue };
         if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
             return Some(candidate);
@@ -36,8 +32,7 @@ pub fn tui_path() -> Option<PathBuf> {
         .map(PathBuf::from)
         .unwrap_or_else(|| nx_base::paths::user_home().join(".local"));
     let candidate = prefix.join("bin").join("nexus-tui");
-    let ok = std::fs::metadata(&candidate)
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let ok = std::fs::metadata(&candidate).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
     ok.then_some(candidate)
 }
 
@@ -54,12 +49,13 @@ pub fn prepare_launch(flags: &[String]) -> Result<(PathBuf, Vec<String>), String
         unsafe { std::env::set_var("NEXUS_TUI_LAUNCH_DIR", dir) };
     }
     if std::env::var_os("NEXUS_TUI_CORE_CMD").is_none()
-        && let Some(me) = which("nexus") {
-            let text = me.display().to_string();
-            if !text.contains(' ') {
-                unsafe { std::env::set_var("NEXUS_TUI_CORE_CMD", text) };
-            }
+        && let Some(me) = which("nexus")
+    {
+        let text = me.display().to_string();
+        if !text.contains(' ') {
+            unsafe { std::env::set_var("NEXUS_TUI_CORE_CMD", text) };
         }
+    }
     let mut argv = vec![tui.display().to_string()];
     argv.extend(flags.iter().cloned());
     Ok((tui, argv))

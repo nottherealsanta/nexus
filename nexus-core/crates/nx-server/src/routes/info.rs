@@ -117,12 +117,7 @@ fn spawn_restart() {
     let Ok(err) = out.try_clone() else { return };
     let Ok(exe) = std::env::current_exe() else { return };
     let mut child = Command::new(exe);
-    child
-        .args(["daemon", "restart"])
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err)
-        .current_dir(home);
+    child.args(["daemon", "restart"]).stdin(Stdio::null()).stdout(out).stderr(err).current_dir(home);
     // SAFETY: setsid is async-signal-safe and only detaches the child.
     unsafe {
         child.pre_exec(|| {
@@ -136,9 +131,7 @@ fn spawn_restart() {
 /// `POST /api/restart`: replace this daemon with the code on disk after answering.
 pub fn restart(app: Arc<App>, mut ctx: Ctx) -> BoxFuture<Result<HttpResponse, CoreError>> {
     Box::pin(async move {
-        let raw = ctx
-            .raw_body(crate::app::body_limit(&ctx.method, &ctx.path), "request body too large")
-            .await?;
+        let raw = ctx.raw_body(crate::app::body_limit(&ctx.method, &ctx.path), "request body too large").await?;
         let body: Map<String, Value> = if raw.is_empty() {
             Map::new()
         } else {
@@ -159,19 +152,11 @@ pub fn restart(app: Arc<App>, mut ctx: Ctx) -> BoxFuture<Result<HttpResponse, Co
             }
         };
         let force = truthy(body.get("force"));
-        let running = app
-            .runtime
-            .store
-            .r(|db| db.running_turns())
-            .await
-            .map_err(CoreError::from)?;
+        let running = app.runtime.store.r(|db| db.running_turns()).await.map_err(CoreError::from)?;
         if !running.is_empty() && !force {
             let plural = if running.len() == 1 { " is" } else { "s are" };
             let them = if running.len() == 1 { "it" } else { "them" };
-            let message = format!(
-                "{} turn{plural} running; restarting interrupts {them}",
-                running.len()
-            );
+            let message = format!("{} turn{plural} running; restarting interrupts {them}", running.len());
             let mut payload = Map::new();
             payload.insert("turns".into(), json!(running.len()));
             return Err(CoreError::Conflict { message, code: Some("turns_running".into()), payload: Some(payload) });

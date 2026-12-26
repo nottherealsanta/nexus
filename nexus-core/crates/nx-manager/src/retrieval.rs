@@ -34,16 +34,8 @@ const LOOSE_CREDIT: f64 = 0.35;
 const LOOSE_PREFIX_RATIO: f64 = 0.6;
 pub const MAX_HANDLE_CHARS: usize = 40;
 
-pub const SESSION_STATES: [&str; 8] = [
-    "needs_approval",
-    "needs_answer",
-    "blocked",
-    "failed",
-    "working",
-    "finished_unread",
-    "idle",
-    "archived",
-];
+pub const SESSION_STATES: [&str; 8] =
+    ["needs_approval", "needs_answer", "blocked", "failed", "working", "finished_unread", "idle", "archived"];
 
 // A title is the user's own label, a topic line is written for paraphrase, a final answer is the agent's own
 // words, and a user message is direct.
@@ -157,9 +149,8 @@ pub(crate) fn query_tokens(query: &str) -> Vec<String> {
     // Verbs that open a spoken request are dropped only at the start: "search" inside is a word to look for.
     let words = tokens(Some(query));
     let mut start = 0;
-    let command = |w: &str| {
-        COMMAND_WORDS.contains(&w) || matches!(w, "read" | "please" | "can" | "could" | "would" | "you")
-    };
+    let command =
+        |w: &str| COMMAND_WORDS.contains(&w) || matches!(w, "read" | "please" | "can" | "could" | "would" | "you");
     while words.get(start).is_some_and(|w| command(w)) {
         start += 1;
         while words.get(start).is_some_and(|w| COMMAND_FOLLOWERS.contains(&w.as_str())) {
@@ -170,11 +161,8 @@ pub(crate) fn query_tokens(query: &str) -> Vec<String> {
     if picked.is_empty() {
         picked = unique(&tokens(Some(query)));
     }
-    let content: Vec<String> = picked
-        .iter()
-        .filter(|t| t.chars().count() > 1 && !STOPWORDS.contains(t.as_str()))
-        .cloned()
-        .collect();
+    let content: Vec<String> =
+        picked.iter().filter(|t| t.chars().count() > 1 && !STOPWORDS.contains(t.as_str())).cloned().collect();
     if content.is_empty() { picked } else { content }
 }
 
@@ -909,7 +897,8 @@ impl Retriever {
             return Err(RetrievalError::Value("limit must be positive".into()));
         }
         let limit = find.limit.min(self.max_limit) as usize;
-        let state = find.state.as_deref().filter(|s| !s.is_empty()).map(|s| caseless::default_case_fold_str(py_strip(s)));
+        let state =
+            find.state.as_deref().filter(|s| !s.is_empty()).map(|s| caseless::default_case_fold_str(py_strip(s)));
         if let Some(state) = state.as_deref().filter(|s| !s.is_empty()) {
             if !SESSION_STATES.contains(&state) {
                 return Err(RetrievalError::Retrieval(format!(
@@ -1146,7 +1135,12 @@ impl Retriever {
                 Some(project) => project.name.clone(),
                 None => base_name(&session.directory).to_owned(),
             };
-            let branch = self.branch.as_ref().and_then(|branch| branch(&session)).map(|b| py_strip(&b).to_owned()).filter(|b| !b.is_empty());
+            let branch = self
+                .branch
+                .as_ref()
+                .and_then(|branch| branch(&session))
+                .map(|b| py_strip(&b).to_owned())
+                .filter(|b| !b.is_empty());
             let (mut evidence, fts_snippet) =
                 self.evidence(&session, &project_name, branch.as_deref(), search.tokens, hits.get(&session.id));
             if !search.tokens.is_empty() && evidence.is_empty() {
@@ -1172,8 +1166,9 @@ impl Retriever {
                 .filter(|r| seen.insert((r.kind.strip_suffix("_fuzzy").unwrap_or(&r.kind).to_owned(), r.text.clone())))
                 .take(3)
                 .collect();
-            let snippet = fts_snippet
-                .or_else(|| (!search.tokens.is_empty()).then(|| reasons.first().and_then(|r| r.text.clone())).flatten());
+            let snippet = fts_snippet.or_else(|| {
+                (!search.tokens.is_empty()).then(|| reasons.first().and_then(|r| r.text.clone())).flatten()
+            });
             let decay = 0.5_f64.powf((search.now - session.updated).max(0.0) / 86400.0 / self.half_life_days);
             let recency = self.recency_floor + (1.0 - self.recency_floor) * decay;
             let (mut boost, mut boosts) = boost_for(&session, &project_name, &find.context);
@@ -1297,8 +1292,7 @@ impl Retriever {
         if top <= 0.0 {
             return none;
         }
-        let close: Vec<usize> =
-            (0..scored.len()).filter(|&i| fit(&scored[i]) / top >= self.ambiguity_ratio).collect();
+        let close: Vec<usize> = (0..scored.len()).filter(|&i| fit(&scored[i]) / top >= self.ambiguity_ratio).collect();
         let Some(&second) = close.get(1) else { return none };
         let ratio = fit(&scored[second]) / top;
         (close.into_iter().take(3).collect(), ratio)

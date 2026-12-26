@@ -49,10 +49,7 @@ fn browser_error(error: &BrowserError) -> Option<HttpResponse> {
     Some(HttpResponse::error(status, &error.to_string()))
 }
 
-fn answered<T>(
-    result: Result<T, BrowserError>,
-    ok: impl FnOnce(T) -> HttpResponse,
-) -> Result<HttpResponse, CoreError> {
+fn answered<T>(result: Result<T, BrowserError>, ok: impl FnOnce(T) -> HttpResponse) -> Result<HttpResponse, CoreError> {
     match result {
         Ok(value) => Ok(ok(value)),
         Err(BrowserError::Invalid(message)) => Err(CoreError::Invalid(message)),
@@ -337,15 +334,13 @@ pub fn tabs(app: Arc<App>, mut ctx: Ctx) -> Reply {
 }
 
 pub fn tab(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(async move {
-        answered(app.runtime.browser().close_tab(ctx.param("id")).await, |()| HttpResponse::empty(204))
-    })
+    Box::pin(
+        async move { answered(app.runtime.browser().close_tab(ctx.param("id")).await, |()| HttpResponse::empty(204)) },
+    )
 }
 
 pub fn tab_front(app: Arc<App>, ctx: Ctx) -> Reply {
-    Box::pin(async move {
-        answered(app.runtime.browser().front(ctx.param("id")).await, |()| HttpResponse::empty(204))
-    })
+    Box::pin(async move { answered(app.runtime.browser().front(ctx.param("id")).await, |()| HttpResponse::empty(204)) })
 }
 
 pub fn tab_screenshot(app: Arc<App>, ctx: Ctx) -> Reply {

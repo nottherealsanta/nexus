@@ -9,19 +9,17 @@ use std::sync::Arc;
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
 
-use nx_config::hooks::{HookRunner, config_hooks};
 use nx_config::agents;
+use nx_config::hooks::{HookRunner, config_hooks};
 use nx_files::workspace as workspace_control;
 use nx_store::{NewSession as StoreNewSession, SessionUpdate};
-use nx_types::{
-    CoreError, Image, Message, NewSession, Part, Project, Role, Session, Text, snapshot as snapshots,
-};
+use nx_types::{CoreError, Image, Message, NewSession, Part, Project, Role, Session, Text, snapshot as snapshots};
 
+use crate::Runtime;
 use crate::common::{CoreResult, config_values, internal, invalid, message_json, now, resolved, strings};
 use crate::preferences::check_provider;
 use crate::registry::{check_tool_names, effective_tool_names, enabled_names, is_child, registry_specs};
 use crate::snapshots::{Build, extras};
-use crate::Runtime;
 
 const WORKTREE_NOTICE: &str = "[Nexus notice: start in a worktree]";
 const SKILL_PREFIX: &str = "skill:";
@@ -257,9 +255,7 @@ impl Runtime {
     pub fn session_json_with(&self, s: &Session, batch: Option<&Batch>) -> CoreResult<Value> {
         let services = self.services.get();
         if s.kind == "manager" {
-            return services
-                .ok_or_else(|| internal("the Manager is not available"))?
-                .manager_session_json(s);
+            return services.ok_or_else(|| internal("the Manager is not available"))?.manager_session_json(s);
         }
         let disabled: HashSet<String> = s.disabled().into_iter().collect();
         let filled = |v: &str| v.to_owned();
@@ -331,9 +327,8 @@ impl Runtime {
             Some(services) if s.launched_by == "automation" => services.automation_tag(&s.id)?,
             _ => None,
         };
-        let change = pending.map(|p| {
-            json!({"from": p["from"], "to": p["to"], "status": "pending", "source": p["source"]})
-        });
+        let change =
+            pending.map(|p| json!({"from": p["from"], "to": p["to"], "status": "pending", "source": p["source"]}));
         let handoff = active.map(|h| {
             json!({"id": h.get("id"), "reason": h.get("reason"), "status": h.get("status"),
                    "started_at": h.get("started_at")})
@@ -579,9 +574,11 @@ impl Runtime {
                         text.push_str(&part.text);
                         continue;
                     }
-                    let mut marker = part.label.clone().filter(|l| !l.is_empty()).unwrap_or_else(|| {
-                        format!("[Pasted ~{} tokens]", (part.text.chars().count() / 4).max(1))
-                    });
+                    let mut marker = part
+                        .label
+                        .clone()
+                        .filter(|l| !l.is_empty())
+                        .unwrap_or_else(|| format!("[Pasted ~{} tokens]", (part.text.chars().count() / 4).max(1)));
                     while pastes.iter().any(|(m, _)| *m == marker) || text.contains(&marker) {
                         marker.pop();
                         marker = format!("{marker} #{}]", pastes.len() + 2);
@@ -659,9 +656,9 @@ impl Runtime {
                 let fitting: Vec<&str> = found.allowed(child).iter().map(|a| a.name.as_str()).collect();
                 let Some(first) = fitting.first() else {
                     let place = if child { "a sub agent" } else { "a root session" };
-                    let detail: Vec<String> = found.problems.iter().map(|p| format!("{}: {}", p.path, p.error)).collect();
-                    let detail =
-                        if detail.is_empty() { String::new() } else { format!(" ({})", detail.join("; ")) };
+                    let detail: Vec<String> =
+                        found.problems.iter().map(|p| format!("{}: {}", p.path, p.error)).collect();
+                    let detail = if detail.is_empty() { String::new() } else { format!(" ({})", detail.join("; ")) };
                     return Err(invalid(format!("no agent can run as {place}{detail}")));
                 };
                 let chosen = if fitting.contains(&agents::DEFAULT_AGENT) { agents::DEFAULT_AGENT } else { first };
@@ -747,7 +744,8 @@ impl Runtime {
         }
         let Planned { mut model, permission, effort, agent, disabled_tools, directory, mut snapshot, parent } =
             self.plan(project, fields, start_in_worktree.is_some())?;
-        let agent_model = |snapshot: &Value| snapshot["agent"]["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned);
+        let agent_model =
+            |snapshot: &Value| snapshot["agent"]["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned);
         if let Some(parent) = &parent
             && model.is_none()
         {
@@ -893,9 +891,8 @@ impl Runtime {
                 return Err(invalid("worktree applies to root sessions only"));
             }
             let directory = fields.directory.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| project.path.clone());
-            let found = nx_files::worktrees::start_offer(Path::new(&directory))
-                .await
-                .map_err(|e| invalid(e.to_string()))?;
+            let found =
+                nx_files::worktrees::start_offer(Path::new(&directory)).await.map_err(|e| invalid(e.to_string()))?;
             if !found["available"].as_bool().unwrap_or(false) {
                 return Err(invalid(format!(
                     "{} is not a Git repository with a commit; start without a worktree",
@@ -1094,8 +1091,7 @@ impl Runtime {
             }
         }
         let before_disabled: HashSet<String> = current.disabled().into_iter().collect();
-        let new_disabled: Option<HashSet<String>> =
-            fields.disabled_tools.as_ref().map(|d| d.iter().cloned().collect());
+        let new_disabled: Option<HashSet<String>> = fields.disabled_tools.as_ref().map(|d| d.iter().cloned().collect());
         let before_list: Vec<String> = current.disabled();
         let tools_changed =
             fields.disabled_tools.as_ref().is_some_and(|new| plain_tools(new) != plain_tools(&before_list));
@@ -1105,10 +1101,8 @@ impl Runtime {
         };
         let before_snapshot =
             if tools_changed && new_agent.is_none() { Some(self.snapshot_for(&current)?) } else { None };
-        let before_enabled: HashSet<String> = before_snapshot
-            .iter()
-            .flat_map(|s| effective_tool_names(s, &current, None))
-            .collect();
+        let before_enabled: HashSet<String> =
+            before_snapshot.iter().flat_map(|s| effective_tool_names(s, &current, None)).collect();
         if let (Some(snapshot), Some(disabled)) = (&before_snapshot, &new_disabled) {
             let registry = registry_specs();
             let target = enabled_names(snapshot, disabled, is_child(&current));

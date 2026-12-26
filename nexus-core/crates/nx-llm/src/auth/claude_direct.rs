@@ -127,9 +127,9 @@ impl ClaudeDirectAuth {
             .or_else(|| old("refresh_token"))
             .cloned()
             .unwrap_or(Value::Null);
-        let usable = refresh.as_str().is_some_and(|r| {
-            !r.is_empty() && r.len() <= 16384 && !r.chars().any(nx_base::compat::is_py_space)
-        });
+        let usable = refresh
+            .as_str()
+            .is_some_and(|r| !r.is_empty() && r.len() <= 16384 && !r.chars().any(nx_base::compat::is_py_space));
         if !long_lived && !usable {
             return Err(AuthError::new("claude: OAuth response missing a usable refresh token"));
         }

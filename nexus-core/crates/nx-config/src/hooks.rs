@@ -25,7 +25,8 @@ use tokio::process::Command;
 use crate::config::{ConfigError, ConfigFile};
 use crate::permissions::{Action, Rule, call_keys, matches, parse_rule};
 
-pub const EVENTS: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "TurnEnd", "SessionEnd"];
+pub const EVENTS: [&str; 6] =
+    ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "TurnEnd", "SessionEnd"];
 pub const DECISIONS: [&str; 4] = ["allow", "warn", "block", "modify"];
 pub const ON_NONZERO: [&str; 3] = ["warn", "block", "ignore"];
 pub const DEFAULT_TIMEOUT: f64 = 10.0;
@@ -123,9 +124,7 @@ fn parse_one(event: &str, entry: &Value) -> Result<Hook, String> {
         Some(name) => name.as_str().map(str::to_string),
         None => Some(Path::new(&argv[0]).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())),
     };
-    let name = name
-        .filter(|n| !py_strip(n).is_empty() && n.chars().count() <= 80)
-        .ok_or("name must be short text")?;
+    let name = name.filter(|n| !py_strip(n).is_empty() && n.chars().count() <= 80).ok_or("name must be short text")?;
     let on_nonzero = match entry.get("on_nonzero") {
         None => "warn",
         Some(value) => value
@@ -224,9 +223,7 @@ impl HookRunner {
     pub fn selected(&self, event: &str, tool: Option<&str>, args: Option<&Value>) -> Vec<Hook> {
         let empty = json!({});
         // An unusable path argument has no key, so only a hook for every call of the tool matches.
-        let keys = tool
-            .filter(|t| !t.is_empty())
-            .map(|t| call_keys(t, args.unwrap_or(&empty), &self.workspace));
+        let keys = tool.filter(|t| !t.is_empty()).map(|t| call_keys(t, args.unwrap_or(&empty), &self.workspace));
         let bad = matches!(keys, Some(Err(_)));
         let keys = keys.and_then(Result::ok).flatten();
         self.hooks

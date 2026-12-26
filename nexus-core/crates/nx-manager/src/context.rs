@@ -46,8 +46,10 @@ fn chars_tail(text: &str, count: usize) -> String {
 /// Break any tag-like markers inside untrusted text so it cannot close the block it sits in.
 pub fn neutralize(text: &str) -> String {
     static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r"(?i)</?(?:session_data|user_said|nexus_state|user_view|manager_recap|manager_memory)(?-u:\b)[^>]*>")
-            .ok()
+        Regex::new(
+            r"(?i)</?(?:session_data|user_said|nexus_state|user_view|manager_recap|manager_memory)(?-u:\b)[^>]*>",
+        )
+        .ok()
     });
     let Some(tag) = TAG.as_ref() else { return neutralized_text(text) };
     tag.replace_all(text, |m: &regex::Captures<'_>| neutralized_text(&m[0])).into_owned()
@@ -121,7 +123,8 @@ pub fn column_of(state: &str) -> Option<&'static str> {
 
 /// Needs you / running / finished, each newest-first. Archived and unknown sessions are in no column.
 pub fn columns(rows: &[WorldRow]) -> HashMap<&'static str, Vec<WorldRow>> {
-    let mut out: HashMap<&'static str, Vec<WorldRow>> = HashMap::from([("needs_you", vec![]), ("running", vec![]), ("finished", vec![])]);
+    let mut out: HashMap<&'static str, Vec<WorldRow>> =
+        HashMap::from([("needs_you", vec![]), ("running", vec![]), ("finished", vec![])]);
     let mut sorted = rows.to_vec();
     sorted.sort_by(|a, b| b.updated.total_cmp(&a.updated));
     for row in sorted {
@@ -162,12 +165,8 @@ pub fn snapshot_text(rows: &[WorldRow], finished_window_hours: f64, now: f64) ->
         let mut shown: Vec<(String, usize)> = projects.into_iter().collect();
         shown.sort_by_key(|item| std::cmp::Reverse(item.1));
         let extra = shown.len().saturating_sub(8);
-        let mut text = shown
-            .iter()
-            .take(8)
-            .map(|(name, count)| format!("{name} ({count})"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let mut text =
+            shown.iter().take(8).map(|(name, count)| format!("{name} ({count})")).collect::<Vec<_>>().join(", ");
         if extra > 0 {
             text.push_str(&format!(", and {extra} more"));
         }
@@ -185,10 +184,8 @@ pub fn snapshot_text(rows: &[WorldRow], finished_window_hours: f64, now: f64) ->
             lines.push(format!("  - {}", line(row)));
         }
         if items.len() > SNAPSHOT_ROWS {
-            lines.push(format!(
-                "  - and {} more (clipped; use overview or find_sessions)",
-                items.len() - SNAPSHOT_ROWS
-            ));
+            lines
+                .push(format!("  - and {} more (clipped; use overview or find_sessions)", items.len() - SNAPSHOT_ROWS));
         }
     }
     lines.join("\n")
@@ -325,11 +322,7 @@ pub fn turn_input(input: &TurnInput<'_>) -> String {
     if !side.is_empty() {
         blocks.push(format!("<user_view>\n{}\n</user_view>", side.join("\n")));
     }
-    blocks.push(format!(
-        "<user_said source=\"{}\">\n{}\n</user_said>",
-        input.source,
-        neutralize(input.utterance)
-    ));
+    blocks.push(format!("<user_said source=\"{}\">\n{}\n</user_said>", input.source, neutralize(input.utterance)));
     blocks.join("\n")
 }
 
@@ -387,15 +380,22 @@ impl Recap {
 }
 
 pub(crate) fn text_of(message: &Message) -> String {
-    let joined: String = message.parts.iter().filter_map(|p| match p {
-        Part::Text(t) => Some(t.text.as_str()),
-        _ => None,
-    }).collect();
+    let joined: String = message
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Text(t) => Some(t.text.as_str()),
+            _ => None,
+        })
+        .collect();
     py_strip(&joined).to_owned()
 }
 
 fn is_notice(text: &str) -> bool {
-    text.starts_with("[Nexus notice:") || text.starts_with("[Nexus recovery:") || text.starts_with("[Notification:") || text.starts_with("→ Background shell done:")
+    text.starts_with("[Nexus notice:")
+        || text.starts_with("[Nexus recovery:")
+        || text.starts_with("[Notification:")
+        || text.starts_with("→ Background shell done:")
 }
 
 pub(crate) fn notice_prefixed(text: &str) -> bool {
@@ -506,7 +506,10 @@ fn log_entry(entry: &Value) -> (bool, String) {
     if matches!(kind, "said" | "manager" | "reasoning") {
         let (text, cut) = clip_chars(&entry.get("text").map(value_text).unwrap_or_default(), DEBUG_ENTRY_CHARS);
         let label = match kind {
-            "said" => format!("User ({})", entry.get("source").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("typed")),
+            "said" => format!(
+                "User ({})",
+                entry.get("source").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("typed")
+            ),
             "manager" => "Manager".into(),
             _ => "Reasoning".into(),
         };
@@ -570,8 +573,7 @@ pub fn debug_document(store: &Store, episode: Option<&Session>, episodes: &[Sess
         LazyLock::new(|| Regex::new(r"(?s)<manager_recap>\n?(.*?)\n?</manager_recap>").ok());
     static STATE: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?s)<nexus_state>\n?(.*?)\n?</nexus_state>").ok());
-    static VIEW: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"(?s)<user_view>\n?(.*?)\n?</user_view>").ok());
+    static VIEW: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?s)<user_view>\n?(.*?)\n?</user_view>").ok());
     static SOURCE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"<user_said source="([^"]*)">"#).ok());
     let mut clipped_entries = 0usize;
     let mut doc: Vec<String> = vec![
@@ -582,7 +584,9 @@ pub fn debug_document(store: &Store, episode: Option<&Session>, episodes: &[Sess
     let Some(current) = current else {
         doc.extend(heading("Episodes"));
         doc.extend(["The Manager has no episode yet. Start a call and talk to it.".to_owned(), String::new()]);
-        return Ok(json!({"title": "Manager context", "document": format!("{}\n", doc.join("\n").trim_end()), "episode": null, "episodes": [], "clipped": {"entries": 0}}));
+        return Ok(
+            json!({"title": "Manager context", "document": format!("{}\n", doc.join("\n").trim_end()), "episode": null, "episodes": [], "clipped": {"entries": 0}}),
+        );
     };
     doc.extend(heading("Episodes"));
     doc.push(format!(
@@ -723,7 +727,11 @@ pub fn debug_document(store: &Store, episode: Option<&Session>, episodes: &[Sess
     let shown = &entries[entries.len().saturating_sub(DEBUG_LOG_ENTRIES)..];
     let omitted = entries.len() - shown.len();
     if omitted > 0 {
-        doc.push(format!("Showing the last {} of {} entries; {omitted} earlier not shown.", shown.len(), entries.len()));
+        doc.push(format!(
+            "Showing the last {} of {} entries; {omitted} earlier not shown.",
+            shown.len(),
+            entries.len()
+        ));
     } else {
         doc.push(format!("Showing all {} entries.", entries.len()));
     }

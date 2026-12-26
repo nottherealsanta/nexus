@@ -156,18 +156,13 @@ fn parse(data: &[u8]) -> Result<audio::PcmInfo, VoiceError> {
 
 /// A short error text with file paths removed.
 fn describe(error: &str) -> String {
-    static PATH: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"(?:[A-Za-z]:\\|~?/)[^\s'",;)]*"#).ok());
+    static PATH: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"(?:[A-Za-z]:\\|~?/)[^\s'",;)]*"#).ok());
     let text = match PATH.as_ref() {
         Some(path) => path.replace_all(error, "[path]").into_owned(),
         None => "voice error".into(),
     };
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= 160 {
-        text
-    } else {
-        text.chars().take(159).chain(['…']).collect()
-    }
+    if text.chars().count() <= 160 { text } else { text.chars().take(159).chain(['…']).collect() }
 }
 
 /// Removes a job from the scheduler however its future ends.
@@ -312,10 +307,7 @@ impl Inner {
                 "dependency_missing" | "voice_dependency_missing" => {
                     let detail = describe(&error.message);
                     self.remember_error(Some(detail.clone()));
-                    failure(
-                        "voice_dependency_missing",
-                        &format!("STT runtime failed: {detail}. Run: nexus voice init"),
-                    )
+                    failure("voice_dependency_missing", &format!("STT runtime failed: {detail}. Run: nexus voice init"))
                 }
                 "model_not_cached" | "voice_model_not_cached" => not_cached(),
                 _ => {
@@ -516,7 +508,10 @@ impl VoiceManager {
             {
                 let mut state = inner.state();
                 if !state.waiters.iter().any(|(waiting, _)| *waiting == id) {
-                    return Err(TranscribeError::voice("voice_superseded", "A newer recorder preview replaced this one"));
+                    return Err(TranscribeError::voice(
+                        "voice_superseded",
+                        "A newer recorder preview replaced this one",
+                    ));
                 }
                 if state.closed {
                     return Err(TranscribeError::voice("voice_unavailable", "Voice input is unavailable"));
@@ -788,7 +783,9 @@ mod tests {
 
     #[async_trait]
     impl Engine for Tracked {
-        async fn load(&self) -> Result<(), VoiceError> { Ok(()) }
+        async fn load(&self) -> Result<(), VoiceError> {
+            Ok(())
+        }
         async fn transcribe(&self, _: &[u8]) -> Result<String, VoiceError> {
             self.gate.acquire().await.map_err(|_| closed())?.forget();
             if self.fail { Err(failure("x", "boom")) } else { Ok("hi".into()) }
@@ -813,11 +810,16 @@ mod tests {
         empty_manager(Limits::default())
     }
 
-    async fn tracked(limits: Limits, permits: usize, fail: bool) -> (VoiceManager, Arc<tokio::sync::Semaphore>, Arc<std::sync::atomic::AtomicUsize>) {
+    async fn tracked(
+        limits: Limits,
+        permits: usize,
+        fail: bool,
+    ) -> (VoiceManager, Arc<tokio::sync::Semaphore>, Arc<std::sync::atomic::AtomicUsize>) {
         let manager = empty_manager(limits);
         let gate = Arc::new(tokio::sync::Semaphore::new(permits));
         let closes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        *manager.inner.engine.lock().await = Some(Arc::new(Tracked { gate: Arc::clone(&gate), closes: Arc::clone(&closes), fail }));
+        *manager.inner.engine.lock().await =
+            Some(Arc::new(Tracked { gate: Arc::clone(&gate), closes: Arc::clone(&closes), fail }));
         manager.inner.loaded.store(true, Ordering::SeqCst);
         (manager, gate, closes)
     }
@@ -858,9 +860,9 @@ mod tests {
 
     fn window(manager: &VoiceManager, kind: WindowKind) -> JoinHandle<Result<WindowResult, TranscribeError>> {
         let manager = manager.clone();
-        tokio::spawn(async move {
-            manager.transcribe_window(Box::new(|| Box::pin(async { Ok(wav()) })), kind, 1).await
-        })
+        tokio::spawn(
+            async move { manager.transcribe_window(Box::new(|| Box::pin(async { Ok(wav()) })), kind, 1).await },
+        )
     }
 
     async fn settle() {
@@ -901,9 +903,8 @@ mod tests {
 
     #[tokio::test]
     async fn idle_engine_is_unloaded_after_the_configured_delay() {
-        let (manager, _gate, closes) = tracked(
-            Limits { idle_unload: Duration::from_millis(30), ..Limits::default() }, 1, false,
-        ).await;
+        let (manager, _gate, closes) =
+            tracked(Limits { idle_unload: Duration::from_millis(30), ..Limits::default() }, 1, false).await;
         assert_eq!(manager.transcribe(wav(), false).await.expect("transcribe").text, "hi");
         let deadline = Instant::now() + Duration::from_secs(2);
         while manager.loaded() && Instant::now() < deadline {
@@ -927,7 +928,10 @@ mod tests {
         assert_eq!(manager.error().as_deref(), Some("Recorder transcription timed out"));
 
         let (manager, gate, _closes) = tracked(limits, 0, false).await;
-        let interactive = { let manager = manager.clone(); tokio::spawn(async move { manager.transcribe(wav(), false).await }) };
+        let interactive = {
+            let manager = manager.clone();
+            tokio::spawn(async move { manager.transcribe(wav(), false).await })
+        };
         tokio::time::sleep(Duration::from_millis(70)).await;
         assert!(!interactive.is_finished(), "interactive calls are not bounded by the recorder timeout");
         gate.add_permits(1);

@@ -3,7 +3,6 @@
 //! On approval it stores the runtime key (used for chat like a pasted key) and the control key (used by
 //! `/api/usage`), plus account metadata. The device secret is never stored or logged.
 
-
 use async_trait::async_trait;
 use serde_json::{Value, json};
 

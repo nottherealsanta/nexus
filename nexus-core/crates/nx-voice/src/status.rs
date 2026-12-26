@@ -122,16 +122,15 @@ fn entry(spec: &Spec, supported: bool, runtime: &Value) -> Value {
             size = expected;
         }
     }
-    let present = |module: &str| {
-        runtime.get("modules").and_then(Value::as_array).is_some_and(|m| m.iter().any(|v| v == module))
-    };
+    let present =
+        |module: &str| runtime.get("modules").and_then(Value::as_array).is_some_and(|m| m.iter().any(|v| v == module));
     let missing: Vec<&str> = spec.modules.iter().copied().filter(|m| !present(m)).collect();
     let version_error = spec.versions.iter().find_map(|(package, expected)| {
         match runtime.get("versions").and_then(|v| v.get(package)).and_then(Value::as_str) {
             None => Some(format!("missing {package}; run: nexus voice init")),
-            Some(actual) if actual != *expected => Some(format!(
-                "{package} {actual} is not supported (reviewed: {expected}); run: nexus voice init"
-            )),
+            Some(actual) if actual != *expected => {
+                Some(format!("{package} {actual} is not supported (reviewed: {expected}); run: nexus voice init"))
+            }
             Some(_) => None,
         }
     });
@@ -159,9 +158,9 @@ fn mac_torch_error(runtime: &Value) -> Option<String> {
     let version = runtime.get("versions").and_then(|v| v.get("torch")).and_then(Value::as_str);
     let parsed = version.and_then(|v| v.split('+').next()).and_then(pair);
     match (version, parsed) {
-        (Some(version), Some(found)) if found >= (2, 15) => Some(format!(
-            "PyTorch {version} is incompatible with the STT Metal extension; run: nexus voice init"
-        )),
+        (Some(version), Some(found)) if found >= (2, 15) => {
+            Some(format!("PyTorch {version} is incompatible with the STT Metal extension; run: nexus voice init"))
+        }
         (_, Some(_)) => None,
         _ => Some("Cannot determine the PyTorch version; run: nexus voice init".into()),
     }

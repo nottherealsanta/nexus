@@ -36,22 +36,12 @@ async fn client_events_and_audit() {
     let rig = TestRig::new();
     set_turn(&rig, "typed", "open it", 1);
     let url = "https://huggingface.co/path";
-    rig.service
-        .tools
-        .call(&rig.service, "open_website", json!({"url": url}), None)
-        .await
-        .unwrap();
-    rig.service
-        .tools
-        .call(&rig.service, "start_recording", json!({}), None)
-        .await
-        .unwrap();
+    rig.service.tools.call(&rig.service, "open_website", json!({"url": url}), None).await.unwrap();
+    rig.service.tools.call(&rig.service, "start_recording", json!({}), None).await.unwrap();
     assert_eq!(rig.of("open_url").last().unwrap()["data"], json!({"url": url}));
     assert_eq!(rig.of("start_recording").last().unwrap()["data"], json!({}));
-    let tools: HashSet<String> = audit(&rig)
-        .into_iter()
-        .filter_map(|row| row.get("tool").and_then(Value::as_str).map(str::to_owned))
-        .collect();
+    let tools: HashSet<String> =
+        audit(&rig).into_iter().filter_map(|row| row.get("tool").and_then(Value::as_str).map(str::to_owned)).collect();
     assert!(tools.contains("open_website") && tools.contains("start_recording"), "{tools:?}");
     assert!(rig.service.with_state(|state| state.turn.as_ref().is_some_and(|turn| turn.acted)));
 }
@@ -73,11 +63,7 @@ async fn reject_non_public_urls() {
     for url in urls {
         let rig = TestRig::new();
         set_turn(&rig, "typed", "open it", 1);
-        rig.service
-            .tools
-            .call(&rig.service, "open_website", json!({"url": url}), None)
-            .await
-            .unwrap_err();
+        rig.service.tools.call(&rig.service, "open_website", json!({"url": url}), None).await.unwrap_err();
         let rows = audit(&rig);
         assert_eq!(rows[0]["ok"], json!(false), "{url}: {rows:?}");
         assert!(rig.of("open_url").is_empty(), "{url}");
@@ -88,11 +74,7 @@ async fn reject_non_public_urls() {
 async fn tools_require_authority_and_rate_limit() {
     let rig = TestRig::new();
     set_turn(&rig, "wake", "open it", 1);
-    rig.service
-        .tools
-        .call(&rig.service, "start_recording", json!({}), None)
-        .await
-        .unwrap_err();
+    rig.service.tools.call(&rig.service, "start_recording", json!({}), None).await.unwrap_err();
     assert_eq!(audit(&rig)[0]["ok"], json!(false));
     assert!(rig.of("start_recording").is_empty());
 
@@ -101,12 +83,7 @@ async fn tools_require_authority_and_rate_limit() {
     rig.service.with_state(|state| {
         state.turn.as_mut().unwrap().counts.insert("other".into(), 8);
     });
-    let error = rig
-        .service
-        .tools
-        .call(&rig.service, "start_recording", json!({}), None)
-        .await
-        .unwrap_err();
+    let error = rig.service.tools.call(&rig.service, "start_recording", json!({}), None).await.unwrap_err();
     assert!(error.0.contains("too many actions in one turn"), "{}", error.0);
     assert_eq!(audit(&rig)[0]["ok"], json!(false));
     assert!(rig.of("start_recording").is_empty());
@@ -133,18 +110,11 @@ async fn open_project_fuzzy_and_session_rank() {
     let error = rig
         .service
         .tools
-        .call(
-            &rig.service,
-            "open_session",
-            json!({"topic": "unrelated astronomic quantum neutron"}),
-            None,
-        )
+        .call(&rig.service, "open_session", json!({"topic": "unrelated astronomic quantum neutron"}), None)
         .await
         .unwrap_err();
     assert!(!error.0.is_empty());
-    let tools: HashSet<String> = audit(&rig)
-        .into_iter()
-        .filter_map(|row| row.get("tool").and_then(Value::as_str).map(str::to_owned))
-        .collect();
+    let tools: HashSet<String> =
+        audit(&rig).into_iter().filter_map(|row| row.get("tool").and_then(Value::as_str).map(str::to_owned)).collect();
     assert!(tools.contains("open_project") && tools.contains("open_session"), "{tools:?}");
 }

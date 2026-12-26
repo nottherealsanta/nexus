@@ -11,7 +11,7 @@ use serde_json::Value;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::context::text_of;
-use crate::retrieval::{lock, tokens, STOPWORDS};
+use crate::retrieval::{STOPWORDS, lock, tokens};
 
 pub const TOPIC_CHARS: usize = 200;
 /// Below this share of the latest text's words found in the current topic and title, the topic has moved.
@@ -25,8 +25,7 @@ pub type Writer = Arc<dyn for<'a> Fn(&'a Session, String) -> futures_like::BoxFu
 
 /// A tiny future alias so the writer trait does not need an async-trait dependency here.
 pub mod futures_like {
-    pub type BoxFuture<'a, T> =
-        std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, String>> + Send + 'a>>;
+    pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, String>> + Send + 'a>>;
 }
 
 /// The first non-empty line, unquoted and cut to `TOPIC_CHARS`.
@@ -43,10 +42,7 @@ pub fn clean(text: &str) -> String {
 }
 
 fn content(text: &str) -> HashSet<String> {
-    tokens(Some(text))
-        .into_iter()
-        .filter(|t| t.chars().count() > 2 && !STOPWORDS.contains(t.as_str()))
-        .collect()
+    tokens(Some(text)).into_iter().filter(|t| t.chars().count() > 2 && !STOPWORDS.contains(t.as_str())).collect()
 }
 
 /// Whether `latest` (the newest words in the session) is about something the topic does not cover.
@@ -191,12 +187,16 @@ impl Topics {
         let id = session.id.clone();
         let prepared = {
             let id = id.clone();
-            self.store.r(move |db| {
-                let session = db.session(&id)?.ok_or_else(|| nx_store::Error::Store("the session no longer exists".into()))?;
-                let (body, _) = material_from(db, &session)?;
-                let seq = db.last_message_seq(&id)?;
-                Ok((session, body, seq))
-            }).await
+            self.store
+                .r(move |db| {
+                    let session = db
+                        .session(&id)?
+                        .ok_or_else(|| nx_store::Error::Store("the session no longer exists".into()))?;
+                    let (body, _) = material_from(db, &session)?;
+                    let seq = db.last_message_seq(&id)?;
+                    Ok((session, body, seq))
+                })
+                .await
         };
         let Ok((session, body, seq)) = prepared else { return session.topic };
         let topic = match writer(&session, body).await {
@@ -212,12 +212,16 @@ impl Topics {
         if !topic.is_empty() {
             let id2 = id.clone();
             let topic2 = topic.clone();
-            let stored = self.store.w(move |db| {
-                if db.session(&id2)?.is_none() {
-                    return Ok(false);
-                }
-                db.set_topic(&id2, &topic2, seq)
-            }).await.unwrap_or(false);
+            let stored = self
+                .store
+                .w(move |db| {
+                    if db.session(&id2)?.is_none() {
+                        return Ok(false);
+                    }
+                    db.set_topic(&id2, &topic2, seq)
+                })
+                .await
+                .unwrap_or(false);
             if stored {
                 return Some(topic);
             }

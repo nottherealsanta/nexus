@@ -48,11 +48,7 @@ impl Perf {
     }
 
     pub fn with_turn_start_slow_ms(turn_start_slow_ms: f64) -> Self {
-        Self {
-            started: nx_base::time::now(),
-            turn_start_slow_ms,
-            slow_turn_starts: Mutex::new(VecDeque::new()),
-        }
+        Self { started: nx_base::time::now(), turn_start_slow_ms, slow_turn_starts: Mutex::new(VecDeque::new()) }
     }
 
     pub fn since(&self) -> f64 {

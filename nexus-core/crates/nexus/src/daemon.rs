@@ -56,12 +56,7 @@ pub fn write_info(data: &Value) -> Result<()> {
     }
     let temp = path.with_extension("tmp");
     let bytes = nx_base::json::dumps(data);
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .mode(0o600)
-        .open(&temp)?;
+    let mut file = std::fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&temp)?;
     file.write_all(&bytes)?;
     drop(file);
     std::fs::rename(&temp, &path)?;
@@ -95,11 +90,7 @@ pub fn host(explicit: Option<&str>) -> String {
         .or_else(|| std::env::var("NEXUS_HOST").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| DEFAULT_HOST.to_string());
     let trimmed = chosen.trim();
-    if trimmed.is_empty() {
-        DEFAULT_HOST.to_string()
-    } else {
-        trimmed.to_string()
-    }
+    if trimmed.is_empty() { DEFAULT_HOST.to_string() } else { trimmed.to_string() }
 }
 
 /// Whether `host` is the loopback interface (the token stays required there).
@@ -124,9 +115,7 @@ fn alive(pid: i64) -> bool {
 
 /// Whether `pid` still looks like a `nexus serve`, so a reused pid is never killed.
 pub fn is_daemon(pid: i64) -> bool {
-    let output = Command::new("ps")
-        .args(["-ww", "-p", &pid.to_string(), "-o", "command="])
-        .output();
+    let output = Command::new("ps").args(["-ww", "-p", &pid.to_string(), "-o", "command="]).output();
     match output {
         Ok(done) => {
             let text = String::from_utf8_lossy(&done.stdout);
@@ -173,10 +162,7 @@ fn strerror(errno: i32) -> String {
 /// `_bind(host, port)`: take the port before anything else runs, so a failed bind writes no state.
 pub fn bind(host: &str, port: u16) -> Result<TcpListener> {
     let family = if host.contains(':') { libc::AF_INET6 } else { libc::AF_INET };
-    let addrs: Vec<SocketAddr> = (host, port)
-        .to_socket_addrs()
-        .map(|it| it.collect())
-        .unwrap_or_default();
+    let addrs: Vec<SocketAddr> = (host, port).to_socket_addrs().map(|it| it.collect()).unwrap_or_default();
     let addr = addrs
         .iter()
         .find(|a| (a.is_ipv6() && family == libc::AF_INET6) || (a.is_ipv4() && family == libc::AF_INET))
@@ -201,7 +187,13 @@ pub fn bind(host: &str, port: u16) -> Result<TcpListener> {
     }
     let one: libc::c_int = 1;
     unsafe {
-        libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_REUSEADDR, (&one as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t);
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_REUSEADDR,
+            (&one as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        );
     }
     let bound = match addr {
         SocketAddr::V4(v4) => {
@@ -268,7 +260,11 @@ pub fn port_conflict() -> Result<Option<String>> {
 }
 
 /// A `GET` over plain HTTP to a local daemon URL: status and decoded JSON body. 2-second timeout.
-pub fn http_get(url: &str, headers: &[(String, String)], timeout: Duration) -> std::result::Result<(u16, String), String> {
+pub fn http_get(
+    url: &str,
+    headers: &[(String, String)],
+    timeout: Duration,
+) -> std::result::Result<(u16, String), String> {
     let rest = url.strip_prefix("http://").ok_or_else(|| "unsupported URL".to_string())?;
     let (authority, path) = match rest.split_once('/') {
         Some((a, p)) => (a, format!("/{p}")),
@@ -368,23 +364,21 @@ pub fn start_with(timeout_s: f64) -> Result<Value> {
             return Ok(found);
         }
         if let Some(process) = child.as_mut()
-            && let Ok(Some(status)) = process.try_wait() {
-                if let Some(found) = discover() {
-                    return Ok(found);
-                }
-                let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "None".into());
-                return Err(Error::expected(format!(
-                    "the daemon exited while starting (status {code}); see {}",
-                    log_path()?.display()
-                )));
+            && let Ok(Some(status)) = process.try_wait()
+        {
+            if let Some(found) = discover() {
+                return Ok(found);
             }
+            let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "None".into());
+            return Err(Error::expected(format!(
+                "the daemon exited while starting (status {code}); see {}",
+                log_path()?.display()
+            )));
+        }
         std::thread::sleep(Duration::from_secs_f64(delay));
         delay = (delay * 1.5).min(0.1);
     }
-    Err(Error::expected(format!(
-        "the daemon did not start within {timeout_s:.0}s; see {}",
-        log_path()?.display()
-    )))
+    Err(Error::expected(format!("the daemon did not start within {timeout_s:.0}s; see {}", log_path()?.display())))
 }
 
 pub fn ensure() -> Result<Value> {
@@ -410,9 +404,10 @@ pub fn stop() -> bool {
     let Some(pid) = registered_pid() else {
         // A file that names no live daemon is litter; never let it block the next start.
         if info_path().is_ok_and(|p| p.exists())
-            && let Ok(path) = info_path() {
-                let _ = std::fs::remove_file(path);
-            }
+            && let Ok(path) = info_path()
+        {
+            let _ = std::fs::remove_file(path);
+        }
         return false;
     };
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
@@ -422,9 +417,10 @@ pub fn stop() -> bool {
         wait_gone(pid, KILL_TIMEOUT_S);
     }
     if read_info().as_ref().and_then(info_pid) == Some(pid)
-        && let Ok(path) = info_path() {
-            let _ = std::fs::remove_file(path);
-        }
+        && let Ok(path) = info_path()
+    {
+        let _ = std::fs::remove_file(path);
+    }
     true
 }
 
@@ -461,12 +457,7 @@ pub fn spawn_restart() {
     let Ok(exe) = std::env::current_exe() else { return };
     let Ok(home) = nx_base::paths::home() else { return };
     let mut child = Command::new(exe);
-    child
-        .args(["daemon", "restart"])
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err)
-        .current_dir(home);
+    child.args(["daemon", "restart"]).stdin(Stdio::null()).stdout(out).stderr(err).current_dir(home);
     unsafe {
         child.pre_exec(|| {
             libc::setsid();
@@ -481,9 +472,10 @@ fn token_urlsafe(bytes: usize) -> String {
     use base64::Engine;
     let mut raw = vec![0u8; bytes];
     if let Ok(mut file) = std::fs::File::open("/dev/urandom")
-        && file.read_exact(&mut raw).is_ok() {
-            return base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
-        }
+        && file.read_exact(&mut raw).is_ok()
+    {
+        return base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
+    }
     nx_base::ids::token_hex(bytes)
 }
 
@@ -519,9 +511,10 @@ pub fn serve(port: Option<u16>, host_arg: Option<&str>) -> Result<()> {
     }
     let result = run_server(listener, token, url);
     if read_info().as_ref().and_then(info_pid) == Some(std::process::id() as i64)
-        && let Ok(path) = info_path() {
-            let _ = std::fs::remove_file(path);
-        }
+        && let Ok(path) = info_path()
+    {
+        let _ = std::fs::remove_file(path);
+    }
     result
 }
 
@@ -541,8 +534,7 @@ fn run_server(listener: TcpListener, token: String, url: String) -> Result<()> {
             .map_err(|error| Error::Expected(error.to_string()))?
             .map_err(|error| Error::Expected(error.to_string()))?;
         let bus = Bus::new(Some(store.clone()), nx_store::bus::QUEUE_MAX);
-        let runtime =
-            nx_runtime::Runtime::new(store, bus).map_err(|error| Error::Expected(error.to_string()))?;
+        let runtime = nx_runtime::Runtime::new(store, bus).map_err(|error| Error::Expected(error.to_string()))?;
         {
             let runtime = runtime.clone();
             tokio::task::spawn_blocking(move || runtime.recover())
@@ -586,7 +578,7 @@ fn run_server(listener: TcpListener, token: String, url: String) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{lock, Scratch};
+    use crate::test_support::{Scratch, lock};
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
 
@@ -704,10 +696,7 @@ mod tests {
         scratch.set_str("NEXUS_PORT", &port.to_string());
         let holder = listener(port);
         let error = start().unwrap_err().to_string();
-        assert!(
-            error.contains(&format!("{}:{port} is already in use", host(None))),
-            "{error}"
-        );
+        assert!(error.contains(&format!("{}:{port} is already in use", host(None))), "{error}");
         drop(holder);
     }
 
@@ -736,10 +725,7 @@ mod tests {
 
     fn fd_list(output: &[u8]) -> String {
         let text = String::from_utf8_lossy(output);
-        let line = text
-            .lines()
-            .find(|line| line.contains("FDS:"))
-            .unwrap_or_else(|| panic!("no FDS line in {text:?}"));
+        let line = text.lines().find(|line| line.contains("FDS:")).unwrap_or_else(|| panic!("no FDS line in {text:?}"));
         line.split_once("FDS:").unwrap().1.trim().to_string()
     }
 
@@ -780,10 +766,7 @@ mod tests {
             let report = dir.path().join("sidecar-fds");
             let wrapper = dir.path().join("sidecar-probe");
             let quote = |text: &str| serde_json::to_string(text).unwrap();
-            let (python_q, report_q) = (
-                quote(&python.to_string_lossy()),
-                quote(&report.to_string_lossy()),
-            );
+            let (python_q, report_q) = (quote(&python.to_string_lossy()), quote(&report.to_string_lossy()));
             std::fs::write(
                 &wrapper,
                 format!(
@@ -812,9 +795,8 @@ mod tests {
             host.stop();
 
             let service = nx_workers::TerminalService::new(None, Arc::new(|_| Vec::new())).unwrap();
-            let terminal = service
-                .create("p", &workspace.to_string_lossy(), "me", None, &json!(24), &json!(80))
-                .unwrap();
+            let terminal =
+                service.create("p", &workspace.to_string_lossy(), "me", None, &json!(24), &json!(80)).unwrap();
             let aid = terminal.attach("me").unwrap();
             let mut stream = terminal.open_stream(&aid, None).unwrap();
             terminal.control(&aid, "acquire").unwrap();

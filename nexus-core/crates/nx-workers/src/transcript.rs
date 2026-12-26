@@ -174,7 +174,11 @@ impl TranscriptReader {
 
 fn clip_entry(text: &str, limit: usize) -> String {
     let length = text.chars().count();
-    if length <= limit { text.to_owned() } else { format!("{}\n[clipped {} characters]", head(text, limit), length - limit) }
+    if length <= limit {
+        text.to_owned()
+    } else {
+        format!("{}\n[clipped {} characters]", head(text, limit), length - limit)
+    }
 }
 
 fn field(part: &Value, key: &str) -> String {

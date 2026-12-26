@@ -118,7 +118,13 @@ fn directory_entries(fd: &OwnedFd, name: &str, statuses: &[(String, String)], ig
             || ignored
                 .iter()
                 .any(|path| !path.is_empty() && rel.starts_with(&format!("{}/", path.trim_end_matches('/'))));
-        let kind = if info.is_link() { "symlink" } else if info.is_dir() { "directory" } else { "file" };
+        let kind = if info.is_link() {
+            "symlink"
+        } else if info.is_dir() {
+            "directory"
+        } else {
+            "file"
+        };
         entries.push(json!({"name": leaf, "kind": kind, "size": info.size(), "mtime": info.mtime(),
                             "git_status": status, "ignored": is_ignored}));
     }
@@ -317,8 +323,14 @@ fn check_revision(current: Option<String>, expected: &str) -> Result<()> {
 }
 
 /// Write `data` to a temporary file beside `leaf` and rename it over, so a reader never sees half a file.
-fn replace(parent: &OwnedFd, leaf: &OsStr, data: &[u8], mode: u32, open_error: impl Fn(io::Error) -> FileError,
-           error: impl Fn(io::Error) -> FileError) -> Result<()> {
+fn replace(
+    parent: &OwnedFd,
+    leaf: &OsStr,
+    data: &[u8],
+    mode: u32,
+    open_error: impl Fn(io::Error) -> FileError,
+    error: impl Fn(io::Error) -> FileError,
+) -> Result<()> {
     let mut tmp = OsString::from(".");
     tmp.push(leaf);
     tmp.push(format!(".nexus-{}.tmp", std::process::id()));
@@ -357,9 +369,8 @@ pub fn write_file(root: &Path, name: &str, content: &str, expected_revision: &st
     let Some(leaf) = pieces.pop() else { return Err(FileError::value("path must name a file")) };
     let parent = open_beneath(root, &pieces.join("/"), true)?;
     let leaf = OsStr::new(leaf);
-    let (current, mode) = current_revision(&parent, leaf, |e| value_error(e, &leaf.to_string_lossy()), |m, _| {
-        FileError::value(m)
-    })?;
+    let (current, mode) =
+        current_revision(&parent, leaf, |e| value_error(e, &leaf.to_string_lossy()), |m, _| FileError::value(m))?;
     check_revision(current, expected_revision)?;
     replace(&parent, leaf, data, mode, plain, plain)?;
     Ok(json!({"path": name, "revision": sys::revision(data), "bytes": data.len()}))
@@ -871,12 +882,11 @@ pub fn write_any(path: &str, content: &str, expected_revision: &str) -> Result<V
     let (Some(leaf), Some(folder)) = (resolved.file_name(), resolved.parent()) else {
         return Err(FileError::fs("path must name a file", "invalid_path"));
     };
-    let parent = sys::open(folder, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NONBLOCK).map_err(|e| {
-        match e.kind() {
+    let parent =
+        sys::open(folder, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NONBLOCK).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => FileError::fs_status("parent directory does not exist", "not_found", 404),
             _ => FileError::fs(sys::os_message(&e, Some(&text(folder))), "unwritable"),
-        }
-    })?;
+        })?;
     let leaf_text = leaf.to_string_lossy();
     let unwritable = |e: io::Error| FileError::fs(sys::os_message(&e, None), "unwritable");
     let (current, mode) = current_revision(

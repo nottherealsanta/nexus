@@ -352,9 +352,7 @@ impl Runtime {
                     let wait_default = if fork {
                         true
                     } else {
-                        definitions["session"]["parameters"]["properties"]["wait"]["default"]
-                            .as_bool()
-                            .unwrap_or(true)
+                        definitions["session"]["parameters"]["properties"]["wait"]["default"].as_bool().unwrap_or(true)
                     };
                     bound(spec, move |args, ctx| {
                         let (weak, session_id) = (weak.clone(), session_id.clone());
@@ -428,8 +426,7 @@ impl Runtime {
                     })
                 }
                 name if nx_mcp::MCP_TOOLS.contains(&name) => {
-                    let (weak, session_id, call) =
-                        (weak.clone(), session.id.clone(), name == nx_mcp::MCP_CALL);
+                    let (weak, session_id, call) = (weak.clone(), session.id.clone(), name == nx_mcp::MCP_CALL);
                     bound(spec, move |args, _ctx| {
                         let (weak, session_id) = (weak.clone(), session_id.clone());
                         async move {

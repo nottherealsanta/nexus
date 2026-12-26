@@ -25,7 +25,8 @@ async fn memory_file_is_read_into_the_first_message_and_never_the_prompt() {
     let episode = rig.service.current_episode().unwrap();
     let first = first_user_text(&rig.store, &episode.id);
     assert!(
-        first.contains("<manager_memory>\n- Likes tea\n- Prefers metric units (2026-12-17, ses_old)\n</manager_memory>"),
+        first
+            .contains("<manager_memory>\n- Likes tea\n- Prefers metric units (2026-12-17, ses_old)\n</manager_memory>"),
         "{first}"
     );
     assert!(first.find("<manager_memory>").unwrap() < first.find("<nexus_state>").unwrap());
@@ -66,39 +67,24 @@ async fn remember_and_forget_write_and_remove_dated_lines_with_the_episode() {
     turn.episode_id = Some(episode.id.clone());
     rig.service.with_state(|state| state.turn = Some(turn));
 
-    let result = rig
-        .service
-        .tools
-        .call(&rig.service, "remember", json!({"text": "Prefers metric units"}), None)
-        .await
-        .unwrap();
+    let result =
+        rig.service.tools.call(&rig.service, "remember", json!({"text": "Prefers metric units"}), None).await.unwrap();
     assert!(result.contains("Prefers metric units"), "{result}");
     let path = memory::memory_path(test_home());
     assert_eq!(path, home_memory_path());
     let body = std::fs::read_to_string(&path).unwrap();
-    let pattern = Regex::new(&format!(
-        r"- Prefers metric units \(\d{{4}}-\d{{2}}-\d{{2}}, {}\)",
-        regex::escape(&episode.id)
-    ))
-    .unwrap();
+    let pattern =
+        Regex::new(&format!(r"- Prefers metric units \(\d{{4}}-\d{{2}}-\d{{2}}, {}\)", regex::escape(&episode.id)))
+            .unwrap();
     assert!(pattern.is_match(&body), "{body}");
 
     std::fs::write(&path, format!("- Handwritten fact\n{body}")).unwrap();
-    let removed = rig
-        .service
-        .tools
-        .call(&rig.service, "forget", json!({"text": "metric"}), None)
-        .await
-        .unwrap();
+    let removed = rig.service.tools.call(&rig.service, "forget", json!({"text": "metric"}), None).await.unwrap();
     assert!(removed.contains("Prefers metric units"), "{removed}");
     let left = std::fs::read_to_string(&path).unwrap();
     assert!(!left.contains("Prefers metric units") && left.contains("Handwritten fact"), "{left}");
-    let none = rig
-        .service
-        .tools
-        .call(&rig.service, "forget", json!({"match": "nothing matches this"}), None)
-        .await
-        .unwrap();
+    let none =
+        rig.service.tools.call(&rig.service, "forget", json!({"match": "nothing matches this"}), None).await.unwrap();
     assert!(none.contains("No saved memory matched"), "{none}");
     clear_home_files();
 }

@@ -197,7 +197,11 @@ pub(crate) fn session_definition(child_agents: &Value) -> Value {
     let listing: Vec<String> = rows
         .iter()
         .map(|a| {
-            format!("  - `{}`: {}", a["name"].as_str().unwrap_or_default(), a["description"].as_str().unwrap_or_default())
+            format!(
+                "  - `{}`: {}",
+                a["name"].as_str().unwrap_or_default(),
+                a["description"].as_str().unwrap_or_default()
+            )
         })
         .collect();
     let names: Vec<Value> = rows.iter().map(|a| a["name"].clone()).collect();
@@ -373,8 +377,9 @@ pub(crate) fn definition(
         agents::ESCALATE_TOOL => escalate_definition(),
         agents::AUTOMATION_TOOL => snapshots::tool_record(&nx_services::automations::tool::definition()),
         agents::NOTIFY_TOOL => snapshots::tool_record(&nx_services::automations::tool::notify_definition()),
-        n if workspace_control::CONTROL_NAMES.contains(&n) => workspace_control::definition(n)
-            .ok_or_else(|| invalid(format!("no definition for tool {n}")))?,
+        n if workspace_control::CONTROL_NAMES.contains(&n) => {
+            workspace_control::definition(n).ok_or_else(|| invalid(format!("no definition for tool {n}")))?
+        }
         n => snapshots::tool_record(registry.get(n).ok_or_else(|| invalid(format!("no definition for tool {n}")))?),
     })
 }
@@ -405,7 +410,9 @@ impl Runtime {
         }
         let extensions = self.extensions(project_path);
         let mut out = extensions.order.clone();
-        out.extend(self.skill_set(project_path).skills.iter().map(|s| format!("{}{}", skills::DISABLED_PREFIX, s.name)));
+        out.extend(
+            self.skill_set(project_path).skills.iter().map(|s| format!("{}{}", skills::DISABLED_PREFIX, s.name)),
+        );
         out.extend(mcp_names.iter().map(|n| format!("mcp:{n}")));
         Ok(out)
     }

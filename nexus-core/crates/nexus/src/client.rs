@@ -86,9 +86,7 @@ fn json_error(status: u16, body: &str) -> ApiError {
             let code = data.get("code").and_then(Value::as_str).map(str::to_string);
             let resync = data.get("resync").and_then(Value::as_bool).unwrap_or(false)
                 || code.as_deref().is_some_and(|c| RESYNC_CODES.contains(&c));
-            let int = |key: &str| {
-                data.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
-            };
+            let int = |key: &str| data.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)));
             let string = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
             ApiError {
                 status,
@@ -127,11 +125,7 @@ fn query_escape(text: &str) -> String {
 }
 
 pub fn encode_query(params: &[(String, String)]) -> String {
-    params
-        .iter()
-        .map(|(k, v)| format!("{}={}", query_escape(k), query_escape(v)))
-        .collect::<Vec<_>>()
-        .join("&")
+    params.iter().map(|(k, v)| format!("{}={}", query_escape(k), query_escape(v))).collect::<Vec<_>>().join("&")
 }
 
 #[derive(Clone)]
@@ -298,18 +292,16 @@ impl Client {
     }
 
     /// Stream a response body; an HTTP error is raised before any bytes are used.
-    pub async fn download(
-        &self,
-        path: &str,
-        params: &[(String, String)],
-    ) -> Result<reqwest::Response, CallError> {
+    pub async fn download(&self, path: &str, params: &[(String, String)]) -> Result<reqwest::Response, CallError> {
         let builder = self.request("GET", path, None, None, params);
         let response = builder.send().await.map_err(|e| CallError::Transport(format_transport(&e)))?;
         let status = response.status().as_u16();
         if status >= 400 {
             let body = response.text().await.unwrap_or_default();
             let message = match nx_base::json::loads(&body) {
-                Ok(Value::Object(data)) => data.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or(body),
+                Ok(Value::Object(data)) => {
+                    data.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or(body)
+                }
                 _ => body,
             };
             return Err(CallError::Api(Box::new(ApiError::new(status, message))));
@@ -478,7 +470,9 @@ impl Watch {
                 let mut deleted = false;
                 let mut state = match self.client.snapshot(self.session_id.as_deref(), None).await {
                     Ok(state) => state,
-                    Err(CallError::Api(snapshot_error)) if snapshot_error.status == 404 && self.session_id.is_some() => {
+                    Err(CallError::Api(snapshot_error))
+                        if snapshot_error.status == 404 && self.session_id.is_some() =>
+                    {
                         deleted = true;
                         let mut state = self.client.snapshot(None, None).await?;
                         set_key(&mut state, "selected", Value::Null);
@@ -627,11 +621,7 @@ impl Watch {
                 if self.last_id.is_none() {
                     let resumed = event.get("resumed_from").filter(|v| !v.is_null());
                     let head = resumed.cloned().unwrap_or_else(|| {
-                        event
-                            .get("head")
-                            .cloned()
-                            .filter(|v| !v.is_null())
-                            .unwrap_or(Value::from(0))
+                        event.get("head").cloned().filter(|v| !v.is_null()).unwrap_or(Value::from(0))
                     });
                     self.last_id = as_i64(&head);
                 }
@@ -650,9 +640,10 @@ impl Watch {
             }
             let event_id = event.get("id").filter(|v| !v.is_null()).and_then(as_i64);
             if let (Some(event_id), Some(last_id)) = (event_id, self.last_id)
-                && event_id <= last_id {
-                    continue;
-                }
+                && event_id <= last_id
+            {
+                continue;
+            }
             if let Some(event_id) = event_id {
                 self.last_id = Some(event_id);
             }
@@ -689,7 +680,10 @@ mod tests {
 
     #[test]
     fn stream_errors_detect_resync() {
-        let error = json_error(409, "{\"error\": \"cursor gone\", \"resync\": true, \"code\": \"cursor_generation\", \"generation\": \"g\", \"head\": 7, \"head_cursor\": \"g:7\", \"floor\": 2}");
+        let error = json_error(
+            409,
+            "{\"error\": \"cursor gone\", \"resync\": true, \"code\": \"cursor_generation\", \"generation\": \"g\", \"head\": 7, \"head_cursor\": \"g:7\", \"floor\": 2}",
+        );
         assert!(error.resync);
         assert_eq!(error.status, 409);
         assert_eq!(error.message, "cursor gone");
@@ -733,20 +727,27 @@ mod tests {
                 if path.starts_with("/api/event") {
                     if last_id.is_empty() {
                         let body = "event: server.connected\ndata: {\"type\": \"server.connected\", \"head\": 0, \"head_cursor\": \"g:0\"}\n\nevent: message.added\ndata: {\"id\": 1, \"cursor\": \"g:1\", \"type\": \"message.added\"}\n\nevent: message.added\ndata: {\"id\": 2, \"cursor\": \"g:2\", \"type\": \"message.added\"}\n\n";
-                        let response = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
                         let _ = socket.write_all(response.as_bytes()).await;
                         let _ = socket.shutdown().await;
                         continue;
                     }
                     let body = "{\"error\": \"cursor ahead\", \"resync\": true, \"code\": \"cursor_ahead\"}";
-                    let response = format!("HTTP/1.1 409 Conflict\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                    let response = format!(
+                        "HTTP/1.1 409 Conflict\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
                     let _ = socket.write_all(response.as_bytes()).await;
                     let _ = socket.shutdown().await;
                     continue;
                 }
                 if path.starts_with("/api/snapshot") {
                     let body = "{\"watermark\": {\"head\": 5, \"head_cursor\": \"g:5\"}, \"sessions\": []}";
-                    let response = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                    let response =
+                        format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
                     let _ = socket.write_all(response.as_bytes()).await;
                     let _ = socket.shutdown().await;
                 }

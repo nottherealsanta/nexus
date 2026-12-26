@@ -245,7 +245,8 @@ impl Runtime {
             let quick: String = words.chars().take(TITLE_CHARS).collect();
             let quick = if quick.is_empty() { "Image".to_owned() } else { quick };
             self.update_session(session_id, SessionUpdate { title: Some(quick.clone()), ..Default::default() })?;
-            if !full.trim().is_empty() && self.background_requests.load(Ordering::Relaxed)
+            if !full.trim().is_empty()
+                && self.background_requests.load(Ordering::Relaxed)
                 && let Ok(handle) = tokio::runtime::Handle::try_current()
             {
                 let runtime = self.shared();

@@ -127,10 +127,7 @@ pub(crate) fn retry_after(response: &reqwest::Response) -> Option<f64> {
 }
 
 /// The error for a status of 400 or more, with the start of the body.
-pub(crate) async fn status_error(
-    origin: &str,
-    response: reqwest::Response,
-) -> Result<ProviderError, ProviderError> {
+pub(crate) async fn status_error(origin: &str, response: reqwest::Response) -> Result<ProviderError, ProviderError> {
     let status = response.status().as_u16();
     let wait = retry_after(&response);
     let raw = response.bytes().await.map_err(|e| network_error(origin, &e, Phase::Transport))?;

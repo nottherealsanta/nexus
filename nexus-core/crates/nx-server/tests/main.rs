@@ -18,8 +18,8 @@ use nx_store::bus::{Bus, QUEUE_MAX};
 use nx_store::eventlog::{Stream as EventStream, format_cursor, parse_cursor};
 use nx_store::{NewSession, Store};
 use nx_types::{
-    CoreError, Event, EventSink, EventStream as ProviderEvents, Part, Provider, ProviderError, Publish, Request,
-    Stop, Text, Usage,
+    CoreError, Event, EventSink, EventStream as ProviderEvents, Part, Provider, ProviderError, Publish, Request, Stop,
+    Text, Usage,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1770,8 +1770,7 @@ async fn real_socket_drop_finishes_handoff_clears_state_and_accepts_a_prompt() {
     assert!(env.store.peek(|db| db.session(&continued_to)).expect("new session").is_some());
     wait_no_turn(&env.runtime, &continued_to).await;
 
-    let (status, response) =
-        raw_post(addr, &format!("/api/session/{sid}/prompt"), r#"{"text":"again"}"#).await;
+    let (status, response) = raw_post(addr, &format!("/api/session/{sid}/prompt"), r#"{"text":"again"}"#).await;
     assert_eq!(status, 202, "{response}");
     wait_no_turn(&env.runtime, &sid).await;
     let json = env.runtime.session_json(&env.runtime.session(&sid).expect("session")).expect("json");

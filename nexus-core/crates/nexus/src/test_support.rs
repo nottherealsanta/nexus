@@ -15,11 +15,8 @@ impl Scratch {
     /// A fresh temporary root with `HOME` and `NEXUS10_HOME` pointing inside it. `extra` names any other
     /// environment variables the test changes (restored on drop).
     pub fn new(extra: &[&'static str]) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "nexus-test-{}-{}",
-            std::process::id(),
-            nx_base::ids::token_hex(6)
-        ));
+        let root =
+            std::env::temp_dir().join(format!("nexus-test-{}-{}", std::process::id(), nx_base::ids::token_hex(6)));
         std::fs::create_dir_all(root.join("user")).unwrap();
         let mut names: Vec<&'static str> = vec!["HOME", "NEXUS10_HOME", "NEXUS_PORT", "NEXUS_HOST"];
         for name in extra {

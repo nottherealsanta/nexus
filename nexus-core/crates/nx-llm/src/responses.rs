@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use nx_types::{
-    Event, EventStream, Message, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text,
-    ToolCall, Usage, has_images,
+    Event, EventStream, Message, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall,
+    Usage, has_images,
 };
 use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
@@ -54,9 +54,8 @@ pub fn input_items(messages: &[Message], origin: &str, quirks: &ResponsesQuirks)
     for message in messages {
         let start = items.len();
         for part in &message.parts {
-            let own = |from: &Option<String>, raw: &Option<Value>| {
-                raw.clone().filter(|_| from.as_deref() == Some(origin))
-            };
+            let own =
+                |from: &Option<String>, raw: &Option<Value>| raw.clone().filter(|_| from.as_deref() == Some(origin));
             match part {
                 Part::Text(t) => match own(&t.origin, &t.raw).filter(|_| quirks.replay_raw) {
                     Some(raw) => items.push(raw),
@@ -66,8 +65,7 @@ pub fn input_items(messages: &[Message], origin: &str, quirks: &ResponsesQuirks)
                         "content": [{"type": "input_text", "text": t.text}]})),
                 },
                 Part::Image(image) => {
-                    let content =
-                        json!({"type": "input_image", "image_url": wire_url(image.data_url.as_deref())});
+                    let content = json!({"type": "input_image", "image_url": wire_url(image.data_url.as_deref())});
                     let previous = items
                         .get_mut(start..)
                         .and_then(<[Value]>::last_mut)
@@ -97,14 +95,14 @@ pub fn input_items(messages: &[Message], origin: &str, quirks: &ResponsesQuirks)
                     let mut output = Value::from(result.output.as_str());
                     if result.images().next().is_some() {
                         let mut list = vec![json!({"type": "input_text", "text": result.output})];
-                        list.extend(result.images().map(|m| {
-                            json!({"type": "input_image", "image_url": wire_url(m.data_url.as_deref())})
-                        }));
+                        list.extend(
+                            result
+                                .images()
+                                .map(|m| json!({"type": "input_image", "image_url": wire_url(m.data_url.as_deref())})),
+                        );
                         output = list.into();
                     }
-                    items.push(
-                        json!({"type": "function_call_output", "call_id": result.call_id, "output": output}),
-                    );
+                    items.push(json!({"type": "function_call_output", "call_id": result.call_id, "output": output}));
                 }
             }
         }
@@ -328,10 +326,8 @@ impl ResponsesProvider {
         let name = self.name.clone();
         let url = format!("{}/responses", self.base_url);
         let quirks = self.quirks;
-        let mut headers: Headers = vec![
-            ("content-type".into(), "application/json".into()),
-            ("accept".into(), "text/event-stream".into()),
-        ];
+        let mut headers: Headers =
+            vec![("content-type".into(), "application/json".into()), ("accept".into(), "text/event-stream".into())];
         if let (Some(header), Some(id)) = (quirks.session_header, cache_id(&request)) {
             set_header(&mut headers, header, id);
         }

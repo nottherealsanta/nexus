@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use nx_store::NewMutation;
 use nx_types::{
-    Approval, BeforeCreate, CoreApi, CoreError, CoreResult, EventSink, McpApi, Message, NewSession, PromptOptions,
-    Project, ReplyOptions, RetryPolicy, Session, StoredMessage, ToolCall, ToolOutput,
+    Approval, BeforeCreate, CoreApi, CoreError, CoreResult, EventSink, McpApi, Message, NewSession, Project,
+    PromptOptions, ReplyOptions, RetryPolicy, Session, StoredMessage, ToolCall, ToolOutput,
 };
 use serde_json::{Map, Value};
 
@@ -195,9 +195,7 @@ impl CoreApi for Runtime {
     // Approvals, questions and notifications.
 
     async fn approve(&self, session_id: &str, call: &ToolCall, args: &Value, builtin_lsp: bool) -> CoreResult<bool> {
-        Runtime::approve(self, session_id, call, args, builtin_lsp)
-            .await
-            .map_err(|error| CoreError::Tool(error.0))
+        Runtime::approve(self, session_id, call, args, builtin_lsp).await.map_err(|error| CoreError::Tool(error.0))
     }
 
     fn approvals(&self) -> Vec<Approval> {
@@ -287,4 +285,3 @@ impl CoreApi for Runtime {
         Runtime::browser_call(self, session_id, tool, args, call_id).await
     }
 }
-

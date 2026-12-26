@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use nx_types::{
-    Event, EventStream, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall,
-    Usage, has_images,
+    Event, EventStream, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall, Usage,
+    has_images,
 };
 use serde_json::{Map, Value, json};
 
@@ -174,10 +174,7 @@ pub fn events_for_chunk(chunk: &Value, state: &mut State, origin: &str) -> Resul
     if let Some(error) = chunk.get("error").filter(|e| e.is_object()) {
         let code = some(error, "code").or_else(|| some(error, "type")).map(py_str).unwrap_or_default();
         let message = str_or_empty(error, "message");
-        return Err(ProviderError::new(format!(
-            "{origin}: stream error {code}: {}",
-            head(&message, ERROR_BODY_CHARS)
-        )));
+        return Err(ProviderError::new(format!("{origin}: stream error {code}: {}", head(&message, ERROR_BODY_CHARS))));
     }
     if state.response_id.is_none() {
         state.response_id = some(chunk, "id").map(py_str);
@@ -284,10 +281,8 @@ impl ChatProvider {
     async fn run(self, request: Request, sink: Sink) -> Result<(), ProviderError> {
         let name = self.name.clone();
         let url = format!("{}/chat/completions", self.base_url);
-        let mut headers: Headers = vec![
-            ("content-type".into(), "application/json".into()),
-            ("accept".into(), "text/event-stream".into()),
-        ];
+        let mut headers: Headers =
+            vec![("content-type".into(), "application/json".into()), ("accept".into(), "text/event-stream".into())];
         let id = request.conversation_id.as_deref().filter(|c| !c.is_empty());
         if let (Some(header), Some(id)) = (self.quirks.session_header, id) {
             set_header(&mut headers, header, head(id, CACHE_KEY_MAX));

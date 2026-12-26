@@ -27,7 +27,10 @@ fn symlinks_and_parents_never_leave_the_workspace() {
     let (_t, root) = temp();
     let outside = root.join("outside");
     let ws = root.join("ws");
-    sh(&root, "mkdir outside ws ws/d; echo secret > outside/s; ln -s ../outside ws/dirlink; ln -s ../outside/s ws/link");
+    sh(
+        &root,
+        "mkdir outside ws ws/d; echo secret > outside/s; ln -s ../outside ws/dirlink; ln -s ../outside/s ws/link",
+    );
     for name in ["link", "dirlink/s", "../outside/s", "d/../../outside/s"] {
         assert!(files::read_file(&ws, name).is_err(), "{name}");
         assert!(files::write_file(&ws, name, "x", "new").is_err(), "{name}");
@@ -59,10 +62,13 @@ fn writes_keep_the_mode_and_refuse_stale_and_oversized() {
     assert_eq!(done["bytes"], 3);
     assert_eq!(std::fs::metadata(root.join("f")).unwrap().permissions().mode() & 0o777, 0o700);
     let stale = files::write_file(&root, "f", "again", revision).unwrap_err();
-    assert_eq!(stale, FileError::Stale {
-        message: "the file changed since it was read".into(),
-        revision: done["revision"].as_str().map(str::to_string),
-    });
+    assert_eq!(
+        stale,
+        FileError::Stale {
+            message: "the file changed since it was read".into(),
+            revision: done["revision"].as_str().map(str::to_string),
+        }
+    );
     let big = "x".repeat(files::MAX_FILE_BYTES + 1);
     assert_eq!(files::write_file(&root, "f", &big, "new").unwrap_err().code(), Some("not_text"));
     std::fs::write(root.join("big"), &big).unwrap();

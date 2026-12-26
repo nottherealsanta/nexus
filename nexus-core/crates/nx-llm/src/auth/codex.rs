@@ -38,9 +38,9 @@ pub fn routing_metadata(id_token: Option<&str>, access_token: Option<&str>) -> (
     for token in [id_token, access_token] {
         let data = claims(token);
         let auth = data.get(AUTH_CLAIM).unwrap_or(&Value::Null);
-        let found = some(&data, "chatgpt_account_id").or_else(|| some(auth, "chatgpt_account_id")).or_else(|| {
-            data.get("organizations")?.as_array()?.first()?.get("id").filter(|v| crate::util::truthy(v))
-        });
+        let found = some(&data, "chatgpt_account_id")
+            .or_else(|| some(auth, "chatgpt_account_id"))
+            .or_else(|| data.get("organizations")?.as_array()?.first()?.get("id").filter(|v| crate::util::truthy(v)));
         if let Some(found) = found {
             account = found.as_str().map(str::to_owned);
             break;
@@ -172,8 +172,7 @@ impl CodexAuth {
         }
         let (id, access) = (token["id_token"].as_str(), token["access_token"].as_str());
         let (account, residency) = routing_metadata(id, access);
-        let entry =
-            entry_of(token["refresh_token"].clone(), account.into(), residency.into(), user_id(id, access));
+        let entry = entry_of(token["refresh_token"].clone(), account.into(), residency.into(), user_id(id, access));
         let auth = self.clone();
         blocking(move || {
             let _lock = auth.store.locked()?;

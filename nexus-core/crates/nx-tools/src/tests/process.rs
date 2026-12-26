@@ -130,8 +130,10 @@ async fn jobs_time_out_are_killed_and_respect_the_caps() {
 
     let before = jobs.start(start("printf before; sleep 30 | cat", at, Some(0.3)), quiet()).unwrap();
     done(&before).await;
-    assert_eq!((before.status(), before.output().as_str(), before.json(false)["hidden_failures"].clone()),
-               ("timeout", "before", Value::Null));
+    assert_eq!(
+        (before.status(), before.output().as_str(), before.json(false)["hidden_failures"].clone()),
+        ("timeout", "before", Value::Null)
+    );
 
     let finished = Arc::new(Mutex::new(Vec::new()));
     let seen = finished.clone();

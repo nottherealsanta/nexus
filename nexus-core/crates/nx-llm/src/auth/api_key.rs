@@ -68,9 +68,7 @@ fn read_secret(prompt: &str) -> std::io::Result<String> {
         unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &quiet) };
     }
     let mut line = String::new();
-    let result = (&tty)
-        .write_all(prompt.as_bytes())
-        .and_then(|()| BufReader::new(&tty).read_line(&mut line));
+    let result = (&tty).write_all(prompt.as_bytes()).and_then(|()| BufReader::new(&tty).read_line(&mut line));
     if saved {
         // SAFETY: restores the attributes read above.
         unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &old) };

@@ -113,9 +113,7 @@ impl HolderView {
         if back {
             event.insert("back".into(), true.into());
         }
-        for (key, value) in
-            [("project", &target.project), ("session", &target.session), ("panel", &target.panel)]
-        {
+        for (key, value) in [("project", &target.project), ("session", &target.session), ("panel", &target.panel)] {
             if let Some(value) = value {
                 event.insert(key.into(), value.clone().into());
             }

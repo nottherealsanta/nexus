@@ -29,9 +29,9 @@ use nx_types::{
 
 use crate::Runtime;
 use crate::common::{CoreResult, config_values, internal, invalid, strings};
+use crate::mcp_skills::MediaSaver;
 use crate::prompt::Prompt;
 use crate::registry::effective_tool_names;
-use crate::mcp_skills::MediaSaver;
 
 fn truthy(value: &Value) -> bool {
     match value {
@@ -159,7 +159,12 @@ impl BrowserConnection for RuntimeBrowserConnection {
 }
 
 impl Connector for RuntimeBrowserConnector {
-    fn connection(&self, config: BrowserServerConfig, publish: ServerPublish, log_file: PathBuf) -> Arc<dyn BrowserConnection> {
+    fn connection(
+        &self,
+        config: BrowserServerConfig,
+        publish: ServerPublish,
+        log_file: PathBuf,
+    ) -> Arc<dyn BrowserConnection> {
         let env: BTreeMap<String, String> = config.env.into_iter().collect();
         let inner_config = nx_mcp::config::ServerConfig {
             name: config.name,
@@ -231,10 +236,8 @@ impl Runtime {
             .get_or_init(|| {
                 let host: Arc<dyn BrowserHost> = Arc::new(RuntimeBrowserHost { weak: self.weak() });
                 let home = nx_base::paths::home().unwrap_or_else(|_| nx_base::paths::default_home());
-                let machine: Arc<dyn Machine> = Arc::new(LocalMachine {
-                    dirs: Dirs::new(home),
-                    settings: Arc::new(browser_settings),
-                });
+                let machine: Arc<dyn Machine> =
+                    Arc::new(LocalMachine { dirs: Dirs::new(home), settings: Arc::new(browser_settings) });
                 let connector: Arc<dyn Connector> = Arc::new(RuntimeBrowserConnector);
                 BrowserService::new(host, machine, connector, |_| Options::default())
             })
@@ -307,8 +310,7 @@ impl Runtime {
             Err(browser::BrowserError::Timeout) => {
                 return Err(CoreError::Tool(browser::error_summary(tool, "timed out")));
             }
-            Err(browser::BrowserError::TabBusy(message))
-            | Err(browser::BrowserError::ChromeUnreachable(message)) => {
+            Err(browser::BrowserError::TabBusy(message)) | Err(browser::BrowserError::ChromeUnreachable(message)) => {
                 return Err(CoreError::Tool(message));
             }
             Err(browser::BrowserError::Unavailable(message)) => {
@@ -331,7 +333,8 @@ impl Runtime {
         let payload = json!({"is_error": result.is_error, "content": result.content});
         let save = |data: &str, mime: &str, kind: &str| saver.save(data, mime, kind);
         let save_ref: bridge::Save<'_> = &save;
-        let (mut text, is_error) = bridge::convert_result(&payload, browser::SERVER, Some(save_ref), browser::FENCE_SOURCE);
+        let (mut text, is_error) =
+            bridge::convert_result(&payload, browser::SERVER, Some(save_ref), browser::FENCE_SOURCE);
         text = browser::scrub(&text);
         if is_error {
             text = format!("{}\n{text}", browser::error_summary(tool, &text));
@@ -351,12 +354,7 @@ impl Runtime {
     }
 
     fn session_title(&self, session_id: &str) -> String {
-        self.store
-            .peek(|db| db.session(session_id))
-            .ok()
-            .flatten()
-            .map(|session| session.title)
-            .unwrap_or_default()
+        self.store.peek(|db| db.session(session_id)).ok().flatten().map(|session| session.title).unwrap_or_default()
     }
 
     /// `_comment_receiver`: the topmost existing, non-archived ancestor of a tab's owner.
@@ -431,9 +429,8 @@ impl Runtime {
             if let Some(target) = target.filter(|target| *target != current_model) {
                 reasons.push(format!("model {current_model} -> {target}: the provider caches the prefix per model"));
             } else if target.is_none() && current.get("model_source").and_then(Value::as_str) == Some("session") {
-                reasons.push(
-                    "model returns to the agent's choice: the provider caches the prefix per model".to_owned(),
-                );
+                reasons
+                    .push("model returns to the agent's choice: the provider caches the prefix per model".to_owned());
             }
         }
         if let Some(agent) = agent.filter(|agent| *agent != session.agent.as_str()) {
@@ -484,20 +481,14 @@ impl Runtime {
                 _ => snapshot.get("system_prompt").and_then(Value::as_str).unwrap_or("").to_owned(),
             },
         };
-        let content = file
-            .get("content")
-            .filter(|value| truthy(value))
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
+        let content =
+            file.get("content").filter(|value| truthy(value)).cloned().unwrap_or_else(|| Value::String(String::new()));
         let file_tokens = est(&content);
         let mut parts = Map::new();
         parts.insert("instructions".into(), json!(std::cmp::max(0, est_text(&system) - file_tokens)));
         parts.insert("instruction_file".into(), json!(file_tokens));
-        let tools = body
-            .get("tools")
-            .filter(|value| truthy(value))
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new()));
+        let tools =
+            body.get("tools").filter(|value| truthy(value)).cloned().unwrap_or_else(|| Value::Array(Vec::new()));
         let mut tools_tokens = est(&tools);
         parts.insert("tools".into(), json!(tools_tokens));
         let definitions = snapshot.get("tool_definitions").filter(|value| truthy(value)).unwrap_or(&empty);
@@ -526,8 +517,7 @@ impl Runtime {
         let total = budget(body, None, None).get("used").and_then(Value::as_i64).unwrap_or(0);
         let sum: i64 = parts.values().filter_map(Value::as_i64).sum();
         let history = std::cmp::max(0, total - sum);
-        let tool_history =
-            std::cmp::min(history, i64::try_from(tool_history_tokens(body)).unwrap_or(i64::MAX));
+        let tool_history = std::cmp::min(history, i64::try_from(tool_history_tokens(body)).unwrap_or(i64::MAX));
         parts.insert("tool_history".into(), json!(tool_history));
         parts.insert("conversation".into(), json!(history - tool_history));
         parts.insert("messages".into(), json!(history));
@@ -561,7 +551,8 @@ impl Runtime {
         let stored = self.read_db(|db| db.snapshot(session_id))?;
         let has_snapshot = stored.is_some();
         if summary && !breakdown && session.kind != "manager" && has_snapshot {
-            let model = self.session_json(&session)?.get("model").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let model =
+                self.session_json(&session)?.get("model").and_then(Value::as_str).unwrap_or_default().to_owned();
             if let Some(measured) = self.measured_input(session_id, &model)?
                 && !matches!(model.split('/').next(), Some("claude-code" | "agy"))
             {
@@ -588,10 +579,7 @@ impl Runtime {
             extra.insert("parts_exact".into(), Value::Bool(false));
             extra.insert("stats".into(), stats);
         }
-        let mut out = body
-            .as_object()
-            .cloned()
-            .ok_or_else(|| invalid("provider body must be an object"))?;
+        let mut out = body.as_object().cloned().ok_or_else(|| invalid("provider body must be an object"))?;
         if body.get("backend").and_then(Value::as_str) == Some("external-cli") {
             extend_object(
                 &mut out,
@@ -744,11 +732,8 @@ impl Runtime {
             })
             .collect();
         parts.insert("tools".into(), json!(est(&Value::Array(tool_rows))));
-        let content = file
-            .get("content")
-            .filter(|value| truthy(value))
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
+        let content =
+            file.get("content").filter(|value| truthy(value)).cloned().unwrap_or_else(|| Value::String(String::new()));
         parts.insert("instruction_file".into(), json!(est(&content)));
         let definitions = snapshot
             .get("tool_definitions")
@@ -787,29 +772,22 @@ impl Runtime {
         let (skills, servers) = crate::sessions::switches(&snapshot, disabled, false);
         let mut details = Self::draft_details(&snapshot);
         if let Some(reference) = reference.filter(|value| !value.is_empty()) {
-            let claude = reference.split_once('/').is_some_and(|(provider, _)| {
-                matches!(nx_llm::accounts::find_base(provider), Ok(Some(base)) if base == "claude")
-            });
+            let claude = reference.split_once('/').is_some_and(
+                |(provider, _)| matches!(nx_llm::accounts::find_base(provider), Ok(Some(base)) if base == "claude"),
+            );
             if claude {
-                let prompt = nx_llm::anthropic::compatibility_prompt(
-                    snapshot["system_prompt"].as_str().unwrap_or_default(),
-                );
+                let prompt =
+                    nx_llm::anthropic::compatibility_prompt(snapshot["system_prompt"].as_str().unwrap_or_default());
                 if let Some(map) = details.as_object_mut() {
                     map.insert("system_prompt".into(), Value::String(prompt.clone()));
                 }
                 parts.insert("instructions".into(), json!(est_text(&prompt)));
             }
         }
-        let mut out = body
-            .as_object()
-            .cloned()
-            .ok_or_else(|| invalid("provider body must be an object"))?;
+        let mut out = body.as_object().cloned().ok_or_else(|| invalid("provider body must be an object"))?;
         extend_object(&mut out, &budget(&body, window, None));
         let mut extra = Map::new();
-        extra.insert(
-            "model".into(),
-            reference.map(|value| Value::String(value.to_owned())).unwrap_or(Value::Null),
-        );
+        extra.insert("model".into(), reference.map(|value| Value::String(value.to_owned())).unwrap_or(Value::Null));
         extra.insert("agent".into(), plan.get("agent").cloned().unwrap_or(Value::Null));
         extra.insert("parts".into(), Value::Object(parts));
         extra.insert("details".into(), details);
@@ -886,7 +864,9 @@ impl Runtime {
         out.insert("skills".into(), Value::Array(skills));
         out.insert(
             "mcp_listing".into(),
-            Value::String(snapshot.get("mcp").and_then(|mcp| mcp.get("listing")).and_then(Value::as_str).unwrap_or("").to_owned()),
+            Value::String(
+                snapshot.get("mcp").and_then(|mcp| mcp.get("listing")).and_then(Value::as_str).unwrap_or("").to_owned(),
+            ),
         );
         Value::Object(out)
     }
@@ -916,9 +896,7 @@ impl Runtime {
             .get_or_init(|| {
                 let config = ConfigFile::user().unwrap_or_else(|_| {
                     ConfigFile::new(
-                        nx_base::paths::home()
-                            .unwrap_or_else(|_| nx_base::paths::default_home())
-                            .join("config.toml"),
+                        nx_base::paths::home().unwrap_or_else(|_| nx_base::paths::default_home()).join("config.toml"),
                     )
                 });
                 nx_lsp::manager_with_watches(nx_lsp::ManagerOptions::new(Arc::new(config)))
@@ -959,7 +937,9 @@ impl Runtime {
                 "total": 0,
                 "note": "lsp needs the read tool, which is off for this session",
             });
-            return serde_json::to_string(&value).map(ToolOutput::from).map_err(|error| ToolError::new(error.to_string()));
+            return serde_json::to_string(&value)
+                .map(ToolOutput::from)
+                .map_err(|error| ToolError::new(error.to_string()));
         }
         let runtime = self.shared();
         let read_session = session.clone();
@@ -971,9 +951,7 @@ impl Runtime {
             }
         });
         let result = nx_lsp::lookup(&self.lsp(), workspace, args, read_action).await?;
-        serde_json::to_string(&result)
-            .map(ToolOutput::from)
-            .map_err(|error| ToolError::new(error.to_string()))
+        serde_json::to_string(&result).map(ToolOutput::from).map_err(|error| ToolError::new(error.to_string()))
     }
 
     /// Wrap edit/write/patch so completed changes are forwarded to running language servers.

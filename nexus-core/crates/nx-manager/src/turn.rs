@@ -44,13 +44,7 @@ pub struct TurnState {
 
 impl TurnState {
     pub fn new(turn_id: impl Into<String>, source: impl Into<String>, heard: impl Into<String>, index: i64) -> Self {
-        Self {
-            turn_id: turn_id.into(),
-            source: source.into(),
-            heard: heard.into(),
-            index,
-            ..Self::default()
-        }
+        Self { turn_id: turn_id.into(), source: source.into(), heard: heard.into(), index, ..Self::default() }
     }
 
     /// Whether this turn began from the user's own words.

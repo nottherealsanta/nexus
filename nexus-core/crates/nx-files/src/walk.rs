@@ -33,21 +33,25 @@ pub fn glob_match(rel: &str, pattern: &str) -> bool {
 
 /// Every visible `(path relative to workspace, is_dir)` under `root`, sorted, and whether the cap cut it.
 pub async fn walk(workspace: &Path, root: &Path, include_hidden: bool) -> (Vec<(String, bool)>, bool) {
-    let listed = match files::git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."])
-        .await
-    {
-        Ok((true, output)) => {
-            Some(output.split('\0').filter(|n| !n.is_empty()).map(str::to_string).collect::<Vec<_>>())
-        }
-        _ => None,
-    };
+    let listed =
+        match files::git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."]).await {
+            Ok((true, output)) => {
+                Some(output.split('\0').filter(|n| !n.is_empty()).map(str::to_string).collect::<Vec<_>>())
+            }
+            _ => None,
+        };
     let (workspace, root) = (workspace.to_path_buf(), root.to_path_buf());
     tokio::task::spawn_blocking(move || collect(listed, &sys::realpath(workspace), &root, include_hidden))
         .await
         .unwrap_or_default()
 }
 
-fn collect(listed: Option<Vec<String>>, workspace: &Path, root: &Path, include_hidden: bool) -> (Vec<(String, bool)>, bool) {
+fn collect(
+    listed: Option<Vec<String>>,
+    workspace: &Path,
+    root: &Path,
+    include_hidden: bool,
+) -> (Vec<(String, bool)>, bool) {
     let prefix = match root.strip_prefix(workspace) {
         Ok(rel) if !rel.as_os_str().is_empty() => format!("{}/", rel.to_string_lossy()),
         _ => String::new(),

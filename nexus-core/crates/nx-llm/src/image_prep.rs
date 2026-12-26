@@ -292,8 +292,7 @@ pub fn prepare_claude_image(url: &str, dimension_limit: u32) -> Result<(String, 
     }
     let (mime, data) =
         split_data_url(url).ok_or_else(|| ProviderError::new("claude: images must be base64 data URLs"))?;
-    let format = format_of(mime)
-        .ok_or_else(|| ProviderError::new("claude: images must be PNG, JPEG, GIF or WebP"))?;
+    let format = format_of(mime).ok_or_else(|| ProviderError::new("claude: images must be PNG, JPEG, GIF or WebP"))?;
     let unsafe_image = || ProviderError::new("claude: image cannot be decoded safely");
     let source = open(data).ok_or_else(unsafe_image)?;
     if source.format != format {
@@ -305,16 +304,9 @@ pub fn prepare_claude_image(url: &str, dimension_limit: u32) -> Result<(String, 
     let image = decode(&source).ok_or_else(unsafe_image)?;
     let is_jpeg = mime == "image/jpeg";
     let (width, height) = thumbnail_size(image.width(), image.height(), dimension_limit);
-    let image = if (width, height) == (image.width(), image.height()) {
-        image
-    } else {
-        resize(&image, width, height)
-    };
-    let mut image = if is_jpeg {
-        DynamicImage::ImageRgb8(image.to_rgb8())
-    } else {
-        DynamicImage::ImageRgba8(image.to_rgba8())
-    };
+    let image = if (width, height) == (image.width(), image.height()) { image } else { resize(&image, width, height) };
+    let mut image =
+        if is_jpeg { DynamicImage::ImageRgb8(image.to_rgb8()) } else { DynamicImage::ImageRgba8(image.to_rgba8()) };
     let kind = if is_jpeg { "image/jpeg" } else { "image/png" };
     loop {
         let bytes = if is_jpeg { jpeg(&image, 95) } else { png(&image, CompressionType::Default) };

@@ -7,8 +7,21 @@ use serde_json::{Map, Value, json};
 use crate::util::py_str;
 
 const COMBINATORS: [&str; 3] = ["anyOf", "oneOf", "allOf"];
-const UNIVERSAL: [&str; 13] = ["$ref", "$defs", "$schema", "definitions", "type", "anyOf", "allOf", "enum",
-    "const", "description", "title", "default", "nullable"];
+const UNIVERSAL: [&str; 13] = [
+    "$ref",
+    "$defs",
+    "$schema",
+    "definitions",
+    "type",
+    "anyOf",
+    "allOf",
+    "enum",
+    "const",
+    "description",
+    "title",
+    "default",
+    "nullable",
+];
 const FORMATS: [&str; 10] =
     ["date-time", "time", "date", "duration", "email", "hostname", "uri", "ipv4", "ipv6", "uuid"];
 
@@ -127,8 +140,8 @@ fn normalize(schema: &Value, root: bool) -> Value {
     let (mut result, mut spilled) = (Map::new(), Map::new());
     for (key, value) in object {
         let key_str = key.as_str();
-        let mut supported = (UNIVERSAL.contains(&key_str) || extra.contains(&key_str))
-            && !(root && COMBINATORS.contains(&key_str));
+        let mut supported =
+            (UNIVERSAL.contains(&key_str) || extra.contains(&key_str)) && !(root && COMBINATORS.contains(&key_str));
         if key == "format" {
             supported = supported && value.as_str().is_some_and(|f| FORMATS.contains(&f));
         }

@@ -87,9 +87,8 @@ pub(crate) fn unresolved_calls(messages: &[StoredMessage]) -> Vec<(usize, ToolCa
                     })
                     .collect();
                 // Only the assistant message these results follow can be closed here.
-                pending.retain(|(position, call)| {
-                    !(Some(*position) == last_assistant && done.contains(call.id.as_str()))
-                });
+                pending
+                    .retain(|(position, call)| !(Some(*position) == last_assistant && done.contains(call.id.as_str())));
             }
             Role::Assistant => {
                 last_assistant = Some(index);
@@ -128,16 +127,13 @@ pub fn reconcile(db: &Db, session_id: &str) -> Result<Option<Reconciliation>, Co
     let lifecycle = db.wait_lifecycle(session_id, Some(assistant.created))?;
     let evidence = Evidence::of(&lifecycle);
     let legacy = db.turns_for_session(session_id)?.is_empty();
-    let turn_id =
-        ids.iter().find_map(|id| rows.get(id)).and_then(|row| row["turn_id"].as_str()).map(str::to_owned);
+    let turn_id = ids.iter().find_map(|id| rows.get(id)).and_then(|row| row["turn_id"].as_str()).map(str::to_owned);
 
     let mut results = Vec::new();
     let mut summary = Vec::new();
     for (_, call) in &missing {
         let recorded = rows.get(&call.id);
-        let row = recorded
-            .cloned()
-            .unwrap_or_else(|| json!({"call_id": call.id, "name": call.name, "state": "saved"}));
+        let row = recorded.cloned().unwrap_or_else(|| json!({"call_id": call.id, "name": call.name, "state": "saved"}));
         let (outcome, result) = classify_call(call, &row, &evidence, recorded.is_none());
         results.push(Part::ToolResult(result));
         summary.push(json!({"call_id": call.id, "name": call.name, "state": row["state"], "outcome": outcome}));
@@ -145,8 +141,7 @@ pub fn reconcile(db: &Db, session_id: &str) -> Result<Option<Reconciliation>, Co
     let text = notice_text(session_id, &summary, legacy);
     let notice = Message { role: Role::User, parts: vec![Part::Text(Text { text, ..Text::default() })] };
     let message = Message { role: Role::Tool, parts: results };
-    let (tool_message, notice) =
-        db.save_tool_message_with_notice(session_id, &message, &notice, turn_id.as_deref())?;
+    let (tool_message, notice) = db.save_tool_message_with_notice(session_id, &message, &notice, turn_id.as_deref())?;
     Ok(Some(Reconciliation { calls: summary, tool_message, notice }))
 }
 

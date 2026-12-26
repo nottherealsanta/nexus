@@ -121,11 +121,14 @@ impl Live {
 
     async fn end(mut self) {
         let stop = json!({"stream_id": self.stream.stream_id});
-        let stopped = call(&self.env.app, "POST", "/api/manager/live/stop", auth(), stop.to_string().into_bytes()).await;
+        let stopped =
+            call(&self.env.app, "POST", "/api/manager/live/stop", auth(), stop.to_string().into_bytes()).await;
         assert_eq!(stopped.status, 204);
         assert_eq!(self.status().await["call"]["live"], Value::Null);
         assert_eq!(self.status().await["call"]["holder"], "c1", "stopping the voice keeps the call");
-        assert!(call(&self.env.app, "POST", "/api/manager/stop", auth(), stop.to_string().into_bytes()).await.status < 300);
+        assert!(
+            call(&self.env.app, "POST", "/api/manager/stop", auth(), stop.to_string().into_bytes()).await.status < 300
+        );
         self.stream.close();
         self.server.abort();
         self.env.app.shutdown().await;
@@ -426,7 +429,10 @@ async fn a_cascade_call_hands_a_request_to_the_manager_and_back() {
                 CascadeParts {
                     speech: Arc::new(FakeSpeech),
                     detector: Box::new(OneTurn { fed: false }),
-                    options: CascadeOptions { brain: Some(Box::new(FakeBrain(results.clone()))), ..CascadeOptions::default() },
+                    options: CascadeOptions {
+                        brain: Some(Box::new(FakeBrain(results.clone()))),
+                        ..CascadeOptions::default()
+                    },
                 }
             }),
             ..no_seams()

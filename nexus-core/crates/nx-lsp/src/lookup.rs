@@ -17,7 +17,9 @@ use serde_json::{Map, Value, json};
 use tokio::io::AsyncReadExt;
 use tokio::time::Instant;
 
-use crate::client::{CONTENT_MODIFIED, LspClient, LspError, file_uri, offset_from_position, position_from_offset, resolve, uri_to_path};
+use crate::client::{
+    CONTENT_MODIFIED, LspClient, LspError, file_uri, offset_from_position, position_from_offset, resolve, uri_to_path,
+};
 use crate::manager::{AcquireResult, LspManager, read_text};
 use crate::servers::{LanguageTable, ServerSpec, find_root, has_marker, suffix};
 
@@ -42,9 +44,32 @@ const MESSAGE_LIMIT: usize = 1000;
 const SKIPPED_DIRS: [&str; 8] =
     ["node_modules", "target", "venv", "__pycache__", "build", "dist", "vendor", "site-packages"];
 const SYMBOL_KINDS: [&str; 26] = [
-    "file", "module", "namespace", "package", "class", "method", "property", "field", "constructor", "enum",
-    "interface", "function", "variable", "constant", "string", "number", "boolean", "array", "object", "key",
-    "null", "enum member", "struct", "event", "operator", "type parameter",
+    "file",
+    "module",
+    "namespace",
+    "package",
+    "class",
+    "method",
+    "property",
+    "field",
+    "constructor",
+    "enum",
+    "interface",
+    "function",
+    "variable",
+    "constant",
+    "string",
+    "number",
+    "boolean",
+    "array",
+    "object",
+    "key",
+    "null",
+    "enum member",
+    "struct",
+    "event",
+    "operator",
+    "type parameter",
 ];
 
 fn capability(method: &str) -> &'static str {
@@ -726,7 +751,8 @@ impl Lookup<'_> {
                 Some(files) => {
                     let running: HashSet<(String, PathBuf)> =
                         running.iter().map(|(l, r)| (l.clone(), resolve(r))).collect();
-                    let files: Vec<PathBuf> = files.iter().map(|f| base.join(f.strip_prefix(".").unwrap_or(f))).collect();
+                    let files: Vec<PathBuf> =
+                        files.iter().map(|f| base.join(f.strip_prefix(".").unwrap_or(f))).collect();
                     candidates = narrow(&candidates, &specs, &running, &files);
                     if candidates.is_empty() {
                         return Err(stop("not_found", "no project file contains the name"));
@@ -752,7 +778,14 @@ impl Lookup<'_> {
         Ok(candidates)
     }
 
-    async fn search_project(&mut self, project: &Project, query: &str, exact: bool, matches: &mut Vec<Match>, answered: &mut bool) -> Answer<()> {
+    async fn search_project(
+        &mut self,
+        project: &Project,
+        query: &str,
+        exact: bool,
+        matches: &mut Vec<Match>,
+        answered: &mut bool,
+    ) -> Answer<()> {
         let result = self.acquire(&project.root, Some(&project.language)).await;
         let client = self.usable(&result)?;
         self.rust_note(&project.language, &project.root);
@@ -822,7 +855,8 @@ impl Lookup<'_> {
 
     async fn run(&mut self) -> Answer<Value> {
         let path = self.argument_path().await?;
-        let table = self.manager.table().await.map_err(|e| stop("unavailable", format!("could not read [lsp] config: {e}")))?;
+        let table =
+            self.manager.table().await.map_err(|e| stop("unavailable", format!("could not read [lsp] config: {e}")))?;
         self.table = Some(table);
         if self.directory.is_some() {
             let action = self.args.action.clone();
@@ -932,11 +966,8 @@ impl Lookup<'_> {
         if containers.first().is_some_and(|c| c == "crate") {
             containers.remove(0);
         }
-        let matches = if containers.is_empty() {
-            self.search(&name, true).await?
-        } else {
-            self.search_exact(&name).await?
-        };
+        let matches =
+            if containers.is_empty() { self.search(&name, true).await? } else { self.search_exact(&name).await? };
         let mut found = Vec::new();
         for candidate in matches {
             if containers.is_empty() || self.qualifies(&candidate, &containers).await? {
@@ -1005,9 +1036,12 @@ impl Lookup<'_> {
         let client = self.usable(&result)?;
         self.open(&client, &found.item.path, &found.project.language).await?;
         let root = resolve(&found.project.root);
-        let relative = found.item.path.strip_prefix(&root).map(Path::to_path_buf).unwrap_or_else(|_| {
-            found.item.path.file_name().map(PathBuf::from).unwrap_or_default()
-        });
+        let relative = found
+            .item
+            .path
+            .strip_prefix(&root)
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|_| found.item.path.file_name().map(PathBuf::from).unwrap_or_default());
         let unnamed: &[&str] = if found.project.language == "rust" { &["lib", "main", "mod"] } else { &["__init__"] };
         let module: Vec<String> = relative
             .with_extension("")
@@ -1055,9 +1089,8 @@ impl Lookup<'_> {
             }
             let result = self.acquire(&owner.project.root, Some(&owner.project.language)).await;
             let client = self.usable(&result)?;
-            let members = self
-                .members(&client, &owner.item.path, &owner.project.language, &owner.symbol, name, 0)
-                .await?;
+            let members =
+                self.members(&client, &owner.item.path, &owner.project.language, &owner.symbol, name, 0).await?;
             for (path, node) in members {
                 let key = (path.clone(), node.start);
                 if found.iter().any(|(known, _)| *known == key) {
@@ -1098,7 +1131,9 @@ impl Lookup<'_> {
         if language == "rust" {
             let Ok(implemented) = Regex::new(r"\b(\w+)\s*(?:<[^<>]*>)?\s+for\s") else { return Ok(Vec::new()) };
             for node in &outline {
-                if !(node.name.starts_with("impl") && node.name.contains(" for ") && container_name(&node.name) == type_name)
+                if !(node.name.starts_with("impl")
+                    && node.name.contains(" for ")
+                    && container_name(&node.name) == type_name)
                 {
                     continue;
                 }
@@ -1444,10 +1479,7 @@ impl Lookup<'_> {
                 match client.pull_diagnostics(path, None, None, Some(timeout)).await {
                     Err(LspError::JsonRpc { code: Some(CONTENT_MODIFIED | SERVER_CANCELLED), .. }) => {
                         if self.remaining() <= RETRY_DELAY {
-                            return Err(stop(
-                                "indexing",
-                                "the language server is still updating (content modified)",
-                            ));
+                            return Err(stop("indexing", "the language server is still updating (content modified)"));
                         }
                     }
                     other => break other?,
@@ -1540,7 +1572,14 @@ impl Lookup<'_> {
         let mut at: HashMap<Key, usize> = HashMap::new();
         let mut seen: HashSet<(Key, i64)> = HashSet::new();
         for item in self.visible(items).into_iter().flatten() {
-            let key = (item.path.clone(), item.line, item.name.clone(), item.kind.clone(), item.severity, item.message.clone());
+            let key = (
+                item.path.clone(),
+                item.line,
+                item.name.clone(),
+                item.kind.clone(),
+                item.severity,
+                item.message.clone(),
+            );
             if !seen.insert((key.clone(), item.column)) {
                 continue;
             }

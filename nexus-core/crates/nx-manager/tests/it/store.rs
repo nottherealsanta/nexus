@@ -71,7 +71,10 @@ async fn a_manager_episode_is_in_snapshot_but_not_user_only_store_queries() {
     let sessions = snapshot["sessions"].as_array().unwrap();
     let listed = sessions.iter().find(|s| s["id"] == json!(episode.id)).expect("episode in snapshot");
     assert!(listed["project_id"].is_null(), "{listed}");
-    assert_eq!(snapshot["projects"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect::<Vec<_>>(), vec![json!("nexus")]);
+    assert_eq!(
+        snapshot["projects"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect::<Vec<_>>(),
+        vec![json!("nexus")]
+    );
 
     // Search: the Manager's own words are found only when asked for.
     assert!(rig.store.db().search("going", None, "include", 30, "user").unwrap().is_empty());
@@ -94,7 +97,10 @@ async fn the_http_api_lists_a_manager_episode() {
     let snapshot = rig.store.db().state_snapshot(None, 200).unwrap();
     assert!(snapshot.to_string().contains(&episode.id));
     let projects = rig.store.db().projects(false).unwrap();
-    assert_eq!(snapshot["projects"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect::<Vec<_>>(), vec![json!("nexus")]);
+    assert_eq!(
+        snapshot["projects"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect::<Vec<_>>(),
+        vec![json!("nexus")]
+    );
     assert!(rig.store.db().search("going", None, "include", 30, "user").unwrap().is_empty());
     let listed = rig.store.db().sessions(Some(&projects[0].id), "include", Some("user")).unwrap();
     assert!(listed.iter().all(|s| s.id != episode.id));
@@ -248,13 +254,10 @@ fn a_queued_message_keeps_its_origin_when_it_is_delivered() {
         .add(&session.id, "queue", &json!([{"type": "text", "text": "from the manager"}]), None, Some("manager"))
         .unwrap();
     assert_eq!(from_manager["origin"], json!("manager"));
-    let plain = inputs
-        .add(&session.id, "queue", &json!([{"type": "text", "text": "from the user"}]), None, None)
-        .unwrap();
+    let plain =
+        inputs.add(&session.id, "queue", &json!([{"type": "text", "text": "from the user"}]), None, None).unwrap();
     assert!(!plain.as_object().unwrap().contains_key("origin"), "{plain}");
-    let stored: StoredMessage = inputs
-        .deliver(&session.id, from_manager["id"].as_str().unwrap(), "trn_x")
-        .unwrap();
+    let stored: StoredMessage = inputs.deliver(&session.id, from_manager["id"].as_str().unwrap(), "trn_x").unwrap();
     assert_eq!(stored.origin.as_deref(), Some("manager"));
     let messages = store.db().messages(&session.id).unwrap();
     assert_eq!(messages.last().unwrap().origin.as_deref(), Some("manager"));
@@ -283,7 +286,10 @@ fn handles_persist_across_a_restart_and_never_change() {
     assert_eq!((one.as_str(), two.as_str()), ("sidebar-polish", "sidebar-polish-2"));
     store
         .db()
-        .update_session(&first.id, nx_store::SessionUpdate { title: Some("Totally different".into()), ..Default::default() })
+        .update_session(
+            &first.id,
+            nx_store::SessionUpdate { title: Some("Totally different".into()), ..Default::default() },
+        )
         .unwrap();
     drop(registry);
     drop(store);
@@ -308,15 +314,9 @@ fn handles_persist_across_a_restart_and_never_change() {
 fn the_audit_keeps_every_act_newest_first() {
     let dir = tempfile::tempdir().unwrap();
     let store = nx_store::Store::open(dir.path().join("a.db")).unwrap();
-    store
-        .db()
-        .add_audit("start_session", Some("docs"), Some("start it"), true, "done", Some("e"), Some("t"))
-        .unwrap();
+    store.db().add_audit("start_session", Some("docs"), Some("start it"), true, "done", Some("e"), Some("t")).unwrap();
     let long = "x".repeat(5000);
-    store
-        .db()
-        .add_audit("send_to_session", Some("docs"), Some("tell it"), false, &long, None, None)
-        .unwrap();
+    store.db().add_audit("send_to_session", Some("docs"), Some("tell it"), false, &long, None, None).unwrap();
     let rows = store.db().audit(100, None).unwrap();
     let tools: Vec<&str> = rows.iter().map(|r| r["tool"].as_str().unwrap()).collect();
     assert_eq!(tools, vec!["send_to_session", "start_session"]);
