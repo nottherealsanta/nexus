@@ -1142,6 +1142,62 @@ def browser_refused(c: Ctx) -> None:
         c.post(f"{tab}/{path}", {"x": 1, "y": 2}, headers=PROXIED)
 
 
+PACED = 0.3
+
+
+@scenario
+def manager_call(c: Ctx) -> None:
+    """Wake, live voice refusals, a choices card picked and dismissed, a navigation answer and a refused restart."""
+    stream = c.main.items[0]["data"]["stream_id"]
+    holder = {"stream_id": stream, "client_id": "c1"}
+    current = c.get("/api/config", show=False)
+    c.patch("/api/config", {"expected_revision": current["revision"], "set": UNREACHABLE_BRAIN}, show=False)
+    c.post("/api/manager/wake", {})
+    c.post("/api/manager/wake", holder)  # enables the Manager; consent is still missing
+    current = c.get("/api/config", show=False)
+    c.patch("/api/config", {"expected_revision": current["revision"], "set": {"manager.model": RESPONSES}}, show=False)
+    status = c.get("/api/manager")
+    c.post("/api/manager/consent", {"accept": True, "version": (status.get("consent") or {}).get("version")})
+    c.post("/api/manager/live/start", {"stream_id": stream})  # no call yet
+    c.post("/api/manager/live/stop", {"stream_id": stream})
+    c.websocket(f"/api/manager/live/audio?stream_id={stream}&token=wrong")
+    c.websocket(f"/api/manager/live/audio?stream_id={stream}&token={c.core.token}")
+    c.post("/api/manager/start", {**holder, "audio": False})
+    c.post("/api/manager/live/start", {})
+    c.post("/api/manager/live/stop", {"stream_id": "stream_gone"})
+    c.post("/api/manager/live/stop", {"stream_id": stream})
+    c.websocket(f"/api/manager/live/audio?stream_id={stream}&token={c.core.token}")  # no voice open
+    # The Manager publishes a preview of streamed text at most every 150 ms: paced, every chunk is one.
+    c.fake.add(Reply(tools=[call("show", type="choices", prompt="Which one?", options=["left", "right"])], delay=PACED),
+               Reply(text="Pick one.", delay=PACED))
+    c.post("/api/manager/say", {"stream_id": stream, "text": "offer me a choice", "source": "typed"})
+
+    def shown() -> str | None:
+        status = c.raw("GET", "/api/manager").json()
+        card = status.get("card") or (status.get("call") or {}).get("card") or {}
+        return card.get("id") if card.get("type") == "choices" else None
+
+    card = c.wait("card", shown)
+    c.ids.append(("card", card))
+    c.wait("reply", lambda: len(c.fake.requests) == 2)
+    c.main.quiet(2.0)
+    c.get("/api/manager")
+    c.post("/api/manager/card/choose", {"card_id": "none", "option": "left"})
+    c.post("/api/manager/card/choose", {"card_id": card, "option": "middle"})
+    c.post("/api/manager/card/dismiss", {})
+    c.post("/api/manager/card/dismiss", {"card_id": "none", "stream_id": stream})
+    c.fake.add(Reply(text="Left it is.", delay=PACED))
+    c.post("/api/manager/card/choose", {"card_id": card, "option": "left"})
+    c.wait("answer", lambda: len(c.fake.requests) == 3)
+    c.main.quiet(2.0)
+    c.post("/api/manager/card/dismiss", {"card_id": card, "stream_id": stream})
+    result = {"stream_id": stream, "request_id": "nav_unknown", "ok": True}
+    c.post("/api/manager/navigate/result", result)
+    c.post("/api/manager/navigate/result", {**result, "ok": "yes"})
+    c.post("/api/manager/navigate/result", {**result, "stream_id": "stream_gone"})
+    c.post("/api/manager/stop", {"stream_id": stream})
+
+
 @scenario
 def restart_refused(c: Ctx) -> None:
     """`/api/restart` while a turn waits for permission: refused. A restart itself would detach a new process."""
