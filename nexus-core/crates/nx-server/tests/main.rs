@@ -1961,3 +1961,57 @@ async fn voice_routes_refuse_what_they_cannot_do() {
     assert_eq!(send(app, "POST", "/api/voice/speak", json!({"session_id": "ses_none"})).await.0, 404);
     app.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn services_perf_and_the_supervised_pwa_host() {
+    let env = env();
+    let app = &env.app;
+    let (status, listed) = send(app, "GET", "/api/services", Value::Null).await;
+    let ids: Vec<&str> = listed["services"].as_array().unwrap().iter().filter_map(|r| r["id"].as_str()).collect();
+    assert_eq!((status, ids), (200, vec!["search", "pwa", "ripgrep"]));
+    assert_eq!(send(app, "POST", "/api/services/other/start", json!({})).await.0, 404);
+    assert_eq!(send(app, "GET", "/api/search/service", Value::Null).await.0, 200);
+    let (status, perf) = send(app, "GET", "/api/debug/perf", Value::Null).await;
+    assert!(status == 200 && perf["routes"].as_array().is_some_and(|r| !r.is_empty()), "{perf}");
+    assert_eq!(perf["routes"].as_array().unwrap().iter().filter(|r| r["route"] == "GET /api/services").count(), 1);
+
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("nexus-nsh/scripts/serve.mjs", ""),
+        ("nexus-rune/dist-pwa/sw.js", ""),
+        ("nexus-rune/dist-pwa/index.html", ""),
+        ("node", "#!/bin/sh\nexec sleep 30\n"),
+        ("broken-node", "#!/bin/sh\necho no port >&2\nexit 3\n"),
+    ] {
+        let path = root.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let programs = |node: &str| nx_server::pwa::Programs {
+        root: Some(root.path().to_path_buf()),
+        node: Some(root.path().join(node)),
+        tailscale: Some(None),
+        port: Some(4999),
+        build_command: None,
+    };
+    let events: Arc<dyn EventSink> = Arc::new(env.runtime.bus.clone());
+    let host = nx_server::pwa::PwaHost::new(events.clone(), programs("node"));
+    host.apply(true).await;
+    let row = host.service_row();
+    assert_eq!((&row["state"], &row["url"]), (&json!("running"), &json!("http://127.0.0.1:4999")), "{row}");
+    host.apply(false).await;
+    assert_eq!(host.service_row()["state"], "off");
+
+    let host = nx_server::pwa::PwaHost::new(events, programs("broken-node"));
+    host.apply(true).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while host.service_row()["state"] != "failed" && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let row = host.service_row();
+    assert!(row["error"].as_str().is_some_and(|e| e.contains("exit 3") && e.ends_with("no port")), "{row}");
+    host.shutdown().await;
+    app.shutdown().await;
+}

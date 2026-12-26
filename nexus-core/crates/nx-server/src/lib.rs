@@ -6,11 +6,27 @@ pub mod client_views;
 pub mod http;
 pub mod idempotency;
 pub mod local;
+pub mod pwa;
 pub mod recorder;
 pub mod routes;
 pub mod source;
 pub mod voice;
 pub mod wake;
+pub mod watch;
+pub mod web;
+
+fn setting(path: &str) -> serde_json::Value {
+    let read = nx_config::ConfigFile::user().and_then(|file| file.read());
+    read.ok().and_then(|data| data["values"].pointer(path).cloned()).unwrap_or_default()
+}
+
+fn pwa_enabled() -> bool {
+    setting("/pwa/enabled") == true
+}
+
+fn search_url() -> String {
+    setting("/web/search_url").as_str().unwrap_or_default().to_owned()
+}
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -73,6 +89,8 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
     app.owned.spawn(background(shutdown.clone(), app.providers.usage.clone().run()));
     app.providers.workers.warm_agy_models();
     wake::start(&app);
+    watch::start(&app);
+    app.search.startup();
     // Reconciles what a previous process left and starts transcribing.
     if let Err(error) = app.recorder() {
         tracing::warn!("the recorder did not start: {error}");

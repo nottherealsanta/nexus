@@ -11,6 +11,7 @@ pub mod mcp;
 pub mod projects;
 pub mod providers;
 pub mod recordings;
+pub mod services;
 pub mod terminals;
 pub mod tools;
 pub mod voice;
@@ -29,13 +30,11 @@ const GET_DELETE: &[&str] = &["GET", "DELETE"];
 /// equals Python's table. Move an entry into `specs()` in Python order when its handler lands.
 pub const PENDING: &[(&str, &str)] = &[
     ("POST", "/api/restart"),
-    ("GET", "/api/debug/perf"),
     ("GET", "/api/question"),
     ("GET", "/api/session/{id}/usage"),
     ("GET", "/api/snapshot"),
     ("GET", "/api/attention"),
     ("POST", "/api/attention/seen"),
-    ("GET", "/api/search/service"),
     ("GET", "/api/browser"),
     ("GET", "/api/session/{id}/browser"),
     ("GET", "/api/session/{id}/image"),
@@ -62,9 +61,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("POST", "/api/browser/tabs/{id}/selection"),
     ("POST", "/api/browser/tabs/{id}/animations"),
     ("GET", "/api/browser/tabs/{id}/screenshot"),
-    ("POST", "/api/search/service/start"),
-    ("GET", "/api/services"),
-    ("POST", "/api/services/{id}/start"),
     ("GET", "/api/lsp"),
     ("PATCH", "/api/lsp/{language}"),
     ("POST", "/api/lsp/{language}/stop"),
@@ -185,6 +181,7 @@ pub fn specs() -> Vec<RouteSpec> {
     vec![
         RouteSpec { methods: GET, pattern: "/inspector", wrapped: false, handler: info::inspector },
         RouteSpec { methods: GET, pattern: "/api/info", wrapped: true, handler: info::info },
+        RouteSpec { methods: GET, pattern: "/api/debug/perf", wrapped: true, handler: services::perf },
         RouteSpec { methods: &["GET", "PATCH"], pattern: "/api/config", wrapped: true, handler: config::config },
         RouteSpec { methods: GET, pattern: "/api/bash", wrapped: true, handler: tools::bash_jobs },
         RouteSpec { methods: GET_DELETE, pattern: "/api/bash/{id}", wrapped: true, handler: tools::bash_job },
@@ -233,6 +230,20 @@ pub fn specs() -> Vec<RouteSpec> {
             handler: live::push_subscriptions,
         },
         RouteSpec { methods: POST, pattern: "/api/push/test", wrapped: true, handler: live::push_test },
+        RouteSpec { methods: GET, pattern: "/api/search/service", wrapped: true, handler: services::search_status },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/search/service/start",
+            wrapped: true,
+            handler: services::search_start,
+        },
+        RouteSpec { methods: GET, pattern: "/api/services", wrapped: true, handler: services::services },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/services/{id}/start",
+            wrapped: true,
+            handler: services::service_start,
+        },
         RouteSpec { methods: GET, pattern: "/api/mcp", wrapped: true, handler: mcp::list },
         RouteSpec { methods: POST, pattern: "/api/mcp", wrapped: true, handler: mcp::add },
         RouteSpec {
