@@ -76,24 +76,27 @@ fn children(dir: &Path, prefix: &str) -> Vec<PathBuf> {
 
 /// A Chromium already in Playwright's cache, newest first, as browser-use 1.0.2 finds it. Nexus never downloads
 /// one.
-fn playwright() -> Vec<(String, PathBuf)> {
+fn playwright_root(platform: &str) -> PathBuf {
     let home = nx_base::paths::user_home();
     let configured = std::env::var("PLAYWRIGHT_BROWSERS_PATH").unwrap_or_default();
     let configured = configured.trim();
-    let root = match configured {
-        "" | "0" => match platform_name() {
+    match configured {
+        "" | "0" => match platform {
             "darwin" => home.join("Library/Caches/ms-playwright"),
             _ => home.join(".cache/ms-playwright"),
         },
         other => nx_base::paths::expand_user(other),
-    };
+    }
+}
+
+fn playwright(platform: &str, root: &Path) -> Vec<(String, PathBuf)> {
     let number = |p: &PathBuf| {
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         name.rsplit('-').next().and_then(|n| n.parse::<i64>().ok()).unwrap_or(-1)
     };
-    let mut builds = children(&root, "chromium-");
+    let mut builds = children(root, "chromium-");
     builds.sort_by_key(|p| std::cmp::Reverse(number(p)));
-    let rels: &[(&str, &str)] = if platform_name() == "darwin" {
+    let rels: &[(&str, &str)] = if platform == "darwin" {
         &[
             ("chrome-mac", "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"),
             ("chrome-mac", "Chromium.app/Contents/MacOS/Chromium"),
@@ -197,6 +200,18 @@ pub fn detected_user_browsers() -> Vec<Value> {
 /// The browser browser-use 1.0.2 would launch: an installed Chrome, Chromium or Edge, then Playwright's
 /// Chromium. `chrome_only`: Google Chrome alone (what "Use my Chrome profile" drives).
 pub fn find_browser(chrome_only: bool) -> Option<(String, PathBuf)> {
+    let platform = platform_name();
+    find_browser_on(platform, chrome_only, &application_roots(), &which, &playwright_root(platform))
+}
+
+/// [`find_browser`] for a platform, its application folders, `PATH` lookup and Playwright cache.
+pub fn find_browser_on(
+    platform: &str,
+    chrome_only: bool,
+    applications: &[PathBuf],
+    which: &dyn Fn(&str) -> Option<PathBuf>,
+    cache: &Path,
+) -> Option<(String, PathBuf)> {
     let names: &[&str] = if chrome_only {
         &["Google Chrome"]
     } else {
@@ -204,8 +219,8 @@ pub fn find_browser(chrome_only: bool) -> Option<(String, PathBuf)> {
     };
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     for name in names {
-        if platform_name() == "darwin" {
-            for root in application_roots() {
+        if platform == "darwin" {
+            for root in applications {
                 found.push(((*name).to_owned(), root.join(format!("{name}.app/Contents/MacOS/{name}"))));
             }
         } else {
@@ -219,7 +234,7 @@ pub fn find_browser(chrome_only: bool) -> Option<(String, PathBuf)> {
         }
     }
     if !chrome_only {
-        found.extend(playwright());
+        found.extend(playwright(platform, cache));
     }
     found.into_iter().find(|(_, path)| path.is_file() && !snap(&path.to_string_lossy()))
 }

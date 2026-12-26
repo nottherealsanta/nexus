@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use futures::{SinkExt, StreamExt};
+use nx_browser::discovery::find_browser_on;
 use nx_browser::engines::{self, Located};
 use nx_browser::install::{Dirs, ENGINE_VERSION};
 use nx_browser::launcher::{self, BrowserWindow, Launched};
@@ -225,6 +226,70 @@ async fn the_rune_window_is_probed_searched_in_order_and_told_the_tab() {
     assert_eq!(std::fs::read_to_string(&runs).unwrap(), "--browser-window\n");
 }
 
+#[tokio::test]
+async fn a_shown_engine_tab_opens_the_rune_app_or_one_window_and_the_viewer_route_data_follows_the_engine() {
+    let env = env();
+    env.launching();
+    assert_eq!(env.service.viewer(), None, "not running");
+    let window = rune(&env.home.path().join("rune"), "nexus-rune browser-window 1", 0);
+    env.service.browser_window.candidates.set(vec![window.clone()]).unwrap();
+    env.service.browser_window.display.set(true).unwrap();
+    let viewers = Arc::new(Mutex::new(1));
+    let count = viewers.clone();
+    locked(&env.machine.window).engine = true;
+    env.window().answers(move |method, _| {
+        Ok(match method {
+            "NexusEngine.getViewers" => json!({"count": *locked(&count)}),
+            _ => json!({}),
+        })
+    });
+    let tab = env.open("s", "https://a.example/").await;
+    let socket = env.home.path().join("run/b.sock");
+    let data = json!({"socket": socket.to_str().unwrap(), "token": "vt", "engine_version": "0.2.0"});
+    assert_eq!(env.service.viewer(), Some(data));
+
+    let runs = PathBuf::from(format!("{}.runs", window.display()));
+    let opened = || std::fs::read_to_string(&runs).map_or(0, |r| r.lines().count());
+    let show = "print('show_browser(')";
+    env.go("s", show).await; // no display
+    assert!(!env.service.browser_window.alive());
+    env.machine.display.store(true, std::sync::atomic::Ordering::Relaxed);
+    env.go("s", show).await; // a viewer is already attached
+    assert!(!env.service.browser_window.alive());
+    *locked(&viewers) = 0;
+    env.host.clear();
+    env.go("s", show).await;
+    until(|| opened() == 1).await;
+    let child = std::fs::read_to_string(format!("{}.env", window.display())).unwrap();
+    assert!(child.lines().any(|l| l == format!("NEXUS_BROWSER_TAB={tab}")) && child.contains("NEXUS_TOKEN=t\n"));
+    env.go("s", show).await; // already open
+    env.service.hide().await.unwrap(); // the user's window is closed and stays closed until shown again
+    assert!(!env.service.browser_window.alive() && env.service.browser_window.closed_by_user());
+    env.service.show(None).await.unwrap();
+    until(|| opened() == 2).await;
+
+    env.service.register_viewer_client("stream-1").await;
+    assert!(env.service.has_viewer_client() && !env.service.browser_window.alive());
+    env.host.clear();
+    env.service.show(Some(&tab)).await.unwrap();
+    assert!(!env.service.browser_window.alive(), "the app shows the tab in a pane");
+    assert_eq!(env.host.of("browser.open")[0], json!({"tab": tab, "browser": "nexus", "session": "s"}));
+    env.service.detach_viewer_client("stream-1");
+    env.service.show(Some(&tab)).await.unwrap();
+    until(|| opened() == 3).await;
+
+    // The engine died: the next call starts it again and says so; the new one has its own viewer data.
+    let first = locked(&env.machine.launched)[0].0.clone();
+    first.close().await;
+    assert_eq!(env.service.viewer(), None);
+    assert!(env.go("s", "print('two')").await.contains("browser restarted"));
+    assert!(env.service.viewer().is_some());
+    locked(&env.machine.window).engine = false;
+    env.service.stop().await;
+    env.go("s", "print(1)").await;
+    assert_eq!(env.service.viewer(), None, "only the engine has a live viewer");
+}
+
 fn id_of(identity: &[u8]) -> String {
     Sha256::digest(identity).iter().take(16).flat_map(|b| [b >> 4, b & 15]).map(|n| char::from(b'a' + n)).collect()
 }
@@ -266,6 +331,30 @@ fn the_microphone_grant_merges_only_the_extension_origin_and_respects_a_locked_p
     std::os::unix::fs::symlink(format!("{host}-99999999"), &lock).unwrap();
     launcher::allow_extension_microphone(&profile, &extension).unwrap();
     assert!(preferences.exists());
+}
+
+#[test]
+fn a_system_chrome_comes_before_the_newest_playwright_chromium_which_is_optional_chrome() {
+    let home = tempfile::tempdir().unwrap();
+    let (apps, cache) = (home.path().join("Applications"), home.path().join("pw"));
+    let chrome = apps.join("Google Chrome.app/Contents/MacOS/Google Chrome");
+    let chromium = |n| cache.join(format!("chromium-{n}/chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium"));
+    let linux = |n| cache.join(format!("chromium-{n}/chrome-linux64/chrome"));
+    let none = |_: &str| None;
+    let find = |platform: &str, only| find_browser_on(platform, only, std::slice::from_ref(&apps), &none, &cache);
+    assert_eq!(find("darwin", false), None);
+    for path in [chrome.clone(), chromium(900), chromium(1200), linux(3)] {
+        script(&path, "");
+    }
+    assert_eq!(find("darwin", false), Some(("Google Chrome".into(), chrome.clone())));
+    assert_eq!(find("darwin", true), Some(("Google Chrome".into(), chrome.clone())));
+    std::fs::remove_file(&chrome).unwrap();
+    assert_eq!(find("darwin", false), Some(("Chromium (Playwright cache)".into(), chromium(1200))));
+    assert_eq!(find("darwin", true), None);
+    assert_eq!(find("linux", false), Some(("Chromium (Playwright cache)".into(), linux(3))));
+    let path = |name: &str| (name == "chromium").then(|| linux(3));
+    let found = find_browser_on("linux", false, &[], &path, &home.path().join("empty"));
+    assert_eq!(found, Some(("Chromium".into(), linux(3))));
 }
 
 #[test]
@@ -314,7 +403,7 @@ fn an_explicit_engine_resolves_to_itself_or_fails_without_falling_back() {
         assert_eq!((found.engine, &found.binary), (engines::CEF, &engine), "{configured}");
     }
     let status = launcher::engine_status(&dirs, engines::CEF);
-    assert_eq!(status["resolved"], "cef");
+    assert_eq!((status["resolved"].as_str(), status["name"].as_str()), (Some("cef"), Some("Nexus Browser")));
     assert_eq!(status["binary"], engine.to_str().unwrap());
     assert!(status["live_viewer"] == true && status["error"].is_null());
 }
