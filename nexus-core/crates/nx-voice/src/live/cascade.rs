@@ -66,11 +66,11 @@ impl CascadeVoice {
         if !memory.trim().is_empty(){prompt.push_str("\n\nUser memory:\n");prompt.push_str(memory.trim());}
         if !soul.trim().is_empty(){prompt.push_str("\n\nAssistant style:\n");prompt.push_str(soul.trim());}
         let weak=host.clone();
-        let brain=CascadeBrain::with_prompt(config,move|id,text|{let h=weak.clone();let i=id.to_owned();let t=text.to_owned();tokio::spawn(async move{let _=h.dispatch(&i,&t).await;});},&prompt,16_384,Vec::new())?;
+        let brain=CascadeBrain::with_prompt(config,Arc::new(move|id:&str,text:&str|{let h=weak.clone();let i=id.to_owned();let t=text.to_owned();tokio::spawn(async move{let _=h.dispatch(&i,&t).await;});}),&prompt,16_384,Vec::new())?;
         Ok(Self{host,speech,detector:Mutex::new(detector),brain:Mutex::new(brain),input:Mutex::new(VecDeque::new()),accepting:Mutex::new(true),user_audio:Mutex::new(Vec::new()),started:Instant::now(),stats:Mutex::new(CascadeStats::default())})
     }
     pub fn call_id(&self)->&str{self.host.call_id()}
-    pub async fn open(&self)->Result<(),CascadeVoiceError>{self.brain.lock().await.warm().await?;Ok(())}
+    pub async fn open(&self)->Result<(),CascadeVoiceError>{self.brain.lock().await.warm().await;Ok(())}
     pub async fn stop_input(&self){*self.accepting.lock().await=false;}
     pub async fn add_result(&self,id:&str,text:&str){self.brain.lock().await.add_result(id,text);}
     pub async fn feed_pcm24(&self,pcm:&[u8])->Result<Vec<CascadeOutput>,CascadeVoiceError>{
@@ -93,7 +93,11 @@ impl CascadeVoice {
                 self.stats.lock().await.transcriptions+=1;
                 let clean=text.trim();if clean.is_empty(){continue;}
                 self.host.record("user",clean).await.map_err(|e|CascadeVoiceError{kind:CascadeErrorKind::Host,message:e})?;
-                let items=self.brain.lock().await.reply(clean).await?;self.stats.lock().await.replies+=1;
+                let brain=self.brain.lock().await.clone();
+                let mut reply=brain.reply(clean);
+                let mut items=Vec::new();
+                while let Some(item)=reply.next().await?{items.push(item);}
+                self.stats.lock().await.replies+=1;
                 output.extend(self.render_items(items).await?);
             }
         }}
@@ -106,7 +110,7 @@ impl CascadeVoice {
             ReplyItem::Delegated(Delegated{id,text,ack})=>{if ack {let audio=self.speech.synthesize(ACK_PHRASES[0]).await.map_err(|e|CascadeVoiceError{kind:CascadeErrorKind::Speech,message:e})?;out.push(CascadeOutput::Audio(audio));}out.push(CascadeOutput::Control(json!({"type":"delegated","id":id,"text":text,"ack":ack})));}
         }} Ok(out)
     }
-    pub async fn announce(&self)->Result<Vec<CascadeOutput>,CascadeVoiceError>{let clauses=self.brain.lock().await.announce().await?;self.render_items(clauses.into_iter().map(ReplyItem::Clause).collect()).await}
+    pub async fn announce(&self)->Result<Vec<CascadeOutput>,CascadeVoiceError>{let brain=self.brain.lock().await.clone();let mut reply=brain.announce();let mut clauses=Vec::new();while let Some(c)=reply.next().await?{clauses.push(c);}self.render_items(clauses).await}
     /// Serve one PCM16 websocket connection; text controls use JSON and binary messages carry 24 kHz mono PCM.
     pub async fn attach_client<S>(&self,mut socket:WebSocketStream<S>)->Result<(),CascadeVoiceError>
     where S:tokio::io::AsyncRead+tokio::io::AsyncWrite+Unpin+Send+'static {
