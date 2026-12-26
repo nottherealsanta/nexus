@@ -274,6 +274,8 @@ pub struct FakeShared {
 pub struct FakeState {
     pub approvals: Vec<Approval>,
     pub replies: Vec<(String, String, bool, ReplyOptions)>,
+    pub approve_calls: Vec<(String, String, Value, bool)>,
+    pub approve_result: Option<bool>,
     pub question_replies: Vec<QuestionReply>,
     pub questions: Vec<Value>,
     pub scripts: VecDeque<Script>,
@@ -288,6 +290,8 @@ pub struct FakeState {
     pub worktrees: HashSet<String>,
     pub turn_aborts: HashMap<String, tokio::task::AbortHandle>,
     pub plan: Option<Plan>,
+    pub browser_calls: Vec<(String, String, Value, Option<String>)>,
+    pub browser_text: Option<String>,
 }
 
 impl FakeShared {
@@ -598,8 +602,18 @@ impl CoreApi for FakeRuntime {
     fn mutation_lifetime(&self) -> f64 {
         0.0
     }
-    async fn approve(&self, _s: &str, _c: &ToolCall, _a: &Value, _l: bool) -> CoreResult<bool> {
-        Ok(true)
+    async fn approve(&self, session_id: &str, call: &ToolCall, args: &Value, builtin_lsp: bool) -> CoreResult<bool> {
+        let result = {
+            let mut state = self.state();
+            state.approve_calls.push((
+                session_id.to_owned(),
+                call.name.clone(),
+                args.clone(),
+                builtin_lsp,
+            ));
+            state.approve_result.unwrap_or(true)
+        };
+        Ok(result)
     }
     fn approvals(&self) -> Vec<Approval> {
         self.state().approvals.clone()
@@ -705,8 +719,21 @@ impl CoreApi for FakeRuntime {
     async fn mcp_call(&self, _s: &str, _a: &Value) -> CoreResult<ToolOutput> {
         Err(no())
     }
-    async fn browser_call(&self, _s: &str, _t: &str, _a: Value, _c: Option<&str>) -> CoreResult<ToolOutput> {
-        Err(no())
+    async fn browser_call(&self, session_id: &str, tool: &str, args: Value, call_id: Option<&str>) -> CoreResult<ToolOutput> {
+        let output = {
+            let mut state = self.state();
+            state.browser_calls.push((
+                session_id.to_owned(),
+                tool.to_owned(),
+                args,
+                call_id.map(str::to_owned),
+            ));
+            state.browser_text.clone()
+        };
+        match output {
+            Some(text) => Ok(ToolOutput::from(text)),
+            None => Err(no()),
+        }
     }
 }
 
