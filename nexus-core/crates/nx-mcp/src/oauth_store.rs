@@ -86,5 +86,6 @@ pub fn forget_server(scope: &str, name: &str) -> io::Result<()> {
 
 /// An unreadable credential file is "not signed in", never a failed status call.
 pub fn signed_in(scope: &str, config: &ServerConfig) -> bool {
-    read(&key(scope, config)).is_ok_and(|entry| entry.get("tokens").and_then(Value::as_object).is_some_and(|t| !t.is_empty()))
+    read(&key(scope, config))
+        .is_ok_and(|entry| entry.get("tokens").and_then(Value::as_object).is_some_and(|t| !t.is_empty()))
 }

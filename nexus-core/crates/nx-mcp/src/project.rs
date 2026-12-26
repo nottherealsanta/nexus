@@ -258,8 +258,7 @@ fn parse_file(name: &str, root: &Path) -> (ProjectFile, Vec<u8>) {
             Ok(_) => state.error = Some("must contain a JSON object".into()),
         }
         if state.error.is_none() {
-            let (servers, invalid) =
-                parse_all(&Value::Object(state.entries.clone()), &root.to_string_lossy());
+            let (servers, invalid) = parse_all(&Value::Object(state.entries.clone()), &root.to_string_lossy());
             state.servers = servers.into_iter().collect();
             state.invalid = invalid.into_iter().collect();
         }
@@ -454,9 +453,7 @@ impl ProjectMcp {
         self.refresh()
             .servers
             .iter()
-            .filter(|(name, c)| {
-                (!enabled_only || c.enabled) && !disabled.contains(&format!("{DISABLED_PREFIX}{name}"))
-            })
+            .filter(|(name, c)| (!enabled_only || c.enabled) && !disabled.contains(&format!("{DISABLED_PREFIX}{name}")))
             .map(|(name, _)| name.clone())
             .collect()
     }

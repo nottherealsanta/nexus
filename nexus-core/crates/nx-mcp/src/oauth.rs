@@ -85,7 +85,8 @@ async fn body(response: reqwest::Response) -> Option<Value> {
 }
 
 async fn document(http: &reqwest::Client, url: &str) -> Option<Value> {
-    let response = http.get(url).header("mcp-protocol-version", crate::transport::LATEST_HANDSHAKE_VERSION).send().await.ok()?;
+    let response =
+        http.get(url).header("mcp-protocol-version", crate::transport::LATEST_HANDSHAKE_VERSION).send().await.ok()?;
     if !response.status().is_success() {
         return None;
     }
@@ -172,9 +173,9 @@ async fn discover(http: &reqwest::Client, server: &str, www_authenticate: &str) 
     }
     let mut found = None;
     for candidate in &candidates {
-        found = document(http, candidate).await.filter(|m| {
-            ["issuer", "authorization_endpoint", "token_endpoint"].iter().all(|key| m[*key].is_string())
-        });
+        found = document(http, candidate)
+            .await
+            .filter(|m| ["issuer", "authorization_endpoint", "token_endpoint"].iter().all(|key| m[*key].is_string()));
         if found.is_some() {
             break;
         }
@@ -450,7 +451,8 @@ async fn sign_in(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Se
                 .ok_or_else(|| fail("the server's client registration was not understood"))?;
             client.entry("redirect_uris").or_insert_with(|| json!([redirect]));
             let (key, stored) = (entry_key.clone(), client.clone());
-            blocking(move || oauth_store::update(&key, Map::from_iter([("client".to_string(), stored.into())]))).await?;
+            blocking(move || oauth_store::update(&key, Map::from_iter([("client".to_string(), stored.into())])))
+                .await?;
             client
         }
     };
@@ -519,7 +521,11 @@ async fn sign_in(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Se
 ///
 /// Earlier tokens are dropped first, and a dynamically registered client is registered again, because
 /// its redirect URI carries this run's port. The error names no secret.
-pub async fn login(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Send + Sync)) -> Result<(), LoginError> {
+pub async fn login(
+    scope: &str,
+    config: &ServerConfig,
+    notify: &(dyn Fn(&str) + Send + Sync),
+) -> Result<(), LoginError> {
     tokio::time::timeout(Duration::from_secs_f64(LOGIN_TIMEOUT), sign_in(scope, config, notify))
         .await
         .unwrap_or_else(|_| Err(fail("sign-in timed out")))

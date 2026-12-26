@@ -260,7 +260,10 @@ impl Connection {
         if before != after {
             let added: Vec<_> = after.difference(&before).collect();
             let removed: Vec<_> = before.difference(&after).collect();
-            (self.publish)("mcp.tools_changed", json!({"server": self.config.name, "added": added, "removed": removed}));
+            (self.publish)(
+                "mcp.tools_changed",
+                json!({"server": self.config.name, "added": added, "removed": removed}),
+            );
         }
     }
 
@@ -456,12 +459,7 @@ impl Connection {
     }
 
     /// One resources/prompts request on a live connection; a refusal or failure is [`McpUnavailable`].
-    async fn ask(
-        self: &Arc<Self>,
-        what: &str,
-        params: Option<Value>,
-        key: &str,
-    ) -> Result<Vec<Value>, McpUnavailable> {
+    async fn ask(self: &Arc<Self>, what: &str, params: Option<Value>, key: &str) -> Result<Vec<Value>, McpUnavailable> {
         let client = self.live_client().await?;
         let answer = match params {
             None => self.pages(&client, what, key, 20, MAX_LISTED).await,
@@ -879,10 +877,8 @@ impl McpManager {
             .filter(|c| c.state() == "connected")
             .map(|c| (c.config.name.clone(), c.tools()))
             .collect();
-        let key: IndexKey = tools
-            .iter()
-            .map(|(n, ts)| (n.clone(), ts.iter().map(Value::to_string).collect()))
-            .collect();
+        let key: IndexKey =
+            tools.iter().map(|(n, ts)| (n.clone(), ts.iter().map(Value::to_string).collect())).collect();
         let index = {
             let mut inner = locked(&self.inner);
             match &inner.index {
@@ -977,9 +973,8 @@ impl McpManager {
     pub fn approval_of(&self, target: &str) -> (String, bool) {
         let (server, tool) = target.split_once('/').unwrap_or((target, ""));
         let name = bridge::qualified_name(server, tool);
-        let read_only = self
-            .get(server)
-            .and_then(|c| c.tools().iter().find(|t| t["name"] == tool).map(bridge::read_only));
+        let read_only =
+            self.get(server).and_then(|c| c.tools().iter().find(|t| t["name"] == tool).map(bridge::read_only));
         (name, read_only.unwrap_or(false))
     }
 

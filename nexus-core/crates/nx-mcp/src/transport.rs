@@ -52,8 +52,11 @@ pub(crate) fn http_client(connect_timeout: f64) -> Result<reqwest::Client, Login
             let within = from.is_some_and(|from| {
                 let to = attempt.url();
                 from.origin() == to.origin()
-                    || (from.scheme() == "http" && to.scheme() == "https" && from.host_str() == to.host_str()
-                        && from.port().is_none() && to.port().is_none())
+                    || (from.scheme() == "http"
+                        && to.scheme() == "https"
+                        && from.host_str() == to.host_str()
+                        && from.port().is_none()
+                        && to.port().is_none())
             });
             if keeps && within { attempt.follow() } else { attempt.stop() }
         }))
@@ -197,11 +200,11 @@ impl Http {
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        let response = request
-            .body(nx_base::json::dumps(message))
-            .send()
-            .await
-            .map_err(|e| Failure { code: None, data: Value::Null, text: transport_error(e) })?;
+        let response = request.body(nx_base::json::dumps(message)).send().await.map_err(|e| Failure {
+            code: None,
+            data: Value::Null,
+            text: transport_error(e),
+        })?;
         self.check(response).await
     }
 
@@ -214,10 +217,8 @@ impl Http {
         if let Some(id) = last_event_id {
             request = request.header("last-event-id", id);
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|e| Failure { code: None, data: Value::Null, text: transport_error(e) })?;
+        let response =
+            request.send().await.map_err(|e| Failure { code: None, data: Value::Null, text: transport_error(e) })?;
         self.check(response).await
     }
 
@@ -249,10 +250,7 @@ impl Http {
                 Failure::rpc(INVALID_REQUEST, "Session terminated (connection closed)")
             }
             StatusCode::NOT_FOUND => Failure::rpc(METHOD_NOT_FOUND, "Not Found"),
-            _ => Failure::rpc(
-                INTERNAL_ERROR,
-                &format!("Server returned an error response (HTTP {})", status.as_u16()),
-            ),
+            _ => Failure::rpc(INTERNAL_ERROR, &format!("Server returned an error response (HTTP {})", status.as_u16())),
         })
     }
 
@@ -489,10 +487,8 @@ fn envelope(params: &mut Value, version: &str) {
 }
 
 fn modern_headers(method: &str, params: &Value) -> Vec<(String, String)> {
-    let mut headers = vec![
-        (VERSION_HEADER.to_string(), MODERN_VERSION.to_string()),
-        ("mcp-method".to_string(), method.to_string()),
-    ];
+    let mut headers =
+        vec![(VERSION_HEADER.to_string(), MODERN_VERSION.to_string()), ("mcp-method".to_string(), method.to_string())];
     let key = match method {
         "tools/call" | "prompts/get" => Some("name"),
         "resources/read" => Some("uri"),
@@ -690,8 +686,7 @@ impl Client {
         if !params.is_null() {
             message["params"] = params;
         }
-        let answer =
-            tokio::time::timeout(Duration::from_secs_f64(timeout), self.exchange(id, &message, headers)).await;
+        let answer = tokio::time::timeout(Duration::from_secs_f64(timeout), self.exchange(id, &message, headers)).await;
         locked(&self.router.pending).remove(&id);
         let Ok(answer) = answer else {
             // The stateless HTTP protocol cancels by closing the request, which dropping it did.
@@ -750,9 +745,8 @@ impl Client {
     /// back to the `initialize` handshake unless the server proves it speaks the stateless protocol.
     /// Returns the server's `DiscoverResult` or `InitializeResult`.
     pub(crate) async fn initialize(&self, timeout: f64) -> Result<Value, String> {
-        let modern_named = |data: &Value| {
-            data["supported"].as_array().is_some_and(|v| v.iter().any(|v| v == MODERN_VERSION))
-        };
+        let modern_named =
+            |data: &Value| data["supported"].as_array().is_some_and(|v| v.iter().any(|v| v == MODERN_VERSION));
         for attempt in 0..2 {
             let mut params = json!({});
             envelope(&mut params, MODERN_VERSION);
@@ -783,7 +777,10 @@ impl Client {
                     }
                     match self.handshake(timeout).await {
                         Ok(result) => return Ok(result),
-                        Err(f) if f.code == Some(UNSUPPORTED_PROTOCOL_VERSION) && attempt == 0 && modern_named(&f.data) => {}
+                        Err(f)
+                            if f.code == Some(UNSUPPORTED_PROTOCOL_VERSION)
+                                && attempt == 0
+                                && modern_named(&f.data) => {}
                         Err(f) => return Err(f.text),
                     }
                 }

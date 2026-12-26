@@ -123,10 +123,7 @@ fn restore(value: &Value, original: &Value) -> Result<Value, ProjectEditError> {
 /// `(file, document, wrapper)` of the file that defines `name`.
 pub type Located = (PathBuf, Map<String, Value>, &'static str);
 
-pub fn locate(
-    project: &ProjectMcp,
-    name: &str,
-) -> Result<Option<Located>, ProjectEditError> {
+pub fn locate(project: &ProjectMcp, name: &str) -> Result<Option<Located>, ProjectEditError> {
     for file in FILE_NAMES {
         let path = Path::new(&project.project_path).join(file);
         let document = load(&path)?;
@@ -156,7 +153,10 @@ pub fn edit(
     }
     let mut entry = entry.cloned();
     if let Some(value) = &mut entry {
-        if !create && !keep_secrets && let Some((_, document, wrapper)) = &found {
+        if !create
+            && !keep_secrets
+            && let Some((_, document, wrapper)) = &found
+        {
             *value = restore(value, &document[*wrapper][name])?;
         }
         validate(name, value, &project.project_path).map_err(|e| refused(e.0))?;
@@ -173,10 +173,8 @@ pub fn edit(
         None => {
             let path = project.file();
             let document = load(&path)?;
-            let wrapper = WRAPPERS
-                .into_iter()
-                .find(|w| document.get(*w).is_some_and(Value::is_object))
-                .unwrap_or("mcpServers");
+            let wrapper =
+                WRAPPERS.into_iter().find(|w| document.get(*w).is_some_and(Value::is_object)).unwrap_or("mcpServers");
             (path, document, wrapper)
         }
     };

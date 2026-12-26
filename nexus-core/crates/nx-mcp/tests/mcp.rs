@@ -16,6 +16,10 @@ use nx_mcp::{oauth_store, project_edit};
 use nx_types::McpApi;
 use serde_json::{Value, json};
 
+#[path = "cases/config.rs"]
+mod config_cases;
+#[path = "cases/lifecycle.rs"]
+mod lifecycle;
 #[path = "cases/sdk.rs"]
 mod sdk;
 
@@ -59,7 +63,8 @@ fn stdio() -> Value {
 
 #[tokio::test]
 async fn a_stdio_server_connects_lazily_calls_and_dies_without_failing_the_caller() {
-    let (manager, events) = manager(json!({"t": stdio(), "bad": {"nope": 1}, "off": {"command": "x", "disabled": true}}));
+    let (manager, events) =
+        manager(json!({"t": stdio(), "bad": {"nope": 1}, "off": {"command": "x", "disabled": true}}));
     assert_eq!(manager.names(true), ["t"]);
     assert_eq!(manager.status()[0]["state"], "disabled");
     assert!(kinds(&events).is_empty(), "nothing starts before it is needed");
@@ -154,7 +159,8 @@ async fn serve() -> Server {
         .route(
             "/.well-known/oauth-authorization-server",
             get(move || async move {
-                Json(json!({"authorization_endpoint": format!("{authorization}/authorize"),
+                Json(json!({"issuer": authorization.clone(), "authorization_response_iss_parameter_supported": true,
+                    "authorization_endpoint": format!("{authorization}/authorize"),
                     "token_endpoint": format!("{authorization}/token"),
                     "registration_endpoint": format!("{authorization}/register")}))
             }),
@@ -212,12 +218,15 @@ async fn oauth_signs_in_stores_tokens_privately_and_refreshes_them() {
     };
     let query: std::collections::HashMap<_, _> = link.query_pairs().into_owned().collect();
     assert_eq!(query["code_challenge_method"], "S256");
-    let callback = format!("{}?code=c&state={}", query["redirect_uri"], query["state"]);
+    let callback = format!("{}?code=c&state={}&iss={}", query["redirect_uri"], query["state"], server.base);
     assert!(reqwest::get(callback).await.unwrap().text().await.unwrap().contains("Signed in"));
     assert_eq!(done.recv().await.unwrap()["status"], "signed_in");
     assert!(kinds(&events).contains(&"mcp.login".into()));
     let auth = HOME.path().join("auth.json");
-    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&auth).unwrap().permissions()) & 0o777, 0o600);
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&auth).unwrap().permissions()) & 0o777,
+        0o600
+    );
     assert!(oauth_store::signed_in("global", &config));
 
     let expired = serde_json::Map::from_iter([("expires_at".to_string(), json!(1.0))]);
@@ -340,7 +349,12 @@ fn project_files_are_strict_merged_and_edited_narrowly() {
     assert_eq!(project.status()[0]["source"], "project");
 
     let secret = json!({"url": "https://h", "headers": {"X-Token": "abc"}});
-    assert!(project_edit::edit(&project, "n", Some(&secret), true, false).unwrap_err().to_string().contains("may be committed"));
+    assert!(
+        project_edit::edit(&project, "n", Some(&secret), true, false)
+            .unwrap_err()
+            .to_string()
+            .contains("may be committed")
+    );
     project_edit::edit(&project, "n", Some(&json!({"command": "${env:LATER}"})), true, false).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.ends_with("\n") && text.contains("\"other\": 1") && text.contains("\"n\": {"), "{text}");

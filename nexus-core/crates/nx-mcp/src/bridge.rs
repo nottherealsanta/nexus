@@ -25,9 +25,8 @@ pub const CLOSE: &str = "</untrusted-mcp-data>";
 pub const MCP_SOURCE: &str = "an MCP server";
 const FENCE_OPEN: &str = "----- begin server data -----";
 const FENCE_CLOSE: &str = "----- end server data -----";
-static DELIMITERS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?i)</?\s*untrusted-mcp-data\s*>|-{3,}\s*(?:begin|end) server data\s*-{3,}").ok()
-});
+static DELIMITERS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)</?\s*untrusted-mcp-data\s*>|-{3,}\s*(?:begin|end) server data\s*-{3,}").ok());
 
 fn invisible(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
@@ -99,12 +98,10 @@ pub fn fence(body: &str, server: &str, kind: &str, limit: usize) -> String {
 }
 
 pub fn first_line(text: &str, limit: usize) -> String {
-    let line = collapse(py_strip(text).split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}']).next().unwrap_or(""));
-    if line.chars().count() <= limit {
-        line
-    } else {
-        format!("{}…", clip(&line, limit.saturating_sub(1)).trim_end())
-    }
+    let line = collapse(
+        py_strip(text).split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}']).next().unwrap_or(""),
+    );
+    if line.chars().count() <= limit { line } else { format!("{}…", clip(&line, limit.saturating_sub(1)).trim_end()) }
 }
 
 /// A server or tool name as it appears in `mcp__<server>__<tool>`.
@@ -158,7 +155,10 @@ pub(crate) fn input_schema(tool: &Value) -> Value {
 pub fn schema_text(tool: &Value, limit: usize) -> String {
     let text = py_dumps(&input_schema(tool), &PyOptions::default().unicode());
     if text.chars().count() > limit {
-        return format!("{}\n[schema clipped at {limit} characters; `mcp_search` with `select:` shows one alone]", clip(&text, limit));
+        return format!(
+            "{}\n[schema clipped at {limit} characters; `mcp_search` with `select:` shows one alone]",
+            clip(&text, limit)
+        );
     }
     text
 }

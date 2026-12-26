@@ -21,14 +21,47 @@ pub const DEFAULT_CALL_TIMEOUT: f64 = 60.0;
 pub const MAX_TIMEOUT: f64 = 600.0;
 pub const TRANSPORTS: [&str; 3] = ["stdio", "http", "sse"];
 const KEYS: [&str; 22] = [
-    "command", "args", "env", "environment", "cwd", "url", "serverUrl", "httpUrl", "headers", "transport", "type",
-    "transportType", "enabled", "disabled", "includeTools", "excludeTools", "disabledTools", "timeout",
-    "call_timeout_s", "connect_timeout_s", "oauth", "",
+    "command",
+    "args",
+    "env",
+    "environment",
+    "cwd",
+    "url",
+    "serverUrl",
+    "httpUrl",
+    "headers",
+    "transport",
+    "type",
+    "transportType",
+    "enabled",
+    "disabled",
+    "includeTools",
+    "excludeTools",
+    "disabledTools",
+    "timeout",
+    "call_timeout_s",
+    "connect_timeout_s",
+    "oauth",
+    "",
 ];
 // The last two: loading is a global setting now ([mcp] full_definitions).
 const SHOWN_ONLY: [&str; 16] = [
-    "autoApprove", "alwaysAllow", "trust", "auth", "headersHelper", "description", "gallery", "version", "dev",
-    "icon", "source", "networkTimeout", "settings", "sandboxEnabled", "watchPaths", "$schema",
+    "autoApprove",
+    "alwaysAllow",
+    "trust",
+    "auth",
+    "headersHelper",
+    "description",
+    "gallery",
+    "version",
+    "dev",
+    "icon",
+    "source",
+    "networkTimeout",
+    "settings",
+    "sandboxEnabled",
+    "watchPaths",
+    "$schema",
 ];
 const SHOWN_ONLY_LOADING: [&str; 2] = ["tool_loading", "alwaysLoad"];
 
@@ -362,9 +395,8 @@ fn parse_with(name: &str, entry: &Value, context: &Context) -> Result<ServerConf
             }
             value => (value.and_then(Value::as_str).map(str::to_string), strings(entry.get("args"), "args")?),
         };
-        let command = command
-            .filter(|c| !py_strip(c).is_empty())
-            .ok_or_else(|| bad("command must be a non-empty string"))?;
+        let command =
+            command.filter(|c| !py_strip(c).is_empty()).ok_or_else(|| bad("command must be a non-empty string"))?;
         config.env = context.mapping(env.as_ref(), "env")?;
         config.cwd = match entry.get("cwd").filter(|v| !v.is_null()) {
             Some(value) => {

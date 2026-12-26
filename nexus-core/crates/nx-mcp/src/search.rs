@@ -134,22 +134,15 @@ impl Index {
     }
 
     pub fn search(&self, query: &str, server: Option<&str>, limit: i64) -> SearchResult {
-        let pool: Vec<(&Entry, &[HashSet<String>; 3])> = self
-            .entries
-            .iter()
-            .zip(&self.fields)
-            .filter(|(e, _)| server.is_none_or(|s| s == e.server))
-            .collect();
+        let pool: Vec<(&Entry, &[HashSet<String>; 3])> =
+            self.entries.iter().zip(&self.fields).filter(|(e, _)| server.is_none_or(|s| s == e.server)).collect();
         let total = pool.len();
         if let Some(wanted) = query.strip_prefix("select:") {
             let mut errors = Vec::new();
             let mut found: Vec<Entry> = Vec::new();
             for wanted in wanted.split(',').map(py_strip).take(100) {
-                let hits: Vec<&Entry> = pool
-                    .iter()
-                    .map(|(e, _)| *e)
-                    .filter(|e| wanted == e.name() || wanted == e.tool_name())
-                    .collect();
+                let hits: Vec<&Entry> =
+                    pool.iter().map(|(e, _)| *e).filter(|e| wanted == e.name() || wanted == e.tool_name()).collect();
                 for hit in &hits {
                     if !found.contains(hit) {
                         found.push((*hit).clone());
@@ -175,8 +168,7 @@ impl Index {
             let exact = folded == entry.name().to_lowercase() || folded == entry.tool_name().to_lowercase();
             let mut score = if exact { 10_000.0 } else { 0.0 };
             for word in &words {
-                let weight: u32 =
-                    fields.iter().zip([12, 5, 1]).filter(|(f, _)| f.contains(word)).map(|(_, w)| w).sum();
+                let weight: u32 = fields.iter().zip([12, 5, 1]).filter(|(f, _)| f.contains(word)).map(|(_, w)| w).sum();
                 score += self.idf.get(word).copied().unwrap_or(1.0) * f64::from(weight);
                 score += if fields[0].iter().any(|p| p.starts_with(word.as_str())) { 0.5 } else { 0.0 };
             }
