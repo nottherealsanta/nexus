@@ -232,6 +232,11 @@ impl HttpResponse {
         response(status, nx_base::json::dumps(value), Some("application/json"), Vec::new())
     }
 
+    /// `json` for an answer that can be large: the value is freed while it is written.
+    pub fn json_owned(status: u16, value: Value) -> Self {
+        response(status, nx_base::json::dumps_owned(value), Some("application/json"), Vec::new())
+    }
+
     pub fn json_with(status: u16, value: &Value, headers: Vec<(&str, String)>) -> Self {
         response(status, nx_base::json::dumps(value), Some("application/json"), headers)
     }

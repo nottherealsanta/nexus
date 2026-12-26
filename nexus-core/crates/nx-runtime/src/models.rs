@@ -1,5 +1,7 @@
 //! Agent and model resolution.
 
+use std::ops::Index;
+
 use serde_json::{Value, json};
 
 use nx_config::agents::{self, AgentSet};
@@ -39,7 +41,11 @@ impl Runtime {
 
     /// The reasoning effort a session runs `reference` with, and where it came from: the session's own, the
     /// `agents.efforts` entry frozen for that model at creation (`config`), the agent file's, else the provider's.
-    pub fn resolve_effort(session: &Session, snapshot: &Value, reference: &str) -> (Option<String>, &'static str) {
+    pub fn resolve_effort<S: for<'a> Index<&'a str, Output = Value>>(
+        session: &Session,
+        snapshot: &S,
+        reference: &str,
+    ) -> (Option<String>, &'static str) {
         let filled = |value: Option<&str>| value.filter(|v| !v.is_empty()).map(str::to_owned);
         if let Some(effort) = filled(session.effort.as_deref()) {
             return (Some(effort), "session");

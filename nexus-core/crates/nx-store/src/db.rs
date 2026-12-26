@@ -15,6 +15,7 @@ use rusqlite::{Connection, OpenFlags, Params, Row, TransactionBehavior};
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
+use crate::list_snapshots::ListSnapshots;
 
 pub const SCHEMA: &str = include_str!("schema.sql");
 /// `SCHEMA` without the heavy partial indexes, which maintenance builds one per pass.
@@ -58,8 +59,8 @@ pub(crate) struct Shared {
     pub hidden: Mutex<HashSet<String>>,
     /// Event ranges retention must keep: the next token and the pins.
     pub pins: Mutex<Pins>,
-    /// Parsed snapshots by session id, valid while the stored `version` is unchanged.
-    pub snapshots: Mutex<HashMap<String, (i64, Arc<Value>)>>,
+    /// Snapshots for list views, valid while the stored `version` is unchanged.
+    pub snapshots: Mutex<ListSnapshots>,
     pub checkpoint: Mutex<CheckpointControl>,
 }
 

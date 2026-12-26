@@ -223,11 +223,10 @@ pub fn context(app: Arc<App>, ctx: Ctx) -> Reply {
             if breakdown {
                 keys.extend(["parts", "parts_exact", "stats"]);
             }
-            let source = data.as_object().cloned().unwrap_or_default();
             let mut picked = Map::new();
             for key in keys {
-                if let Some(value) = source.get(key) {
-                    picked.insert(key.to_owned(), value.clone());
+                if let Some(value) = data.get_mut(key) {
+                    picked.insert(key.to_owned(), value.take());
                 }
             }
             data = Value::Object(picked);
@@ -249,7 +248,7 @@ pub fn context(app: Arc<App>, ctx: Ctx) -> Reply {
                 }
             }
         }
-        ok(&data)
+        Ok(HttpResponse::json_owned(200, data))
     })
 }
 

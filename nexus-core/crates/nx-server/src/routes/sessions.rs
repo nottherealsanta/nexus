@@ -161,7 +161,7 @@ pub fn sessions(app: Arc<App>, mut ctx: Ctx) -> Reply {
             let archived = archived.to_owned();
             let children =
                 app.runtime.store.r(move |db| db.children(&parent_id, &archived)).await.map_err(CoreError::from)?;
-            return ok(&Value::Array(app.runtime.sessions_json(&children)?));
+            return Ok(HttpResponse::json_owned(200, Value::Array(app.runtime.sessions_json(&children)?)));
         }
         let project_id = ctx.query.get("project").unwrap_or("").to_owned();
         let kind = ctx.query.get("kind").unwrap_or("user");
@@ -187,7 +187,7 @@ pub fn sessions(app: Arc<App>, mut ctx: Ctx) -> Reply {
             .r(move |db| db.sessions(project_id.as_deref(), &archived, Some(&kind)))
             .await
             .map_err(CoreError::from)?;
-        ok(&Value::Array(app.runtime.sessions_json(&listed)?))
+        Ok(HttpResponse::json_owned(200, Value::Array(app.runtime.sessions_json(&listed)?)))
     })
 }
 
@@ -503,7 +503,7 @@ pub fn messages(app: Arc<App>, ctx: Ctx) -> Reply {
         let _ = found;
         let sid2 = sid.clone();
         let rows = app.runtime.store.r(move |db| db.messages_json(&sid2)).await.map_err(CoreError::from)?;
-        ok(&Value::Array(rows))
+        Ok(HttpResponse::json_owned(200, Value::Array(rows)))
     })
 }
 

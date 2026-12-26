@@ -6,7 +6,7 @@
 
 | Check | Result |
 | --- | --- |
-| Rust tests | 971 pass, in a fresh worktree too (two had passed only in the folder they were written in) |
+| Rust tests | 973 pass, in a fresh worktree too (two had passed only in the folder they were written in) |
 | Parity scenarios, compared byte for byte with the Python Core | 37 of 37, provider requests included; the browser, context and LSP inside a session since 2026-12-26 |
 | Routes | All 282 and both WebSockets |
 | The built clients (`nexus check-apps`) | 49 of 49: Rune web 30, Rune phone layout 13 (in Chrome), TUI 6 |
@@ -38,8 +38,20 @@ Large answers were improved after that table. On a synthetic database (930 MB, 4
 | Memory under load | 2,288 MiB | 3,350 MiB | 1,492 MiB |
 | 8 clients browsing | 16 requests/s | 31 requests/s | 41 requests/s |
 
+Then memory again (`26/memory`), measured as macOS's physical footprint, which leaves out pages already given back:
+
+| Moment | Python | Rust before | Rust now |
+| --- | --- | --- | --- |
+| After listing 4,824 sessions ten times | 1,164 MiB | 464 MiB | 170 to 310 MiB |
+| Peak: `/context` of a 147 MB session (mock provider) | 1,893 MiB | 1,202 MiB | 927 MiB |
+| Peak: all messages of that session | 1,563 MiB | 741 MiB | 621 MiB |
+| Settled, 8 s after all of it | 1,422 MiB | 316 MiB | 209 MiB |
+
+Lists share equal snapshot parts between sessions, large answers are freed while they are written, and a request is
+measured without building it. `MIMALLOC_PURGE_DELAY=0` lowers the peaks further (711 and 403 MiB) but costs lists 10%.
+
 Lists keep snapshots without the prompts and tool definitions they never read, and the binary uses `mimalloc`: macOS's
-allocator held 1.2 GB with 150 MB in use. `/api/snapshot` is still slower than Python (96 and 84 ms).
+allocator held 1.2 GB with 150 MB in use.
 
 ## How to try it
 

@@ -526,10 +526,9 @@ impl Runtime {
         }
         let live: crate::assembly::LiveMessages = Default::default();
         let built = self.agent(&session, &live)?;
-        let mut agent = built.agent;
+        let agent = built.agent;
         let history = self.read_db(|db| db.messages(session_id))?;
-        agent.messages = history.into_iter().map(|m| m.message).collect();
-        let messages = agent.messages.iter().map(|m| self.render_media(m, &agent.model)).collect();
+        let messages = history.into_iter().map(|m| self.render_media(&m.message, &agent.model)).collect();
         let tools = agent.tools.values().map(|t| t.spec().clone()).collect();
         let request = nx_types::Request {
             model: agent.model.clone(),

@@ -1,6 +1,7 @@
 //! The tool registry, the tool lists a session offers, and the definitions the runtime writes itself.
 
 use std::collections::HashSet;
+use std::ops::Index;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -121,7 +122,11 @@ pub fn enabled_tool_names(
 /// `snapshot` supplies the grants, control list, workspace state, messaging, escalation, automation and
 /// delegation. A run of an automation never gets the `automation` tool (only a person can start an
 /// automation), and gets `notify` unless its file says `notify: off`.
-pub fn enabled_names(snapshot: &Value, disabled: &HashSet<String>, child: bool) -> Vec<String> {
+pub fn enabled_names<S: for<'a> Index<&'a str, Output = Value>>(
+    snapshot: &S,
+    disabled: &HashSet<String>,
+    child: bool,
+) -> Vec<String> {
     let on = |name: &str| !disabled.contains(name);
     let delegation = snapshot["delegation"].as_bool().unwrap_or(false);
     let mut names = enabled_tool_names(
@@ -131,7 +136,7 @@ pub fn enabled_names(snapshot: &Value, disabled: &HashSet<String>, child: bool) 
         child,
         delegation,
     );
-    if let Some(automation) = snapshot.get("automation").filter(|a| !a.is_null()) {
+    if let Some(automation) = Some(&snapshot["automation"]).filter(|a| !a.is_null()) {
         names.retain(|n| n != agents::AUTOMATION_TOOL);
         if !child && automation["notify"].as_str() != Some("off") && on(agents::NOTIFY_TOOL) {
             names.push(agents::NOTIFY_TOOL.to_owned());
@@ -176,7 +181,11 @@ pub fn is_child(session: &Session) -> bool {
 }
 
 /// Enabled tools in request order, from the snapshot's grants and the session's switches.
-pub fn effective_tool_names(snapshot: &Value, session: &Session, disabled: Option<&HashSet<String>>) -> Vec<String> {
+pub fn effective_tool_names<S: for<'a> Index<&'a str, Output = Value>>(
+    snapshot: &S,
+    session: &Session,
+    disabled: Option<&HashSet<String>>,
+) -> Vec<String> {
     let own;
     let disabled = match disabled {
         Some(disabled) => disabled,

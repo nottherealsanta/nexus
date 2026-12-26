@@ -2,6 +2,7 @@
 //! replayed as JSON, so snapshots and records are `Value`s.
 
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::Index;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -193,7 +194,7 @@ fn pick(source: &Value, keys: &[&str]) -> Value {
 }
 
 /// The inspectable, bounded snapshot view returned with a session.
-pub fn summary(snapshot: &Value) -> Value {
+pub fn summary<S: for<'a> Index<&'a str, Output = Value>>(snapshot: &S) -> Value {
     let file = &snapshot["instruction_file"];
     let current = Some(&snapshot["current_instruction_file"]).filter(|v| truthy(v)).unwrap_or(file);
     let workspace = &snapshot["workspace"];

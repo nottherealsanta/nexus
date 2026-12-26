@@ -13,6 +13,76 @@ pub fn dumps(value: &Value) -> Vec<u8> {
     dumps_string(value).into_bytes()
 }
 
+/// `dumps` for a large value: each part is freed once it is written, so value and text are never both whole.
+pub fn dumps_owned(value: Value) -> Vec<u8> {
+    fn write(out: &mut String, value: Value) {
+        match value {
+            Value::Array(items) => {
+                out.push('[');
+                for (i, item) in items.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write(out, item);
+                }
+                out.push(']');
+            }
+            Value::Object(map) => {
+                out.push('{');
+                for (i, (key, item)) in map.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_string(out, &key, false);
+                    out.push(':');
+                    write(out, item);
+                }
+                out.push('}');
+            }
+            scalar => write_value(out, &scalar, &Style::Orjson, 0),
+        }
+    }
+    if has_big_int(&value) {
+        return dumps(&value);
+    }
+    // The exact size: growing by doubling would copy a large text several times.
+    let mut out = String::with_capacity(encoded_size(&value, str::len));
+    write(&mut out, value);
+    out.into_bytes()
+}
+
+/// How long `dumps` of a value without big integers is, with `measure` for the length of unescaped text (bytes or
+/// characters). Nothing is built.
+pub fn encoded_size(value: &Value, measure: fn(&str) -> usize) -> usize {
+    match value {
+        Value::Null => 4,
+        Value::Bool(b) => 5 - usize::from(*b),
+        Value::Number(n) => {
+            let mut out = String::new();
+            write_number(&mut out, n, &Style::Orjson);
+            out.len()
+        }
+        Value::String(s) => string_size(s, measure),
+        Value::Array(items) => {
+            2 + items.len().saturating_sub(1) + items.iter().map(|v| encoded_size(v, measure)).sum::<usize>()
+        }
+        Value::Object(map) => {
+            2 + map.len().saturating_sub(1)
+                + map.iter().map(|(k, v)| string_size(k, measure) + 1 + encoded_size(v, measure)).sum::<usize>()
+        }
+    }
+}
+
+/// The length of a JSON string literal, as `encoded_size`.
+pub fn string_size(text: &str, measure: fn(&str) -> usize) -> usize {
+    let escapes = text.bytes().map(|b| match b {
+        b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 8 | 12 => 1,
+        0..0x20 => 5,
+        _ => 0,
+    });
+    2 + measure(text) + escapes.sum::<usize>()
+}
+
 pub fn dumps_string(value: &Value) -> String {
     // orjson refuses integers beyond 64 bits, and Core then encodes the whole value with the stdlib.
     if has_big_int(value) {
@@ -184,7 +254,8 @@ fn is_float(text: &str) -> bool {
     text.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
 }
 
-fn has_big_int(value: &Value) -> bool {
+/// Whether `dumps` leaves orjson's format for the stdlib's.
+pub fn has_big_int(value: &Value) -> bool {
     match value {
         Value::Number(n) => n.as_i64().is_none() && n.as_u64().is_none() && !is_float(n.as_str()),
         Value::Array(a) => a.iter().any(has_big_int),
@@ -325,6 +396,11 @@ mod tests {
             let value: Value = serde_json::from_str(input).unwrap();
             let want = |k: &str| case[k].as_str().unwrap();
             assert_eq!(dumps_string(&value), want("dumps"), "dumps {input}");
+            assert_eq!(dumps_owned(value.clone()), want("dumps").as_bytes(), "owned {input}");
+            if !has_big_int(&value) {
+                assert_eq!(encoded_size(&value, str::len), want("dumps").len(), "bytes {input}");
+                assert_eq!(encoded_size(&value, |s| s.chars().count()), want("dumps").chars().count(), "chars {input}");
+            }
             assert_eq!(py_dumps(&value, &PyOptions::default()), want("default"), "default {input}");
             assert_eq!(py_dumps(&value, &PyOptions::compact().unicode()), want("compact"), "compact {input}");
             assert_eq!(py_dumps(&value, &PyOptions::default().sorted()), want("sorted"), "sorted {input}");

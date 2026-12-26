@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::db::{Db, lock, marks, parse, text};
 use crate::error::{Error, Result};
+use crate::list_snapshots::ListSnapshot;
 use crate::projects::resolve;
 
 pub const DELETE_BUDGET_MS: f64 = 15.0;
@@ -39,9 +40,6 @@ const DELETE_TABLES: [DeleteTable; 16] = [
     ("manager_handle", 200, None),
 ];
 const SNAPSHOT_PARSED_MAX: usize = 20000;
-/// The large parts of a snapshot no list view reads. Every session's snapshot is kept, so they would be most of
-/// Core's memory.
-const SNAPSHOT_LIST_OMITS: [&str; 3] = ["tool_definitions", "system_prompt", "agent_prompt"];
 
 pub(crate) const LAST_USER_MESSAGE_AT: &str = "(select max(m.created) from message m where m.session_id = session.id and m.role = 'user' and m.notices is null) as last_user_message_at";
 pub(crate) const RUN_STARTED_AT: &str = "(select max(t.started) from turn t where t.session_id = session.id and coalesce(json_extract(t.data, '$.notice'), 0) = 0 and coalesce((select m.notices from message m  where m.session_id = t.session_id and m.seq > t.start_seq and m.role = 'user'  order by m.seq limit 1), '') = '') as run_started_at";
@@ -253,7 +251,7 @@ impl Db {
 
     /// Parsed snapshots by session id (sessions without one are absent), for list views: without the prompts and
     /// tool definitions, which `snapshot` has. Unchanged snapshots are neither read nor parsed again.
-    pub fn snapshots_shared(&self, session_ids: &[String]) -> Result<HashMap<String, Arc<Value>>> {
+    pub fn snapshots_shared(&self, session_ids: &[String]) -> Result<HashMap<String, Arc<ListSnapshot>>> {
         let mut out = HashMap::new();
         for chunk in session_ids.chunks(500) {
             let versions: Vec<(String, i64)> = self.rows(
@@ -268,11 +266,11 @@ impl Db {
             {
                 let cache = lock(&self.shared.snapshots);
                 for (id, version) in versions {
-                    match cache.get(&id) {
-                        Some((cached, value)) if *cached == version => {
-                            out.insert(id, value.clone());
+                    match cache.get(&id, version) {
+                        Some(snapshot) => {
+                            out.insert(id, snapshot);
                         }
-                        _ => stale.push(id),
+                        None => stale.push(id),
                     }
                 }
             }
@@ -289,22 +287,9 @@ impl Db {
             )?;
             for (id, data, version) in rows {
                 // Unparsable is absent: the per-session path raises the error where it is handled.
-                let Ok(mut parsed) = parse(&data) else { continue };
-                if let Some(snapshot) = parsed.as_object_mut() {
-                    for key in SNAPSHOT_LIST_OMITS {
-                        snapshot.shift_remove(key);
-                    }
-                    if let Some(agent) = snapshot.get_mut("agent").and_then(Value::as_object_mut) {
-                        agent.shift_remove("prompt");
-                    }
-                }
-                let parsed = Arc::new(parsed);
-                let mut cache = lock(&self.shared.snapshots);
-                if cache.len() >= SNAPSHOT_PARSED_MAX {
-                    cache.clear();
-                }
-                cache.insert(id.clone(), (version, parsed.clone()));
-                out.insert(id, parsed);
+                let Ok(parsed) = parse(&data) else { continue };
+                let kept = lock(&self.shared.snapshots).insert(id.clone(), version, parsed, SNAPSHOT_PARSED_MAX);
+                out.insert(id, kept);
             }
         }
         Ok(out)

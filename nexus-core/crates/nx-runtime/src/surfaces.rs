@@ -579,8 +579,11 @@ impl Runtime {
             extra.insert("parts_exact".into(), Value::Bool(false));
             extra.insert("stats".into(), stats);
         }
-        let mut out = body.as_object().cloned().ok_or_else(|| invalid("provider body must be an object"))?;
-        if body.get("backend").and_then(Value::as_str) == Some("external-cli") {
+        let external = body.get("backend").and_then(Value::as_str) == Some("external-cli");
+        let window = if external { None } else { self.window_for(&model).await };
+        let used = if external { Value::Null } else { budget(&body, window, measured) };
+        let Value::Object(mut out) = body else { return Err(invalid("provider body must be an object")) };
+        if external {
             extend_object(
                 &mut out,
                 &json!({"used": Value::Null, "window": Value::Null, "exact": false, "context_complete": false}),
@@ -588,8 +591,7 @@ impl Runtime {
             extend_object(&mut out, &Value::Object(extra));
             return Ok(Value::Object(out));
         }
-        let window = self.window_for(&model).await;
-        extend_object(&mut out, &budget(&body, window, measured));
+        extend_object(&mut out, &used);
         extend_object(&mut out, &Value::Object(extra));
         Ok(Value::Object(out))
     }

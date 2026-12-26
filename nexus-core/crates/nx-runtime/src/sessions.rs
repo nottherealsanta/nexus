@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::ops::Index;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use serde_json::{Map, Value, json};
 use nx_config::agents;
 use nx_config::hooks::{HookRunner, config_hooks};
 use nx_files::workspace as workspace_control;
-use nx_store::{NewSession as StoreNewSession, SessionUpdate};
+use nx_store::{ListSnapshot, NewSession as StoreNewSession, SessionUpdate};
 use nx_types::{CoreError, Image, Message, NewSession, Part, Project, Role, Session, Text, snapshot as snapshots};
 
 use crate::Runtime;
@@ -31,11 +32,28 @@ const MCP_PREFIX: &str = "mcp:";
 pub struct Batch {
     children: HashMap<String, Vec<String>>,
     continued: HashMap<String, String>,
-    snapshots: HashMap<String, Arc<Value>>,
+    snapshots: HashMap<String, Arc<ListSnapshot>>,
     handoffs: HashMap<String, Map<String, Value>>,
     stopped: HashMap<String, Vec<Value>>,
     /// Each directory with its links resolved; many sessions share one.
     directories: HashMap<String, String>,
+}
+
+/// A session's snapshot: the stored one, or the part of it lists keep.
+enum Found<'a> {
+    Stored(Value),
+    Listed(&'a ListSnapshot),
+}
+
+impl Index<&str> for Found<'_> {
+    type Output = Value;
+
+    fn index(&self, key: &str) -> &Value {
+        match self {
+            Self::Stored(snapshot) => &snapshot[key],
+            Self::Listed(snapshot) => &snapshot[key],
+        }
+    }
 }
 
 /// Everything about a new session that is decided before it is written.
@@ -88,7 +106,11 @@ pub fn worktree_notice(offer: &Value) -> String {
 ///
 /// `locked` means it was not on at the start, so only a new session can use it. A draft (`started` false) has not
 /// started, so what its own switches turned off stays switchable; only an unavailable server is locked.
-pub fn switches(snapshot: &Value, disabled: &HashSet<String>, started: bool) -> (Vec<Value>, Vec<Value>) {
+pub fn switches<S: for<'a> Index<&'a str, Output = Value>>(
+    snapshot: &S,
+    disabled: &HashSet<String>,
+    started: bool,
+) -> (Vec<Value>, Vec<Value>) {
     let entries = |value: &Value| value.as_object().cloned().unwrap_or_default();
     let book = &snapshot["skills"];
     let mut skills: Vec<Value> = entries(&book["items"])
@@ -268,10 +290,10 @@ impl Runtime {
         }
         let disabled: HashSet<String> = s.disabled().into_iter().collect();
         let filled = |v: &str| v.to_owned();
-        let described = (|| -> CoreResult<(Cow<'_, Value>, String, &'static str)> {
+        let described = (|| -> CoreResult<(Found<'_>, String, &'static str)> {
             let snapshot = match batch.and_then(|b| b.snapshots.get(&s.id)) {
-                Some(snapshot) => Cow::Borrowed(&**snapshot),
-                None => Cow::Owned(self.snapshot_for(s)?),
+                Some(snapshot) => Found::Listed(snapshot),
+                None => Found::Stored(self.snapshot_for(s)?),
             };
             let (model, source) = self.resolve_model(s, &snapshot["agent"])?;
             Ok((snapshot, model, source))
@@ -307,7 +329,7 @@ impl Runtime {
         let pending = self.state().pending_directories.get(&s.id).cloned();
         let worker = snapshot
             .as_ref()
-            .and_then(|snapshot| snapshot.get("worker"))
+            .map(|snapshot| &snapshot["worker"])
             .filter(|w| w.as_object().is_some_and(|w| !w.is_empty()))
             .map(|w| nx_store::worker_labels::display_worker(w.clone()));
         let (tools, skills, servers) =
@@ -405,8 +427,12 @@ impl Runtime {
 
     /// A session started with the worktree switch: `requested` until the model moves into a new worktree,
     /// `entered` after, `not_entered` once a turn has ended without the move.
-    fn worktree_request(&self, s: &Session, snapshot: &Value) -> CoreResult<Value> {
-        let Some(request) = snapshot.get("start_in_worktree").filter(|r| !r.is_null()) else {
+    fn worktree_request<S: for<'a> Index<&'a str, Output = Value>>(
+        &self,
+        s: &Session,
+        snapshot: &S,
+    ) -> CoreResult<Value> {
+        let Some(request) = Some(&snapshot["start_in_worktree"]).filter(|r| !r.is_null()) else {
             return Ok(Value::Null);
         };
         let mut out = Map::new();
