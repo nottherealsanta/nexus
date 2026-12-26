@@ -12,6 +12,7 @@ mod memory;
 mod modal;
 mod parity;
 mod pull;
+mod project_brief;
 mod redteam;
 mod retrieval;
 mod service;
