@@ -16,10 +16,10 @@ use serde_json::{Map, Value, json};
 
 pub(crate) struct ServerServices {
     core: Arc<Runtime>,
-    attention: Arc<Attention>,
+    pub(crate) attention: Arc<Attention>,
     autoarchive: AutoArchive,
-    automations: AutomationService,
-    scheduled_sends: ScheduledSendService,
+    pub(crate) automations: AutomationService,
+    pub(crate) scheduled_sends: ScheduledSendService,
 }
 
 #[async_trait]
@@ -177,4 +177,11 @@ pub(crate) fn install(runtime: &Arc<Runtime>) -> Result<Arc<ServerServices>, Cor
     }
     runtime.set_services(installed.clone());
     Ok(installed)
+}
+
+/// The services attached to this runtime.
+pub(crate) fn of(runtime: &Arc<Runtime>) -> Option<Arc<ServerServices>> {
+    let key = Arc::as_ptr(runtime) as usize;
+    let table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    table.get(&key).and_then(Weak::upgrade)
 }

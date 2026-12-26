@@ -2,6 +2,7 @@
 //! `terminal_api.py`, `recorder_api.py` and `wake.py` is listed here (implemented or in [`PENDING`]);
 //! `tests/routes.rs` proves the union equals the Python app's route table.
 
+pub mod automations;
 pub mod config;
 pub mod events;
 pub mod fs;
@@ -13,6 +14,7 @@ pub mod providers;
 pub mod recordings;
 pub mod services;
 pub mod sessions;
+pub mod sessions_extra;
 pub mod terminals;
 pub mod tools;
 pub mod voice;
@@ -30,9 +32,6 @@ const GET_DELETE: &[&str] = &["GET", "DELETE"];
 /// API is still missing). Each one is a real Python route; `tests/routes.rs` proves `specs() + PENDING`
 /// equals Python's table. Move an entry into `specs()` in Python order when its handler lands.
 pub const PENDING: &[(&str, &str)] = &[
-    ("POST", "/api/restart"),
-    ("GET", "/api/attention"),
-    ("POST", "/api/attention/seen"),
     ("GET", "/api/browser"),
     ("GET", "/api/session/{id}/browser"),
     ("GET", "/api/session/{id}/image"),
@@ -62,44 +61,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("GET", "/api/lsp"),
     ("PATCH", "/api/lsp/{language}"),
     ("POST", "/api/lsp/{language}/stop"),
-    ("GET", "/api/automation"),
-    ("POST", "/api/automation"),
-    ("DELETE", "/api/automation/{id}"),
-    ("GET", "/api/automation/{id}"),
-    ("PUT", "/api/automation/{id}"),
-    ("POST", "/api/automation/{id}/pause"),
-    ("POST", "/api/automation/{id}/resume"),
-    ("POST", "/api/automation/{id}/run"),
-    ("GET", "/api/scheduled-sends"),
-    ("POST", "/api/scheduled-sends"),
-    ("DELETE", "/api/scheduled-sends/{id}"),
-    ("POST", "/api/scheduled-sends/{id}/send-now"),
-    ("GET", "/api/artifact/{id}"),
-    ("POST", "/api/draft/context"),
-    ("GET", "/api/draft/agent"),
-    ("POST", "/api/session/{id}/fork"),
-    ("POST", "/api/session/{id}/model"),
-    ("GET", "/api/session/{id}/switch-cost"),
-    ("POST", "/api/session/{id}/agent"),
-    ("POST", "/api/session/{id}/workspace-tools"),
-    ("POST", "/api/session/{id}/directory"),
-    ("POST", "/api/session/{id}/shell"),
-    ("POST", "/api/session/{id}/seen"),
-    ("GET", "/api/session/{id}/diagnostics"),
-    ("POST", "/api/session/{id}/diagnostics"),
-    ("GET", "/api/session/{id}/inspect"),
-    ("GET", "/api/session/{id}/inspect/head"),
-    ("GET", "/api/session/{id}/inspect/record"),
-    ("GET", "/api/session/{id}/children"),
-    ("GET", "/api/session/{id}/tree"),
-    ("GET", "/api/session/{id}/context"),
-    ("GET", "/api/session/{id}/subagent-usage"),
-    ("GET", "/api/session/{id}/btw"),
-    ("POST", "/api/session/{id}/btw"),
-    ("POST", "/api/session/{id}/handoff"),
-    ("POST", "/api/session/{id}/handoff/{hid}/stop"),
-    ("POST", "/api/session/{id}/handoff/{hid}/remove"),
-    ("GET", "/api/session/{id}/artifact"),
     ("GET", "/api/manager"),
     ("GET", "/api/manager/episode"),
     ("GET", "/api/manager/context"),
@@ -129,6 +90,7 @@ pub fn specs() -> Vec<RouteSpec> {
     vec![
         RouteSpec { methods: GET, pattern: "/inspector", wrapped: false, handler: info::inspector },
         RouteSpec { methods: GET, pattern: "/api/info", wrapped: true, handler: info::info },
+        RouteSpec { methods: POST, pattern: "/api/restart", wrapped: true, handler: info::restart },
         RouteSpec { methods: GET, pattern: "/api/debug/perf", wrapped: true, handler: services::perf },
         RouteSpec { methods: &["GET", "PATCH"], pattern: "/api/config", wrapped: true, handler: config::config },
         RouteSpec { methods: GET, pattern: "/api/question", wrapped: true, handler: sessions::all_questions },
@@ -154,6 +116,13 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: GET, pattern: "/api/model", wrapped: true, handler: providers::models },
         RouteSpec { methods: GET_POST, pattern: "/api/model/last", wrapped: true, handler: providers::last_model },
         RouteSpec { methods: GET, pattern: "/api/snapshot", wrapped: true, handler: sessions::snapshot },
+        RouteSpec { methods: GET, pattern: "/api/attention", wrapped: true, handler: automations::attention_list },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/attention/seen",
+            wrapped: true,
+            handler: automations::attention_seen,
+        },
         RouteSpec { methods: GET, pattern: "/api/agent", wrapped: true, handler: config::agent_list },
         RouteSpec { methods: GET, pattern: "/api/agent/{name}", wrapped: true, handler: config::agent_one },
         RouteSpec {
@@ -251,6 +220,49 @@ pub fn specs() -> Vec<RouteSpec> {
             handler: mcp::replace,
         },
         RouteSpec { methods: POST, pattern: "/api/mcp/{name}/restart", wrapped: true, handler: mcp::restart },
+        RouteSpec { methods: GET_POST, pattern: "/api/automation", wrapped: true, handler: automations::automations },
+        RouteSpec {
+            methods: &["GET", "PUT", "DELETE"],
+            pattern: "/api/automation/{id}",
+            wrapped: true,
+            handler: automations::automation_one,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/automation/{id}/pause",
+            wrapped: true,
+            handler: automations::automation_action,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/automation/{id}/resume",
+            wrapped: true,
+            handler: automations::automation_action,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/automation/{id}/run",
+            wrapped: true,
+            handler: automations::automation_action,
+        },
+        RouteSpec {
+            methods: GET_POST,
+            pattern: "/api/scheduled-sends",
+            wrapped: true,
+            handler: automations::scheduled_sends,
+        },
+        RouteSpec {
+            methods: &["DELETE"],
+            pattern: "/api/scheduled-sends/{id}",
+            wrapped: true,
+            handler: automations::scheduled_send_one,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/scheduled-sends/{id}/send-now",
+            wrapped: true,
+            handler: automations::scheduled_send_now,
+        },
         RouteSpec { methods: GET, pattern: "/api/skill", wrapped: true, handler: config::skill_list },
         RouteSpec { methods: POST, pattern: "/api/skill/preview", wrapped: true, handler: config::skill_preview },
         RouteSpec { methods: POST, pattern: "/api/skill/install", wrapped: true, handler: config::skill_install },
@@ -388,12 +400,55 @@ pub fn specs() -> Vec<RouteSpec> {
             handler: projects::project_prompts,
         },
         RouteSpec { methods: GET, pattern: "/api/search", wrapped: true, handler: sessions::search },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/artifact/{id}",
+            wrapped: true,
+            handler: sessions_extra::artifact_one,
+        },
         RouteSpec { methods: GET_POST, pattern: "/api/session", wrapped: true, handler: sessions::sessions },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/draft/context",
+            wrapped: true,
+            handler: sessions_extra::draft_context,
+        },
+        RouteSpec { methods: GET, pattern: "/api/draft/agent", wrapped: true, handler: sessions_extra::draft_agent },
         RouteSpec {
             methods: &["GET", "PATCH", "DELETE"],
             pattern: "/api/session/{id}",
             wrapped: true,
             handler: sessions::session,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/fork",
+            wrapped: true,
+            handler: sessions_extra::fork,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/model",
+            wrapped: true,
+            handler: sessions_extra::model,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/switch-cost",
+            wrapped: true,
+            handler: sessions_extra::switch_cost,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/agent",
+            wrapped: true,
+            handler: sessions_extra::agent,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/workspace-tools",
+            wrapped: true,
+            handler: sessions_extra::workspace_tools,
         },
         RouteSpec {
             methods: POST,
@@ -406,6 +461,12 @@ pub fn specs() -> Vec<RouteSpec> {
             pattern: "/api/session/{id}/unarchive",
             wrapped: true,
             handler: sessions::unarchive_session,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/directory",
+            wrapped: true,
+            handler: sessions_extra::directory,
         },
         RouteSpec {
             methods: GET_POST,
@@ -421,6 +482,12 @@ pub fn specs() -> Vec<RouteSpec> {
             handler: projects::session_git_diff,
         },
         RouteSpec { methods: POST, pattern: "/api/session/{id}/prompt", wrapped: true, handler: sessions::prompt },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/shell",
+            wrapped: true,
+            handler: sessions_extra::shell,
+        },
         RouteSpec {
             methods: GET,
             pattern: "/api/session/{id}/input",
@@ -457,12 +524,95 @@ pub fn specs() -> Vec<RouteSpec> {
             wrapped: true,
             handler: sessions::interrupt,
         },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/seen",
+            wrapped: true,
+            handler: sessions_extra::seen,
+        },
         RouteSpec { methods: GET, pattern: "/api/session/{id}/message", wrapped: true, handler: sessions::messages },
         RouteSpec { methods: GET, pattern: "/api/session/{id}/event", wrapped: true, handler: sessions::stored_events },
+        RouteSpec {
+            methods: GET_POST,
+            pattern: "/api/session/{id}/diagnostics",
+            wrapped: true,
+            handler: sessions_extra::diagnostics,
+        },
         RouteSpec { methods: GET, pattern: "/api/session/{id}/turn", wrapped: true, handler: sessions::turns },
         RouteSpec { methods: GET, pattern: "/api/session/{id}/checks", wrapped: true, handler: sessions::checks },
         RouteSpec { methods: GET, pattern: "/api/session/{id}/open", wrapped: true, handler: sessions::open_session },
-        RouteSpec { methods: GET, pattern: "/api/session/{id}/snapshot", wrapped: true, handler: sessions::snapshot },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/inspect",
+            wrapped: true,
+            handler: sessions_extra::inspect,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/inspect/head",
+            wrapped: true,
+            handler: sessions_extra::inspect_head,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/inspect/record",
+            wrapped: true,
+            handler: sessions_extra::inspect_record,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/children",
+            wrapped: true,
+            handler: sessions_extra::children,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/tree",
+            wrapped: true,
+            handler: sessions_extra::tree,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/context",
+            wrapped: true,
+            handler: sessions_extra::context,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/subagent-usage",
+            wrapped: true,
+            handler: sessions_extra::subagent_usage,
+        },
+        RouteSpec {
+            methods: GET_POST,
+            pattern: "/api/session/{id}/btw",
+            wrapped: true,
+            handler: sessions_extra::btw,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/handoff",
+            wrapped: true,
+            handler: sessions_extra::handoff,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/handoff/{hid}/stop",
+            wrapped: true,
+            handler: sessions_extra::handoff_stop,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/session/{id}/handoff/{hid}/remove",
+            wrapped: true,
+            handler: sessions_extra::handoff_remove,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/snapshot",
+            wrapped: true,
+            handler: sessions_extra::session_snapshot_json,
+        },
         RouteSpec {
             methods: GET,
             pattern: "/api/session/{id}/export",
@@ -474,6 +624,12 @@ pub fn specs() -> Vec<RouteSpec> {
             pattern: "/api/session/{id}/permission",
             wrapped: true,
             handler: sessions::permissions,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/session/{id}/artifact",
+            wrapped: true,
+            handler: sessions_extra::artifact_list,
         },
         RouteSpec { methods: GET_DELETE, pattern: "/api/session/{id}/grant", wrapped: true, handler: sessions::grants },
         RouteSpec {

@@ -83,3 +83,103 @@ pub fn info(app: Arc<App>, ctx: Ctx) -> BoxFuture<Result<HttpResponse, CoreError
         Ok(HttpResponse::json(200, &Value::Object(out)))
     })
 }
+
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(Value::Number(number)) => number.as_f64().is_some_and(|n| n != 0.0),
+        Some(Value::Array(items)) => !items.is_empty(),
+        Some(Value::Object(map)) => !map.is_empty(),
+    }
+}
+
+static RESTART_SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Start a detached `nexus daemon restart` for this home, from the running binary.
+fn spawn_restart() {
+    use std::io::Write;
+    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    if RESTART_SPAWNED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let Ok(home) = nx_base::paths::home() else { return };
+    let log = home.join("logs").join("daemon.log");
+    if let Some(parent) = log.parent() {
+        let _ = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(parent);
+    }
+    let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(&log) else { return };
+    let _ = out.flush();
+    let Ok(err) = out.try_clone() else { return };
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut child = Command::new(exe);
+    child
+        .args(["daemon", "restart"])
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        .current_dir(home);
+    // SAFETY: setsid is async-signal-safe and only detaches the child.
+    unsafe {
+        child.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let _ = child.spawn();
+}
+
+/// `POST /api/restart`: replace this daemon with the code on disk after answering.
+pub fn restart(app: Arc<App>, mut ctx: Ctx) -> BoxFuture<Result<HttpResponse, CoreError>> {
+    Box::pin(async move {
+        let raw = ctx
+            .raw_body(crate::app::body_limit(&ctx.method, &ctx.path), "request body too large")
+            .await?;
+        let body: Map<String, Value> = if raw.is_empty() {
+            Map::new()
+        } else {
+            let parsed = std::str::from_utf8(raw).ok().and_then(|text| nx_base::json::loads(text).ok());
+            match parsed {
+                Some(Value::Object(map)) => map,
+                Some(other) => {
+                    let kind = match other {
+                        Value::Array(_) => "list",
+                        Value::String(_) => "str",
+                        Value::Bool(_) => "bool",
+                        Value::Number(_) => "int",
+                        _ => "NoneType",
+                    };
+                    return Err(CoreError::Internal(format!("'{kind}' object has no attribute 'get'")));
+                }
+                None => Map::new(),
+            }
+        };
+        let force = truthy(body.get("force"));
+        let running = app
+            .runtime
+            .store
+            .r(|db| db.running_turns())
+            .await
+            .map_err(CoreError::from)?;
+        if !running.is_empty() && !force {
+            let plural = if running.len() == 1 { " is" } else { "s are" };
+            let them = if running.len() == 1 { "it" } else { "them" };
+            let message = format!(
+                "{} turn{plural} running; restarting interrupts {them}",
+                running.len()
+            );
+            let mut payload = Map::new();
+            payload.insert("turns".into(), json!(running.len()));
+            return Err(CoreError::Conflict { message, code: Some("turns_running".into()), payload: Some(payload) });
+        }
+        tokio::spawn(async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            spawn_restart();
+        });
+        Ok(HttpResponse::json(202, &json!({"restarting": true, "interrupted": running.len()})))
+    })
+}

@@ -31,7 +31,7 @@ fn py_text(value: Option<&Value>) -> String {
 }
 
 /// `int(text)` with Python's error text.
-fn int_text(text: &str) -> Result<i64, CoreError> {
+pub(super) fn int_text(text: &str) -> Result<i64, CoreError> {
     py_int(&Value::String(text.to_owned()))
         .ok_or_else(|| invalid(format!("invalid literal for int() with base 10: {}", nx_base::compat::py_repr(text))))
 }
@@ -558,9 +558,12 @@ pub fn snapshot(app: Arc<App>, ctx: Ctx) -> Reply {
             }
         }
         if let Some(sessions) = data.get_mut("sessions").and_then(Value::as_array_mut) {
+            let services = crate::services::of(&app.runtime);
             for session in sessions {
                 if let Some(map) = session.as_object_mut() {
-                    map.insert("attention".into(), Value::Null);
+                    let id = map.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    let attention = services.as_ref().and_then(|server| server.attention.peek(&id));
+                    map.insert("attention".into(), attention.unwrap_or(Value::Null));
                 }
             }
         }

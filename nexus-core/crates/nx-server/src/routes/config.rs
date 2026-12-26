@@ -75,7 +75,7 @@ pub fn config(app: Arc<App>, mut ctx: Ctx) -> Reply {
 // -- agents -------------------------------------------------------------------------------------
 
 /// `?project=` or `?directory=` (which registers the directory, as `open_project` does).
-fn project_path(app: &App, ctx: &Ctx) -> Result<Option<String>, CoreError> {
+pub(super) fn project_path(app: &App, ctx: &Ctx) -> Result<Option<String>, CoreError> {
     match (ctx.query_param("project"), ctx.query_param("directory")) {
         ("", "") => Ok(None),
         ("", directory) => register(app, directory).map(Some),
