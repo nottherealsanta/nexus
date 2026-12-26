@@ -1,7 +1,7 @@
 //! A fake runtime, event sink, view source and scripted provider for the Manager's service tests.
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -108,6 +108,161 @@ type ScriptFuture = Pin<Box<dyn Future<Output = Result<(), Value>> + Send>>;
 #[allow(clippy::type_complexity)]
 pub type Script = Arc<dyn Fn(Arc<FakeShared>, String, String) -> ScriptFuture + Send + Sync>;
 
+/// One response item from a scripted model: text to speak, or a tool call.
+#[derive(Clone, Debug)]
+pub enum PlanItem {
+    Text(String),
+    Call(String, Value),
+}
+
+impl PlanItem {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Text(text.into())
+    }
+
+    pub fn call(name: impl Into<String>, args: Value) -> Self {
+        Self::Call(name.into(), args)
+    }
+}
+
+pub type PlanFuture = Pin<Box<dyn Future<Output = Vec<PlanItem>> + Send>>;
+/// `Plan(said, step, messages)`: the scripted model's next response.
+pub type Plan = Arc<dyn Fn(String, usize, Vec<Message>) -> PlanFuture + Send + Sync>;
+
+pub fn plan_ready<F>(f: F) -> Plan
+where
+    F: Fn(String, usize, Vec<Message>) -> Vec<PlanItem> + Send + Sync + 'static,
+{
+    Arc::new(move |said, step, messages| {
+        let items = f(said, step, messages);
+        Box::pin(async move { items })
+    })
+}
+
+fn plan_message_text(message: &Message) -> String {
+    message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            Part::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A scripted model that reads `<user_said>` and counts its own assistant steps, like the Python `Script`.
+pub fn plan_script(plan: Plan) -> Script {
+    Arc::new(move |shared, session, _turn| {
+        let plan = plan.clone();
+        Box::pin(async move {
+            let mut said = String::new();
+            {
+                let messages = shared
+                    .store
+                    .db()
+                    .messages(&session)
+                    .map_err(|error| json!({"kind": "internal", "message": error.to_string()}))?;
+                let mut found = false;
+                for stored in messages.iter().rev() {
+                    if stored.message.role != Role::User {
+                        continue;
+                    }
+                    let text = plan_message_text(&stored.message);
+                    if text.contains("<user_said") {
+                        said = nx_manager::context::utterance_of(&text).unwrap_or(text);
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    said.clear();
+                }
+            }
+            let mut step = {
+                let messages = shared
+                    .store
+                    .db()
+                    .messages(&session)
+                    .map_err(|error| json!({"kind": "internal", "message": error.to_string()}))?;
+                let mut index = None;
+                for (i, stored) in messages.iter().enumerate() {
+                    if stored.message.role == Role::User
+                        && plan_message_text(&stored.message).contains("<user_said")
+                    {
+                        index = Some(i);
+                    }
+                }
+                match index {
+                    Some(i) => messages[i + 1..]
+                        .iter()
+                        .filter(|stored| stored.message.role == Role::Assistant)
+                        .count(),
+                    None => 0,
+                }
+            };
+            loop {
+                let messages: Vec<Message> = shared
+                    .store
+                    .db()
+                    .messages(&session)
+                    .map_err(|error| json!({"kind": "internal", "message": error.to_string()}))?
+                    .into_iter()
+                    .map(|stored| stored.message)
+                    .collect();
+                let items = plan(said.clone(), step, messages).await;
+                let mut calls: Vec<(String, String, Value)> = Vec::new();
+                let mut texts: Vec<String> = Vec::new();
+                for (index, item) in items.into_iter().enumerate() {
+                    match item {
+                        PlanItem::Text(text) => {
+                            shared.emit(&session, "text_delta", json!({"text": text}))?;
+                            texts.push(text);
+                        }
+                        PlanItem::Call(name, args) => {
+                            calls.push((format!("c{step}_{index}"), name, args));
+                        }
+                    }
+                }
+                if calls.is_empty() {
+                    if !texts.is_empty() {
+                        shared.message(&session, Role::Assistant, &texts.join(""))?;
+                    }
+                    return Ok(());
+                }
+                let mut parts: Vec<Part> = texts.iter().map(|text| Part::Text(Text::new(text.clone()))).collect();
+                for (id, name, args) in &calls {
+                    parts.push(Part::ToolCall(ToolCall {
+                        id: id.clone(),
+                        name: name.clone(),
+                        arguments: serde_json::to_string(args).unwrap_or_else(|_| "{}".into()),
+                        ..Default::default()
+                    }));
+                }
+                shared
+                    .store
+                    .db()
+                    .append_message(&session, &Message::new(Role::Assistant, parts), None, &[])
+                    .map_err(|error| json!({"kind": "internal", "message": error.to_string()}))?;
+                let svc = shared.service();
+                for (id, name, args) in calls {
+                    let result = svc.tools.call_output(&svc, &name, args, Some(&id)).await;
+                    let (output, is_error) = match result {
+                        Ok(output) => (output.text, false),
+                        Err(error) => (error.0, true),
+                    };
+                    let part = ToolResult { call_id: id, output, is_error, ..Default::default() };
+                    shared
+                        .store
+                        .db()
+                        .append_message(&session, &Message::new(Role::Tool, vec![Part::ToolResult(part)]), None, &[])
+                        .map_err(|error| json!({"kind": "internal", "message": error.to_string()}))?;
+                }
+                step += 1;
+            }
+        })
+    })
+}
+
 pub struct FakeShared {
     pub store: nx_store::Store,
     pub sink: Arc<TestSink>,
@@ -129,6 +284,9 @@ pub struct FakeState {
     pub provider_lookup: Option<Arc<dyn ProviderLookup>>,
     pub events: Option<Arc<TestSink>>,
     pub unread: Vec<String>,
+    pub worktrees: HashSet<String>,
+    pub turn_aborts: HashMap<String, tokio::task::AbortHandle>,
+    pub plan: Option<Plan>,
 }
 
 impl FakeShared {
@@ -184,6 +342,10 @@ impl FakeRuntime {
     pub fn attach(&self, service: &Arc<ManagerService>) {
         self.state().service = Some(Arc::downgrade(service));
     }
+
+    pub fn use_plan(&self, plan: Plan) {
+        self.state().plan = Some(plan);
+    }
 }
 
 #[async_trait]
@@ -197,14 +359,25 @@ impl CoreApi for FakeRuntime {
     fn open_project(&self, _path: &str, _name: Option<&str>, _restore: bool) -> CoreResult<Project> {
         Err(no())
     }
-    fn session(&self, _id: &str) -> CoreResult<Session> {
-        Err(no())
+    fn session(&self, id: &str) -> CoreResult<Session> {
+        self.shared
+            .store
+            .db()
+            .session(id)
+            .map_err(|error| CoreError::Internal(error.to_string()))?
+            .ok_or_else(|| CoreError::NotFound(format!("no session {id}")))
     }
     fn root(&self, session: &Session) -> CoreResult<Session> {
         Ok(session.clone())
     }
-    fn session_json(&self, _s: &Session, _b: Option<&Value>) -> CoreResult<Value> {
-        Err(no())
+    fn session_json(&self, session: &Session, _b: Option<&Value>) -> CoreResult<Value> {
+        let active = self.state().worktrees.contains(&session.id);
+        Ok(json!({
+            "id": session.id, "project_id": session.project_id, "directory": session.directory,
+            "title": session.title, "agent": session.agent, "kind": session.kind,
+            "model": session.model, "children": [],
+            "workspace": {"entry": false, "active": active},
+        }))
     }
     fn check_agent(&self, _p: Option<&str>, _n: &str, _c: Option<bool>) -> CoreResult<()> {
         Err(no())
@@ -218,14 +391,78 @@ impl CoreApi for FakeRuntime {
     fn plan_session(&self, _p: &Project, _f: NewSession) -> CoreResult<Value> {
         Err(no())
     }
-    async fn create_session_ready(&self, _p: &Project, _f: NewSession, _b: Option<BeforeCreate>, _i: bool) -> CoreResult<Session> {
-        Err(no())
+    async fn create_session_ready(
+        &self,
+        project: &Project,
+        fields: NewSession,
+        _before: Option<BeforeCreate>,
+        _interactive: bool,
+    ) -> CoreResult<Session> {
+        if fields.worktree {
+            let path = project.path.clone();
+            let valid = tokio::task::spawn_blocking(move || {
+                std::process::Command::new("git")
+                    .args(["-C", &path, "rev-parse", "--verify", "HEAD"])
+                    .output()
+                    .is_ok_and(|output| output.status.success())
+            })
+            .await
+            .unwrap_or(false);
+            if !valid {
+                return Err(CoreError::Invalid(format!(
+                    "{} is not a Git repository with a commit; start without a worktree",
+                    project.path
+                )));
+            }
+        }
+        let worktree = fields.worktree;
+        let mut new = nx_store::NewSession::new(
+            fields.title.unwrap_or_else(|| "New session".into()),
+            fields.agent.unwrap_or_else(|| "build".into()),
+        );
+        new.model = fields.model.unwrap_or_default();
+        new.permission = fields.permission.unwrap_or_else(|| "ask".into());
+        new.effort = fields.effort;
+        new.parent = fields.parent;
+        new.parent_call_id = fields.parent_call_id;
+        new.launched_by = fields.launched_by.unwrap_or_else(|| "user".into());
+        new.disabled_tools = fields.disabled_tools.unwrap_or_default();
+        new.directory = Some(project.path.clone());
+        new.continued_from = fields.continued_from;
+        new.snapshot = Some(json!({"workspace": {"entry": false, "activated": worktree}}));
+        let session = self
+            .shared
+            .store
+            .db()
+            .create_session(project, new)
+            .map_err(|error| CoreError::Internal(error.to_string()))?;
+        if worktree {
+            let notice = format!(
+                "[Nexus notice: start in a worktree] The user asked for this session to work in a new Git worktree. \
+                 Before you change anything, create one for this task with the `worktree` tool and move into it with \
+                 `change_session_directory`. Do all of the work there.\nRepository: {}",
+                project.path
+            );
+            let message = Message::new(Role::User, vec![Part::Text(Text::new(notice))]);
+            self.shared
+                .store
+                .db()
+                .append_message(&session.id, &message, None, &[])
+                .map_err(|error| CoreError::Internal(error.to_string()))?;
+            self.state().worktrees.insert(session.id.clone());
+        }
+        Ok(session)
     }
     async fn delete_session(&self, _id: &str, _d: bool) -> CoreResult<()> {
         Err(no())
     }
-    fn archive_session(&self, _id: &str, _a: bool, _d: bool) -> CoreResult<Session> {
-        Err(no())
+    fn archive_session(&self, id: &str, archived: bool, _drop_inputs: bool) -> CoreResult<Session> {
+        self.shared
+            .store
+            .db()
+            .set_tree_archived(id, archived)
+            .map_err(|error| CoreError::Internal(error.to_string()))?;
+        self.session(id)
     }
     fn archive_stale_sessions(&self, _o: f64, _n: Option<f64>) -> CoreResult<Vec<String>> {
         Ok(Vec::new())
@@ -233,14 +470,28 @@ impl CoreApi for FakeRuntime {
     async fn archive_stale_sessions_async(&self, _o: f64, _n: Option<f64>) -> CoreResult<Vec<String>> {
         Ok(Vec::new())
     }
-    fn prompt(&self, session_id: &str, text: &str, _o: PromptOptions) -> CoreResult<Value> {
-        let script = self.state().scripts.pop_front();
+    fn prompt(&self, session_id: &str, text: &str, options: PromptOptions) -> CoreResult<Value> {
+        let kind = self
+            .shared
+            .store
+            .db()
+            .session(session_id)
+            .ok()
+            .flatten()
+            .map(|session| session.kind)
+            .unwrap_or_default();
+        let script = if kind == "manager" {
+            let mut state = self.state();
+            state.scripts.pop_front().or_else(|| state.plan.clone().map(plan_script))
+        } else {
+            None
+        };
         let user = Message::new(Role::User, vec![Part::Text(Text::new(text))]);
-        self.shared.store.db().append_message(session_id, &user, None, &[])?;
+        self.shared.store.db().append_message(session_id, &user, options.via.as_deref(), &[])?;
         let turn = self.shared.store.db().start_turn(session_id, None, None, None, None, None)?;
         let turn_id = turn["id"].as_str().unwrap_or("trn").to_owned();
         self.state().prompts.push((session_id.to_owned(), text.to_owned()));
-        self.state().prompt_calls.push((session_id.to_owned(), text.to_owned(), _o));
+        self.state().prompt_calls.push((session_id.to_owned(), text.to_owned(), options));
         let shared = self.shared.clone();
         let sid = session_id.to_owned();
         let tid = turn_id.clone();
@@ -262,13 +513,32 @@ impl CoreApi for FakeRuntime {
                 "turn.ended",
                 json!({"turn_id": tid, "status": "completed"}),
             );
+            let mut state = shared.state.lock().unwrap();
+            state.running.remove(&sid);
+            state.turn_aborts.remove(&sid);
         });
-        self.state().running.insert(session_id.to_owned(), handle);
-        Ok(json!({"turn_id": turn_id, "status": "started"}))
+        let abort = handle.abort_handle();
+        {
+            let mut state = self.state();
+            state.running.insert(session_id.to_owned(), handle);
+            state.turn_aborts.insert(session_id.to_owned(), abort);
+        }
+        Ok(json!({"turn_id": turn_id, "status": "busy"}))
     }
     async fn interrupt(&self, session_id: &str, reason: &str) -> CoreResult<bool> {
         self.state().interrupts.push((session_id.to_owned(), reason.to_owned()));
-        Ok(true)
+        let abort = self.state().turn_aborts.get(session_id).cloned();
+        if let Some(abort) = abort.filter(|abort| !abort.is_finished()) {
+            abort.abort();
+            while !abort.is_finished() {
+                tokio::task::yield_now().await;
+            }
+            let mut state = self.state();
+            state.turn_aborts.remove(session_id);
+            state.running.retain(|session, handle| session != session_id || !handle.is_finished());
+            return Ok(true);
+        }
+        Ok(false)
     }
     fn running_sessions(&self) -> Vec<String> {
         self.state().running.keys().cloned().collect()
@@ -281,6 +551,8 @@ impl CoreApi for FakeRuntime {
         if let Some(handle) = handle {
             let _ = handle.await;
         }
+        let mut state = self.state();
+        state.turn_aborts.remove(session_id);
     }
     fn publish_message(&self, session_id: &str, stored: &StoredMessage) -> CoreResult<()> {
         let parts: Vec<Value> = stored
@@ -562,6 +834,162 @@ pub fn make_service(
     .unwrap();
     runtime.attach(&service);
     service
+}
+
+/// A full test harness around one isolated store, sink, views and Manager service.
+pub struct TestRig {
+    pub _dir: tempfile::TempDir,
+    pub store: nx_store::Store,
+    pub runtime: Arc<FakeRuntime>,
+    pub sink: Arc<TestSink>,
+    pub views: Arc<FakeViews>,
+    pub service: Arc<ManagerService>,
+    pub stream: String,
+    pub clock_offset: Arc<Mutex<f64>>,
+}
+
+impl TestRig {
+    pub fn new() -> Self {
+        Self::with_config("duplex", "mock/manager_demo", true)
+    }
+
+    pub fn with_config(mode: &str, model: &str, enabled: bool) -> Self {
+        test_home();
+        let dir = tempfile::tempdir().unwrap();
+        let store = nx_store::Store::open(dir.path().join("nexus.db")).unwrap();
+        if enabled {
+            write_config(dir.path(), mode, model);
+        }
+        let sink = TestSink::new();
+        let runtime = FakeRuntime::new(store.clone(), sink.clone());
+        let views = FakeViews::new();
+        let stream = "stream_test".to_owned();
+        views.attach(&stream);
+        let config = nx_config::ConfigFile::new(dir.path().join("config.toml"));
+        let clock_offset = Arc::new(Mutex::new(0.0));
+        let offset = clock_offset.clone();
+        let base = Instant::now();
+        let clock: Clock = Arc::new(move || 1_780_000_000.0 + base.elapsed().as_secs_f64() + *offset.lock().unwrap());
+        let service = ManagerService::new_details(
+            runtime.clone(),
+            store.clone(),
+            config,
+            clock,
+            Some(views.clone() as Arc<dyn ViewSource>),
+        )
+        .unwrap();
+        runtime.attach(&service);
+        Self {
+            _dir: dir,
+            store,
+            runtime,
+            sink,
+            views,
+            service,
+            stream,
+            clock_offset,
+        }
+    }
+
+    pub fn project(&self, name: &str) -> nx_types::Project {
+        project(&self.store, self._dir.path(), name)
+    }
+
+    pub fn advance_clock(&self, seconds: f64) {
+        *self.clock_offset.lock().unwrap() += seconds;
+    }
+
+    pub fn seed(&self, project: &nx_types::Project, title: &str, user: &str, answer: &str) -> Session {
+        let mut new = nx_store::NewSession::new(title, "build");
+        new.model = "mock/hello".into();
+        new.directory = Some(project.path.clone());
+        let session = self.store.db().create_session(project, new).unwrap();
+        let user_message = Message::new(Role::User, vec![Part::Text(Text::new(user))]);
+        self.store.db().append_message(&session.id, &user_message, None, &[]).unwrap();
+        let turn = self.store.db().start_turn(&session.id, None, None, None, None, None).unwrap();
+        let answer_message = Message::new(Role::Assistant, vec![Part::Text(Text::new(answer))]);
+        self.store.db().append_message(&session.id, &answer_message, None, &[]).unwrap();
+        self.store.db().finish_turn(turn["id"].as_str().unwrap(), "completed", 1, None).unwrap();
+        self.store.db().session(&session.id).unwrap().unwrap()
+    }
+
+    pub async fn start(&self) -> Result<Value, nx_manager::service::StartError> {
+        self.service.start(&self.stream, "tui", true).await
+    }
+
+    pub fn say_async(&self, text: &str, source: &str) -> Result<Value, nx_manager::service::SayError> {
+        self.service.say(&self.stream, &json!(text), &json!(source))
+    }
+
+    pub async fn say(&self, text: &str) -> Value {
+        let result = self.say_async(text, "typed").unwrap();
+        self.settle().await;
+        result
+    }
+
+    pub async fn settle(&self) {
+        until(
+            || {
+                !self.service.is_working()
+                    && self.service.queue_len() == 0
+                    && self.service.current_call().is_some_and(|call| call.phase == "idle")
+            },
+            "the Manager to settle",
+        )
+        .await
+    }
+
+    pub fn use_plan(&self, plan: Plan) {
+        self.runtime.use_plan(plan);
+    }
+
+    pub fn pending_approval(&self, session: &Session, command: &str) -> String {
+        let id = nx_store::new_id("per");
+        let request = json!({
+            "id": id, "session_id": session.id, "tool": "bash", "call_id": "c1",
+            "args": {"command": command}, "grant": format!("bash: {command}"),
+        });
+        self.runtime.state().approvals.push(Approval {
+            id: id.clone(),
+            session_id: session.id.clone(),
+            request,
+        });
+        id
+    }
+
+    pub fn pending_question(&self, session: &Session, text: &str) -> String {
+        let id = nx_store::new_id("qst");
+        let question = json!([{
+            "id": "db",
+            "question": text,
+            "options": [{"id": "pg", "label": "Postgres"}, {"id": "lite", "label": "SQLite"}],
+            "multiple": false,
+            "allow_free_text": true,
+        }]);
+        self.runtime
+            .state()
+            .questions
+            .push(json!({"id": id, "session_id": session.id, "questions": question}));
+        id
+    }
+
+    pub fn present(&self, item_id: &str, request: &Value) {
+        let print = nx_manager::tools::fingerprint(request);
+        self.service.with_state(|state| {
+            state.presented.insert(item_id.to_owned(), (print, 0));
+        });
+    }
+
+    pub fn of(&self, kind: &str) -> Vec<Value> {
+        self.sink.of(kind)
+    }
+
+    pub fn spoken(&self) -> Vec<String> {
+        self.of("manager.speech")
+            .into_iter()
+            .filter_map(|event| event["data"]["text"].as_str().map(str::to_owned))
+            .collect()
+    }
 }
 
 pub fn write_config(dir: &std::path::Path, mode: &str, model: &str) {

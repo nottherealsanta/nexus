@@ -5,6 +5,7 @@ mod digest;
 mod essentials;
 mod guards;
 mod parity;
+mod redteam;
 mod retrieval;
 mod service;
 mod stage;
