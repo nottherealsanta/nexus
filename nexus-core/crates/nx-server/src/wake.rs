@@ -6,6 +6,7 @@ use std::sync::{Arc, Weak};
 use futures::StreamExt;
 use nx_services::push::SessionInfo;
 use nx_services::wake::{Streams, WakeService};
+use nx_store::retention::RetentionHost;
 use nx_types::EventSink;
 use serde_json::Value;
 
@@ -74,9 +75,9 @@ fn session_info(app: &App, session_id: Option<&str>) -> Option<SessionInfo> {
     Some(SessionInfo { id: session.id, title: session.title, root_id: root.id, root_title: root.title })
 }
 
+/// Whether the root session or one of its children is running a turn or waiting for an answer.
 fn busy(app: &App, root_id: &str) -> bool {
-    let root = app.runtime.store.peek(|db| db.session(root_id)).ok().flatten();
-    root.is_some_and(|root| app.runtime.session_busy(&root).unwrap_or(false))
+    app.runtime.busy_sessions().iter().any(|id| session_info(app, Some(id)).is_some_and(|s| s.root_id == root_id))
 }
 
 /// The push watcher and the wake lease sweeper, until the daemon stops.
