@@ -866,7 +866,7 @@ NODE
 
 restart() {
   ensure_home
-  ensure_uv
+  ensure_core # built before the running daemon stops
   core daemon stop >/dev/null 2>&1 || true
   core daemon start
 }

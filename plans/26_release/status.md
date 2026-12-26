@@ -12,6 +12,7 @@
 | The built clients (`nexus check-apps`) | 49 of 49: Rune web 30, Rune phone layout 13 (in Chrome), TUI 6 |
 | A copy of the user's 2.4 GB database | Opens; 603 of 610 answers equal, the others are times and log positions each Core writes at startup |
 | Manager safety | All 14 red-team, 26 authority and 4 consent cases, without a change to the ported code |
+| Going back and forth | Four switches between the two Cores on one home: each reads what the other wrote, all answers equal, the database intact |
 | Installer | Its test passes; a real install took over from a running Python daemon on the same home |
 | Linux | Type-checks and lints for x86-64; **never run** |
 
