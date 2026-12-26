@@ -62,6 +62,12 @@ def pending(c: Ctx, path: str) -> list:
 
 @scenario
 def info(c: Ctx) -> None:
+    def checkpointed() -> bool:
+        """The database file holds every page: the Core's checkpoint, on its own one second clock, has run."""
+        storage = c.raw("GET", "/api/info").json()["retention_status"]["storage"]
+        return storage["file_bytes"] == storage["page_count"] * storage["page_size"]
+
+    c.wait("the database checkpoint", checkpointed)
     c.get("/api/info")
     for headers in ({"authorization": ""}, {"authorization": "Bearer wrong"}):
         for path in ("/api/info", "/api/session", "/api/event"):
