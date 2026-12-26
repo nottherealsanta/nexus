@@ -350,7 +350,7 @@ impl Connection {
                     {
                         if self.config.oauth.is_some() && client.as_ref().is_some_and(|c| c.challenge().is_some()) {
                             locked(&self.inner).auth_required = true;
-                            self.fail("sign-in required: sign in to this server in Settings, or run `nexus mcp login`");
+                            self.fail(SIGN_IN_REQUIRED);
                         } else {
                             self.fail(&error);
                         }
@@ -415,6 +415,11 @@ impl Connection {
             .await
             .and_then(|result| self.validate_result(tool, result));
         result.map_err(|error| {
+            if self.config.oauth.is_some() && client.challenge().is_some() {
+                locked(&self.inner).auth_required = true;
+                self.fail(SIGN_IN_REQUIRED);
+                return unavailable(format!("server {} is unavailable: {SIGN_IN_REQUIRED}", self.config.name));
+            }
             let gone = locked(&self.inner).client.is_none();
             let lower = error.to_lowercase();
             if gone || lower.contains("closed") || lower.contains("connection") {
@@ -595,6 +600,8 @@ pub fn auth_label(scope: &str, config: &ServerConfig, required: bool) -> &'stati
         "none"
     }
 }
+
+const SIGN_IN_REQUIRED: &str = "sign-in required: sign in to this server in Settings, or run `nexus mcp login`";
 
 /// The tools an index was built from.
 type IndexKey = Vec<(String, Vec<String>)>;

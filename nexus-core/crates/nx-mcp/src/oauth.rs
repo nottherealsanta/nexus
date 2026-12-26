@@ -108,7 +108,28 @@ struct Metadata {
     token: String,
     register: String,
     scopes: Option<String>,
-    resource: Option<String>,
+    resource: String,
+    /// The `issuer` of the published metadata (RFC 9207), when any was published.
+    issuer: Option<String>,
+    iss_required: bool,
+}
+
+/// `scheme://authority` and `scheme://authority/` name the same server.
+fn issuers_match(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let root = Url::parse(short).is_ok_and(|url| url.origin().ascii_serialization() == short);
+    a == b || (long.strip_suffix('/') == Some(short) && root)
+}
+
+/// The server's address may be the protected resource itself or lie below it (RFC 8707).
+fn resource_allowed(server: &Url, resource: &str) -> bool {
+    let Ok(resource) = Url::parse(resource) else { return false };
+    let slashed = |path: &str| format!("{}/", path.trim_end_matches('/'));
+    server.origin() == resource.origin() && slashed(server.path()).starts_with(&slashed(resource.path()))
+}
+
+fn words(value: &Value) -> Option<String> {
+    value.as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
 }
 
 async fn discover(http: &reqwest::Client, server: &str, www_authenticate: &str) -> Result<Metadata, LoginError> {
@@ -119,49 +140,66 @@ async fn discover(http: &reqwest::Client, server: &str, www_authenticate: &str) 
     candidates.push(at(&url, "/.well-known/oauth-protected-resource"));
     let mut protected = None;
     for candidate in &candidates {
-        protected = document(http, candidate).await;
+        protected = document(http, candidate)
+            .await
+            .filter(|p| p["resource"].is_string() && p["authorization_servers"][0].is_string());
         if protected.is_some() {
             break;
         }
     }
-    let mut out = Metadata::default();
-    let mut issuer = url.clone();
-    issuer.set_path("");
+    let mut canonical = url.clone();
+    canonical.set_fragment(None);
+    let mut out = Metadata { resource: canonical.to_string(), ..Metadata::default() };
+    let mut advertised = None;
     if let Some(protected) = &protected {
-        out.resource = protected["resource"].as_str().map(str::to_string);
-        if let Some(server) = protected["authorization_servers"][0].as_str() {
-            issuer = Url::parse(server).map_err(|_| fail("the authorization server address is not a URL"))?;
+        let resource = protected["resource"].as_str().unwrap_or("");
+        if !resource_allowed(&url, resource) {
+            return Err(fail("the server's sign-in metadata names another resource"));
         }
-        out.scopes = protected["scopes_supported"]
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+        out.resource = resource.to_string();
+        advertised = protected["authorization_servers"][0].as_str().map(str::to_string);
+        out.scopes = words(&protected["scopes_supported"]);
     }
-    if let Some(scope) = challenge(www_authenticate, "scope") {
-        out.scopes = Some(scope);
-    }
+    let expected = advertised.clone().unwrap_or_else(|| url.origin().ascii_serialization());
+    let issuer = Url::parse(&expected).map_err(|_| fail("the authorization server address is not a URL"))?;
     let path = issuer.path().trim_end_matches('/').to_string();
-    let mut candidates = vec![
-        at(&issuer, &format!("/.well-known/oauth-authorization-server{path}")),
-        at(&issuer, &format!("/.well-known/openid-configuration{path}")),
-        at(&issuer, &format!("{path}/.well-known/openid-configuration")),
-    ];
-    candidates.dedup();
+    let mut candidates = vec![at(&issuer, &format!("/.well-known/oauth-authorization-server{path}"))];
+    if advertised.is_some() {
+        candidates.push(at(&issuer, &format!("/.well-known/openid-configuration{path}")));
+        if !path.is_empty() {
+            candidates.push(at(&issuer, &format!("{path}/.well-known/openid-configuration")));
+        }
+    }
     let mut found = None;
     for candidate in &candidates {
-        found = document(http, candidate).await;
+        found = document(http, candidate).await.filter(|m| {
+            ["issuer", "authorization_endpoint", "token_endpoint"].iter().all(|key| m[*key].is_string())
+        });
         if found.is_some() {
             break;
         }
     }
     let found = found.unwrap_or_default();
+    if let Some(published) = found["issuer"].as_str() {
+        let matches = published == expected || (advertised.is_none() && issuers_match(published, &expected));
+        if !matches {
+            return Err(fail("the authorization server's metadata names another issuer"));
+        }
+        out.issuer = Some(published.to_string());
+    }
+    out.iss_required = found["authorization_response_iss_parameter_supported"] == true;
     let endpoint = |key: &str, default: &str| found[key].as_str().map_or_else(|| at(&url, default), str::to_string);
     out.authorize = endpoint("authorization_endpoint", "/authorize");
     out.token = endpoint("token_endpoint", "/token");
     out.register = endpoint("registration_endpoint", "/register");
-    if out.scopes.is_none() {
-        out.scopes = found["scopes_supported"]
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+    let offered = words(&found["scopes_supported"]);
+    out.scopes = challenge(www_authenticate, "scope").or(out.scopes).or_else(|| offered.clone());
+    let offline = offered.is_some_and(|s| s.split(' ').any(|s| s == "offline_access"));
+    if offline
+        && let Some(scopes) = &mut out.scopes
+        && !scopes.split(' ').any(|s| s == "offline_access")
+    {
+        scopes.push_str(" offline_access");
     }
     Ok(out)
 }
@@ -281,10 +319,11 @@ impl Auth {
             .ok_or_else(|| fail("no registered client"))?;
         let http = http_client(self.config.connect_timeout)?;
         let metadata = discover(&http, &self.config.url, "").await?;
-        let mut form = vec![("grant_type", "refresh_token".to_string()), ("refresh_token", refresh)];
-        if let Some(resource) = metadata.resource {
-            form.push(("resource", resource));
-        }
+        let form = vec![
+            ("grant_type", "refresh_token".to_string()),
+            ("refresh_token", refresh),
+            ("resource", metadata.resource),
+        ];
         token_request(&http, &metadata.token, &client, form, &self.entry_key).await
     }
 }
@@ -297,8 +336,15 @@ fn query_values(target: &str) -> (String, HashMap<String, String>) {
     }
 }
 
+/// The provider's redirect.
+struct Answer {
+    code: String,
+    state: Option<String>,
+    iss: Option<String>,
+}
+
 /// Answer requests on the loopback listener until the provider's redirect arrives.
-async fn callback(listener: &TcpListener) -> Result<(String, Option<String>), LoginError> {
+async fn callback(listener: &TcpListener) -> Result<Answer, LoginError> {
     loop {
         let (stream, _) = listener.accept().await.map_err(|_| fail("could not listen for the sign-in redirect"))?;
         let (read, mut write) = stream.into_split();
@@ -319,7 +365,7 @@ async fn callback(listener: &TcpListener) -> Result<(String, Option<String>), Lo
                 let reason = if error.is_empty() { "no code".into() } else { clip(&sanitize(&error, false), 100) };
                 Err(fail(format!("the server refused the sign-in ({reason})")))
             } else {
-                Ok((code, query.get("state").cloned()))
+                Ok(Answer { code, state: query.get("state").cloned(), iss: query.get("iss").cloned() })
             });
         }
         let message = if matches!(result, Some(Ok(_))) { "Signed in." } else { "Sign-in failed." };
@@ -425,27 +471,36 @@ async fn sign_in(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Se
             .append_pair("state", &state)
             .append_pair("code_challenge", &code_challenge)
             .append_pair("code_challenge_method", "S256");
-        if let Some(resource) = &metadata.resource {
-            query.append_pair("resource", resource);
-        }
+        query.append_pair("resource", &metadata.resource);
         if let Some(scope) = &scope_name {
             query.append_pair("scope", scope);
+            if scope.split(' ').any(|s| s == "offline_access") {
+                query.append_pair("prompt", "consent");
+            }
         }
     }
     notify(url.as_str());
-    let (code, returned) = callback(&listener).await?;
-    if returned.as_deref() != Some(state.as_str()) {
+    let answer = callback(&listener).await?;
+    if answer.state.as_deref() != Some(state.as_str()) {
         return Err(fail("the sign-in answer did not match the request"));
     }
-    let mut form = vec![
+    // RFC 9207: the answer must come from the authorization server the request went to.
+    match &answer.iss {
+        Some(iss) if metadata.issuer.as_ref() != Some(iss) => {
+            return Err(fail("the sign-in answer came from another authorization server"));
+        }
+        None if metadata.iss_required => {
+            return Err(fail("the sign-in answer did not name its authorization server"));
+        }
+        _ => {}
+    }
+    let form = vec![
         ("grant_type", "authorization_code".to_string()),
-        ("code", code),
+        ("code", answer.code),
         ("redirect_uri", redirect),
         ("code_verifier", verifier),
+        ("resource", metadata.resource),
     ];
-    if let Some(resource) = metadata.resource {
-        form.push(("resource", resource));
-    }
     token_request(&http, &metadata.token, &client, form, &entry_key).await?;
     // The server may still refuse the token it issued: signing in again cannot fix that.
     let auth = Arc::new(Auth::new(scope, config));

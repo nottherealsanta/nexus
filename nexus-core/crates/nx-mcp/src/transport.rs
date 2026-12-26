@@ -223,8 +223,11 @@ impl Http {
 
     async fn check(&self, response: Response) -> Result<Response, Failure> {
         let status = response.status();
-        if status == StatusCode::UNAUTHORIZED {
-            let header = response.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).unwrap_or("");
+        let header = response.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).unwrap_or("");
+        // A 403 for too narrow a scope needs a new sign-in as a 401 does (the SDK's step-up).
+        let step_up = status == StatusCode::FORBIDDEN
+            && (header.contains("error=\"insufficient_scope\"") || header.contains("error=insufficient_scope"));
+        if status == StatusCode::UNAUTHORIZED || step_up {
             *locked(&self.challenge) = Some(header.to_string());
         }
         if status.is_success() {
