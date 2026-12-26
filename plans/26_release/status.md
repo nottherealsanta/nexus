@@ -108,6 +108,32 @@ This replaces the `nx-runtime` and `nx-server` rows above.
 - Fixed: a finished handoff could briefly read as running (Python never yields there; Rust has other threads).
 - The orchestrator now does the remaining work alone, in the order of the list above.
 
+## Update (2026-12-26, 17:00): every route, live voice, a real database
+
+- Every one of the 282 routes and both WebSockets is served. All 34 parity scenarios pass.
+- The Manager is accepted. Its 14 red-team, 26 authority and 4 consent cases, and the store, browser, action, pull and card
+  suites, pass without a change to the ported code: no gap would have let it act without the user.
+- Live voice is connected for duplex, GPT-Live and cascade, tested end to end with fake services. Found on the way: words for
+  GPT-Live went out in any order; the sidecar's turn detection was a rewrite that judged 26 of 120 recordings differently
+  (it is Python's own code again); cascade took turns before its models had loaded and ignored its 800 ms pause limit.
+- `nexus web` and `nexus perf` work. `nexus bench` is replaced by `parity/bench.py`, which drives any Core over HTTP.
+
+**On a copy of the user's 2.4 GB database** (`parity/bench.py`, 60 sessions, release build): 603 of 610 answers equal Python's; the
+others are times and log positions each Core writes at startup.
+
+| | Python | Rust |
+| --- | --- | --- |
+| Ready | 2.45 s | 2.09 s |
+| 8 clients browsing | 248 requests/s | 490 to 511 requests/s |
+| Open a session, median, one client / 8 clients | 13.7 / 32.0 ms | 11.4 / 9.3 ms |
+| Memory at start / after large answers | 206 / 686 MiB | 131 / 925 MiB |
+| List of archived sessions (18.7 MB) | 136 ms | 181 ms |
+
+One request at a time costs about the same, because most of it is SQLite. Follow-up: building one very large answer takes more
+time and memory than in Python.
+
+- Binary 55 MB; a release build takes 1.6 minutes. The debug folder is 27 GB and needs pruning.
+
 ## Log
 
 - 2026-12-26 00:00 to 00:55: phase 0 landed; the leaf crates started.

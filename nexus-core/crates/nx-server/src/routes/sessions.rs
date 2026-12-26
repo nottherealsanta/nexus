@@ -533,7 +533,7 @@ pub fn snapshot(app: Arc<App>, ctx: Ctx) -> Reply {
         let held = app
             .runtime
             .store
-            .r(|db| db.pending_inputs(None, None).map(|(_, held)| held))
+            .r(|db| db.held_sessions())
             .await
             .map_err(CoreError::from)?;
         let inputs = app.runtime.inputs.list(None, None).map_err(CoreError::from)?;

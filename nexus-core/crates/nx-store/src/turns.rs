@@ -289,9 +289,14 @@ impl Db {
         let held = if rows.is_empty() {
             Vec::new()
         } else {
-            self.rows("select session_id from input_hold", [], |r| r.get(0))?
+            self.held_sessions()?
         };
         Ok((rows, held))
+    }
+
+    /// Sessions whose queue waits for the user, also without an input in it.
+    pub fn held_sessions(&self) -> Result<Vec<String>> {
+        self.rows("select session_id from input_hold", [], |r| r.get(0))
     }
 
     pub fn has_pending_input(&self, session_id: &str, mode: Option<&str>) -> Result<bool> {

@@ -33,7 +33,7 @@ base64 = "0.22"
 bytes = "1"
 caseless = "0.2"
 fancy-regex = "0.16"
-flate2 = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 getrandom = "0.3"
 libc = "0.2"
