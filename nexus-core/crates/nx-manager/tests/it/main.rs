@@ -22,6 +22,7 @@ mod store;
 mod support;
 mod tier1;
 mod topics;
+mod voice_context;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

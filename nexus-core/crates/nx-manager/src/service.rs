@@ -1216,10 +1216,13 @@ impl ManagerService {
         crate::retrieval::lock(&self.weak).upgrade()
     }
 
-    pub fn debug_session(&self) -> Value {
+    /// Ensure the persistent current session; never start audio or a model request.
+    pub async fn debug_session(&self) -> Value {
+        let _lock = self.lock.lock().await;
         match self.current_episode() {
             Some(session) => self.session_summary(&session),
             None => {
+                self.connect_global_mcp().await;
                 let settings = self.settings();
                 match self.new_episode(&settings.model, None) {
                     Ok(session) => self.session_summary(&session),
@@ -1683,6 +1686,17 @@ impl ManagerService {
         }))
     }
 
+    /// Bring the enabled global MCP servers online before freezing a new episode, as ordinary sessions do. A failing
+    /// server does not block it.
+    async fn connect_global_mcp(&self) {
+        let names = self.runtime.mcp().names(false);
+        if !names.is_empty()
+            && let Err(error) = self.runtime.mcp().connect_all(names).await
+        {
+            tracing::warn!(%error, "manager MCP connect failed");
+        }
+    }
+
     pub fn new_episode(&self, reference: &str, continued_from: Option<&str>) -> Result<Session, StoreError> {
         let project = self.project()?;
         let snapshot = self.snapshot(reference)?;
@@ -1735,11 +1749,7 @@ impl ManagerService {
                     Some(episode) => (self.recap(episode).await, Some(episode.id.clone())),
                     None => (None, None),
                 };
-                if let Some(mcp_names) = Some(self.runtime.mcp().names(false)).filter(|n| !n.is_empty())
-                    && let Err(error) = self.runtime.mcp().connect_all(mcp_names).await
-                {
-                    tracing::warn!(%error, "manager MCP connect failed");
-                }
+                self.connect_global_mcp().await;
                 Ok((self.new_episode(&settings.model, continued_from.as_deref())?, true, recap))
             }
         }

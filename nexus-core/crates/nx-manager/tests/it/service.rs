@@ -390,9 +390,9 @@ async fn preview_is_bounded_redacted_and_a_retired_call_cannot_update_the_new_ho
 #[tokio::test]
 async fn debug_session_is_fixed_without_a_call_or_model_request() {
     let h = harness();
-    let first = h.service.debug_session();
+    let first = h.service.debug_session().await;
     assert_eq!(first["kind"], "manager");
-    assert_eq!(h.service.debug_session()["id"], first["id"]);
+    assert_eq!(h.service.debug_session().await["id"], first["id"]);
     assert!(h.service.current_call().is_none());
     assert!(h.runtime.state().prompts.is_empty());
     let tools = first["tools"].as_array().unwrap();
@@ -403,7 +403,7 @@ async fn debug_session_is_fixed_without_a_call_or_model_request() {
 #[tokio::test]
 async fn build_agent_uses_the_frozen_prompt_and_tool_prefix() {
     let h = harness();
-    let episode = h.service.debug_session();
+    let episode = h.service.debug_session().await;
     let session_id = episode["id"].as_str().unwrap();
     let session: Session = h.store.db().session(session_id).unwrap().unwrap();
     let provider = ScriptedProvider::new(Vec::new());
@@ -431,13 +431,13 @@ async fn audio_stop_preserves_the_manager_control_call_and_debug_session() {
     let h = harness_with("live", "mock/manager_demo", true, "stream_live");
     h.service.consent.set("codex/gpt-live", true).unwrap();
     h.service.start(&h.stream, "tui", false).await.unwrap();
-    let session = h.service.debug_session();
+    let session = h.service.debug_session().await;
     let voice = FakeVoice::new(false);
     h.service.with_state(|state| state.live = Some(voice.clone()));
     assert!(!h.service.live_stop(&h.stream, None).await.unwrap());
     assert!(h.service.current_call().unwrap().active);
     assert_eq!(voice.closed.lock().unwrap().as_slice(), ["audio_stopped"]);
-    assert_eq!(h.service.debug_session()["id"], session["id"]);
+    assert_eq!(h.service.debug_session().await["id"], session["id"]);
     assert!(h.service.live_voice(&h.stream).is_err());
 }
 

@@ -192,20 +192,21 @@ async fn matcher_rules_match_python() {
 async fn answer_runs_locally_and_records_the_exchange() {
     let rig = Rig::new(true).await;
     delegate(&rig, "Tell author refactor to use posters.").await;
-    let state = rig.h.runtime.state();
-    assert!(state.prompts.is_empty(), "no Luna prompt when the tool succeeded");
-    assert_eq!(state.question_replies.len(), 1);
-    let (session_id, request_id, answers, via, heard) = &state.question_replies[0];
-    assert_eq!(session_id, &rig.auth.id);
-    assert_eq!(request_id, &rig.qid);
-    assert_eq!(answers, &json!([{"question_id": "db", "selected": ["pg"], "text": null}]));
-    assert_eq!(via.as_deref(), Some("manager"));
-    assert!(heard.as_deref().unwrap().starts_with("Tell author refactor"));
-    drop(state);
+    {
+        let state = rig.h.runtime.state();
+        assert!(state.prompts.is_empty(), "no Luna prompt when the tool succeeded");
+        assert_eq!(state.question_replies.len(), 1);
+        let (session_id, request_id, answers, via, heard) = &state.question_replies[0];
+        assert_eq!(session_id, &rig.auth.id);
+        assert_eq!(request_id, &rig.qid);
+        assert_eq!(answers, &json!([{"question_id": "db", "selected": ["pg"], "text": null}]));
+        assert_eq!(via.as_deref(), Some("manager"));
+        assert!(heard.as_deref().unwrap().starts_with("Tell author refactor"));
+    }
     assert!(rig.h.runtime.state().questions.is_empty());
     let spoken = rig.voice.spoken.lock().unwrap().clone();
     assert_eq!(spoken, vec![("Answered auth-refactor: Postgres.".to_owned(), Some("7".to_owned()))]);
-    let episode = rig.h.service.debug_session();
+    let episode = rig.h.service.debug_session().await;
     let messages = rig.h.store.db().messages(episode["id"].as_str().unwrap()).unwrap();
     let last_two: Vec<&nx_types::StoredMessage> = messages.iter().rev().take(2).collect();
     assert_eq!(last_two[1].message.role, Role::User);
@@ -234,7 +235,7 @@ async fn deny_runs_locally_and_records_the_reply() {
 async fn relay_sends_the_heard_words_verbatim() {
     let rig = Rig::new(true).await;
     delegate(&rig, "Tell the login bug session to also update the change log.").await;
-    let episode = rig.h.service.debug_session();
+    let episode = rig.h.service.debug_session().await;
     let state = rig.h.runtime.state();
     let calls: Vec<&(String, String, nx_types::PromptOptions)> = state
         .prompt_calls

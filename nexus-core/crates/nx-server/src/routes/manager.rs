@@ -250,7 +250,7 @@ pub fn session(app: Arc<App>, ctx: Ctx) -> Reply {
     Box::pin(async move {
         let service = manager(&app)?;
         if ctx.method == "POST" {
-            return ok_no_store(&service.debug_session());
+            return ok_no_store(&service.debug_session().await);
         }
         let value = service
             .current_episode()

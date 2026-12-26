@@ -443,6 +443,28 @@ async fn a_cascade_call_hands_a_request_to_the_manager_and_back() {
     live.end().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_managers_files_are_written_against_a_revision() {
+    let env = env();
+    for (file, applies) in [("memory", "next_episode"), ("soul", "next_voice_call")] {
+        let path = format!("/api/manager/{file}");
+        let first = json_body(&get(&env.app, &path).await.1);
+        assert_eq!((first["limit"].as_i64(), first["applies"].as_str()), (Some(8000), Some(applies)), "{first}");
+        let put = |text: String, revision: &Value| {
+            let (app, path, body) = (env.app.clone(), path.clone(), json!({"text": text, "revision": revision}));
+            async move { send(&app, "PUT", &path, body).await }
+        };
+        let (status, saved) = put("Calm.".into(), &first["revision"]).await;
+        assert_eq!((status, saved["text"].as_str()), (200, Some("Calm.")), "{saved}");
+        let stale = put("Other.".into(), &first["revision"]).await;
+        let conflict = json!({"error": "conflict", "text": "Calm.", "revision": saved["revision"]});
+        assert_eq!(stale, (409, conflict));
+        let (status, long) = put("x".repeat(8001), &saved["revision"]).await;
+        assert!(status == 400 && long["error"].as_str().unwrap().contains("8000"), "{long}");
+        assert_eq!(json_body(&get(&env.app, &path).await.1)["text"], "Calm.");
+    }
+}
+
 async fn within<F: std::future::Future>(future: F) -> F::Output {
     tokio::time::timeout(Duration::from_secs(5), future).await.expect("no answer in time")
 }
