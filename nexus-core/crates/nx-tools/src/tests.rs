@@ -11,6 +11,8 @@ use crate::bash_jobs::{Jobs, OnFinish, Start};
 use crate::kernels::{Kernels, Run};
 use crate::{DefaultSettings, bash, edit, extensions, glob, grep, patch, read, skills, write};
 
+mod process;
+
 const SPECS: &str = include_str!("../tests/fixtures/specs.jsonl");
 const MATCHING: &str = include_str!("../tests/fixtures/matching.jsonl");
 const PURE: &str = include_str!("../tests/fixtures/pure.json");
