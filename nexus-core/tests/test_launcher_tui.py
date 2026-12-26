@@ -37,7 +37,7 @@ def repo(tmp_path):
     _stub(bindir / "cargo", 'printf "CARGO %s\\n" "$*"')
     (tmp_path / "home").mkdir()
     env = {**os.environ, "HOME": str(tmp_path), "NEXUS10_HOME": str(tmp_path / "home"),
-           "PATH": f"{bindir}:{os.environ['PATH']}"}
+           "PATH": f"{bindir}:{os.environ['PATH']}", "NEXUS_CORE": "python"}
     env.pop("CARGO_TARGET_DIR", None)
     env.pop("NEXUS_LAUNCHER_CARGO", None)
     return root, source, env
@@ -59,6 +59,20 @@ def test_a_newer_source_goes_through_cargo(repo):
     assert _run(root, env, "--dark") == (
         "› Rebuilding the TUI (sources changed)...\n"
         "CARGO run --quiet --release -- --dark\n")
+
+
+def test_the_tui_starts_the_rust_core_by_default(repo):
+    root, _, env = repo
+    env.pop("NEXUS_CORE")
+    core = root / "nexus-core"
+    _stub(core / "sidecar" / ".venv" / "bin" / "python", "true")
+    for name in ("crates", "nexus/builtin_agents", "nexus/inspector"):
+        (core / name).mkdir(parents=True)
+    for name in ("Cargo.toml", "Cargo.lock", "sidecar/uv.lock"):
+        (core / name).write_text("")
+    _stub(core / "target" / "release" / "nexus", "true")
+    _stub(root / "nexus-tui" / "target" / "release" / "nexus-tui", 'printf "%s\\n" "$NEXUS_TUI_CORE_CMD"')
+    assert _run(root, env).strip().endswith("/nexus-core/target/release/nexus")
 
 
 def test_cargo_can_be_forced(repo):
