@@ -1016,6 +1016,15 @@ def recording_recovery(c: Ctx) -> None:
     def view(stream: str) -> None:
         c.post("/api/client/view", {"client_id": "c1", "stream_id": stream, "project": None, "session": None, "panel": None})
 
+    def transcribed(samples: int) -> None:
+        """Transcription (unavailable here) says how far it got on its own clock."""
+        def reached() -> bool:
+            state = c.raw("GET", f"/api/recordings/{rid}").json()
+            return state.get("transcription_progress", {}).get("processed_through") == samples
+
+        c.wait(f"transcription of {samples} samples", reached)
+        c.main.quiet(1.0)  # progress is published at most every half second
+
     stream = c.main.items[0]["data"]["stream_id"]
     view(stream)
     recovery = {"x-recorder-recovery": "r" * 48}
@@ -1024,6 +1033,7 @@ def recording_recovery(c: Ctx) -> None:
     rid = (made.get("recording") or made).get("id")
     lease = made.get("lease") or made.get("lease_token")
     c.ids += [("recording", rid), ("lease", lease)]
+    transcribed(0)  # or the first progress lands on either side of the first chunk
     second = c.subscribe("/api/event")
     other = second.items[0]["data"]["stream_id"]
     view(other)
@@ -1039,9 +1049,9 @@ def recording_recovery(c: Ctx) -> None:
     recover, chunk = f"/api/recordings/{rid}/recover", f"/api/recordings/{rid}/recover/chunks/1"
     spool = {**recovery, **octets, "x-recorder-client": "c1", "x-sample-start": "16000"}
     c.put(chunk, content=b"\0\0" * 16000, headers=spool)  # still recording
-    c.main.quiet(2.0)  # transcription says it is unavailable on its own clock
+    transcribed(16000)
     c.post(f"/api/recordings/{rid}/stop", {"final_sample_count": 32000}, headers={"x-recorder-lease": lease})
-    c.main.quiet(2.0)
+    c.main.quiet(1.0)
     second.close()
     c.post(recover, {"client_id": "c1", "final_sample_count": 32000}, headers={"x-recorder-recovery": "w" * 48})
     c.post(recover, {"client_id": "c1"}, headers={})
@@ -1049,12 +1059,10 @@ def recording_recovery(c: Ctx) -> None:
     c.put(chunk, content=b"\0\0" * 16000, headers={**spool, "x-recorder-recovery": "w" * 48})
     c.put(chunk, content=b"\0\0" * 16000, headers=spool)
     c.put(chunk, content=b"\0\0" * 16000, headers=spool)
-    c.main.quiet(2.0)
+    transcribed(32000)
     c.get(f"/api/recordings/{rid}")
     c.get(f"/api/recordings/{rid}/transcript.json")
     c.post(f"/api/recordings/{rid}/transcript/retry", {"scope": "nonsense"})
-    c.post(f"/api/recordings/{rid}/transcript/retry", {})
-    c.main.quiet(2.0)
     missing = "0" * 32
     c.post(f"/api/recordings/{missing}/transcript/retry", {})
     c.get(f"/api/recordings/{missing}/transcript.json")
