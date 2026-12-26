@@ -571,7 +571,7 @@ cargo test --workspace                                  # about two minutes from
 cargo clippy --workspace --all-targets -- -D warnings
 uv sync --project sidecar                               # the sidecar's environment; the launcher does this too
 cargo build -p nexus
-uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"   # 34 scenarios recorded from the Python Core
+uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"   # 37 scenarios recorded from the Python Core
 uv run python parity/bench.py --db ~/.nexus/nexus.db --core python --core "$PWD/target/release/nexus serve"
 ```
 

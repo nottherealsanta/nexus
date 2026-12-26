@@ -438,7 +438,7 @@ A client-specific UI difference between the TUI and NSH also needs a row, statin
 
 ## The Rust Core (0.26)
 
-The Python Core is the specification: 34 scenarios, compared byte for byte, and its tests define the behavior
+The Python Core is the specification: 37 scenarios, compared byte for byte, and its tests define the behavior
 ([plan 26](../plans/26_release/README.md)). These are the differences that are meant or accepted.
 
 | Python Core | Rust Core | Why |
