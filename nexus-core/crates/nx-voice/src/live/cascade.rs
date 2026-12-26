@@ -176,7 +176,7 @@ impl CascadeVoice {
             CascadeTurnEvent::SpeechPaused{..}=>output.push(CascadeOutput::Control(json!({"type":"speech_paused"}))),
             CascadeTurnEvent::TurnEnded{audio,..}=>{
                 self.stats.lock().await.turns+=1;
-                if audio.len() as f32 / INPUT_RATE as f32 < BARGE_IN_SPEECH_S {continue;}
+                if audio.len() as f32 / (INPUT_RATE as f32) < BARGE_IN_SPEECH_S {continue;}
                 let audio=std::mem::take(&mut *self.user_audio.lock().await);
                 let text=self.speech.transcribe(&audio).await.map_err(|e|CascadeVoiceError{kind:CascadeErrorKind::Speech,message:e})?;
                 self.stats.lock().await.transcriptions+=1;
