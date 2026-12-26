@@ -62,12 +62,27 @@ impl Recorder {
     }
 
     /// Construct with custom limits and clocks (useful for deterministic callers and tests).
+    pub async fn for_cascade(root: Option<PathBuf>) -> io::Result<Self> {
+        Self::build(root, MAX_SECONDS, DEFAULT_RATE, None, None, "cascade").await
+    }
+
     pub async fn with_options(
         root: Option<PathBuf>,
         max_seconds: f64,
         rate: u32,
         clock: Option<Clock>,
         wall: Option<Clock>,
+    ) -> io::Result<Self> {
+        Self::build(root, max_seconds, rate, clock, wall, "live").await
+    }
+
+    async fn build(
+        root: Option<PathBuf>,
+        max_seconds: f64,
+        rate: u32,
+        clock: Option<Clock>,
+        wall: Option<Clock>,
+        label: &'static str,
     ) -> io::Result<Self> {
         let clock = clock.unwrap_or_else(|| {
             let start = Instant::now();
@@ -82,7 +97,7 @@ impl Recorder {
                 .map_err(|error| io::Error::other(error.to_string()))?
                 .join("manager-recordings"),
         };
-        let dir = tokio::task::spawn_blocking(move || create_recording_dir(&root, start_wall, rate))
+        let dir = tokio::task::spawn_blocking(move || create_recording_dir(&root, start_wall, rate, label))
             .await
             .map_err(|error| io::Error::other(format!("recording setup task failed: {error}")))??;
         let state = State {
@@ -266,9 +281,9 @@ fn round_six(value: f64) -> f64 {
     (value * 1_000_000.0).round_ties_even() / 1_000_000.0
 }
 
-fn create_recording_dir(root: &Path, start_wall: f64, rate: u32) -> io::Result<PathBuf> {
+fn create_recording_dir(root: &Path, start_wall: f64, rate: u32, label: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(root)?;
-    let base = format!("{}-live", nx_base::time::local_strftime("%Y%m%d-%H%M%S", start_wall));
+    let base = format!("{}-{label}", nx_base::time::local_strftime("%Y%m%d-%H%M%S", start_wall));
     let mut directory = root.join(&base);
     let mut suffix = 2_u64;
     while directory.exists() {

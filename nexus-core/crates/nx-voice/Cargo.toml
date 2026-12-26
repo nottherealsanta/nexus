@@ -13,7 +13,7 @@ nx-llm.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
-tokio-util.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
 tracing.workspace = true
 reqwest.workspace = true
 sha2.workspace = true

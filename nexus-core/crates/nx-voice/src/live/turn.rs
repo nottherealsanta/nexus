@@ -99,12 +99,17 @@ fn write_request(process: &mut Process, header: Value, samples: &[f32]) -> Resul
     for sample in samples { process.input.write_all(&sample.to_le_bytes()).map_err(|e| WorkerError(format!("turn worker audio write failed: {e}")))?; }
     process.input.flush().map_err(|e| WorkerError(format!("turn worker flush failed: {e}")))
 }
-fn exchange(process: &mut Process, header: Value, samples: &[f32]) -> Result<Vec<TurnEvent>, WorkerError> {
+fn exchange(process: &mut Process, header: Value, samples: &[f32])
+    -> Result<(Vec<TurnEvent>, f32, bool), WorkerError> {
     write_request(process, header, samples)?;
     let mut events = Vec::new();
     loop {
         let value = read_json(&mut process.output)?;
-        if value.get("done").and_then(Value::as_bool) == Some(true) { return Ok(events); }
+        if value.get("done").and_then(Value::as_bool) == Some(true) {
+            let prob = value.get("speech_prob").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            let in_speech = value.get("in_speech").and_then(Value::as_bool).unwrap_or(false);
+            return Ok((events, prob, in_speech));
+        }
         if value.get("error").is_some() { return Err(remote_error(&value, "turn worker request failed")); }
         events.push(parse_event(process, &value)?);
     }
@@ -112,34 +117,57 @@ fn exchange(process: &mut Process, header: Value, samples: &[f32]) -> Result<Vec
 
 /// Stateful turn detector. Supply the executable and arguments for the local sidecar;
 /// startup waits for its model-loaded ready handshake. A failed worker can be explicitly restarted.
-pub struct TurnDetector { worker: Worker }
+pub struct TurnDetector { worker: Worker, in_speech: bool, speech_prob: f32 }
 impl TurnDetector {
-    pub async fn spawn(command: Command) -> Result<Self, WorkerError> { Ok(Self { worker: Worker::spawn(command).await? }) }
-    pub async fn restart(&mut self, command: Command) -> Result<(), WorkerError> { self.worker = Worker::spawn(command).await?; Ok(()) }
+    pub async fn spawn(command: Command) -> Result<Self, WorkerError> {
+        Ok(Self { worker: Worker::spawn(command).await?, in_speech: false, speech_prob: 0.0 })
+    }
+    pub async fn restart(&mut self, command: Command) -> Result<(), WorkerError> {
+        self.worker = Worker::spawn(command).await?;
+        self.in_speech = false;
+        self.speech_prob = 0.0;
+        Ok(())
+    }
+    pub fn in_speech(&self) -> bool { self.in_speech }
+    pub fn speech_prob(&self) -> f32 { self.speech_prob }
     pub async fn feed(&mut self, samples: &[f32]) -> Result<Vec<TurnEvent>, WorkerError> {
         if samples.is_empty() { return Ok(Vec::new()); }
         if samples.len() > MAX_SAMPLES { return Err(WorkerError("invalid sample count".into())); }
         let process = Arc::clone(&self.worker.process);
         let samples = samples.to_vec();
-        tokio::task::spawn_blocking(move || {
+        let (events, prob, in_speech) = tokio::task::spawn_blocking(move || {
             let mut process = process.lock().map_err(|_| WorkerError("voice worker lock poisoned".into()))?;
             exchange(&mut process, json!({"samples": samples.len()}), &samples)
-        }).await.map_err(|e| WorkerError(format!("turn worker request task failed: {e}")))?
+        }).await.map_err(|e| WorkerError(format!("turn worker request task failed: {e}")))??;
+        self.speech_prob = prob;
+        self.in_speech = in_speech;
+        Ok(events)
     }
     pub async fn reset(&mut self) -> Result<(), WorkerError> {
         let process = Arc::clone(&self.worker.process);
-        tokio::task::spawn_blocking(move || {
+        let (reset, prob, in_speech) = tokio::task::spawn_blocking(move || {
             let mut process = process.lock().map_err(|_| WorkerError("voice worker lock poisoned".into()))?;
             write_request(&mut process, json!({"reset": true}), &[])?;
             let mut reset = false;
+            let mut prob = 0.0;
+            let mut in_speech = false;
             loop {
                 let value = read_json(&mut process.output)?;
-                if value.get("done").and_then(Value::as_bool) == Some(true) { break; }
+                if value.get("done").and_then(Value::as_bool) == Some(true) {
+                    prob = value.get("speech_prob").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    in_speech = value.get("in_speech").and_then(Value::as_bool).unwrap_or(false);
+                    break;
+                }
                 if value.get("error").is_some() { return Err(remote_error(&value, "turn worker reset failed")); }
                 reset |= value.get("reset").and_then(Value::as_bool) == Some(true);
             }
-            if reset { Ok(()) } else { Err(WorkerError("turn worker did not acknowledge reset".into())) }
-        }).await.map_err(|e| WorkerError(format!("turn worker reset task failed: {e}")))?
+            if reset { Ok((true, prob, in_speech)) }
+            else { Err(WorkerError("turn worker did not acknowledge reset".into())) }
+        }).await.map_err(|e| WorkerError(format!("turn worker reset task failed: {e}")))??;
+        let _ = reset;
+        self.speech_prob = prob;
+        self.in_speech = in_speech;
+        Ok(())
     }
 }
 
