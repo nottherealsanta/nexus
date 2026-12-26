@@ -1,10 +1,16 @@
 //! Needs `nexus-core/.venv` (or `NX_PYTHON`) and fails without it; `NX_SKIP_DIFFERENTIAL=1` skips.
 
+mod context;
+mod digest;
 mod essentials;
 mod guards;
+mod parity;
 mod retrieval;
 mod service;
+mod stage;
 mod support;
+mod tier1;
+mod topics;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

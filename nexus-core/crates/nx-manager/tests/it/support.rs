@@ -118,9 +118,11 @@ pub struct FakeShared {
 pub struct FakeState {
     pub approvals: Vec<Approval>,
     pub replies: Vec<(String, String, bool, ReplyOptions)>,
+    pub question_replies: Vec<QuestionReply>,
     pub questions: Vec<Value>,
     pub scripts: VecDeque<Script>,
     pub prompts: Vec<(String, String)>,
+    pub prompt_calls: Vec<(String, String, PromptOptions)>,
     pub interrupts: Vec<(String, String)>,
     pub running: HashMap<String, tokio::task::JoinHandle<()>>,
     pub service: Option<std::sync::Weak<ManagerService>>,
@@ -233,9 +235,12 @@ impl CoreApi for FakeRuntime {
     }
     fn prompt(&self, session_id: &str, text: &str, _o: PromptOptions) -> CoreResult<Value> {
         let script = self.state().scripts.pop_front();
+        let user = Message::new(Role::User, vec![Part::Text(Text::new(text))]);
+        self.shared.store.db().append_message(session_id, &user, None, &[])?;
         let turn = self.shared.store.db().start_turn(session_id, None, None, None, None, None)?;
         let turn_id = turn["id"].as_str().unwrap_or("trn").to_owned();
         self.state().prompts.push((session_id.to_owned(), text.to_owned()));
+        self.state().prompt_calls.push((session_id.to_owned(), text.to_owned(), _o));
         let shared = self.shared.clone();
         let sid = session_id.to_owned();
         let tid = turn_id.clone();
@@ -278,11 +283,20 @@ impl CoreApi for FakeRuntime {
         }
     }
     fn publish_message(&self, session_id: &str, stored: &StoredMessage) -> CoreResult<()> {
+        let parts: Vec<Value> = stored
+            .message
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) => Some(json!({"type": "text", "text": text.text})),
+                _ => None,
+            })
+            .collect();
         self.shared
             .emit(
                 session_id,
                 "message.added",
-                json!({"message_id": stored.id, "role": stored.message.role.as_str(), "parts": []}),
+                json!({"message_id": stored.id, "role": stored.message.role.as_str(), "parts": parts}),
             )
             .map(|_| ())
             .map_err(|error| CoreError::Internal(error.to_string()))
@@ -324,8 +338,15 @@ impl CoreApi for FakeRuntime {
             .cloned()
             .collect()
     }
-    fn reply_question(&self, _s: &str, question_id: &str, _a: &Value, _v: Option<&str>, _h: Option<&str>) -> CoreResult<()> {
+    fn reply_question(&self, session_id: &str, question_id: &str, answers: &Value, via: Option<&str>, heard: Option<&str>) -> CoreResult<()> {
         let mut state = self.state();
+        state.question_replies.push((
+            session_id.to_owned(),
+            question_id.to_owned(),
+            answers.clone(),
+            via.map(str::to_owned),
+            heard.map(str::to_owned),
+        ));
         state.questions.retain(|q| q.get("id").and_then(Value::as_str) != Some(question_id));
         Ok(())
     }
@@ -387,19 +408,26 @@ impl McpApi for NoMcp {
     }
 }
 
+pub type DetachCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct FakeViews {
     streams: Mutex<HashMap<String, Value>>,
+    detach: Mutex<Vec<DetachCallback>>,
 }
 
 impl FakeViews {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self { streams: Mutex::default() })
+        Arc::new(Self { streams: Mutex::default(), detach: Mutex::default() })
     }
     pub fn attach(&self, stream_id: &str) {
         self.streams.lock().unwrap().insert(stream_id.to_owned(), json!({"project": null, "session": null, "panel": null}));
     }
     pub fn detach(&self, stream_id: &str) {
         self.streams.lock().unwrap().remove(stream_id);
+        let callbacks = self.detach.lock().unwrap().clone();
+        for callback in callbacks {
+            callback(stream_id);
+        }
     }
     pub fn set_view(&self, stream_id: &str, view: Value) {
         self.streams.lock().unwrap().insert(stream_id.to_owned(), view);
@@ -412,6 +440,9 @@ impl ViewSource for FakeViews {
     }
     fn has_stream(&self, stream_id: &str) -> bool {
         self.streams.lock().unwrap().contains_key(stream_id)
+    }
+    fn on_detach(&self, callback: DetachCallback) {
+        self.detach.lock().unwrap().push(callback);
     }
 }
 
@@ -429,6 +460,7 @@ pub struct FakeVoice {
 }
 
 pub type TurnDone = (Option<String>, bool, Option<String>);
+pub type QuestionReply = (String, String, Value, Option<String>, Option<String>);
 
 impl Default for FakeVoice {
     fn default() -> Self {

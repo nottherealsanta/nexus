@@ -131,7 +131,7 @@ pub struct Topics {
     writer: Arc<Mutex<Option<Writer>>>,
     on_error: Option<OnError>,
     running: Arc<Mutex<HashSet<String>>>,
-    tasks: Arc<AsyncMutex<Vec<tokio::task::JoinHandle<()>>>>,
+    tasks: Arc<AsyncMutex<Vec<tokio::sync::watch::Receiver<bool>>>>,
 }
 
 impl Topics {
@@ -239,15 +239,18 @@ impl Topics {
             }
             todo.push(session_id.clone());
         }
-        let handles = Vec::new();
+        let mut handles = Vec::new();
         for session_id in todo {
             let this = self.clone();
+            let (done_tx, done_rx) = tokio::sync::watch::channel(false);
             let handle = tokio::spawn(async move {
                 this.ensure(&session_id, false).await;
+                let _ = done_tx.send(true);
             });
-            self.tasks.lock().await.push(handle);
+            handles.push(handle);
+            self.tasks.lock().await.push(done_rx);
         }
-        self.tasks.lock().await.retain(|h| !h.is_finished());
+        self.tasks.lock().await.retain(|rx| !*rx.borrow());
         handles
     }
 
@@ -258,8 +261,8 @@ impl Topics {
             if pending.is_empty() {
                 return;
             }
-            for handle in pending {
-                let _ = handle.await;
+            for mut done in pending {
+                let _ = done.wait_for(|finished| *finished).await;
             }
         }
     }

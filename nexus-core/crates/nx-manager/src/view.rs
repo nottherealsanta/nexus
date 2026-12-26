@@ -22,6 +22,9 @@ pub trait ViewSource: Send + Sync {
     fn view_for(&self, stream_id: &str) -> Option<Value>;
     /// Whether the client's event stream `stream_id` is connected.
     fn has_stream(&self, stream_id: &str) -> bool;
+    /// Register the callback for a stream that closed (Python `views.on_detach`). The default does nothing;
+    /// then the server calls [`ManagerService::on_stream_closed`] itself.
+    fn on_detach(&self, _callback: Arc<dyn Fn(&str) + Send + Sync>) {}
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

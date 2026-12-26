@@ -2068,7 +2068,7 @@ fn project_error(error: RetrievalError) -> ToolError {
     }
 }
 
-fn sequence_ratio(a: &str, b: &str) -> f64 {
+pub fn sequence_ratio(a: &str, b: &str) -> f64 {
     sequence_matcher_ratio(&a.chars().collect::<Vec<_>>(), &b.chars().collect::<Vec<_>>())
 }
 
@@ -2080,7 +2080,7 @@ fn sequence_matcher_ratio(a: &[char], b: &[char]) -> f64 {
         return 1.0;
     }
     let blocks = matching_blocks(a, b);
-    let matched: usize = blocks.iter().map(|(size, _, _)| *size).sum();
+    let matched: usize = blocks.iter().map(|(_, _, size)| *size).sum();
     2.0 * matched as f64 / total as f64
 }
 
@@ -2116,16 +2116,25 @@ impl<'a> SequenceMatcher<'a> {
                 if j >= bhi {
                     break;
                 }
-                let length = j2len.get(&(j.saturating_sub(1))).copied().unwrap_or(0) + 1;
+                let length = if j == 0 { 0 } else { j2len.get(&(j - 1)).copied().unwrap_or(0) } + 1;
                 new.insert(j, length);
-                let k = length;
-                if k > best.2 || (k == best.2 && (i + 1 - k < best.0 || (i + 1 - k == best.0 && j + 1 - k < best.1))) {
-                    best = (i + 1 - k, j + 1 - k, k);
+                if length > best.2 {
+                    best = (i + 1 - length, j + 1 - length, length);
                 }
             }
             j2len = new;
         }
-        best
+        // Popular elements are not in b2j; extend the match across them (difflib's post-loop extension).
+        let (mut bi, mut bj, mut bk) = best;
+        while bi > alo && bj > blo && self.a[bi - 1] == self.b[bj - 1] {
+            bi -= 1;
+            bj -= 1;
+            bk += 1;
+        }
+        while bi + bk < ahi && bj + bk < bhi && self.a[bi + bk] == self.b[bj + bk] {
+            bk += 1;
+        }
+        (bi, bj, bk)
     }
 
     fn matching_blocks_recursive(

@@ -128,12 +128,13 @@ async fn closing_the_holders_stream_ends_the_call_and_stop_publishes_state() {
     let session = h.store.db().create_session(&project, new).unwrap();
 
     let started = h.service.start(&h.stream, "tui", true).await.unwrap();
-    h.service.on_stream_closed(&h.stream);
+    h.views.detach(&h.stream);
     until(|| h.service.current_call().is_some_and(|c| !c.active), "the closed stream to end the call").await;
     let last = h.sink.of("manager.state").last().unwrap().clone();
     assert_eq!(last["data"]["call_id"], started["call_id"]);
     assert_eq!(last["data"]["active"], false);
     assert!(h.store.db().session(&session.id).unwrap().is_some());
+    h.views.attach(&h.stream);
 
     // A fresh call, then stop; a stale call_id is ignored.
     let second = h.service.start(&h.stream, "tui", true).await.unwrap();

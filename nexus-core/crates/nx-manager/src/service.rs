@@ -47,7 +47,7 @@ pub const PROGRESS_MIN_INTERVAL: f64 = 3.0;
 pub const EPISODE_PREF: &str = "manager.episode";
 pub const FAREWELL_GRACE: f64 = 3.0;
 pub const FAREWELL_TIMEOUT: f64 = 15.0;
-pub const CALL_IDLE_SECONDS: f64 = 30.0-0.0;
+pub const CALL_IDLE_SECONDS: f64 = 30.0;
 pub const AUDIO_RATE: u32 = 24_000;
 pub const AUDIO_FRAME_SAMPLES: usize = (AUDIO_RATE as usize) / 50;
 
@@ -438,8 +438,9 @@ impl ManagerService {
             }
         });
         let topics = Topics::new(store.clone(), None, None);
+        let views_for_detach = views.clone();
         let holder_view = Arc::new(HolderView::new(views, crate::view::NAVIGATE_TIMEOUT));
-        Ok(Arc::new_cyclic(|weak| {
+        let service = Arc::new_cyclic(|weak| {
             let weak = weak.clone();
             ManagerService {
                 runtime,
@@ -468,7 +469,16 @@ impl ManagerService {
                 stopping: CancellationToken::new(),
                 weak: Mutex::new(weak),
             }
-        }))
+        });
+        if let Some(views) = views_for_detach {
+            let weak = Arc::downgrade(&service);
+            views.on_detach(Arc::new(move |stream_id: &str| {
+                if let Some(service) = weak.upgrade() {
+                    service.on_stream_closed(stream_id);
+                }
+            }));
+        }
+        Ok(service)
     }
 
     pub fn settings(&self) -> ManagerSettings {
@@ -488,6 +498,15 @@ impl ManagerService {
             cascade_model: text("cascade_model", config::CASCADE_MODEL_DEFAULT),
             live_warm: get("live_warm").and_then(Value::as_bool).unwrap_or(false),
         }
+    }
+
+    /// The full resolved `[manager]` settings table, as Python `settings()` returns.
+    pub fn settings_value(&self) -> Value {
+        self.config
+            .read()
+            .ok()
+            .and_then(|values| values.get("values").and_then(|v| v.get("manager")).cloned())
+            .unwrap_or_else(|| json!({}))
     }
 
     /// The runtime plugs the shared web, browser and MCP tools in once.
@@ -1049,7 +1068,7 @@ impl ManagerService {
         self.queue_utterance(utterance);
     }
 
-    fn match_heard(&self, text: &str) -> Option<menu::Binding> {
+    pub fn match_heard(&self, text: &str) -> Option<menu::Binding> {
         let (_, snapshot) = self.menu_snapshot();
         menu::match_heard(&snapshot, text)
     }
@@ -1509,6 +1528,11 @@ impl ManagerService {
         })
     }
 
+    /// Python's `session_json` (the unified session summary).
+    pub fn session_json(&self, session: &Session) -> Value {
+        self.session_summary(session)
+    }
+
     pub fn tool_names(&self) -> Vec<String> {
         crate::tools::definitions()
             .iter()
@@ -1706,8 +1730,10 @@ impl ManagerService {
                     Some(episode) => (self.recap(episode).await, Some(episode.id.clone())),
                     None => (None, None),
                 };
-                if let Some(mcp_names) = Some(self.runtime.mcp().names(false)).filter(|n| !n.is_empty()) {
-                    let _ = self.runtime.mcp().connect_all(mcp_names).await;
+                if let Some(mcp_names) = Some(self.runtime.mcp().names(false)).filter(|n| !n.is_empty())
+                    && let Err(error) = self.runtime.mcp().connect_all(mcp_names).await
+                {
+                    tracing::warn!(%error, "manager MCP connect failed");
                 }
                 Ok((self.new_episode(&settings.model, continued_from.as_deref())?, true, recap))
             }
@@ -1717,8 +1743,6 @@ impl ManagerService {
     /// Written before the episode closes: deterministic parts always, a same-model narrative if it works.
     pub async fn recap(&self, episode: &Session) -> Option<String> {
         let presented = lock_state(self).presented.clone();
-        let finished: Vec<String> = self.runtime.finished_unread().unwrap_or_default();
-        let _ = finished;
         let approvals: Vec<String> = self.runtime.approvals().into_iter().map(|a| a.id).collect();
         let questions: Vec<String> =
             self.runtime.pending_questions(None).into_iter().filter_map(|q| q.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
@@ -2184,7 +2208,7 @@ impl ManagerService {
         self.enable_topics();
         let session_id = session_id.to_owned();
         if let Some(this) = self.self_arc() {
-            tokio::spawn(async move {
+            self.background(async move {
                 this.topics.schedule(&[session_id]).await;
             });
         }
