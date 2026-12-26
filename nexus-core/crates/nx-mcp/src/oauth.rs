@@ -28,7 +28,7 @@ use tokio::task::JoinHandle;
 use crate::bridge::{clip, sanitize};
 use crate::config::ServerConfig;
 use crate::oauth_store;
-use crate::transport::{Client, http_client};
+use crate::transport::{Client, GET_REDIRECTS, MAX_AUTH_REDIRECTS, SEND_REDIRECTS, http_client};
 
 pub const LOGIN_TIMEOUT: f64 = 300.0;
 /// Only for a pre-registered client, whose redirect URI must be known in advance.
@@ -84,13 +84,20 @@ async fn body(response: reqwest::Response) -> Option<Value> {
     serde_json::from_slice(&raw).ok()
 }
 
-async fn document(http: &reqwest::Client, url: &str) -> Option<Value> {
-    let response =
-        http.get(url).header("mcp-protocol-version", crate::transport::LATEST_HANDSHAKE_VERSION).send().await.ok()?;
+/// `Ok(None)`: not a JSON object with a success status; `Err`: any other failure status.
+async fn document(http: &reqwest::Client, url: &str) -> Result<Option<Value>, u16> {
+    let request = http.get(url).header("mcp-protocol-version", crate::transport::LATEST_HANDSHAKE_VERSION);
+    let Ok(response) = request.send().await else { return Ok(None) };
     if !response.status().is_success() {
-        return None;
+        return Err(response.status().as_u16());
     }
-    body(response).await.filter(Value::is_object)
+    Ok(body(response).await.filter(Value::is_object))
+}
+
+/// The two clients of the sign-in requests: redirects are followed within the origin as the SDK does.
+fn auth_clients(connect_timeout: f64) -> Result<(reqwest::Client, reqwest::Client), LoginError> {
+    let client = |statuses| http_client(connect_timeout, None, statuses, MAX_AUTH_REDIRECTS);
+    Ok((client(GET_REDIRECTS)?, client(SEND_REDIRECTS)?))
 }
 
 /// A quoted or bare parameter of a `WWW-Authenticate` header.
@@ -113,6 +120,10 @@ struct Metadata {
     /// The `issuer` of the published metadata (RFC 9207), when any was published.
     issuer: Option<String>,
     iss_required: bool,
+    /// The issuer that stored credentials must belong to.
+    expected: String,
+    /// A client registered now is bound to `expected`.
+    binds: bool,
 }
 
 /// `scheme://authority` and `scheme://authority/` name the same server.
@@ -140,13 +151,26 @@ async fn discover(http: &reqwest::Client, server: &str, www_authenticate: &str) 
     candidates.push(at(&url, &format!("/.well-known/oauth-protected-resource{path}")));
     candidates.push(at(&url, "/.well-known/oauth-protected-resource"));
     let mut protected = None;
+    let mut broken = None;
     for candidate in &candidates {
-        protected = document(http, candidate)
-            .await
-            .filter(|p| p["resource"].is_string() && p["authorization_servers"][0].is_string());
+        protected = match document(http, candidate).await {
+            Ok(found) => found.filter(|p| p["resource"].is_string() && p["authorization_servers"][0].is_string()),
+            Err(status) => {
+                if status >= 500 || status == 429 {
+                    broken = Some(status);
+                }
+                None
+            }
+        };
         if protected.is_some() {
             break;
         }
+    }
+    // A server error says nothing about what the resource publishes, so no default endpoints.
+    if protected.is_none()
+        && let Some(status) = broken
+    {
+        return Err(fail(format!("Protected resource metadata request failed: HTTP {status}")));
     }
     let mut canonical = url.clone();
     canonical.set_fragment(None);
@@ -173,9 +197,14 @@ async fn discover(http: &reqwest::Client, server: &str, www_authenticate: &str) 
     }
     let mut found = None;
     for candidate in &candidates {
-        found = document(http, candidate)
-            .await
-            .filter(|m| ["issuer", "authorization_endpoint", "token_endpoint"].iter().all(|key| m[*key].is_string()));
+        found = match document(http, candidate).await {
+            Ok(found) => found.filter(|m| {
+                ["issuer", "authorization_endpoint", "token_endpoint"].iter().all(|key| m[*key].is_string())
+            }),
+            // As the SDK: only a 4xx is a reason to try the next address.
+            Err(400..500) => None,
+            Err(_) => break,
+        };
         if found.is_some() {
             break;
         }
@@ -188,6 +217,11 @@ async fn discover(http: &reqwest::Client, server: &str, www_authenticate: &str) 
         }
         out.issuer = Some(published.to_string());
     }
+    out.expected = out.issuer.clone().unwrap_or(expected);
+    // Credentials are bound to this issuer only when the registration reached it.
+    out.binds = out.issuer.is_some()
+        && (found["registration_endpoint"].is_string()
+            || Url::parse(&out.expected).is_ok_and(|issuer| issuer.origin() == url.origin()));
     out.iss_required = found["authorization_response_iss_parameter_supported"] == true;
     let endpoint = |key: &str, default: &str| found[key].as_str().map_or_else(|| at(&url, default), str::to_string);
     out.authorize = endpoint("authorization_endpoint", "/authorize");
@@ -318,14 +352,20 @@ impl Auth {
         let client = preset(&self.config)
             .or_else(|| entry.get("client").and_then(Value::as_object).cloned())
             .ok_or_else(|| fail("no registered client"))?;
-        let http = http_client(self.config.connect_timeout)?;
+        let (http, post) = auth_clients(self.config.connect_timeout)?;
         let metadata = discover(&http, &self.config.url, "").await?;
+        // SEP-2352: neither the client secret nor the refresh token goes to another authorization
+        // server. An entry that records no issuer (pre-registered, or an older one) carries no binding.
+        let bound = [client.get("issuer"), entry.get("issuer")];
+        if bound.iter().flatten().filter_map(|v| v.as_str()).any(|b| !issuers_match(b, &metadata.expected)) {
+            return Err(fail("the authorization server changed; sign in again"));
+        }
         let form = vec![
             ("grant_type", "refresh_token".to_string()),
             ("refresh_token", refresh),
             ("resource", metadata.resource),
         ];
-        token_request(&http, &metadata.token, &client, form, &self.entry_key).await
+        token_request(&post, &metadata.token, &client, form, &self.entry_key).await
     }
 }
 
@@ -416,7 +456,7 @@ async fn sign_in(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Se
         }
         Err(error) => return Err(fail(clip(&sanitize(&error, false), 200))),
     };
-    let http = http_client(config.connect_timeout)?;
+    let (http, post) = auth_clients(config.connect_timeout)?;
     let metadata = discover(&http, &config.url, &challenge_header).await?;
     let scope_name = config.oauth.as_ref().and_then(|t| t.get("scope")).and_then(Value::as_str).map(str::to_string);
     let scope_name = scope_name.or(metadata.scopes).filter(|s| !s.is_empty());
@@ -431,7 +471,7 @@ async fn sign_in(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Se
             if let Some(scope) = &scope_name {
                 request["scope"] = scope.as_str().into();
             }
-            let response = http
+            let response = post
                 .post(&metadata.register)
                 .header("content-type", "application/json")
                 .body(nx_base::json::dumps(&request))
@@ -450,6 +490,10 @@ async fn sign_in(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Se
                 .filter(|c| c.get("client_id").is_some_and(Value::is_string))
                 .ok_or_else(|| fail("the server's client registration was not understood"))?;
             client.entry("redirect_uris").or_insert_with(|| json!([redirect]));
+            client.remove("issuer");
+            if metadata.binds {
+                client.insert("issuer".into(), metadata.expected.clone().into());
+            }
             let (key, stored) = (entry_key.clone(), client.clone());
             blocking(move || oauth_store::update(&key, Map::from_iter([("client".to_string(), stored.into())])))
                 .await?;
@@ -503,7 +547,10 @@ async fn sign_in(scope: &str, config: &ServerConfig, notify: &(dyn Fn(&str) + Se
         ("code_verifier", verifier),
         ("resource", metadata.resource),
     ];
-    token_request(&http, &metadata.token, &client, form, &entry_key).await?;
+    token_request(&post, &metadata.token, &client, form, &entry_key).await?;
+    // Also binds a pre-registered client's tokens; Python ignores the extra field.
+    let (key, issuer) = (entry_key.clone(), Value::from(metadata.expected));
+    blocking(move || oauth_store::update(&key, Map::from_iter([("issuer".to_string(), issuer)]))).await?;
     // The server may still refuse the token it issued: signing in again cannot fix that.
     let auth = Arc::new(Auth::new(scope, config));
     let check = Client::connect(config, None, Some(auth)).await.map_err(fail)?;

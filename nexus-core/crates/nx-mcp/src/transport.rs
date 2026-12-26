@@ -1,6 +1,6 @@
 //! A JSON-RPC MCP client over stdio, streamable HTTP and the older HTTP+SSE transport.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -42,26 +42,52 @@ pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn http_client(connect_timeout: f64) -> Result<reqwest::Client, LoginError> {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs_f64(connect_timeout))
-        // The SDK follows a redirect only when it keeps the method and stays on the origin.
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            let from = attempt.previous().last();
-            let keeps = matches!(attempt.status().as_u16(), 307 | 308) && attempt.previous().len() < 10;
-            let within = from.is_some_and(|from| {
-                let to = attempt.url();
-                from.origin() == to.origin()
-                    || (from.scheme() == "http"
-                        && to.scheme() == "https"
-                        && from.host_str() == to.host_str()
-                        && from.port().is_none()
-                        && to.port().is_none())
-            });
-            if keeps && within { attempt.follow() } else { attempt.stop() }
-        }))
-        .build()
-        .map_err(|e| LoginError(e.to_string()))
+/// `httpx2` keeps the method of these redirects of a GET, and of these of a request with a body: what
+/// the SDK follows (`stream_within_origin`), and only within the origin.
+pub(crate) const GET_REDIRECTS: &[u16] = &[301, 302, 303, 307, 308];
+pub(crate) const SEND_REDIRECTS: &[u16] = &[307, 308];
+/// `httpx2`'s limit for transport requests; the SDK's OAuth requests follow at most 5.
+const MAX_REDIRECTS: usize = 20;
+pub(crate) const MAX_AUTH_REDIRECTS: usize = 5;
+
+/// The same scheme, host and port (or http to https on the default ports), bringing no new userinfo.
+fn within_origin(from: &Url, to: &Url) -> bool {
+    let userinfo = |url: &Url| (url.username().to_string(), url.password().map(str::to_string));
+    let upgrade = from.scheme() == "http"
+        && to.scheme() == "https"
+        && from.host_str() == to.host_str()
+        && from.port().is_none()
+        && to.port().is_none();
+    (from.origin() == to.origin() || upgrade)
+        && (userinfo(to) == (String::new(), None) || userinfo(to) == userinfo(from))
+}
+
+pub(crate) fn http_client(
+    connect_timeout: f64,
+    read_timeout: Option<Duration>,
+    statuses: &'static [u16],
+    limit: usize,
+) -> Result<reqwest::Client, LoginError> {
+    let mut builder = reqwest::Client::builder().connect_timeout(Duration::from_secs_f64(connect_timeout)).redirect(
+        reqwest::redirect::Policy::custom(move |attempt| {
+            let within = attempt.previous().last().is_some_and(|from| within_origin(from, attempt.url()));
+            if within && statuses.contains(&attempt.status().as_u16()) && attempt.previous().len() <= limit {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }),
+    );
+    if let Some(timeout) = read_timeout {
+        builder = builder.read_timeout(timeout);
+    }
+    builder.build().map_err(|e| LoginError(e.to_string()))
+}
+
+/// How long a silent stream is waited on: the SDK's `read` timeout as Nexus configures it.
+fn read_timeout(config: &ServerConfig) -> Duration {
+    let floor = 300.0;
+    Duration::from_secs_f64(if config.transport == "sse" { floor } else { config.call_timeout.max(floor) })
 }
 
 #[derive(Default)]
@@ -162,6 +188,8 @@ impl Failure {
 
 struct Http {
     client: reqwest::Client,
+    /// GET follows more redirects than a request with a body.
+    getter: reqwest::Client,
     url: Url,
     headers: reqwest::header::HeaderMap,
     auth: Option<Arc<Auth>>,
@@ -174,7 +202,8 @@ struct Http {
 
 impl Http {
     async fn request(&self, method: reqwest::Method, url: &Url) -> reqwest::RequestBuilder {
-        let mut request = self.client.request(method, url.clone()).headers(self.headers.clone());
+        let client = if method == reqwest::Method::GET { &self.getter } else { &self.client };
+        let mut request = client.request(method, url.clone()).headers(self.headers.clone());
         if let Some(auth) = &self.auth
             && let Some(token) = auth.token().await
         {
@@ -510,6 +539,59 @@ fn header_value(value: &str) -> String {
     }
 }
 
+/// Whether an `x-mcp-header` annotation breaks the 2026 rules (the SDK's `find_invalid_x_mcp_header`):
+/// it must sit on an integer, string or boolean property reached only through `properties`, name an
+/// RFC 9110 token, and be unique whatever the case.
+pub(crate) fn invalid_param_headers(schema: &Value) -> bool {
+    let mut seen = HashSet::new();
+    // `(schema, reached through `properties` alone and below the root)`
+    let mut stack = vec![(schema, true, false)];
+    while let Some((node, pure, property)) = stack.pop() {
+        let Some(node) = node.as_object() else { continue };
+        if let Some(header) = node.get("x-mcp-header") {
+            let token = header.as_str().filter(|h| {
+                !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+            });
+            let primitive = matches!(node.get("type").and_then(Value::as_str), Some("integer" | "string" | "boolean"));
+            let Some(token) = token.filter(|_| pure && property && primitive) else { return true };
+            if !seen.insert(token.to_ascii_lowercase()) {
+                return true;
+            }
+        }
+        for (keyword, value) in node {
+            let many = |stack: &mut Vec<_>, values: &mut dyn Iterator<Item = _>| {
+                stack.extend(values.map(|v| (v, false, false)));
+            };
+            match keyword.as_str() {
+                "properties" => {
+                    stack.extend(value.as_object().into_iter().flatten().map(|(_, v)| (v, pure, true)));
+                }
+                "items"
+                | "contains"
+                | "unevaluatedItems"
+                | "additionalProperties"
+                | "propertyNames"
+                | "unevaluatedProperties"
+                | "not"
+                | "if"
+                | "then"
+                | "else"
+                | "contentSchema" => {
+                    stack.push((value, false, false));
+                }
+                "allOf" | "anyOf" | "oneOf" | "prefixItems" => {
+                    many(&mut stack, &mut value.as_array().into_iter().flatten());
+                }
+                "patternProperties" | "dependentSchemas" | "$defs" | "definitions" => {
+                    many(&mut stack, &mut value.as_object().into_iter().flat_map(|o| o.values()));
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 /// `Mcp-Param-*` headers: the arguments a tool's schema marks with `x-mcp-header`.
 pub(crate) fn param_headers(schema: &Value, arguments: &Value) -> Vec<(String, String)> {
     let mut headers = Vec::new();
@@ -599,7 +681,10 @@ impl Client {
             Wire::Stdio { stdin, child: tokio::sync::Mutex::new(child), group }
         } else {
             let http = Http {
-                client: http_client(config.connect_timeout).map_err(|e| e.0)?,
+                client: http_client(config.connect_timeout, Some(read_timeout(config)), SEND_REDIRECTS, MAX_REDIRECTS)
+                    .map_err(|e| e.0)?,
+                getter: http_client(config.connect_timeout, Some(read_timeout(config)), GET_REDIRECTS, MAX_REDIRECTS)
+                    .map_err(|e| e.0)?,
                 url: Url::parse(&config.url).map_err(|e| format!("InvalidURL: {e}"))?,
                 headers: headers(config)?,
                 auth,
@@ -714,6 +799,11 @@ impl Client {
     /// One request; the error is `Kind: message` as the Python client reports it.
     pub(crate) async fn request(&self, method: &str, params: Value, timeout: f64) -> Result<Value, String> {
         self.request_with(method, params, timeout, Vec::new()).await
+    }
+
+    /// The server answered `server/discover`: the stateless protocol.
+    pub(crate) fn is_modern(&self) -> bool {
+        self.modern.load(Ordering::Relaxed)
     }
 
     /// [`Client::request`] with the `Mcp-Param-*` headers of a tool call (stateless protocol only).
@@ -879,4 +969,33 @@ async fn read_events(mut events: Events, router: Arc<Router>, http: Arc<Http>, e
         }
     }
     router.close();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_silent_event_stream_breaks_after_the_sdks_read_timeout() {
+        let config = |entry| crate::config::parse("s", &entry, "").unwrap();
+        assert_eq!(read_timeout(&config(json!({"url": "https://h/mcp"}))).as_secs(), 300);
+        assert_eq!(read_timeout(&config(json!({"url": "https://h/mcp", "call_timeout_s": 500}))).as_secs(), 500);
+        assert_eq!(read_timeout(&config(json!({"url": "https://h/sse", "call_timeout_s": 900}))).as_secs(), 300);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            let _ = stream.read(&mut request).await;
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: one\n\n";
+            stream.write_all(head.as_bytes()).await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        let client = http_client(5.0, Some(Duration::from_millis(100)), GET_REDIRECTS, MAX_REDIRECTS).unwrap();
+        let mut events = Events::new(client.get(url).send().await.unwrap());
+        assert_eq!(events.next().await.unwrap().1, "one");
+        assert!(events.next().await.is_none() && events.failed);
+        server.abort();
+    }
 }

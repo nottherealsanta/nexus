@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 mod config_cases;
 #[path = "cases/lifecycle.rs"]
 mod lifecycle;
+#[path = "cases/protocol.rs"]
+mod protocol;
 #[path = "cases/sdk.rs"]
 mod sdk;
 

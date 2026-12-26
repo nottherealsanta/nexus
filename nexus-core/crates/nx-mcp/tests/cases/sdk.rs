@@ -142,6 +142,9 @@ async fn oauth_against_the_sdk_signs_in_refreshes_and_asks_again_after_revocatio
     let row = manager.restart("sdkauth").await.unwrap();
     assert!(row["state"] == "connected" && row["auth"] == "signed_in" && row["tools"] == 1, "{row}");
     assert_eq!(remote.ask("expire")["registrations"], 1);
+    // Sign-in records whose client and tokens these are.
+    let stored = oauth_store::read(&oauth_store::key("global", &manager.config_for("sdkauth").unwrap())).unwrap();
+    assert!(stored["issuer"].is_string() && stored["client"]["issuer"] == stored["issuer"], "{stored:?}");
 
     // The access token is gone and, by the stored time, expired: it is refreshed without the user.
     let key = oauth_store::key("global", &manager.config_for("sdkauth").unwrap());

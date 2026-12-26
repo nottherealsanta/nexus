@@ -27,7 +27,7 @@ use crate::bridge::{self, clip, first_line, sanitize};
 use crate::config::{ServerConfig, parse_all};
 use crate::oauth::Auth;
 use crate::search::{Index, SearchResult};
-use crate::transport::{Client, locked};
+use crate::transport::{Client, invalid_param_headers, locked};
 use crate::{McpUnavailable, oauth_store};
 
 /// A `tools/list` round trip; `ping` is gone from newer protocol versions.
@@ -227,6 +227,11 @@ impl Connection {
 
     async fn list(&self, client: &Client) -> Result<Vec<Value>, String> {
         let found = self.pages(client, "tools/list", "tools", 50, MAX_TOOLS).await?;
+        let mut found = found;
+        // The stateless protocol drops a tool whose `x-mcp-header` annotations break its rules.
+        if client.is_modern() {
+            found.retain(|tool| !invalid_param_headers(&tool["inputSchema"]));
+        }
         locked(&self.inner).listed_at = Some(Instant::now());
         Ok(self.filter(found))
     }
