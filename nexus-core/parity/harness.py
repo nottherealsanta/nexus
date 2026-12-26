@@ -6,6 +6,7 @@ import bisect
 import contextlib
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -356,6 +357,12 @@ def dump_database(path: Path) -> dict[str, Any]:
             if name == "event":
                 for row in rows:  # filled in by the maintenance timer, whenever it happens to have run
                     row["expires"] = "<expires>"
+                # Shutdown closes all MCP servers at once (`asyncio.gather`), so which of them is gone first varies.
+                for _, run in itertools.groupby(rows, key=lambda r: r["type"] == "mcp.disconnected"):
+                    run = list(run)
+                    if run[0]["type"] == "mcp.disconnected":
+                        for row, data in zip(run, sorted(r["data"] for r in run)):
+                            row["data"] = data
             if name == "preference":  # where the maintenance timer got to
                 rows = [r for r in rows if not (str(r.get("name")).startswith("storage.") and str(r.get("name")).endswith("cursor"))]
             if name == "event_body_child":
