@@ -152,6 +152,10 @@ pub struct LiveVoice {
     state: Mutex<State>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     send_lock: AsyncMutex<()>,
+    /// Words for the voice, in the order they were said.
+    appends: super::ordered::Ordered,
+    /// The recording of the voice's audio.
+    recorded: super::ordered::Ordered,
     weak_self: Mutex<Option<Weak<LiveVoice>>>,
     farewell_notify: Notify,
 }
@@ -175,6 +179,7 @@ impl LiveVoice {
             state: Mutex::new(State { style: "codex".to_owned(), peer_state: "new".to_owned(),
                 accepting_input: true, ..State::default() }),
             tasks: Mutex::new(Vec::new()), send_lock: AsyncMutex::new(()),
+            appends: Default::default(), recorded: Default::default(),
             weak_self: Mutex::new(None), farewell_notify: Notify::new(),
         }).also_self()
     }
@@ -302,6 +307,19 @@ impl LiveVoice {
         });
     }
 
+    /// Drop a client whose socket closed; the call goes on and it may attach again.
+    pub fn detach_client(&self, sink: &Arc<dyn PcmSink>) {
+        let mut state = self.state();
+        // A second client may have replaced this one.
+        if state.sink.as_ref().is_some_and(|current| Arc::ptr_eq(current, sink)) {
+            state.sink = None;
+            state.audio_queue = None;
+        }
+    }
+
+    /// Whether the call has a peer to carry audio.
+    pub async fn has_peer(&self) -> bool { self.peer.lock().await.is_some() }
+
     /// Forward one PCM16 microphone packet. Audio is ignored after a spoken farewell.
     pub async fn push_audio(&self, pcm: &[u8]) {
         if pcm.is_empty() || !self.state().accepting_input { return; }
@@ -334,6 +352,7 @@ impl LiveVoice {
         self.finish_recording(reason).await;
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for task in tasks { task.abort(); }
+        self.appends.abort();
         let sink = { self.state().sink.take() };
         if let Some(sink) = sink { sink.close(1000).await; }
         if let Some(peer) = self.peer.lock().await.take() { let _ = peer.close().await; }
@@ -487,7 +506,7 @@ impl LiveVoice {
     fn spawn_append(&self, text: &str, kind: &str, delegation_id: Option<&str>) {
         let text = text.to_owned(); let kind = kind.to_owned(); let id = delegation_id.map(str::to_owned);
         let weak = self.weak_self.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        if let Some(weak) = weak { self.spawn(async move { if let Some(call) = weak.upgrade() { call.append(&text, &kind, id.as_deref()).await; } }); }
+        if let Some(weak) = weak { self.appends.push(async move { if let Some(call) = weak.upgrade() { call.append(&text, &kind, id.as_deref()).await; } }); }
     }
 
     async fn append(&self, text: &str, kind: &str, delegation_id: Option<&str>) {
@@ -524,7 +543,7 @@ impl LiveVoice {
             self.note_activity();
             if let Some(queue) = self.state().audio_queue.clone() { queue.push(pcm.clone()); }
             let weak = self.weak_self.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-            if let Some(weak) = weak { self.spawn(async move { if let Some(call) = weak.upgrade() && let Some(recorder) = call.recorder.lock().await.as_ref() { recorder.audio_out(&pcm).await; } }); }
+            if let Some(weak) = weak { self.recorded.push(async move { if let Some(call) = weak.upgrade() && let Some(recorder) = call.recorder.lock().await.as_ref() { recorder.audio_out(&pcm).await; } }); }
         }
     }
 
@@ -584,6 +603,7 @@ impl LiveVoice {
     }
 
     async fn finish_recording(&self, reason: &str) {
+        self.recorded.flush().await;
         if let Some(recorder) = self.recorder.lock().await.take() { recorder.close(reason).await; }
     }
 

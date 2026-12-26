@@ -100,6 +100,8 @@ pub trait CascadeSpeech: Send + Sync {
 /// VAD/turn detector adapter. Times are seconds from the detector's monotonic clock.
 #[async_trait]
 pub trait CascadeDetector: Send + Sync {
+    /// Load the models; audio is kept until this is done. A failure leaves the call without turns.
+    async fn load(&mut self) -> Result<(), String> { Ok(()) }
     async fn feed(&mut self, samples: &[f32]) -> Result<Vec<CascadeTurnEvent>, String>;
     fn in_speech(&self) -> bool;
     fn speech_prob(&self) -> f32;
@@ -115,6 +117,8 @@ pub enum CascadeTurnEvent {
 /// Streaming backchannel detector (Python `BackchannelModel`).
 #[async_trait]
 pub trait CascadeBackchannel: Send + Sync {
+    /// Load the model. Without it the short word list still recognizes a backchannel.
+    async fn load(&mut self) -> Result<(), String> { Ok(()) }
     async fn feed(&mut self, samples: &[f32], bot_state: [f32; 8])
         -> Result<Option<BackchannelDecision>, String>;
     async fn reset(&mut self) -> Result<(), String> { Ok(()) }
@@ -412,7 +416,6 @@ struct VoiceState {
     interim_audio_key: Option<Vec<u8>>,
     interim_text_key: Option<Vec<u8>>,
     interim_text: Option<String>,
-    pending_recorder: Vec<tokio::task::JoinHandle<()>>,
     output: Option<OutputTask>,
     next_output_id: u64,
     playback_tokens: Vec<Arc<PlaybackToken>>,
@@ -433,6 +436,8 @@ struct VoiceState {
 }
 
 struct Inner {
+    /// Recorder events in the order they happened.
+    pending_recorder: crate::live::ordered::Ordered,
     host: Arc<dyn CascadeHost>,
     speech: Arc<dyn CascadeSpeech>,
     detector: tokio::sync::Mutex<Box<dyn CascadeDetector>>,
@@ -486,13 +491,14 @@ impl CascadeVoice {
             pending_input: VecDeque::new(), barge_s: 0.0, overlap_s: 0.0, client_ducked: false,
             bot_onset: None, bot_stop: None, bot_was_playing: false, ack_clips: Vec::new(), ack_index: 0,
             interim_task: None, interim_audio_key: None, interim_text_key: None, interim_text: None,
-            pending_recorder: Vec::new(), output: None, next_output_id: 0, playback_tokens: Vec::new(),
+            output: None, next_output_id: 0, playback_tokens: Vec::new(),
             interrupt_played: String::new(), pending_delegations: HashSet::new(), answers: HashMap::new(),
             recorder: None, prepared: false, last_turn: None, merge_text: None, merge_speech_s: 0.0,
             stats: CascadeStats::default(), turn_timings: Vec::new(), captions: Vec::new(),
             replies: Vec::new(), ticker_task: None, prepare_task: None,
         };
         let inner = Arc::new(Inner {
+            pending_recorder: Default::default(),
             host, speech, detector: tokio::sync::Mutex::new(detector),
             backchannel: tokio::sync::Mutex::new(options.backchannel), brain, clock: options.clock,
             pace_s: options.pace_s, recorder_root: options.recorder_root, owns_speech: options.owns_speech,
@@ -547,9 +553,7 @@ impl CascadeVoice {
 
     fn spawn_pending<F>(&self, fut: F)
     where F: Future<Output = ()> + Send + 'static {
-        let mut st = self.lock();
-        st.pending_recorder.retain(|handle| !handle.is_finished());
-        st.pending_recorder.push(tokio::spawn(fut));
+        self.inner.pending_recorder.push(fut);
     }
 
     fn recorder(&self) -> Option<Arc<Recorder>> { self.lock().recorder.clone() }
@@ -583,18 +587,37 @@ impl CascadeVoice {
 
     async fn prepare(&self) {
         let started = self.now();
-        let mut models_ms = round_1((self.now() - started) * 1000.0);
-        let buffered: Vec<Vec<f32>> = {
-            let mut st = self.lock();
-            st.detector_ready = true;
-            st.pending_input.drain(..).collect()
-        };
-        for chunk in buffered {
-            self.feed_samples(&chunk).await;
+        let loaded = self.inner.detector.lock().await.load().await;
+        if self.is_ending() { return; }
+        match loaded {
+            Ok(()) => {
+                let buffered: Vec<Vec<f32>> = {
+                    let mut st = self.lock();
+                    st.detector_ready = true;
+                    st.pending_input.drain(..).collect()
+                };
+                for chunk in buffered {
+                    self.feed_samples(&chunk).await;
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "could not load cascade turn models");
+                self.lock().stats.inc("prepare.models_failed");
+            }
         }
-        if models_ms < 0.0 { models_ms = 0.0; }
+        let models_ms = round_1((self.now() - started) * 1000.0).max(0.0);
         let step = self.now();
-        let backchannel_ms = { let ms = round_1((self.now() - step) * 1000.0); if ms < 0.0 { 0.0 } else { ms } };
+        {
+            let mut backchannel = self.inner.backchannel.lock().await;
+            if let Some(model) = backchannel.as_mut()
+                && let Err(error) = model.load().await
+            {
+                tracing::warn!(%error, "cascade backchannel model failed");
+                *backchannel = None;
+                self.lock().stats.inc("backchannel.load_failed");
+            }
+        }
+        let backchannel_ms = round_1((self.now() - step) * 1000.0).max(0.0);
         let step = self.now();
         if let Err(error) = self.inner.brain.warm().await {
             tracing::warn!(%error, "cascade brain warm failed");
@@ -642,11 +665,7 @@ impl CascadeVoice {
             st.stats.inc(format!("close.{reason}"));
         }
         self.inner.farewell_signal.set();
-        loop {
-            let handles = { let mut st = self.lock(); std::mem::take(&mut st.pending_recorder) };
-            if handles.is_empty() { break; }
-            for handle in handles { let _ = handle.await; }
-        }
+        self.inner.pending_recorder.flush().await;
         let recorder = { let mut st = self.lock(); st.recorder.take() };
         if let Some(recorder) = recorder { recorder.close(reason).await; }
         if let Some(task) = { let mut st = self.lock(); st.output.take() } {

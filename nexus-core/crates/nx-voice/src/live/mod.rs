@@ -11,5 +11,7 @@ pub mod cascade;
 pub mod cascade_brain;
 pub mod duplex;
 pub mod media;
+pub mod models;
+pub mod ordered;
 pub mod voice;
 pub mod warm;

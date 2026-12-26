@@ -117,7 +117,8 @@ class Detector:
 
 def _args():
     p=argparse.ArgumentParser(); p.add_argument('--vad-model',default=os.getenv('NEXUS_TURN_VAD_MODEL'))
-    p.add_argument('--smart-turn-model',default=os.getenv('NEXUS_TURN_SMART_MODEL')); return p.parse_args()
+    p.add_argument('--smart-turn-model',default=os.getenv('NEXUS_TURN_SMART_MODEL'))
+    p.add_argument('--max-pause-ms',type=int,default=1200); return p.parse_args()
 
 def _reply(out,obj,audio=None):
     if audio is not None: obj['samples']=len(audio)
@@ -128,7 +129,7 @@ def _serve():
     a=_args(); offline_environment(); parent_watchdog(); out=sys.stdout.buffer; sys.stdout=sys.stderr
     try:
         if not a.vad_model or not a.smart_turn_model: raise FileNotFoundError('verified turn model paths are required')
-        detector=Detector(_session(Path(a.vad_model)),_session(Path(a.smart_turn_model)))
+        detector=Detector(_session(Path(a.vad_model)),_session(Path(a.smart_turn_model)),max_pause_ms=a.max_pause_ms)
     except BaseException as e:
         _reply(out,{'error':'model_failed','message':' '.join(str(e).split())[:300]}); return 1
     _reply(out,{'ready':True})

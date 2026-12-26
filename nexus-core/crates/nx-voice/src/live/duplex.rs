@@ -462,6 +462,8 @@ impl DuplexVoice {
     fn lock(&self) -> MutexGuard<'_, State> { self.inner.state.lock().unwrap_or_else(PoisonError::into_inner) }
     fn is_ending(&self) -> bool { self.lock().ending }
     pub fn url(&self) -> &str { &self.inner.url }
+    /// Delegated requests without an answer yet.
+    pub fn pending(&self) -> usize { self.lock().pending.len() }
     pub fn stats(&self) -> DuplexStats { self.lock().stats.clone() }
     pub fn info(&self) -> Value {
         let state = self.lock();

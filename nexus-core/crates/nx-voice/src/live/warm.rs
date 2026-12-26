@@ -8,6 +8,8 @@ use tokio::{task::JoinHandle, time::{interval, MissedTickBehavior}};
 pub trait WarmPeer: Send + Sync {
     async fn offer(&self) -> Result<String, String>;
     async fn close(&self);
+    /// The peer itself, for the call that takes it.
+    fn into_peer(self: Arc<Self>) -> Box<dyn super::media::Peer>;
 }
 /// Minimal manager boundary: settings and active-call state only.
 pub trait WarmHost: Send + Sync {
@@ -76,6 +78,7 @@ mod tests {
     #[async_trait] impl WarmPeer for FakePeer {
         async fn offer(&self) -> Result<String,String> { Ok("v=0 fake offer".into()) }
         async fn close(&self) { self.0.fetch_add(1,Ordering::SeqCst); }
+        fn into_peer(self: Arc<Self>) -> Box<dyn super::super::media::Peer> { unreachable!("not taken by a call") }
     }
     struct FakeHost(Arc<AtomicUsize>);
     impl WarmHost for FakeHost {
