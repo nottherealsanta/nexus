@@ -1208,6 +1208,10 @@ mod tests {
 
     #[tokio::test]
     async fn signals_and_close_end_the_terminals_own_groups_only() {
+        // A test run started as `cmd &` ignores SIGINT, and the shell would inherit that. The Core catches it, so
+        // its children get the default.
+        // SAFETY: restoring the default disposition installs no handler.
+        unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
         let service = service(None);
         // SAFETY: setsid in the child only; the group is this test's own.
         let mut command = std::process::Command::new("sleep");
