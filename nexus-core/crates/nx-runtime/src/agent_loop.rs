@@ -531,6 +531,9 @@ async fn settle(
     host.emit(LoopEvent::ToolEnd { call, result }).await
 }
 
+/// Phase timings of a turn start: called with the phase name and seconds spent.
+pub type PhaseTiming = Arc<dyn Fn(&str, f64) + Send + Sync>;
+
 pub struct Agent {
     pub provider: Arc<dyn Provider>,
     pub model: String,
@@ -556,7 +559,7 @@ pub struct Agent {
     pub retry_policy: RetryPolicy,
     pub hooks: Option<Arc<HookRunner>>,
     /// Phase timings of a turn start: called with the phase name and seconds spent.
-    pub phase_timing: Option<Arc<dyn Fn(&str, f64) + Send + Sync>>,
+    pub phase_timing: Option<PhaseTiming>,
     pub turn_id: Option<String>,
     pub max_tool_calls: Option<usize>,
     pub max_tool_seconds: Option<f64>,

@@ -24,6 +24,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+type DeliveredInputRow =
+    (String, String, String, String, f64, i64, String, Option<String>, Option<String>, Option<String>);
+
 use indexmap::IndexMap;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
@@ -1102,7 +1105,7 @@ impl Runtime {
 
     fn announce_delivered_inputs(&self) -> Result<(), CoreError> {
         let db = self.recovery_connection()?;
-        let rows: Vec<(String, String, String, String, f64, i64, String, Option<String>, Option<String>, Option<String>)> = db
+        let rows: Vec<DeliveredInputRow> = db
             .prepare(
                 "select id, session_id, mode, parts, created, position, state, origin, message_id, turn_id \
                  from pending_input where state = 'delivered' and event_id is null",

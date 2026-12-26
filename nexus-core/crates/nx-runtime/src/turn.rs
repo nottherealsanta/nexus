@@ -819,7 +819,7 @@ impl TurnRun {
         built.agent.messages = history.into_iter().map(|m| m.message).collect();
         built.agent.turn_id = Some(self.turn_id.clone());
         let run = self.clone();
-        let timing: Arc<dyn Fn(&str, f64) + Send + Sync> =
+        let timing: crate::agent_loop::PhaseTiming =
             Arc::new(move |name: &str, seconds: f64| run.note_phase(name, seconds));
         built.agent.phase_timing = Some(timing);
         {

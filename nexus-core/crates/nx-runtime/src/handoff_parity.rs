@@ -329,7 +329,7 @@ async fn play(work: &Path, scenario: &Value) -> Value {
     let runtime = Runtime::new(store.clone(), bus.clone()).unwrap();
     runtime.set_background_requests(scenario["background"].as_bool().unwrap_or(false));
     let gate = Arc::new(Gate::default());
-    let requests: Vec<Value> = scenario["requests"].as_array().unwrap().iter().cloned().collect();
+    let requests: Vec<Value> = scenario["requests"].as_array().unwrap().to_vec();
     let scripted = Arc::new(Scripted::new(requests, gate.clone()));
     let provider = scripted.clone();
     runtime.set_providers(Arc::new(move |reference: &str| {
