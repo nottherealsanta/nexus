@@ -505,4 +505,13 @@ mod tests {
         while frames.next().await.is_some() {}
         assert!(!service.stop().await || !service.busy());
     }
+
+    #[tokio::test]
+    async fn a_missing_worker_answers_with_the_dependency_missing_error() {
+        let service = SpeechService::new(["/nonexistent/voice-python", "-m", "nexus_sidecar.voice.tts"]);
+        let error = service.speak("hi", None, None).await.map(|_| ()).map_err(|error| error.code);
+        assert_eq!(error, Err("speech_dependency_missing".to_owned()));
+        assert!(!service.busy());
+        assert!(!service.loaded());
+    }
 }
