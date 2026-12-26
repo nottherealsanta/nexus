@@ -307,6 +307,7 @@ pub fn wake(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 let set: Map<String, Value> = [("manager.enabled".into(), Value::Bool(true))].into_iter().collect();
                 match file.patch(&revision, &set, &[]) {
                     Ok(result) => {
+                        app.note_config_revision(&result["revision"]);
                         super::publish(&app, "config.changed", json!({"revision": result["revision"]}))?;
                     }
                     Err(nx_config::ConfigError::Conflict) => {

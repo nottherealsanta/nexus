@@ -17,7 +17,6 @@ struct Stamps {
     extensions: String,
     skills: String,
     mcp: String,
-    revision: Option<String>,
 }
 
 /// Blocking: reads the settings and fingerprints the definition files of every registered project.
@@ -30,7 +29,6 @@ fn stamps(paths: &[String]) -> Stamps {
         extensions: nx_tools::extensions::fingerprint(paths),
         skills: nx_tools::skills::fingerprint(&scopes),
         mcp: serde_json::to_string(&mcp).unwrap_or_default(),
-        revision: file.and_then(|file| file.read().ok()).and_then(|data| data["revision"].as_str().map(str::to_owned)),
     }
 }
 
@@ -90,8 +88,22 @@ pub fn start(app: &Arc<App>) {
                 if now.mcp != last.mcp {
                     publish(&app, "mcp.changed", json!({}));
                 }
-                if now.revision != last.revision {
-                    publish(&app, "config.changed", json!({"revision": now.revision}));
+                let _guard = app.config_lock.lock().await;
+                let revision = nx_config::ConfigFile::user()
+                    .ok()
+                    .and_then(|file| file.read().ok())
+                    .and_then(|data| data["revision"].as_str().map(str::to_owned));
+                let changed = {
+                    let mut seen = app.config_revision.lock().unwrap_or_else(|e| e.into_inner());
+                    if revision.is_some() && *seen != revision {
+                        *seen = revision.clone();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    publish(&app, "config.changed", json!({"revision": revision}));
                     app.pwa.apply(crate::pwa_enabled()).await;
                 }
             }

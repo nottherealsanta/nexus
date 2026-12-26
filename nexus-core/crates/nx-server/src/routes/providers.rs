@@ -148,6 +148,7 @@ fn key_hint(base: &str) -> Option<(&'static str, &'static str)> {
         "openai" => ("OPENAI_API_KEY", "from platform.openai.com/api-keys"),
         "groq" => ("GROQ_API_KEY", "from console.groq.com/keys"),
         "nvidia" => ("NVIDIA_API_KEY", "from build.nvidia.com"),
+        "opendesign" => ("OPENDESIGN_API_KEY", "Cloud Key from https://open-design.ai/cloud/dashboard → API keys"),
         _ => return None,
     })
 }

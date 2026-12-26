@@ -197,6 +197,7 @@ async fn write(app: &App, ctx: &mut Ctx, name: &str, create: bool) -> Result<Htt
         }
         Err(error) => return Err(config_error(error)),
     };
+    app.note_config_revision(&revision);
     drop(guard);
     publish(app, "config.changed", json!({"revision": revision}))?;
     let manager = app.runtime.mcp_manager();

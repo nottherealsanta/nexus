@@ -65,6 +65,7 @@ pub fn config(app: Arc<App>, mut ctx: Ctx) -> Reply {
             return Err(CoreError::Invalid("setting paths must be strings".into()));
         };
         let result = file.patch(revision, &set, &unset).map_err(config_error)?;
+        app.note_config_revision(&result["revision"]);
         publish(&app, "config.changed", json!({"revision": result["revision"]}))?;
         app.pwa.apply(crate::pwa_enabled()).await;
         drop(guard);

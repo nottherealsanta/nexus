@@ -90,6 +90,9 @@ pub struct App {
     pub greps: Mutex<HashMap<(String, String, String), CancellationToken>>,
     /// Serializes settings writes.
     pub config_lock: tokio::sync::Mutex<()>,
+    /// The settings revision last announced on the bus; settings writes update it under `config_lock`
+    /// so the file watcher does not announce the same write twice.
+    pub config_revision: Mutex<Option<String>>,
     /// MCP sign-ins removed since start (`scope:name`): their state reads `signed_out`, not `idle`.
     pub signed_out: Mutex<HashSet<String>>,
     /// MCP sign-ins in progress.
@@ -137,6 +140,10 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
     let wake = crate::wake::service(Arc::new(runtime.bus.clone()), client_views.clone());
     let push = PushService::new(None, Arc::new(WebPushSender::default()), None, nx_services::system_clock());
     let pwa = PwaHost::new(Arc::new(runtime.bus.clone()), Default::default());
+    let config_revision = nx_config::ConfigFile::user()
+        .ok()
+        .and_then(|file| file.read().ok())
+        .and_then(|data| data["revision"].as_str().map(str::to_owned));
     let app = Arc::new(App {
         runtime,
         token: config.token,
@@ -153,6 +160,7 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         file_watches,
         greps: Default::default(),
         config_lock: Default::default(),
+        config_revision: Mutex::new(config_revision),
         signed_out: Default::default(),
         providers,
         logins,
@@ -375,6 +383,12 @@ fn path_only(target: &str) -> &str {
 }
 
 impl App {
+    /// Record the revision a settings write just produced, before announcing it.
+    pub fn note_config_revision(&self, revision: &Value) {
+        *self.config_revision.lock().unwrap_or_else(PoisonError::into_inner) =
+            revision.as_str().map(str::to_owned);
+    }
+
     /// Answer one request as the Starlette app would: routing order, auth, idempotency, the error
     /// envelope, `server-timing`, `x-nexus-trace` and the GZip middleware.
     pub async fn handle(self: &Arc<Self>, req: HttpRequest) -> HttpResponse {
