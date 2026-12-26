@@ -159,6 +159,10 @@ pub trait VoiceFront: Send + Sync {
     fn speaks_undelegated(&self) -> bool {
         true
     }
+    /// The implementation, for the audio socket of the crate that built it.
+    fn as_any(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        None
+    }
 }
 
 /// `LiveError`: a voice startup failure with a stable code and a redacted message.
@@ -1191,7 +1195,8 @@ impl ManagerService {
         }
     }
 
-    fn set_call_error(&self, call_id: &str, error: Option<Map<String, Value>>) {
+    /// The call's error, published when it changed; `None` clears it.
+    pub fn set_call_error(&self, call_id: &str, error: Option<Map<String, Value>>) {
         let updated = {
             let mut state = lock_state(self);
             match state.call.as_mut().filter(|c| c.call_id == call_id) {

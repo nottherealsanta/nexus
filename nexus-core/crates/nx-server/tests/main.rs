@@ -28,6 +28,8 @@ use tokio::sync::Notify;
 
 #[path = "cases/browser.rs"]
 mod browser;
+#[path = "cases/live.rs"]
+mod live;
 
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";

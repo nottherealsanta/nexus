@@ -112,6 +112,8 @@ pub struct App {
     timings: Mutex<Vec<Value>>,
     /// The Nexus Browser download; settable before first use (tests with a local archive).
     pub browser_install: std::sync::OnceLock<Arc<Installer>>,
+    /// The WebRTC offer prepared ahead of a GPT-Live call; `serve` runs it.
+    pub live_pool: std::sync::OnceLock<Arc<nx_voice::live::warm::WarmPeerPool>>,
 }
 
 pub fn build_app(runtime: Arc<Runtime>, token: &str, url: &str) -> Arc<App> {
@@ -185,9 +187,10 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         recorder: Default::default(),
         timings: Mutex::new(Vec::new()),
         browser_install: Default::default(),
+        live_pool: Default::default(),
     });
     crate::wake::warm_on_hold(&app);
-    if let Err(error) = crate::services::install(&app.runtime) {
+    if let Err(error) = crate::services::install(&app.runtime).and_then(|_| crate::manager_live::install(&app, None)) {
         tracing::error!("the services did not start: {}", error.message());
     }
     app
@@ -364,7 +367,7 @@ fn allow_header(spec: &RouteSpec) -> String {
     methods.join(", ")
 }
 
-fn constant_time_eq(given: &str, expected: &str) -> bool {
+pub(crate) fn constant_time_eq(given: &str, expected: &str) -> bool {
     let a = given.as_bytes();
     let b = expected.as_bytes();
     let mut diff = (a.len() ^ b.len()) as u8;

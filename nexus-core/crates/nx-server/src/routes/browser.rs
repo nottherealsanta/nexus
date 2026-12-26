@@ -562,6 +562,8 @@ pub async fn ext_connect(State(app): State<Arc<App>>, request: axum::extract::Re
     let (mut parts, _) = request.into_parts();
     let host = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|ConnectInfo(address)| address.ip().to_string());
     match WebSocketUpgrade::from_request_parts(&mut parts, &app).await {
+        // uvicorn answers a close before the upgrade with 403.
+        Ok(_) if !nx_browser::ext::is_loopback(host.as_deref()) => HttpResponse::empty(403).into_axum(),
         Ok(upgrade) => upgrade.on_upgrade(move |socket| ext_connection(app, socket, host)).into_response(),
         Err(_) => HttpResponse::plain(404, "Not Found").into_axum(),
     }

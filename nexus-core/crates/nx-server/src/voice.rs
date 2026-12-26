@@ -31,6 +31,11 @@ pub fn speech() -> SpeechService {
     SpeechService::new([interpreter().into_os_string(), "-m".into(), "nexus_sidecar.voice.tts".into()])
 }
 
+/// Where models are downloaded from.
+pub fn endpoint() -> String {
+    std::env::var("HF_ENDPOINT").unwrap_or_else(|_| "https://huggingface.co".into())
+}
+
 pub fn interpreter() -> PathBuf {
     nx_base::sidecar::sidecar_python().unwrap_or_else(|_| PathBuf::from("python3"))
 }
@@ -63,9 +68,8 @@ pub fn manager() -> VoiceManager {
         }),
         download: Arc::new(|repo| {
             Box::pin(async move {
-                let endpoint = std::env::var("HF_ENDPOINT").unwrap_or_else(|_| "https://huggingface.co".into());
                 let store = ModelStore::new(None);
-                nx_voice::download::download_stt(&store, Some(&repo), &endpoint)
+                nx_voice::download::download_stt(&store, Some(&repo), &endpoint())
                     .await
                     .map(drop)
                     .map_err(|error| error.message)

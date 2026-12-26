@@ -2189,6 +2189,7 @@ dependencies = [
  "nx-types",
  "nx-voice",
  "nx-workers",
+ "reqwest",
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",

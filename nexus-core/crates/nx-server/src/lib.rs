@@ -7,6 +7,7 @@ pub mod http;
 pub mod idempotency;
 pub mod local;
 pub mod manager;
+pub mod manager_live;
 pub mod pwa;
 pub mod recorder;
 pub mod routes;
@@ -47,6 +48,7 @@ pub use http::{Body, HttpRequest, HttpResponse, Query};
 pub fn router(app: Arc<App>) -> axum::Router {
     axum::Router::new()
         .route("/api/browser/ext/connect", axum::routing::any(routes::browser::ext_connect))
+        .route("/api/manager/live/audio", axum::routing::any(manager_live::audio))
         .fallback(axum_handler)
         .with_state(app)
 }
@@ -105,6 +107,9 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
         tracing::warn!("the recorder did not start: {error}");
     }
     services::install(&app.runtime).map_err(std::io::Error::other)?;
+    if let Some(pool) = app.live_pool.get().cloned() {
+        app.owned.spawn(background(shutdown.clone(), async move { pool.run().await }));
+    }
     app.runtime.start_maintenance().await;
     axum::serve(listener, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move { shutdown.cancelled().await })

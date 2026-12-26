@@ -34,10 +34,10 @@ const GET_DELETE: &[&str] = &["GET", "DELETE"];
 /// Routes not yet implemented because `nx-runtime`'s section has not landed (or the owning crate's
 /// API is still missing). Each one is a real Python route; `tests/routes.rs` proves `specs() + PENDING`
 /// equals Python's table. Move an entry into `specs()` in Python order when its handler lands.
-pub const PENDING: &[(&str, &str)] = &[("WS", "/api/manager/live/audio")];
+pub const PENDING: &[(&str, &str)] = &[];
 
 /// WebSocket routes; `router` adds them, since a plain request to one is a 404.
-pub const WEBSOCKETS: &[&str] = &["/api/browser/ext/connect"];
+pub const WEBSOCKETS: &[&str] = &["/api/browser/ext/connect", "/api/manager/live/audio"];
 
 pub fn specs() -> Vec<RouteSpec> {
     vec![
