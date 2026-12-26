@@ -48,6 +48,8 @@ pub const EPISODE_PREF: &str = "manager.episode";
 pub const FAREWELL_GRACE: f64 = 3.0;
 pub const FAREWELL_TIMEOUT: f64 = 15.0;
 pub const CALL_IDLE_SECONDS: f64 = 30.0-0.0;
+pub const AUDIO_RATE: u32 = 24_000;
+pub const AUDIO_FRAME_SAMPLES: usize = (AUDIO_RATE as usize) / 50;
 
 const END_PHRASES: [&str; 12] = [
     "bye", "bye bye", "goodbye", "good bye", "good night", "goodnight", "see you", "thats all",
@@ -110,13 +112,13 @@ impl std::error::Error for Forbidden {}
 #[derive(Clone, Debug)]
 pub struct Conflict {
     pub message: String,
-    pub code: &'static str,
+    pub code: String,
     pub extra: Option<(&'static str, Value)>,
 }
 
 impl Conflict {
-    pub fn new(message: impl Into<String>, code: &'static str) -> Self {
-        Self { message: message.into(), code, extra: None }
+    pub fn new(message: impl Into<String>, code: impl Into<String>) -> Self {
+        Self { message: message.into(), code: code.into(), extra: None }
     }
 
     pub fn payload(mut self, key: &'static str, value: Value) -> Self {
@@ -128,6 +130,8 @@ impl Conflict {
 /// The live voice front's side of the Manager call (implemented in `nx-voice`).
 #[async_trait]
 pub trait VoiceFront: Send + Sync {
+    /// Open the voice (peer, signaling, socket). A failure carries the stable code and message.
+    async fn open(&self) -> Result<(), VoiceError>;
     fn info(&self) -> Value;
     fn speak(&self, text: &str, delegation_id: Option<&str>);
     async fn stop_speaking(&self);
@@ -157,11 +161,40 @@ pub trait VoiceFront: Send + Sync {
     }
 }
 
+/// `LiveError`: a voice startup failure with a stable code and a redacted message.
+#[derive(Clone, Debug)]
+pub struct VoiceError {
+    pub code: String,
+    pub message: String,
+}
+
+impl std::fmt::Display for VoiceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for VoiceError {}
+
+/// The tools the Manager shares with ordinary sessions: web search and fetch (`nx-tools`), the user's browser
+/// (`nx-browser`) and MCP (`nx-mcp`). The runtime supplies one implementation from those crates.
+#[async_trait]
+pub trait ExternalTools: Send + Sync {
+    async fn web_search(&self, args: Value) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
+    async fn web_fetch(&self, args: Value) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
+    async fn browser(
+        &self,
+        session_id: &str,
+        tool: &str,
+        args: Value,
+        call_id: Option<&str>,
+    ) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
+    async fn mcp_search(&self, session_id: &str, args: &Value) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
+    async fn mcp_call(&self, session_id: &str, args: &Value) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
+}
+
 /// Opens the configured voice front (`DuplexVoice`, `LiveVoice` or `CascadeVoice` in Python).
 pub type LiveFactory = Arc<dyn Fn(&Arc<ManagerService>, &Call, &ManagerSettings) -> Arc<dyn VoiceFront> + Send + Sync>;
-
-/// `None` for `LiveError`-style failures: `(code, message)`.
-pub type VoiceOpenError = Arc<dyn Fn() -> Option<(&'static str, String)> + Send + Sync>;
 
 #[derive(Clone, Debug, Default)]
 pub struct ManagerSettings {
@@ -226,6 +259,20 @@ impl Utterance {
 
 pub type Narrator = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> + Send + Sync>;
 
+/// `runtime.provider_for`: the provider of a `provider/model` reference and the bare model id.
+pub trait ProviderLookup: Send + Sync {
+    fn provider_for(&self, reference: &str) -> Result<(Arc<dyn nx_types::Provider>, String), String>;
+}
+
+/// The production lookup: `nx_llm::hub::provider_for` with no external-worker providers.
+pub struct HubProviderLookup;
+
+impl ProviderLookup for HubProviderLookup {
+    fn provider_for(&self, reference: &str) -> Result<(Arc<dyn nx_types::Provider>, String), String> {
+        nx_llm::hub::provider_for(reference, &|_| None).map_err(|error| error.message)
+    }
+}
+
 /// One call's and one turn's mutable state. Never held across an await.
 #[derive(Default)]
 pub struct State {
@@ -262,8 +309,12 @@ pub struct ManagerService {
     pub topics: Topics,
     pub limiter: Arc<Mutex<RateLimiter>>,
     pub tools: Arc<ManagerTools>,
-    pub narrator: Option<Narrator>,
-    pub live_factory: Option<LiveFactory>,
+    pub narrator: Mutex<Option<Narrator>>,
+    pub live_factory: Mutex<Option<LiveFactory>>,
+    pub farewell_grace: Mutex<f64>,
+    pub farewell_timeout: Mutex<f64>,
+    pub external_tools: Mutex<Option<Arc<dyn ExternalTools>>>,
+    pub provider_lookup: Mutex<Arc<dyn ProviderLookup>>,
     pub call_idle_seconds: Mutex<f64>,
     pub lock: AsyncMutex<()>,
     pub(crate) state: Arc<Mutex<State>>,
@@ -404,8 +455,12 @@ impl ManagerService {
                 topics,
                 limiter,
                 tools: Arc::new(ManagerTools::new()),
-                narrator: None,
-                live_factory: None,
+                narrator: Mutex::new(None),
+                live_factory: Mutex::new(None),
+                farewell_grace: Mutex::new(FAREWELL_GRACE),
+                farewell_timeout: Mutex::new(FAREWELL_TIMEOUT),
+                external_tools: Mutex::new(None),
+                provider_lookup: Mutex::new(Arc::new(HubProviderLookup)),
                 call_idle_seconds: Mutex::new(CALL_IDLE_SECONDS),
                 lock: AsyncMutex::new(()),
                 state,
@@ -435,6 +490,37 @@ impl ManagerService {
         }
     }
 
+    /// The runtime plugs the shared web, browser and MCP tools in once.
+    pub fn set_external_tools(&self, tools: Arc<dyn ExternalTools>) {
+        *crate::retrieval::lock(&self.external_tools) = Some(tools);
+    }
+
+    pub fn external_tools(&self) -> Option<Arc<dyn ExternalTools>> {
+        crate::retrieval::lock(&self.external_tools).clone()
+    }
+
+    /// The runtime supplies its provider lookup (including external worker providers).
+    pub fn set_provider_lookup(&self, lookup: Arc<dyn ProviderLookup>) {
+        *crate::retrieval::lock(&self.provider_lookup) = lookup;
+    }
+
+    pub fn provider_for(&self, reference: &str) -> Result<(Arc<dyn nx_types::Provider>, String), String> {
+        crate::retrieval::lock(&self.provider_lookup).provider_for(reference)
+    }
+
+    pub fn set_narrator(&self, narrator: Narrator) {
+        *crate::retrieval::lock(&self.narrator) = Some(narrator);
+    }
+
+    pub fn set_live_factory(&self, factory: LiveFactory) {
+        *crate::retrieval::lock(&self.live_factory) = Some(factory);
+    }
+
+    pub fn set_farewell_timing(&self, grace: f64, timeout: f64) {
+        *crate::retrieval::lock(&self.farewell_grace) = grace;
+        *crate::retrieval::lock(&self.farewell_timeout) = timeout;
+    }
+
     /// Borrow the Manager's call and turn state. Never called across an await.
     pub fn with_state<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
         f(&mut lock_state(self))
@@ -444,6 +530,14 @@ impl ManagerService {
     pub fn is_working(&self) -> bool {
         let state = lock_state(self);
         state.turn.is_some() || !state.voice_work.is_empty()
+    }
+
+    pub fn queue_len(&self) -> usize {
+        lock_state(self).queue.len()
+    }
+
+    pub fn current_call(&self) -> Option<Call> {
+        lock_state(self).call.clone()
     }
 
     pub fn note_activity(&self, call_id: Option<&str>) {
@@ -475,8 +569,15 @@ impl ManagerService {
 
     pub fn status(&self) -> Value {
         let settings = self.settings();
-        let state = lock_state(self);
-        let call = state.call.as_ref().filter(|c| c.active);
+        let (working, call, live) = {
+            let state = lock_state(self);
+            let working = state.turn.is_some() || !state.voice_work.is_empty();
+            (
+                working,
+                state.call.clone().filter(|c| c.active),
+                state.live.as_ref().map(|l| l.info()),
+            )
+        };
         let consent = self.consent.status(&settings.model).unwrap_or(Value::Null);
         let live_consent = if settings.mode == "live" {
             self.consent.status(LIVE_CONSENT_REF).unwrap_or(Value::Null)
@@ -492,7 +593,7 @@ impl ManagerService {
                 "error": call.error,
                 "card": self.stage.payload(),
                 "last_card": self.stage.last_payload(),
-                "live": state.live.as_ref().map(|l| l.info()),
+                "live": live,
                 "preview": call.preview,
             }),
         };
@@ -501,7 +602,7 @@ impl ManagerService {
             "mode": settings.mode,
             "model": settings.model,
             "consent": consent,
-            "working": self.is_working(),
+            "working": working,
             "live_consent": live_consent,
             "call": call_value,
         })
@@ -667,6 +768,426 @@ impl ManagerService {
                "model": settings.model, "preview": call.preview})
     }
 
+    /// Open the configured voice front: duplex (default), GPT-Live or cascade.
+    pub async fn live_start(&self, stream_id: &str) -> Result<Value, StartError> {
+        let Some(this) = self.self_arc() else { return Err(StartError::Store("the Manager is shutting down".into())) };
+        let (call, voice) = {
+            let _lock = self.lock.lock().await;
+            let call = self.holder(stream_id).map_err(StartError::Forbidden)?;
+            let settings = self.settings();
+            let mode = settings.mode.as_str();
+            if !matches!(mode, "duplex" | "live" | "cascade") {
+                return Err(StartError::Conflict(Conflict::new(
+                    "the Manager has no voice mode configured ([manager] mode = \"duplex\", \"live\" or \"cascade\")",
+                    "live_mode_off",
+                )));
+            }
+            if mode == "live" {
+                let status = self.consent.status(LIVE_CONSENT_REF).map_err(|e| StartError::Store(e.to_string()))?;
+                if status.get("required").and_then(Value::as_bool).unwrap_or(true) {
+                    return Err(StartError::Conflict(
+                        Conflict::new(
+                            "GPT-Live sends your voice and the Manager's words to OpenAI; acknowledge the privacy \
+                             notice first (POST /api/manager/consent with provider \"codex\")",
+                            "consent_required",
+                        )
+                        .payload("consent", status),
+                    ));
+                }
+            }
+            {
+                let state = lock_state(self);
+                if state.live.is_some() || state.live_starting {
+                    return Err(StartError::Conflict(Conflict::new(
+                        "a voice call is already open for this Manager call",
+                        "live_busy",
+                    )));
+                }
+            }
+            let factory = crate::retrieval::lock(&self.live_factory).clone().ok_or_else(|| {
+                StartError::Conflict(Conflict::new("no voice front is configured for this Manager", "live_mode_off"))
+            })?;
+            let voice = factory(&this, &call, &settings);
+            {
+                let mut state = lock_state(self);
+                state.live = Some(voice.clone());
+                state.live_starting = true;
+            }
+            (call, voice)
+        };
+        if let Err(error) = voice.open().await {
+            let ended = {
+                let mut state = lock_state(self);
+                let ended = state.call.as_ref().is_none_or(|c| c.call_id != call.call_id || !c.active)
+                    || state.live.as_ref().is_none_or(|open| !Arc::ptr_eq(open, &voice));
+                if state.live.as_ref().is_some_and(|open| Arc::ptr_eq(open, &voice)) {
+                    state.live = None;
+                    state.live_starting = false;
+                }
+                ended
+            };
+            if !ended {
+                let mut detail = Map::new();
+                detail.insert("code".into(), error.code.clone().into());
+                detail.insert("message".into(), error.message.clone().into());
+                detail.insert("fix".into(), "The call is still open for typing; start it again to retry the voice.".into());
+                self.set_call_error(&call.call_id, Some(detail));
+            }
+            voice.close("startup_failed").await;
+            if ended {
+                return Err(StartError::Conflict(Conflict::new(
+                    "the Manager call ended while the voice was starting",
+                    "live_cancelled",
+                )));
+            }
+            return Err(StartError::Conflict(Conflict::new(error.message, error.code)));
+        }
+        let ended = {
+            let mut state = lock_state(self);
+            if state.live.as_ref().is_some_and(|open| Arc::ptr_eq(open, &voice)) {
+                state.live_starting = false;
+            }
+            state.call.as_ref().is_none_or(|c| c.call_id != call.call_id || !c.active)
+                || state.live.as_ref().is_none_or(|open| !Arc::ptr_eq(open, &voice))
+        };
+        if ended {
+            voice.close("ended").await;
+            return Err(StartError::Conflict(Conflict::new(
+                "the Manager call ended while the voice was starting",
+                "live_cancelled",
+            )));
+        }
+        self.set_call_error(&call.call_id, None);
+        Ok(json!({
+            "call_id": call.call_id,
+            "audio": {
+                "path": "/api/manager/live/audio",
+                "encoding": "pcm_s16le",
+                "rate": AUDIO_RATE,
+                "channels": 1,
+                "frame_samples": AUDIO_FRAME_SAMPLES,
+            }
+        }))
+    }
+
+    /// Stop voice without ending the Manager control call or its session.
+    pub async fn live_stop(&self, stream_id: &str, call_id: Option<&str>) -> Result<bool, Forbidden> {
+        let voice = {
+            let _lock = self.lock.lock().await;
+            let call = self.holder(stream_id)?;
+            if call_id.is_some_and(|id| id != call.call_id) {
+                return Ok(true);
+            }
+            let (voice, updated) = {
+                let mut state = lock_state(self);
+                let voice = state.live.take();
+                state.live_starting = false;
+                let updated = state.call.as_mut().filter(|c| c.call_id == call.call_id).map(|c| {
+                    c.listening = false;
+                    c.speaking = false;
+                    c.clone()
+                });
+                (voice, updated)
+            };
+            if let Some(updated) = updated {
+                self.publish_state(&updated);
+            }
+            voice
+        };
+        if let Some(voice) = voice {
+            voice.close("audio_stopped").await;
+        }
+        {
+            let mut state = lock_state(self);
+            state.queue.clear();
+            state.voice_work.clear();
+            Self::carry_voice_transcript(&mut state);
+        }
+        let turn = lock_state(self).turn.clone();
+        if let Some(turn) = turn.filter(|turn| !turn.acted) {
+            if let Some(current) = lock_state(self).turn.as_mut().filter(|t| t.turn_id == turn.turn_id) {
+                current.muted = true;
+                current.cancelled = true;
+            }
+            if let Some(episode) = self.preferred_episode_id()
+                && let Err(error) = self.runtime.interrupt(&episode, "the turn was interrupted").await
+            {
+                tracing::warn!(error = %redact(&error.to_string()), "interrupting the Manager turn failed");
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn live_voice(&self, stream_id: &str) -> Result<Arc<dyn VoiceFront>, Forbidden> {
+        self.holder(stream_id)?;
+        lock_state(self).live.clone().ok_or_else(|| Forbidden("no voice call is open".into()))
+    }
+
+    /// Append user/assistant lines to this call's handoff transcript (no history is persisted between calls).
+    pub fn record_voice(&self, call: &Call, kind: &str, text: &str) {
+        let text = py_strip(text);
+        if text.is_empty() || !matches!(kind, "user" | "assistant") {
+            return;
+        }
+        if let Some(current) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
+            current.transcript.push((kind.to_owned(), text.to_owned()));
+        }
+    }
+
+    fn handoff_transcript(&self, call: &Call) -> Vec<(String, String)> {
+        let mut state = lock_state(self);
+        let mut lines = std::mem::take(&mut state.voice_carry);
+        if let Some(current) = state.call.as_mut().filter(|c| c.call_id == call.call_id) {
+            if current.transcript_handed < current.transcript.len() {
+                lines.extend_from_slice(&current.transcript[current.transcript_handed..]);
+            }
+            current.transcript_handed = current.transcript.len();
+        }
+        lines
+    }
+
+    fn publish_user_caption(&self, text: &str) -> String {
+        let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
+        self.publish_caption(&turn_id, "user", text);
+        turn_id
+    }
+
+    /// A finished user transcript from GPT-Live or LFM: caption it once and end the call on a farewell.
+    pub fn voice_transcript(&self, call: &Call, text: &str) {
+        let active = lock_state(self).call.as_ref().is_some_and(|c| c.active && c.call_id == call.call_id);
+        if !active {
+            return;
+        }
+        let text = py_strip(text);
+        if text.is_empty() {
+            return;
+        }
+        self.note_activity(Some(&call.call_id));
+        self.record_voice(call, "user", text);
+        let skip = {
+            let mut state = lock_state(self);
+            let Some(current) = state.call.as_mut().filter(|c| c.call_id == call.call_id) else { return };
+            let skip = current.delegated_caption.as_deref() == Some(text);
+            current.delegated_caption = None;
+            skip
+        };
+        if skip {
+            return;
+        }
+        let turn_id = self.publish_user_caption(text);
+        if let Some(current) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
+            current.pending_transcript = Some((text.to_owned(), turn_id));
+        }
+        if is_end_phrase(text) {
+            self.begin_farewell_end(call);
+        }
+    }
+
+    /// The voice model delegated: the user's own transcript is an utterance with authority.
+    pub fn live_utterance(&self, call: &Call, text: &str, delegation_id: Option<&str>) {
+        let active = lock_state(self).call.as_ref().is_some_and(|c| c.active && c.call_id == call.call_id);
+        if !active {
+            return;
+        }
+        let text = py_strip(text);
+        if text.is_empty() {
+            return;
+        }
+        self.note_activity(Some(&call.call_id));
+        let pending = {
+            let mut state = lock_state(self);
+            let Some(current) = state.call.as_mut().filter(|c| c.call_id == call.call_id) else { return };
+            let matched = current
+                .pending_transcript
+                .take()
+                .filter(|(pending, _)| pending == text)
+                .map(|(_, turn_id)| turn_id);
+            if matched.is_none() {
+                current.delegated_caption = None;
+            }
+            matched
+        };
+        let turn_id = match pending {
+            Some(turn_id) => turn_id,
+            None => {
+                let turn_id = self.publish_user_caption(text);
+                if let Some(current) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
+                    current.delegated_caption = Some(text.to_owned());
+                }
+                turn_id
+            }
+        };
+        if is_end_phrase(text) {
+            self.begin_farewell_end(call);
+            return;
+        }
+        let tier1 = lock_state(self).live.as_ref().is_some_and(|live| live.tier1());
+        let local = if tier1 { self.match_heard(text) } else { None };
+        let lines = self.handoff_transcript(call);
+        let block = if lines.is_empty() {
+            None
+        } else {
+            let refs: Vec<Line<'_>> = lines.iter().map(|(role, line)| Line::Said { role, text: line }).collect();
+            let block = transcript_block(&refs);
+            (!block.is_empty()).then_some(block)
+        };
+        let delegation_id = delegation_id.filter(|id| !id.is_empty());
+        if let Some(delegation_id) = delegation_id {
+            let updated = {
+                let mut state = lock_state(self);
+                state.voice_work.insert(format!("{}:{delegation_id}", call.call_id));
+                state.call.as_ref().filter(|c| c.call_id == call.call_id).cloned()
+            };
+            if let Some(updated) = updated {
+                self.publish_state(&updated);
+            }
+        }
+        let mut utterance = Utterance::new(turn_id, text.to_owned(), "speech");
+        utterance.delegation_id = delegation_id.map(str::to_owned);
+        utterance.local = local;
+        utterance.voice_transcript = block;
+        self.queue_utterance(utterance);
+    }
+
+    fn match_heard(&self, text: &str) -> Option<menu::Binding> {
+        let (_, snapshot) = self.menu_snapshot();
+        menu::match_heard(&snapshot, text)
+    }
+
+    fn menu_snapshot(&self) -> (menu::Menu, menu::Snapshot) {
+        let rows = self.world(None, true);
+        let pending = |session_id: &str| -> Vec<menu::PendingItem> {
+            let Ok(Some(session)) = self.store.db().session(session_id) else { return Vec::new() };
+            let (approvals, questions) = ManagerTools::pending(self, &session);
+            approvals
+                .into_iter()
+                .map(|request| menu::PendingItem { approve: true, request })
+                .chain(questions.into_iter().map(|request| menu::PendingItem { approve: false, request }))
+                .collect()
+        };
+        let built = menu::build_menu(&rows, pending);
+        let snapshot = menu::Snapshot {
+            bindings: built.lines.iter().filter_map(|line| line.binding.clone()).collect(),
+            world: rows.iter().map(|row| (row.session_id.clone(), row.handle.clone(), row.title.clone())).collect(),
+            presented: lock_state(self).presented.keys().cloned().collect(),
+        };
+        (built, snapshot)
+    }
+
+    /// The status digest the voice front answers "What's up?" from.
+    pub fn digest(&self) -> String {
+        let rows = self.world(None, true);
+        crate::digest::build_digest(&rows, (self.clock)(), |row| {
+            let Ok(Some(session)) = self.store.db().session(&row.session_id) else { return (false, false) };
+            let (approvals, questions) = ManagerTools::pending(self, &session);
+            (!approvals.is_empty(), !questions.is_empty())
+        })
+    }
+
+    /// Presented approvals and questions count (a bare "yes" could act on them).
+    pub fn menu_pending_count(&self) -> usize {
+        let (built, snapshot) = self.menu_snapshot();
+        menu::pending_count(&built, &snapshot.presented)
+    }
+
+    /// A watcher that calls `send` with the digest on start and after relevant events, debounced and only when
+    /// it changed; with `pending` it also sends when only the presented-item count changed.
+    pub fn digest_watcher(
+        self: &Arc<Self>,
+        send: crate::digest::WatcherSend,
+        initial: Option<String>,
+        interval: Option<f64>,
+        pending: bool,
+    ) -> Arc<crate::digest::DigestWatcher> {
+        let stream = self.events.subscribe();
+        let weak = Arc::downgrade(self);
+        let build: crate::digest::WatcherBuild =
+            Arc::new(move || weak.upgrade().map(|service| service.digest()));
+        let pending = pending.then(|| {
+            let weak = Arc::downgrade(self);
+            Arc::new(move || weak.upgrade().map_or(0, |service| service.menu_pending_count())) as crate::digest::WatcherPending
+        });
+        Arc::new(crate::digest::DigestWatcher::new(
+            build,
+            pending,
+            send,
+            stream,
+            initial,
+            interval.unwrap_or(crate::digest::INTERVAL),
+        ))
+    }
+
+    /// Stop taking voice input now; retire the call after the farewell reply finishes.
+    fn begin_farewell_end(&self, call: &Call) {
+        let voice = {
+            let mut state = lock_state(self);
+            let Some(current) = state.call.as_mut().filter(|c| c.call_id == call.call_id && c.active) else { return };
+            if current.ending {
+                return;
+            }
+            current.ending = true;
+            state.live.clone()
+        };
+        if let Some(voice) = voice.as_ref() {
+            voice.stop_input();
+        }
+        if let Some(this) = self.self_arc() {
+            let call = call.clone();
+            self.background(async move { this.end_after_farewell(call, voice).await });
+        }
+    }
+
+    async fn end_after_farewell(&self, call: Call, voice: Option<Arc<dyn VoiceFront>>) {
+        if let Some(voice) = voice {
+            let timeout = *crate::retrieval::lock(&self.farewell_timeout);
+            if timeout > 0.0 {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs_f64(timeout), voice.wait_farewell()).await;
+            }
+        }
+        let grace = *crate::retrieval::lock(&self.farewell_grace);
+        if grace > 0.0 {
+            tokio::select! {
+                () = self.stopping.cancelled() => return,
+                () = tokio::time::sleep(std::time::Duration::from_secs_f64(grace)) => {}
+            }
+        }
+        let retired = {
+            let _lock = self.lock.lock().await;
+            let current = lock_state(self).call.clone().filter(|c| c.call_id == call.call_id && c.active);
+            current.map(|current| self.retire(&current, true))
+        };
+        if let Some(retired) = retired {
+            self.teardown(retired).await;
+        }
+    }
+
+    /// The voice call ended by itself (lost, closed by the service): the Manager call goes on.
+    pub fn live_ended(&self, voice: &Arc<dyn VoiceFront>) {
+        let mut state = lock_state(self);
+        if state.live.as_ref().is_some_and(|open| Arc::ptr_eq(open, voice)) {
+            state.live = None;
+            if state.call.is_some() {
+                Self::carry_voice_transcript(&mut state);
+            }
+        }
+    }
+
+    fn set_call_error(&self, call_id: &str, error: Option<Map<String, Value>>) {
+        let updated = {
+            let mut state = lock_state(self);
+            match state.call.as_mut().filter(|c| c.call_id == call_id) {
+                Some(call) if call.error != error => {
+                    call.error = error;
+                    Some(call.clone())
+                }
+                _ => None,
+            }
+        };
+        if let Some(updated) = updated {
+            self.publish_state(&updated);
+        }
+    }
+
     pub(crate) fn self_arc(&self) -> Option<Arc<ManagerService>> {
         crate::retrieval::lock(&self.weak).upgrade()
     }
@@ -726,8 +1247,8 @@ impl ManagerService {
 
     pub fn choose_card(&self, card_id: &str, option: &Value) -> Result<Value, ChoiceError> {
         let payload = {
-            let state = lock_state(self);
-            let card = state.call.as_ref().filter(|c| c.active).and_then(|_| self.stage.payload());
+            let active = lock_state(self).call.as_ref().is_some_and(|c| c.active);
+            let card = if active { self.stage.payload() } else { None };
             let Some(payload) = card.filter(|p| p.get("id").and_then(Value::as_str) == Some(card_id)) else {
                 return Err(ChoiceError::Conflict(Conflict::new(
                     "that choices card is no longer showing",
@@ -782,6 +1303,7 @@ impl ManagerService {
         self.require_consent(audio).map_err(|e| match e {
             StartError::Conflict(c) => SayError::Conflict(c),
             StartError::Store(m) => SayError::Value(m),
+            StartError::Forbidden(f) => SayError::Forbidden(f),
         })?;
         self.note_activity(Some(&call.call_id));
         Ok(self.enqueue(&call, py_strip(text).to_owned(), source))
@@ -817,6 +1339,7 @@ impl ManagerService {
         self.require_consent(false).map_err(|e| match e {
             StartError::Conflict(c) => SayError::Conflict(c),
             StartError::Store(m) => SayError::Value(m),
+            StartError::Forbidden(f) => SayError::Forbidden(f),
         })?;
         let Some(this) = self.self_arc() else { return Err(SayError::Value("the Manager is shutting down".into())) };
         let _lock = self.lock.lock().await;
@@ -998,6 +1521,73 @@ impl ManagerService {
         PROMPT
     }
 
+    /// `build_agent`: the frozen snapshot's provider, prompt and tools, the episode's messages, and the standard
+    /// retry policy. The runtime builds its Agent loop from this; Manager tools enforce authority themselves.
+    pub fn build_agent(&self, session: &Session) -> Result<nx_types::AgentSpec, String> {
+        let reference = session.model.clone();
+        if reference.is_empty() {
+            return Err("no model selected; set [manager] model".into());
+        }
+        let (provider, model) = self.provider_for(&reference)?;
+        let snapshot = self.store.db().snapshot(&session.id).ok().flatten().unwrap_or_else(|| json!({}));
+        let frozen = snapshot.get("tool_definitions").and_then(Value::as_object);
+        let mcp = snapshot
+            .get("mcp")
+            .and_then(|m| m.get("servers"))
+            .and_then(Value::as_array)
+            .is_some_and(|servers| !servers.is_empty());
+        let this = self.self_arc().ok_or("the Manager is shutting down")?;
+        let weak = Arc::downgrade(&this);
+        let tools = self.tools.clone();
+        let mut built = Vec::with_capacity(ManagerTools::specs(mcp).len());
+        for spec in ManagerTools::specs(mcp) {
+            let (weak, tools, name) = (weak.clone(), tools.clone(), spec.name.clone());
+            let run = Box::new(move |args: Value, ctx: nx_types::ToolContext| {
+                let (weak, tools, name) = (weak.clone(), tools.clone(), name.clone());
+                Box::pin(async move {
+                    let svc = weak.upgrade().ok_or_else(|| nx_types::ToolError::new("the Manager is shutting down"))?;
+                    tools.call_output(&svc, &name, args, ctx.call_id.as_deref()).await
+                }) as std::pin::Pin<Box<dyn std::future::Future<Output = Result<nx_types::ToolOutput, nx_types::ToolError>> + Send>>
+            });
+            built.push(Arc::new(nx_types::FnTool { spec, run }) as Arc<dyn nx_types::Tool>);
+        }
+        let tools = match frozen.filter(|frozen| !frozen.is_empty()) {
+            Some(frozen) => {
+                let mut selected = Vec::new();
+                for (name, definition) in frozen {
+                    let Some(built) = built.iter().find(|tool| tool.spec().name == *name) else { continue };
+                    let spec = nx_types::ToolSpec {
+                        name: name.clone(),
+                        description: definition.get("description").and_then(Value::as_str).unwrap_or("").to_owned(),
+                        parameters: definition.get("parameters").cloned().unwrap_or_else(|| json!({})),
+                    };
+                    selected.push(Arc::new(nx_types::Respecced { spec, tool: built.clone() }) as Arc<dyn nx_types::Tool>);
+                }
+                selected
+            }
+            None => built,
+        };
+        let instructions = snapshot
+            .get("system_prompt")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+            .unwrap_or(PROMPT)
+            .to_owned();
+        let messages = self.store.db().messages(&session.id).unwrap_or_default().into_iter().map(|m| m.message).collect();
+        Ok(nx_types::AgentSpec {
+            provider,
+            model,
+            model_ref: reference,
+            workspace: std::path::PathBuf::from(&session.directory),
+            tools,
+            instructions,
+            reasoning_effort: session.effort.clone(),
+            max_steps: MAX_STEPS,
+            messages,
+            conversation_id: session.id.clone(),
+        })
+    }
+
     fn project(&self) -> Result<nx_types::Project, nx_store::Error> {
         let home = nx_base::paths::home().map_err(|e| nx_store::Error::Store(e.to_string()))?;
         let path = home.join("manager");
@@ -1045,7 +1635,7 @@ impl ManagerService {
         };
         let mut defs: Vec<Value> = definitions.clone();
         if !names.is_empty() {
-            for definition in definitions_for_mcp(mcp["listing"].as_str().unwrap_or("")) {
+            for definition in crate::tools::mcp_definitions(mcp["listing"].as_str().unwrap_or("")) {
                 defs.push(definition);
             }
         }
@@ -1148,15 +1738,36 @@ impl ManagerService {
         let mut recap = ctx::build_recap(&self.store, &episode.id, &audit, &open_items, "").ok()?;
         let material = ctx::narrative_material(&self.store, &episode.id).unwrap_or_default();
         if !material.is_empty() {
-            let narrated = match &self.narrator {
-                Some(narrator) => narrator(material).await,
-                None => Err("no narrator configured".into()),
-            };
-            if let Ok(text) = narrated {
-                recap.narrative = py_strip(&text).to_owned();
+            match self.narrate(material).await {
+                Ok(text) => recap.narrative = py_strip(&text).to_owned(),
+                Err(error) => tracing::warn!(%error, "manager recap narrative failed"),
             }
         }
         Some(recap.text())
+    }
+
+    /// A test's injected narrator, else one tool-less request on the Manager's model (`manager-recap`).
+    async fn narrate(&self, material: String) -> Result<String, String> {
+        let narrator = crate::retrieval::lock(&self.narrator).clone();
+        if let Some(narrator) = narrator {
+            return narrator(material).await;
+        }
+        let (provider, model) = self.provider_for(&self.settings().model)?;
+        let request = nx_types::Request {
+            model,
+            instructions: ctx::NARRATIVE_INSTRUCTION.to_owned(),
+            messages: vec![nx_types::Message::new(
+                nx_types::Role::User,
+                vec![nx_types::Part::Text(nx_types::Text::new(material))],
+            )],
+            tools: Vec::new(),
+            reasoning_effort: None,
+            conversation_id: Some("manager-recap".into()),
+            thread_id: None,
+            direct: None,
+        };
+        let answer = nx_llm::oneshot::ask(provider.as_ref(), request).await.map_err(|e| e.to_string())?;
+        Ok(answer.get("text").and_then(Value::as_str).unwrap_or("").to_owned())
     }
 
     fn pending_refs(&self) -> BTreeMap<String, (String, String)> {
@@ -1248,19 +1859,17 @@ impl ManagerService {
         error.insert("code".into(), code.into());
         error.insert("message".into(), message.into());
         error.insert("fix".into(), fix.into());
-        let changed = {
+        let updated = {
             let mut state = lock_state(self);
             match state.call.as_mut().filter(|c| c.call_id == call.call_id) {
                 Some(c) if c.error.as_ref() != Some(&error) => {
                     c.error = Some(error);
-                    true
+                    Some(c.clone())
                 }
-                _ => false,
+                _ => None,
             }
         };
-        if changed
-            && let Some(updated) = lock_state(self).call.clone().filter(|c| c.call_id == call.call_id)
-        {
+        if let Some(updated) = updated {
             self.publish_state(&updated);
         }
         let text = format!("{message} {fix}").trim().to_owned();
@@ -1392,19 +2001,17 @@ impl ManagerService {
                     self.fail(call, turn_id, code, &message, fix);
                 }
                 Some("completed") => {
-                    let changed = {
+                    let updated = {
                         let mut state = lock_state(self);
                         match state.call.as_mut().filter(|c| c.call_id == call.call_id) {
                             Some(c) if c.error.is_some() => {
                                 c.error = None;
-                                true
+                                Some(c.clone())
                             }
-                            _ => false,
+                            _ => None,
                         }
                     };
-                    if changed
-                        && let Some(updated) = lock_state(self).call.clone().filter(|c| c.call_id == call.call_id)
-                    {
+                    if let Some(updated) = updated {
                         self.publish_state(&updated);
                     }
                 }
@@ -1481,8 +2088,9 @@ impl ManagerService {
             let mut preview_source = "Response".to_owned();
             loop {
                 let event = tokio::select! {
-                    _ = &mut stop => break,
+                    biased;
                     event = events.next() => event,
+                    _ = &mut stop => break,
                 };
                 let Some(event) = event else { break };
                 if event.get("session_id").and_then(Value::as_str) != Some(episode_id.as_str()) {
@@ -1573,12 +2181,24 @@ impl ManagerService {
         if !self.settings().enabled {
             return;
         }
+        self.enable_topics();
         let session_id = session_id.to_owned();
         if let Some(this) = self.self_arc() {
             tokio::spawn(async move {
                 this.topics.schedule(&[session_id]).await;
             });
         }
+    }
+
+    /// Write topic lines with the Manager's model; a test may set `topics.writer` first.
+    pub fn enable_topics(&self) {
+        if self.topics.has_writer() {
+            return;
+        }
+        let lookup = crate::retrieval::lock(&self.provider_lookup).clone();
+        let provider =
+            Arc::new(move |reference: &str| lookup.provider_for(reference)) as Arc<dyn Fn(&str) -> Result<(Arc<dyn nx_types::Provider>, String), String> + Send + Sync>;
+        self.topics.set_writer(crate::topics::model_writer(self.settings().model, provider));
     }
 
 }
@@ -1685,33 +2305,19 @@ fn error_for(error: &Value) -> (&'static str, String, &'static str) {
     ("model_unavailable", message, "Choose a model in Settings, Manager.")
 }
 
-/// The MCP tool definitions a Manager snapshot adds (`mcp_tool_search` and `mcp_call`).
-fn definitions_for_mcp(listing: &str) -> Vec<Value> {
-    vec![json!({
-        "name": "mcp_tool_search",
-        "description": "Find MCP tools and get their definitions. A keyword query ranks the tools of the connected servers; a server name lists that server's tools.",
-        "parameters": {"type": "object", "properties": {
-            "server": {"type": "string"}, "query": {"type": "string"}}, "required": [], "additionalProperties": false},
-    }), json!({
-        "name": "mcp_call",
-        "description": format!("Call one MCP tool, as mcp_tool_search shows it.\\n\\n{listing}"),
-        "parameters": {"type": "object", "properties": {
-            "tool": {"type": "string"}, "arguments": {"type": "object"}},
-            "required": ["tool"], "additionalProperties": false},
-    })]
-}
-
 #[derive(Debug)]
 pub enum StartError {
     Conflict(Conflict),
     Store(String),
+    Forbidden(Forbidden),
 }
 
 impl std::fmt::Display for StartError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Conflict(c) => f.write_str(&c.message),
-            Self::Store(m) => f.write_str(m),
+            Self::Conflict(c) => fmt.write_str(&c.message),
+            Self::Store(m) => fmt.write_str(m),
+            Self::Forbidden(e) => fmt.write_str(&e.0),
         }
     }
 }

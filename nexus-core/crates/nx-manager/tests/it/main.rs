@@ -3,6 +3,8 @@
 mod essentials;
 mod guards;
 mod retrieval;
+mod service;
+mod support;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

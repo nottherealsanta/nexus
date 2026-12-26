@@ -128,7 +128,7 @@ type OnError = Arc<dyn Fn(&Session, String) + Send + Sync>;
 #[derive(Clone)]
 pub struct Topics {
     store: Store,
-    writer: Option<Writer>,
+    writer: Arc<Mutex<Option<Writer>>>,
     on_error: Option<OnError>,
     running: Arc<Mutex<HashSet<String>>>,
     tasks: Arc<AsyncMutex<Vec<tokio::task::JoinHandle<()>>>>,
@@ -136,7 +136,19 @@ pub struct Topics {
 
 impl Topics {
     pub fn new(store: Store, writer: Option<Writer>, on_error: Option<OnError>) -> Self {
-        Self { store, writer, on_error, running: Arc::default(), tasks: Arc::default() }
+        Self { store, writer: Arc::new(Mutex::new(writer)), on_error, running: Arc::default(), tasks: Arc::default() }
+    }
+
+    pub fn has_writer(&self) -> bool {
+        lock(&self.writer).is_some()
+    }
+
+    /// Install the default model writer (or a test's writer) when none is set.
+    pub fn set_writer(&self, writer: Writer) {
+        let mut current = lock(&self.writer);
+        if current.is_none() {
+            *current = Some(writer);
+        }
     }
 
     /// A session with messages but no topic, or one whose newest words have left its topic.
@@ -162,7 +174,7 @@ impl Topics {
         let id = session_id.to_owned();
         let session = self.store.r(move |db| db.session(&id)).await.ok().flatten();
         let session = session?;
-        if self.writer.is_none() || lock(&self.running).contains(session_id) {
+        if !self.has_writer() || lock(&self.running).contains(session_id) {
             return session.topic;
         }
         if !force && !self.needs_topic(&session) {
@@ -175,7 +187,7 @@ impl Topics {
     }
 
     async fn ensure_inner(&self, session: Session) -> Option<String> {
-        let Some(writer) = self.writer.clone() else { return session.topic };
+        let Some(writer) = lock(&self.writer).clone() else { return session.topic };
         let id = session.id.clone();
         let prepared = {
             let id = id.clone();
@@ -217,7 +229,7 @@ impl Topics {
     pub async fn schedule(&self, session_ids: &[String]) -> Vec<tokio::task::JoinHandle<()>> {
         let mut todo = Vec::new();
         for session_id in session_ids.iter().take(BATCH) {
-            if self.writer.is_none() || lock(&self.running).contains(session_id) {
+            if !self.has_writer() || lock(&self.running).contains(session_id) {
                 continue;
             }
             let id = session_id.clone();

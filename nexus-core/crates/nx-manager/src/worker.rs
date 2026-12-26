@@ -96,6 +96,9 @@ impl ManagerService {
                 let _lock = self.lock.lock().await;
                 let mut state = lock_state(&self);
                 if state.call.as_ref().is_some_and(|c| c.call_id == call_id) && state.queue.is_empty() {
+                    if let Some(call) = state.call.as_mut() {
+                        call.active = false;
+                    }
                     state.call = None;
                     // Dropping the handle of the current task only detaches it; it returns here.
                     state.worker = None;
@@ -145,7 +148,10 @@ impl ManagerService {
                 let blocked = state.turn.is_some()
                     || !state.voice_work.is_empty()
                     || call.speaking
-                    || state.live.as_ref().is_some_and(|live| live.pending() > 0);
+                    || state
+                        .live
+                        .as_ref()
+                        .is_some_and(|live| live.pending() > 0 || live.pending_delegations() > 0);
                 (state.last_activity + timeout - (self.clock)(), blocked, call.stream_id.clone())
             };
             let wait = if remaining > 0.0 {
@@ -219,7 +225,7 @@ impl ManagerService {
         // is interrupted.
         if let Some((episode, turn_id)) = retired.interrupt {
             let same = lock_state(self).turn.as_ref().is_some_and(|t| t.turn_id == turn_id);
-            if same && let Err(error) = self.runtime.interrupt(&episode, "manager call ended").await {
+            if same && let Err(error) = self.runtime.interrupt(&episode, "the turn was interrupted").await {
                 tracing::warn!(error = %crate::redact::redact(&error.to_string()), "interrupting the Manager turn failed");
             }
         }
@@ -299,7 +305,7 @@ impl ManagerService {
             }
         };
         if let Some(episode) = episode
-            && let Err(error) = self.runtime.interrupt(&episode, "barge-in").await
+            && let Err(error) = self.runtime.interrupt(&episode, "the turn was interrupted").await
         {
             tracing::warn!(error = %crate::redact::redact(&error.to_string()), "interrupting the Manager turn failed");
         }
