@@ -193,6 +193,12 @@ pub fn bind(host: &str, port: u16) -> Result<TcpListener> {
         let reason = strerror(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
         return Err(bind_error(host, port, &reason));
     }
+    // A child must never inherit the listening socket: a bash job keeps it open across a Core crash.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        unsafe { libc::close(fd) };
+        return Err(bind_error(host, port, &strerror(errno)));
+    }
     let one: libc::c_int = 1;
     unsafe {
         libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_REUSEADDR, (&one as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t);
@@ -726,5 +732,116 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         assert!(error.contains("did not start"), "{error}");
+    }
+
+    fn fd_list(output: &[u8]) -> String {
+        let text = String::from_utf8_lossy(output);
+        let line = text
+            .lines()
+            .find(|line| line.contains("FDS:"))
+            .unwrap_or_else(|| panic!("no FDS line in {text:?}"));
+        line.split_once("FDS:").unwrap().1.trim().to_string()
+    }
+
+    #[test]
+    fn children_started_by_bash_kernel_and_terminal_inherit_only_their_own_descriptors() {
+        use std::os::fd::AsRawFd;
+        use std::sync::Arc;
+
+        use base64::Engine as _;
+
+        let _guard = lock();
+        let mut scratch = Scratch::new(&["SHELL"]);
+        scratch.set_str("SHELL", "/bin/bash");
+        let listener = bind("127.0.0.1", free_port()).unwrap();
+        let flags = unsafe { libc::fcntl(listener.as_raw_fd(), libc::F_GETFD) };
+        assert_ne!(flags & libc::FD_CLOEXEC, 0, "the listening socket must be close-on-exec");
+        let store = nx_store::Store::open(scratch.home().join("nexus.db")).unwrap();
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let workspace = dir.path().canonicalize().unwrap();
+
+            let probe = "printf 'FDS:'; for ((n=0;n<64;n++)); do [ -e /dev/fd/$n ] && \
+                         printf '%s ' \"$n\"; done; printf '\\n'";
+            let out = nx_tools::bash::run(
+                json!({"command": probe}),
+                nx_types::ToolContext::new(workspace.clone()),
+                &nx_tools::DefaultSettings,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(fd_list(out.text.as_bytes()), "0 1 2", "{}", out.text);
+
+            let python = nx_base::sidecar::sidecar_python().unwrap();
+            let report = dir.path().join("sidecar-fds");
+            let wrapper = dir.path().join("sidecar-probe");
+            let quote = |text: &str| serde_json::to_string(text).unwrap();
+            let (python_q, report_q) = (
+                quote(&python.to_string_lossy()),
+                quote(&report.to_string_lossy()),
+            );
+            std::fs::write(
+                &wrapper,
+                format!(
+                    "#!{}\nimport os, sys\n\
+                     fds = [str(n) for n in range(64) if os.path.exists('/dev/fd/' + str(n))]\n\
+                     open({report_q}, 'w').write(' '.join(fds) + '\\n')\n\
+                     os.execv({python_q}, [{python_q}, *sys.argv[1:]])\n",
+                    python.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let host = nx_tools::sidecar::Host::new(Some(wrapper));
+            host.generation().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let listed = loop {
+                if let Ok(text) = std::fs::read_to_string(&report)
+                    && !text.trim().is_empty()
+                {
+                    break text.trim().to_string();
+                }
+                assert!(Instant::now() < deadline, "the sidecar wrote no descriptor report");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            assert_eq!(listed, "0 1 2", "sidecar descriptors");
+            host.stop();
+
+            let service = nx_workers::TerminalService::new(None, Arc::new(|_| Vec::new())).unwrap();
+            let terminal = service
+                .create("p", &workspace.to_string_lossy(), "me", None, &json!(24), &json!(80))
+                .unwrap();
+            let aid = terminal.attach("me").unwrap();
+            let mut stream = terminal.open_stream(&aid, None).unwrap();
+            terminal.control(&aid, "acquire").unwrap();
+            terminal
+                .input(
+                    &aid,
+                    1,
+                    b"printf 'FD''S:'; n=0; while [ $n -lt 64 ]; do [ -e /dev/fd/$n ] && \
+                      printf '%s ' $n; n=$((n+1)); done; printf '\\n__E''ND__\\n'\n",
+                )
+                .unwrap();
+            let mut seen = Vec::new();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !String::from_utf8_lossy(&seen).contains("__END__") {
+                    let frame = stream.next().await.expect("the terminal stream ended");
+                    if frame["type"] == "output" {
+                        let data = frame["data"].as_str().expect("output data");
+                        seen.extend(base64::engine::general_purpose::STANDARD.decode(data).unwrap());
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(fd_list(&seen), "0 1 2", "{:?}", String::from_utf8_lossy(&seen));
+            service.shutdown().await;
+        });
+        drop(store);
+        drop(listener);
     }
 }
