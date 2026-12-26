@@ -497,14 +497,13 @@ impl Toolbox {
     }
 }
 
-type Running<'a> = FuturesUnordered<BoxFuture<'a, (ToolCall, Result<ToolResult, LoopError>)>>;
+/// A finished concurrent call with the hooks it ran. They are queued and emitted by the turn, so only one
+/// future ever calls `Host::emit` at a time.
+type Finished = (ToolCall, Vec<HookFired>, Result<ToolResult, LoopError>);
+type Running = FuturesUnordered<BoxFuture<'static, Finished>>;
 
 /// Run `future` while the concurrent calls in `running` make progress beside it.
-async fn beside<'a, T>(
-    future: impl Future<Output = T>,
-    running: &mut Running<'a>,
-    finished: &mut Vec<(ToolCall, Result<ToolResult, LoopError>)>,
-) -> T {
+async fn beside<T>(future: impl Future<Output = T>, running: &mut Running, finished: &mut Vec<Finished>) -> T {
     tokio::pin!(future);
     loop {
         tokio::select! {
@@ -513,6 +512,19 @@ async fn beside<'a, T>(
             value = &mut future => return value,
         }
     }
+}
+
+async fn settle(
+    host: &dyn Host,
+    (call, fired, result): Finished,
+    done: &mut HashMap<String, ToolResult>,
+) -> Result<(), LoopError> {
+    for event in fired {
+        host.emit(LoopEvent::Hook(event)).await?;
+    }
+    let result = result?;
+    done.insert(call.id.clone(), result.clone());
+    host.emit(LoopEvent::ToolEnd { call, result }).await
 }
 
 pub struct Agent {
@@ -801,7 +813,7 @@ impl Agent {
         let sink = |fired: HookFired| h.emit(LoopEvent::Hook(fired));
         let mut done: HashMap<String, ToolResult> = HashMap::new();
         let mut launched: Vec<String> = Vec::new();
-        let mut running: Running<'_> = FuturesUnordered::new();
+        let mut running: Running = FuturesUnordered::new();
         let mut finished = Vec::new();
         if !last && calls.iter().filter(|c| CONCURRENT_TOOLS.contains(&c.name.as_str())).count() > 1 {
             // Sibling child launches start together; `wait` only holds the parent for the answers.
@@ -814,9 +826,14 @@ impl Agent {
                 let call = call.clone();
                 running.push(
                     async move {
-                        let sink = |fired: HookFired| toolbox.host.emit(LoopEvent::Hook(fired));
+                        let fired = Mutex::new(Vec::new());
+                        let sink = |event: HookFired| {
+                            lock(&fired).push(event);
+                            futures::future::ready(Ok(())).boxed()
+                        };
                         let result = toolbox.execute(&call, args, None, false, &sink).await;
-                        (call, result)
+                        let fired = std::mem::take(&mut *lock(&fired));
+                        (call, fired, result)
                     }
                     .boxed(),
                 );
@@ -841,16 +858,12 @@ impl Agent {
             }
             done.insert(call.id.clone(), result.clone());
             h.emit(LoopEvent::ToolEnd { call: call.clone(), result }).await?;
-            for (call, result) in finished.drain(..) {
-                let result = result?;
-                done.insert(call.id.clone(), result.clone());
-                h.emit(LoopEvent::ToolEnd { call, result }).await?;
+            for item in finished.drain(..) {
+                settle(h, item, &mut done).await?;
             }
         }
-        while let Some((call, result)) = running.next().await {
-            let result = result?;
-            done.insert(call.id.clone(), result.clone());
-            h.emit(LoopEvent::ToolEnd { call, result }).await?;
+        while let Some(item) = running.next().await {
+            settle(h, item, &mut done).await?;
         }
         Ok(calls
             .iter()
