@@ -10,6 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+CORE = Path(__file__).resolve().parents[4]
 WORK = Path(tempfile.mkdtemp(prefix="nx-snapshots-")).resolve()
 os.environ["NEXUS10_HOME"] = str(WORK / "home")
 os.environ["HOME"] = str(WORK / "user")
@@ -31,6 +32,7 @@ def main() -> None:
 
     def ref(value) -> int:
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace(str(WORK), "{WORK}")
+        text = text.replace(str(CORE), "{CORE}")
         if text not in pool:
             pool.append(text)
         return pool.index(text)

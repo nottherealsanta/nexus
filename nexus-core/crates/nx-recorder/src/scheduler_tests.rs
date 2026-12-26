@@ -453,7 +453,8 @@ async fn pending_segment_is_durable_then_final_and_stop_completes() {
     let before = harness.segments();
     harness.stop(Some(data.len() as u64 / 2)).await;
     harness.settle().await;
-    assert_eq!(harness.snapshot().unwrap()["state"], "complete");
+    // The retry is worked through again, so the state may pass `catching_up` first.
+    harness.wait_state("complete").await;
     assert_eq!(harness.segments(), before);
     harness.close().await;
 }

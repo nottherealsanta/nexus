@@ -12,6 +12,7 @@ node_modules/
 .DS_Store
 /target/
 !nexus-core/tests/fixtures/**/*.jsonl
+!nexus-core/crates/*/tests/fixtures/**/*.jsonl
 
 # Reference checkouts of other agents (not ours)
 /references/

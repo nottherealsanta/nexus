@@ -88,12 +88,14 @@ fn compare() {
                 })
                 .expect("snapshot");
             let label = format!("{folder_name}/{name} child={child}");
+            let core = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("nexus-core");
             let shown = |value: &Value| {
                 // `nx_config` names its built-in agent files through `crates/nx-config/../..`.
                 serde_json::to_string(value)
                     .expect("json")
                     .replace(&*work.to_string_lossy(), "{WORK}")
                     .replace("crates/nx-config/../../", "")
+                    .replace(&*core.to_string_lossy(), "{CORE}")
             };
             for key in [
                 "system_prompt",
