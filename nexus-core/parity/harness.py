@@ -499,7 +499,8 @@ class Normalizer:
         for old, new in self.literal:
             text = text.replace(old, new)
         for old, new in self.ports.items():
-            text = re.sub(rf"(?<![0-9a-f]){old}(?![0-9a-f])", new, text)
+            # Not the decimals of a timestamp that happen to equal a port.
+            text = re.sub(rf"(?<![0-9a-f])(?<!\d\.){old}(?![0-9a-f])", new, text)
 
         def replace(match: re.Match) -> str:
             kind, value = match.lastgroup or "", match.group()
