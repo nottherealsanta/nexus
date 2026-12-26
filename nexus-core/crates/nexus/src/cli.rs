@@ -686,6 +686,14 @@ fn print_exit(code: i32, stdout: &str, stderr: &str) {
     }
 }
 
+/// A reader that stopped early (`| head`) ends the command quietly, like `quiet_broken_pipe` does for `println!`.
+fn stdout_error(error: std::io::Error) -> Error {
+    match error.kind() {
+        std::io::ErrorKind::BrokenPipe => Error::Exit(0, String::new()),
+        _ => Error::expected(error.to_string()),
+    }
+}
+
 fn runtime() -> Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| Error::Expected(e.to_string()))
 }
@@ -1721,11 +1729,11 @@ async fn export_session(client: &Client, args: &Matches) -> Result<()> {
             while let Some(chunk) = response.chunk().await.map_err(|e| Error::expected(e.to_string()))? {
                 written += chunk.len() as u64;
                 let text = decoder.decode(&chunk);
-                out.write_all(text.as_bytes()).map_err(|e| Error::expected(e.to_string()))?;
+                out.write_all(text.as_bytes()).map_err(stdout_error)?;
             }
             let text = decoder.finish();
-            out.write_all(text.as_bytes()).map_err(|e| Error::expected(e.to_string()))?;
-            out.flush().map_err(|e| Error::expected(e.to_string()))?;
+            out.write_all(text.as_bytes()).map_err(stdout_error)?;
+            out.flush().map_err(stdout_error)?;
         }
         drop(handle);
         if let (Some(temp_path), Some(target)) = (&temp, &target) {
