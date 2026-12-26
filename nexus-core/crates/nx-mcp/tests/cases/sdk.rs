@@ -173,6 +173,8 @@ async fn a_sign_in_the_server_cannot_complete_says_so_and_a_known_client_needs_n
     let failed = sign_in(&manager, "unregistered").await;
     assert!(failed["status"] == "failed" && failed["verification_uri"].is_null(), "{failed}");
     assert!(failed["message"].as_str().unwrap().contains("did not register"), "{failed}");
+    // A failed sign-in can be started again.
+    assert_eq!(sign_in(&manager, "unregistered").await["status"], "failed");
     let refused = sign_in(&manager, "refused").await;
     assert!(refused["message"].as_str().unwrap().contains("did not accept the token"), "{refused}");
     closed.ask("known");

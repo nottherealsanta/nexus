@@ -8,10 +8,11 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use nx_mcp::config::parse;
 use nx_mcp::manager::{McpManager, render_listing};
 use nx_mcp::oauth::Logins;
-use nx_mcp::oauth_store;
 use nx_mcp::project::ProjectMcp;
+use nx_mcp::{oauth_store, project_edit};
 use nx_types::McpApi;
 use serde_json::{Value, json};
 
@@ -118,6 +119,25 @@ async fn a_global_server_that_takes_a_name_closes_the_projects_and_both_are_list
     assert!(project.definition().servers.contains_key("proj"));
     project.close().await;
     global.close().await;
+}
+
+#[test]
+fn an_edit_goes_to_the_file_that_defines_the_server_and_sign_ins_are_kept_apart() {
+    LazyLock::force(&crate::HOME);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".agents")).unwrap();
+    let agents = dir.path().join(".agents/mcp.json");
+    std::fs::write(&agents, r#"{"servers": {"a": {"url": "https://h/mcp"}}}"#).unwrap();
+    let project = ProjectMcp::new("p3", dir.path().to_str().unwrap(), publisher().0, None);
+    project_edit::edit(&project, "a", Some(&json!({"url": "https://h/v2"})), false, false).unwrap();
+    assert!(std::fs::read_to_string(&agents).unwrap().contains("https://h/v2"));
+    assert!(!dir.path().join(".mcp.json").exists());
+
+    let entry = |url: &str| parse("r", &json!({"url": url}), "").unwrap();
+    let (one, two) = (entry("https://h/mcp"), entry("https://h/other"));
+    let key = oauth_store::key("global", &one);
+    assert!(key != oauth_store::key("global", &two) && key != oauth_store::key("projects/abc", &one));
+    assert!(key.starts_with(&oauth_store::prefix("global", "r")));
 }
 
 #[derive(Clone, Default)]
