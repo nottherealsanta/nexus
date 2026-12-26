@@ -144,7 +144,7 @@ impl Runtime {
         let _ = self.providers.set(providers);
     }
 
-    fn provider_for(&self, reference: &str) -> CoreResult<(Arc<dyn Provider>, String)> {
+    pub(crate) fn provider_for(&self, reference: &str) -> CoreResult<(Arc<dyn Provider>, String)> {
         if let Some(found) = self.providers.get().and_then(|providers| providers(reference)) {
             return Ok(found);
         }
@@ -377,6 +377,38 @@ impl Runtime {
                         }
                     })
                 }
+                name if nx_browser::tools::BROWSER_TOOLS.contains(&name) => {
+                    let (weak, session_id, tool_name) = (weak.clone(), session.id.clone(), name.to_owned());
+                    let max_dim_default = if name == nx_browser::tools::SCREENSHOT {
+                        definitions[name]["parameters"]["properties"]["max_dim"]
+                            .get("default")
+                            .cloned()
+                            .unwrap_or_else(|| json!(1800))
+                    } else {
+                        Value::Null
+                    };
+                    bound(spec, move |args, ctx| {
+                        let (weak, session_id, tool_name) = (weak.clone(), session_id.clone(), tool_name.clone());
+                        let max_dim_default = max_dim_default.clone();
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let mut args = args;
+                            if tool_name == nx_browser::tools::SCREENSHOT
+                                && !args.as_object().is_some_and(|map| map.contains_key("max_dim"))
+                            {
+                                let Some(map) = args.as_object_mut() else {
+                                    return Err(ToolError::new("arguments must be an object"));
+                                };
+                                map.insert("max_dim".into(), max_dim_default);
+                            }
+                            runtime
+                                .browser_call(&session_id, &tool_name, args, ctx.call_id.as_deref())
+                                .await
+                                .map_err(|error| ToolError::new(error.message().to_owned()))
+                        }
+                    })
+                }
                 name if !frozen[name].is_null() => {
                     let record = frozen[name].clone();
                     bound(spec, move |args, ctx| {
@@ -402,6 +434,11 @@ impl Runtime {
                     None => unavailable(spec),
                 },
             };
+            let tool = if matches!(name.as_str(), "edit" | "write" | "patch") {
+                self.notify_lsp_tool(name, tool)
+            } else {
+                tool
+            };
             tools.insert(name.clone(), tool);
         }
 
@@ -409,12 +446,7 @@ impl Runtime {
         let builtin_lsp = has("code") && !has("lsp");
         let mut nested: IndexMap<String, Arc<dyn Tool>> = IndexMap::new();
         if builtin_lsp {
-            let spec = ToolSpec {
-                name: "lsp".into(),
-                description: "Kernel-only code lookup.".into(),
-                parameters: json!({"type": "object"}),
-            };
-            nested.insert("lsp".into(), unavailable(spec));
+            nested.insert("lsp".into(), self.lsp_tool(&session.id));
         }
         if has("code") {
             let code = CodeTool {

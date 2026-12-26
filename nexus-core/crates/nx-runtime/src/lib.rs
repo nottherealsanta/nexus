@@ -36,6 +36,7 @@ pub mod registry;
 pub mod services;
 pub mod sessions;
 pub mod snapshots;
+pub mod surfaces;
 mod state;
 #[cfg(test)]
 pub mod test_support;
@@ -264,6 +265,8 @@ impl Runtime {
     }
 }
 
+#[cfg(test)]
+mod handoff_parity;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

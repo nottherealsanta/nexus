@@ -154,7 +154,7 @@ impl Runtime {
     }
 
     /// Whether a call of this session to that browser already has a result (so its process ran before).
-    fn used_browser(&self, messages: &[nx_types::StoredMessage], which: &str) -> bool {
+    pub(crate) fn used_browser(&self, messages: &[nx_types::StoredMessage], which: &str) -> bool {
         let mut calls: HashSet<&str> = HashSet::new();
         for stored in messages {
             for part in &stored.message.parts {
@@ -648,9 +648,5 @@ impl Runtime {
         // The waiter may have gone meanwhile; the answer is recorded either way.
         let _ = sender.send(allow && published.is_ok());
         published.map(|_| ()).map_err(|error| CoreError::Internal(error.to_string()))
-    }
-
-    pub fn browser_comment(&self, _body: &Value) -> Result<Value, CoreError> {
-        Err(CoreError::Internal("browser comments are not ported yet".into()))
     }
 }
