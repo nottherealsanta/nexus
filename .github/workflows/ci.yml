@@ -84,7 +84,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-24.04]
-    env: {LIBOPUS_NO_PKG: "1", CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"}
+    env: {LIBOPUS_NO_PKG: "1", CMAKE_POLICY_VERSION_MINIMUM: "3.5", CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"}
     defaults: {run: {working-directory: nexus-core}}
     steps:
       - uses: actions/checkout@v7

@@ -54,9 +54,10 @@ jobs:
       - uses: actions/checkout@v7
         with: {ref: "${{ inputs.ref }}", submodules: recursive}
       # Opus goes into the binary (nexus-core/.cargo/config.toml): cmake builds it, whatever the runner has installed.
+      # Its CMakeLists predates CMake 4, which the macOS runners ship and which refuses it without the policy floor.
       - run: cargo build --release --locked -p nexus
         working-directory: nexus-core
-        env: {LIBOPUS_NO_PKG: "1", CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"}
+        env: {LIBOPUS_NO_PKG: "1", CMAKE_POLICY_VERSION_MINIMUM: "3.5", CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"}
       - name: Smoke test, the binary starts
         run: nexus-core/target/release/nexus --version
       - name: Name the binary for its platform
