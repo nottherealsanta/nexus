@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
@@ -1104,5 +1105,82 @@ async fn speech_audio_and_uplink_vad_reset_the_idle_clock() {
     let loud = pcm16((0..INPUT_FRAME_SAMPLES).map(|i| if i % 2 == 0 { -8000 } else { 8000 }));
     voice.detect_uplink_speech(&loud);
     assert!(host.notes() > before);
+    voice.close("done").await;
+}
+
+type ServerWs = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+struct WsClient {
+    sink: AsyncMutex<futures::stream::SplitSink<ServerWs, Message>>,
+    stream: AsyncMutex<futures::stream::SplitStream<ServerWs>>,
+}
+#[async_trait]
+impl DuplexClient for WsClient {
+    async fn receive(&self) -> Result<Option<DuplexMessage>, String> {
+        loop {
+            match self.stream.lock().await.next().await {
+                Some(Ok(Message::Binary(data))) => return Ok(Some(DuplexMessage::Binary(data.to_vec()))),
+                Some(Ok(Message::Text(text))) => return Ok(Some(DuplexMessage::Text(text.to_string()))),
+                Some(Ok(Message::Close(_))) | None => return Ok(None),
+                Some(Ok(_)) => continue,
+                Some(Err(error)) => return Err(error.to_string()),
+            }
+        }
+    }
+    async fn send(&self, message: DuplexMessage) -> Result<(), String> {
+        let frame = match message {
+            DuplexMessage::Binary(data) => Message::Binary(data.into()),
+            DuplexMessage::Text(text) => Message::Text(text.into()),
+        };
+        self.sink.lock().await.send(frame).await.map_err(|error| error.to_string())
+    }
+    async fn close(&self, _code: u16) -> Result<(), String> {
+        self.sink.lock().await.close().await.map_err(|error| error.to_string())
+    }
+}
+
+#[tokio::test]
+async fn client_audio_websocket_loopback_round_trip() {
+    let service = FakeServiceSocket::new();
+    let connector = FakeConnector::new(&service);
+    let host = FakeHost::new();
+    let voice = open_voice(&host, &connector).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server_voice = voice.clone();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let ws = accept_async(stream).await.unwrap();
+        let (sink, stream) = ws.split();
+        let client = Arc::new(WsClient { sink: AsyncMutex::new(sink), stream: AsyncMutex::new(stream) });
+        server_voice.attach_client(client).await.unwrap();
+    });
+    let (mut client_ws, _) = connect_async(
+        format!("ws://127.0.0.1:{port}/api/manager/live/audio?stream_id=s%2F1"),
+    ).await.unwrap();
+    until(|| voice.lock().client.is_some(), "the audio WebSocket client to attach").await;
+    let pcm24 = pcm16((0..1920).map(|i| if i % 2 == 0 { -1000 } else { 1000 }));
+    for chunk in pcm24.chunks(960) {
+        client_ws.send(Message::Binary(chunk.to_vec().into())).await.unwrap();
+    }
+    until(|| !service.sent().is_empty(), "the 16 kHz frame to reach the service").await;
+    assert_eq!(service.sent()[0].len(), INPUT_FRAME_BYTES);
+    let voice_pcm = pcm16([900i16, -900].repeat(480));
+    service.feed_binary(voice_pcm.clone());
+    let received = timeout(Duration::from_secs(2), async {
+        loop {
+            match client_ws.next().await {
+                Some(Ok(Message::Binary(data))) => return data.to_vec(),
+                Some(Ok(_)) => continue,
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        }
+    }).await.unwrap();
+    assert_eq!(received, voice_pcm);
+    client_ws.send(Message::Text("mute".into())).await.unwrap();
+    until(|| voice.lock().muted, "mute from the client socket").await;
+    client_ws.send(Message::Text("unmute".into())).await.unwrap();
+    until(|| !voice.lock().muted, "unmute from the client socket").await;
+    client_ws.close(None).await.unwrap();
+    timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
     voice.close("done").await;
 }
