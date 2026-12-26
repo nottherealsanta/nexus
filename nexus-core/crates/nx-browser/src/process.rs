@@ -5,7 +5,7 @@
 //! (spike 62). Each has its own lock, idle reaping, restart notice and tab ownership.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::OwnedMutexGuard;
 
-use crate::assets::launcher_script;
+use crate::assets;
 use crate::cdp::lock;
 use crate::discovery::{self, BrowserSettings, PACKAGE};
 use crate::install::{Dirs, platform_name};
@@ -48,9 +48,9 @@ pub const RESTART_NOTICE: &str = "[Nexus notice: browser restarted] browser-use 
 const SHARED: &str = "shared";
 
 /// The command before the flag: `uvx --from <package> python <launcher>`.
-pub fn default_command() -> Vec<String> {
-    let script = launcher_script().to_string_lossy().into_owned();
-    ["uvx", "--from", PACKAGE, "python", &script].map(str::to_owned).to_vec()
+pub fn default_command(launcher: &Path) -> Vec<String> {
+    let script = launcher.to_string_lossy();
+    ["uvx", "--from", PACKAGE, "python", &*script].map(str::to_owned).to_vec()
 }
 
 /// What the owner of the browsers (the runtime) provides.
@@ -167,6 +167,7 @@ pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
 /// The knobs tests and development change.
 pub struct Options {
+    /// Empty: the real browser-use, with the launcher written to the Nexus home.
     pub command: Vec<String>,
     /// Added to browser-use's environment (dev/test: point `--cli-mcp` at a stand-in Chrome).
     pub extra_env: Vec<(String, String)>,
@@ -185,7 +186,7 @@ impl Default for Options {
     fn default() -> Self {
         let start = Instant::now();
         Self {
-            command: default_command(),
+            command: Vec::new(),
             extra_env: Vec::new(),
             check: None,
             idle_seconds: IDLE_SECONDS,
@@ -458,7 +459,7 @@ impl BrowserProcess {
 
     fn checking(&self) -> bool {
         let options = self.options();
-        options.check.unwrap_or_else(|| options.command == default_command())
+        options.check.unwrap_or_else(|| options.command.is_empty())
     }
 
     pub fn window(&self) -> String {
@@ -496,7 +497,13 @@ impl BrowserProcess {
             (options.command.clone(), options.extra_env.clone())
         };
         if command.is_empty() {
-            return Err(BrowserError::Unavailable("the browser tools cannot start: no command".into()));
+            let home = self.machine.dirs().home.clone();
+            let unpacked = tokio::task::spawn_blocking(move || assets::unpack(&home))
+                .await
+                .map_err(std::io::Error::other)
+                .and_then(|result| result)
+                .map_err(|e| BrowserError::Unavailable(format!("the browser tools cannot start: {e}")))?;
+            command = default_command(&unpacked.join("browser_launch.py"));
         }
         let mut program = command.remove(0);
         if checking && let Some(uvx) = self.machine.find_uvx() {

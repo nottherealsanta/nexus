@@ -115,9 +115,7 @@ async fn install_downloads_verifies_renames_atomically_and_is_then_reused() {
 
 #[tokio::test]
 async fn a_checksum_or_size_mismatch_is_broken_and_cleans_its_temporary_files() {
-    for (size_error, digest, needle) in
-        [(0, Some("not the archive"), "checksum"), (5, None, "expected")]
-    {
+    for (size_error, digest, needle) in [(0, Some("not the archive"), "checksum"), (5, None, "expected")] {
         let home = tempfile::tempdir().unwrap();
         let payload = archive();
         let digest = md5(digest.map_or(payload.as_slice(), str::as_bytes));
@@ -336,7 +334,8 @@ fn engine_discovery_handles_binary_app_bundle_installed_release_and_missing() {
     assert_eq!(launcher::engine_binary(&dirs, app.to_str()).unwrap(), Some(inner));
     assert!(launcher::engine_binary(&dirs, home.path().join("missing").to_str()).is_err());
 
-    let installed = dirs.engine_dir(ENGINE_VERSION).join("Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine");
+    let installed =
+        dirs.engine_dir(ENGINE_VERSION).join("Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine");
     script(&installed, "#!/bin/sh\n");
     assert_eq!(launcher::engine_binary(&dirs, None).unwrap(), Some(installed.clone()));
     assert_eq!(dirs.disk_status(VERSION)["state"], "ready");

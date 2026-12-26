@@ -24,7 +24,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::process::{Child, Command};
 
-use crate::assets::ASSETS_DIR;
 use crate::cdp::{self, Cdp, CdpClient, CdpError, lock};
 use crate::engines::{self, Located};
 use crate::install::{self, Dirs};
@@ -600,7 +599,7 @@ pub async fn supports_browser_window(binary: &Path) -> bool {
 /// Where `nexus-rune` may be: `NEXUS_RUNE_BIN`, the install prefix, then a checkout build.
 pub fn rune_candidates() -> Vec<PathBuf> {
     let value = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-    let root = Path::new(ASSETS_DIR).join("../..");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."); // a checkout build
     rune_candidates_in(value(RUNE_BIN_ENV).as_deref(), value("PREFIX").as_deref(), &root)
 }
 

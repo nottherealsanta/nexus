@@ -1,7 +1,9 @@
 //! `test_browser.py`: the two browser-use processes, tab ownership, cleanup, and the tabs view.
 
+use std::path::Path;
 use std::time::Duration;
 
+use nx_browser::assets;
 use nx_browser::cdp::CdpError;
 use nx_browser::discovery::{install_hint_for, requirements_from};
 use nx_browser::process::{MINIMIZED_HINT, RESTART_NOTICE, default_command};
@@ -71,12 +73,55 @@ fn requirements_name_each_gap_and_its_fix() {
     assert!(install_hint_for("darwin").contains("brew install --cask google-chrome"));
 }
 
-#[test]
-fn the_launcher_runs_under_uvx_headless_by_default_and_blocks_the_playwright_download() {
-    let command = default_command();
-    assert!(command.iter().any(|part| part == "python"));
-    let text = std::fs::read_to_string(command.last().unwrap()).unwrap();
+#[tokio::test]
+async fn the_real_command_runs_the_written_out_launcher_under_uvx_and_blocks_the_playwright_download() {
+    let env = env();
+    env.launching();
+    // Never the machine's real uvx: starting fails, after the command is made.
+    *locked(&env.machine.uvx) = Some("/no/such/uvx".into());
+    env.service.nexus.options().command = Vec::new();
+    assert!(env.call("s", EXEC, json!({"code": "print(1)"})).await.is_err());
+    let script = env.home.path().join("browser/assets/browser_launch.py");
+    let config = env.connection(0).config.clone();
+    assert_eq!(config.command, "/no/such/uvx");
+    assert_eq!(config.args, [&default_command(&script)[1..], &["--cli-mcp".to_owned()]].concat());
+    let text = std::fs::read_to_string(&script).unwrap();
     assert!(text.contains("NEXUS_BROWSER_HEADLESS") && text.contains("_install_chromium"));
+}
+
+#[test]
+fn the_written_out_assets_replace_edits_and_drop_stale_extension_files() {
+    let home = tempfile::tempdir().unwrap();
+    let root = assets::unpack(home.path()).unwrap();
+    for (name, text) in assets::FILES {
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), *text, "{name}");
+    }
+    std::fs::write(root.join("browser_extension/content.js"), "edited").unwrap();
+    std::fs::write(root.join("browser_extension/old.js"), "stale").unwrap();
+    assets::unpack(home.path()).unwrap();
+    assert!(!root.join("browser_extension/old.js").exists());
+    assert_ne!(std::fs::read_to_string(root.join("browser_extension/content.js")).unwrap(), "edited");
+}
+
+#[test]
+fn the_compiled_in_assets_equal_the_python_tree_while_it_exists() {
+    let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nexus");
+    if !python.join("browser_launch.py").is_file() {
+        return;
+    }
+    let ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let mut names: Vec<String> = ["browser_launch.py", "browser_hittest.js", "browser_pause.js"].map(Into::into).into();
+    for folder in ["browser_extension", "browser_theme"] {
+        for entry in std::fs::read_dir(python.join(folder)).unwrap() {
+            names.push(format!("{folder}/{}", entry.unwrap().file_name().to_string_lossy()));
+        }
+    }
+    for name in &names {
+        assert_eq!(std::fs::read(python.join(name)).unwrap(), std::fs::read(ours.join(name)).unwrap(), "{name}");
+        // The two in-page scripts are compiled in by `page`, everything else is written out.
+        let in_page = ["browser_hittest.js", "browser_pause.js"].contains(&name.as_str());
+        assert!(in_page || assets::FILES.iter().any(|(known, _)| known == name), "{name} is not written out");
+    }
 }
 
 #[tokio::test]

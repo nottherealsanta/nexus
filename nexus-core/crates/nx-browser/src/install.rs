@@ -24,7 +24,7 @@ use md5::Md5;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::assets::ASSETS_DIR;
+use crate::assets;
 use crate::cdp::lock;
 use crate::engines;
 use crate::util::{hex, token_hex};
@@ -295,9 +295,19 @@ impl Dirs {
         json!({"state": "missing", "version": version, "path": directory.to_string_lossy()})
     }
 
-    /// Copy the packaged extension to the Nexus home, refreshing it when its contents change. Blocking.
+    /// Copy the packaged extension to its folder in the Nexus home, refreshing it when its contents change.
+    /// Blocking.
     pub fn ensure_extension(&self) -> Option<PathBuf> {
-        self.ensure_extension_from(&Path::new(ASSETS_DIR).join("browser_extension"))
+        self.ensure_extension_from(&self.packaged("browser_extension"))
+    }
+
+    /// An unpacked asset folder; an earlier one when the home cannot be written.
+    fn packaged(&self, name: &str) -> PathBuf {
+        let root = assets::unpack(&self.home).unwrap_or_else(|error| {
+            tracing::warn!("the browser files could not be written: {error}");
+            self.root().join("assets")
+        });
+        root.join(name)
     }
 
     /// [`Self::ensure_extension`] from another packaged folder. Blocking.
@@ -311,7 +321,7 @@ impl Dirs {
 
     /// Copy the packaged Nexus theme (an unpacked theme extension) the same way. Blocking.
     pub fn ensure_theme(&self) -> Option<PathBuf> {
-        ensure_copy(&Path::new(ASSETS_DIR).join("browser_theme"), &self.theme_dir())
+        ensure_copy(&self.packaged("browser_theme"), &self.theme_dir())
     }
 }
 

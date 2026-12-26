@@ -45,7 +45,11 @@ pub struct FakeCdp {
 
 impl FakeCdp {
     pub fn new(answer: impl Fn(&str, &Value) -> Result<Value, CdpError> + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self { listeners: Listeners::default(), calls: Mutex::default(), answer: Mutex::new(Box::new(answer)) })
+        Arc::new(Self {
+            listeners: Listeners::default(),
+            calls: Mutex::default(),
+            answer: Mutex::new(Box::new(answer)),
+        })
     }
 
     /// A headed window that accepts everything.
@@ -162,7 +166,9 @@ impl Connection for PyConnection {
             Err(std::io::Error::other("the process exited"))
         };
         match exchange.await {
-            Ok(reply) => Ok(McpResult { content: reply["content"].as_array().cloned().unwrap_or_default(), is_error: false }),
+            Ok(reply) => {
+                Ok(McpResult { content: reply["content"].as_array().cloned().unwrap_or_default(), is_error: false })
+            }
             Err(error) => {
                 *locked(&self.state) = "failed";
                 Err(format!("browser-use is unavailable: {error}"))
@@ -255,15 +261,19 @@ impl Default for Window {
     }
 }
 
+/// `(browser, restore, extension config)`.
+pub type Launch = (Arc<Launched>, bool, Option<Value>);
+
 pub struct FakeMachine {
     pub dirs: Dirs,
     pub settings: Mutex<BrowserSettings>,
     pub display: AtomicBool,
     pub requirements: Mutex<Value>,
     pub window: Mutex<Window>,
-    pub launched: Mutex<Vec<(Arc<Launched>, bool, Option<Value>)>>,
+    pub launched: Mutex<Vec<Launch>>,
     pub phones: Mutex<Vec<(Arc<Launched>, PathBuf)>>,
     pub chrome: Mutex<Result<(String, String), String>>,
+    pub uvx: Mutex<Option<String>>,
     count: AtomicUsize,
 }
 
@@ -279,7 +289,7 @@ impl Machine for FakeMachine {
         self.display.load(Ordering::Relaxed)
     }
     fn find_uvx(&self) -> Option<String> {
-        None
+        locked(&self.uvx).clone()
     }
     async fn launch(&self, restore: bool, config: Option<Value>) -> Result<Arc<Launched>, LaunchError> {
         let window = locked(&self.window).clone();
@@ -339,6 +349,7 @@ pub fn env() -> Env {
         launched: Mutex::default(),
         phones: Mutex::default(),
         chrome: Mutex::new(Ok(("Google Chrome".into(), "ws://127.0.0.1:9/x".into()))),
+        uvx: Mutex::default(),
         count: AtomicUsize::new(0),
     });
     let connector = Arc::new(PyConnector::default());
@@ -368,7 +379,12 @@ impl Env {
         }
     }
 
-    pub async fn call(&self, session: &str, tool: &str, arguments: Value) -> Result<(McpResult, Option<String>), BrowserError> {
+    pub async fn call(
+        &self,
+        session: &str,
+        tool: &str,
+        arguments: Value,
+    ) -> Result<(McpResult, Option<String>), BrowserError> {
         self.service.call(session, tool, arguments, |_| false).await
     }
 

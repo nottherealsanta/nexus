@@ -34,7 +34,9 @@ async fn gateway(closed: PathBuf) -> (u16, Arc<Mutex<Vec<String>>>) {
             tokio::spawn(async move {
                 let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
                 while let Some(Ok(message)) = ws.next().await {
-                    let Ok(request) = serde_json::from_str::<Value>(message.to_text().unwrap_or_default()) else { break };
+                    let Ok(request) = serde_json::from_str::<Value>(message.to_text().unwrap_or_default()) else {
+                        break;
+                    };
                     let method = request["method"].as_str().unwrap_or_default().to_owned();
                     locked(&log).push(method.clone());
                     let result = match method.as_str() {
@@ -198,11 +200,8 @@ async fn the_rune_window_is_probed_searched_in_order_and_told_the_tab() {
     let installed = rune(&prefix.join("bin/nexus-rune"), "nexus-rune browser-window 1", 0);
     let checkout = rune(&root.join("checkout/nexus-rune/target/release/nexus-rune"), "nexus-rune browser-window 1", 0);
     let find = |explicit: Option<&Path>, prefix: &Path| {
-        let found = launcher::rune_candidates_in(
-            explicit.and_then(Path::to_str),
-            prefix.to_str(),
-            &root.join("checkout"),
-        );
+        let found =
+            launcher::rune_candidates_in(explicit.and_then(Path::to_str), prefix.to_str(), &root.join("checkout"));
         async move { launcher::find_rune_binary(&found).await }
     };
     // An override without the mode is refused: never fall back to a full-app Rune.
@@ -279,7 +278,10 @@ fn an_explicit_engine_resolves_to_itself_or_fails_without_falling_back() {
     };
     let resolve = |configured, have| launcher::resolve_engine_with(configured, installed(have)).map(|f| f.engine);
     assert_eq!(resolve(engines::AUTO, &[engines::CEF, engines::CHROME_FOR_TESTING, engines::SYSTEM]), Ok(engines::CEF));
-    assert_eq!(resolve(engines::AUTO, &[engines::CHROME_FOR_TESTING, engines::SYSTEM]), Ok(engines::CHROME_FOR_TESTING));
+    assert_eq!(
+        resolve(engines::AUTO, &[engines::CHROME_FOR_TESTING, engines::SYSTEM]),
+        Ok(engines::CHROME_FOR_TESTING)
+    );
     assert_eq!(resolve(engines::AUTO, &[engines::SYSTEM]), Ok(engines::SYSTEM));
     assert!(resolve(engines::AUTO, &[]).unwrap_err().0.contains("nexus browser init"));
     for engine in [engines::CEF, engines::CHROME_FOR_TESTING, engines::SYSTEM] {
