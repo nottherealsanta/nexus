@@ -168,3 +168,20 @@ pub fn make(
         Dialect::Scripted => return Err(ProviderError::new("unreachable dialect")),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_development_base_moves_every_provider_and_the_mock_is_dev_only() {
+        for info in build_table(true, Some("http://127.0.0.1:9")) {
+            let expected = match info.id {
+                "mock" => "mock://".into(),
+                id => format!("http://127.0.0.1:9/{id}"),
+            };
+            assert_eq!(info.base_url, expected);
+        }
+        assert!(!build_table(false, None).iter().any(|p| p.id == "mock"));
+    }
+}

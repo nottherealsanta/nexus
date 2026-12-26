@@ -1,6 +1,8 @@
 //! Parity with the Python adapters (`fixtures/generate.py`), the shared `auth.lock`, and behaviour ported
 //! from Core's tests.
 
+mod auth;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -32,6 +34,9 @@ fn scratch_home() {
             std::env::set_var("NEXUS10_HOME", dir);
             std::env::set_var("NEXUS10_DEV", "1");
             std::env::remove_var("NEXUS_DEV_PROVIDER_BASE");
+            std::env::remove_var("CLAUDE_CODE_OAUTH_TOKEN");
+            std::env::remove_var("OPENAI_API_KEY");
+            std::env::remove_var("OPENDESIGN_API_KEY");
         }
     });
 }
@@ -268,7 +273,7 @@ fn differ(a: &str, b: &str) -> String {
 #[tokio::test]
 async fn adapters_send_and_yield_what_python_does() {
     scratch_home();
-    let fixtures: Value = serde_json::from_str(include_str!("fixtures/adapters.json")).unwrap();
+    let fixtures: Value = serde_json::from_str(include_str!("../fixtures/adapters.json")).unwrap();
     let mut failures = Vec::new();
     for case in fixtures["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
@@ -383,7 +388,7 @@ async fn transport_failures_are_network_errors_and_statuses_are_not() {
 #[test]
 fn history_only_grows() {
     scratch_home();
-    let fixtures: Value = serde_json::from_str(include_str!("fixtures/adapters.json")).unwrap();
+    let fixtures: Value = serde_json::from_str(include_str!("../fixtures/adapters.json")).unwrap();
     for case in fixtures["cases"].as_array().unwrap() {
         if !case["name"].as_str().unwrap().ends_with("/full") {
             continue;
@@ -605,7 +610,7 @@ async fn warmer_repeats_until_a_miss_an_age_cap_or_expiry() {
 #[test]
 fn plan_usage_parses_as_in_python() {
     use nx_llm::provider_usage::*;
-    let fixtures: Value = serde_json::from_str(include_str!("fixtures/usage.json")).unwrap();
+    let fixtures: Value = serde_json::from_str(include_str!("../fixtures/usage.json")).unwrap();
     for case in fixtures.as_array().unwrap() {
         let name = case["fn"].as_str().unwrap();
         let args = case["args"].as_array().unwrap();
@@ -650,6 +655,21 @@ fn context_estimates_price_opaque_payloads_flat() {
                         "source": {"type": "base64", "data": blob}}]}]})) > 100_000);
 }
 
+/// Without a catalog the name decides; with one, its `npm` package, re-read when the file changes.
+#[test]
+fn copilot_routes_gpt_models_to_responses() {
+    scratch_home();
+    use nx_llm::providers::copilot_uses_responses as responses;
+    assert!(responses(Some("gpt-6-luna")) && !responses(Some("claude-sonnet-5")) && !responses(None));
+    let path = nx_llm::catalog::cache_path().unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    for (npm, expected) in [("@ai-sdk/openai", true), ("@ai-sdk/openai-compatible", false)] {
+        let catalog = json!({"github-copilot": {"models": {"routing-probe": {"provider": {"npm": npm}}}}});
+        std::fs::write(&path, catalog.to_string()).unwrap();
+        assert_eq!(responses(Some("routing-probe")), expected);
+    }
+}
+
 #[tokio::test]
 async fn the_mock_streams_wire_and_normalized_events() {
     scratch_home();
@@ -672,7 +692,7 @@ async fn the_mock_streams_wire_and_normalized_events() {
 #[tokio::test]
 async fn the_mock_plays_every_scenario_as_python_does() {
     scratch_home();
-    let fixtures: Value = serde_json::from_str(include_str!("fixtures/mock.json")).unwrap();
+    let fixtures: Value = serde_json::from_str(include_str!("../fixtures/mock.json")).unwrap();
     let runs = fixtures["runs"].as_array().unwrap();
     let mut names: Vec<&str> = runs.iter().map(|r| r["scenario"].as_str().unwrap()).collect();
     names.dedup();
@@ -754,7 +774,7 @@ fn images_keep_pythons_dimensions_formats_and_refusals() {
         let size = image::load_from_memory(&raw).unwrap();
         json!([mime, size.width(), size.height()])
     };
-    let fixtures: Value = serde_json::from_str(include_str!("fixtures/adapters.json")).unwrap();
+    let fixtures: Value = serde_json::from_str(include_str!("../fixtures/adapters.json")).unwrap();
     for (number, case) in fixtures["images"].as_array().unwrap().iter().enumerate() {
         let url = case["url"].as_str().unwrap();
         let out = prepare_wire_image(url);
