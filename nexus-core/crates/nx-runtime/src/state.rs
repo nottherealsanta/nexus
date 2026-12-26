@@ -66,6 +66,28 @@ pub struct State {
     pub pending_directories: HashMap<String, Value>,
     /// Idempotency key -> its lock and owner/waiter count.
     pub mutation_locks: HashMap<String, (Arc<tokio::sync::Mutex<()>>, usize)>,
+    /// Session id -> what its current model request has streamed so far.
+    pub live_partials: HashMap<String, nx_store::live::LivePartial>,
+    /// Handoff id -> live control.
+    pub handoff_runs: HashMap<String, HandoffRun>,
+    /// `(blob sha, mime)` -> data URL, least recently used first.
+    pub data_urls: indexmap::IndexMap<(String, String), String>,
+    /// What startup recovery did.
+    pub recovered: Vec<Value>,
+}
+
+/// The live control for one handoff attempt; the durable row is the truth after restart.
+pub struct HandoffRun {
+    pub id: String,
+    pub session_id: String,
+    pub reason: String,
+    pub started_at: f64,
+    pub status: String,
+    pub stop_requested: bool,
+    /// Stops the provider request writing the summary.
+    pub provider: CancellationToken,
+    pub done: tokio::sync::watch::Sender<bool>,
+    pub result: Option<Value>,
 }
 
 /// A tool call waiting for the user's answer.

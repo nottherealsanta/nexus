@@ -12,18 +12,40 @@
 //! approval or question wait.
 
 pub mod agent_loop;
+pub mod approvals;
+pub mod assembly;
+pub mod checks;
+pub mod common;
+pub mod continuation;
+pub mod core_api;
+pub mod handoff_tail;
+pub mod idempotency;
+pub mod models;
+pub mod policy;
+pub mod preferences;
+pub mod projects;
+pub mod prompt;
+pub mod questions;
+pub mod recovery;
+pub mod registry;
 pub mod services;
+pub mod sessions;
+pub mod snapshots;
 mod state;
+#[cfg(test)]
+pub mod test_support;
 mod turn;
+pub mod workspace;
 
 use std::collections::HashSet;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use nx_store::{Store, bus::Bus, inputs::Inputs, retention};
 use nx_types::{CancellationToken, RetryPolicy};
 
 pub use services::{Service, Services};
-pub use state::{InboxItem, PendingApproval, PendingQuestionWait, State, TurnHandle};
+pub use state::{HandoffRun, InboxItem, PendingApproval, PendingQuestionWait, State, TurnHandle};
 
 pub struct Runtime {
     /// `shared()` upgrades this; tasks and callbacks hold it so they never keep the runtime alive by accident.
@@ -45,6 +67,15 @@ pub struct Runtime {
     pub mutation_lifetime: f64,
     /// The Manager, automations, scheduled sends and attention; set once after construction.
     services: OnceLock<Arc<dyn Services>>,
+    /// Titles and automatic handoffs make their own model requests; tests with scripted providers turn
+    /// this off.
+    pub background_requests: AtomicBool,
+    /// Built on first use by their sections.
+    pub(crate) checks: OnceLock<Arc<dyn std::any::Any + Send + Sync>>,
+    pub(crate) mcp_manager: OnceLock<Arc<nx_mcp::McpManager>>,
+    pub(crate) mcp_logins_cell: OnceLock<Arc<nx_mcp::oauth::Logins>>,
+    pub(crate) browser_service: OnceLock<Arc<nx_browser::service::BrowserService>>,
+    pub(crate) lsp_manager: OnceLock<Arc<nx_lsp::LspManager>>,
 }
 
 #[async_trait::async_trait]
@@ -104,6 +135,12 @@ impl Runtime {
                 retention,
                 mutation_lifetime,
                 services: OnceLock::new(),
+                background_requests: AtomicBool::new(true),
+                checks: OnceLock::new(),
+                mcp_manager: OnceLock::new(),
+                mcp_logins_cell: OnceLock::new(),
+                browser_service: OnceLock::new(),
+                lsp_manager: OnceLock::new(),
             }
         }))
     }
