@@ -638,9 +638,13 @@ impl Lookup<'_> {
     }
 
     /// rust-analyzer answers "content modified" or "server cancelled" while it is still loading.
-    async fn retry<T>(&self, send: impl AsyncFn(Duration) -> Result<T, LspError>) -> Answer<T> {
+    async fn request(&self, client: &LspClient, method: &str, params: Value) -> Answer<Value> {
+        if !supports(client, method) {
+            return Err(stop("unsupported", format!("the language server does not support {method}")));
+        }
         loop {
-            match send(self.remaining().max(Duration::from_millis(100))).await {
+            let timeout = self.remaining().max(Duration::from_millis(100));
+            match client.request(method, params.clone(), Some(timeout)).await {
                 Err(LspError::JsonRpc { code: Some(CONTENT_MODIFIED | SERVER_CANCELLED), .. }) => {
                     if self.remaining() <= RETRY_DELAY {
                         return Err(stop("indexing", "the language server is still updating (content modified)"));
@@ -650,13 +654,6 @@ impl Lookup<'_> {
             }
             tokio::time::sleep(RETRY_DELAY).await;
         }
-    }
-
-    async fn request(&self, client: &LspClient, method: &str, params: Value) -> Answer<Value> {
-        if !supports(client, method) {
-            return Err(stop("unsupported", format!("the language server does not support {method}")));
-        }
-        self.retry(async |timeout| client.request(method, params.clone(), Some(timeout)).await).await
     }
 
     async fn open(&mut self, client: &LspClient, path: &Path, language: &str) -> Answer<()> {
@@ -1442,9 +1439,21 @@ impl Lookup<'_> {
         ) || client.registrations().iter().any(|item| item["method"] == "textDocument/diagnostic");
         let uri = file_uri(path);
         let found: Vec<Value> = if pulls {
-            let report = self
-                .retry(async |timeout| client.pull_diagnostics(path, None, None, Some(timeout)).await)
-                .await?;
+            let report = loop {
+                let timeout = self.remaining().max(Duration::from_millis(100));
+                match client.pull_diagnostics(path, None, None, Some(timeout)).await {
+                    Err(LspError::JsonRpc { code: Some(CONTENT_MODIFIED | SERVER_CANCELLED), .. }) => {
+                        if self.remaining() <= RETRY_DELAY {
+                            return Err(stop(
+                                "indexing",
+                                "the language server is still updating (content modified)",
+                            ));
+                        }
+                    }
+                    other => break other?,
+                }
+                tokio::time::sleep(RETRY_DELAY).await;
+            };
             report["items"].as_array().cloned().unwrap_or_default()
         } else {
             let document = client.document(&uri);
