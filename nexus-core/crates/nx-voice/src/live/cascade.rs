@@ -35,20 +35,108 @@ pub trait CascadeHost: Send + Sync {
     async fn dispatch(&self, delegation_id: &str, request: &str) -> Result<(), String>;
     async fn voice_context(&self) -> Result<(String,String), String> { Ok((String::new(),String::new())) }
     async fn record(&self, _kind: &str, _text: &str) -> Result<(), String> { Ok(()) }
+    /// Reset the call's idle clock (Python `svc.note_activity`).
+    fn note_activity(&self) {}
+    /// Record the user caption in the Manager transcript (Python `svc.voice_transcript`).
+    fn voice_transcript(&self, _text: &str) {}
+    /// Mirror the Manager call's listening flag.
+    fn set_listening(&self, _listening: bool) {}
+    /// Mirror the Manager call's speaking flag.
+    fn set_speaking(&self, _speaking: bool) {}
+    /// Whether call recording is enabled for this call (Python `recording_enabled(svc.settings())`).
+    fn recording_enabled(&self) -> bool { crate::live::recorder::recording_enabled(&self.settings(), None) }
 }
 
 /// Local speech and turn-recognition boundary. Implementations normally wrap the shared voice model workers.
 #[async_trait]
 pub trait CascadeSpeech: Send + Sync {
-    async fn transcribe(&self, pcm16_mono_16k: &[u8]) -> Result<String,String>;
+    /// Transcribe PCM16 mono WAV (normally 16 kHz) and return the text.
+    async fn transcribe(&self, wav: &[u8]) -> Result<String,String>;
+    /// Synthesize text as the speech service's WAV byte stream (header followed by PCM).
     async fn synthesize(&self, text: &str) -> Result<Vec<u8>,String>;
+    /// Load/prepare the STT model if needed.
+    async fn prepare(&self) -> Result<(), String> { Ok(()) }
+    /// Stop any synthesis in progress (barge-in or merge); true when accepted.
+    async fn stop(&self) -> bool { true }
+    /// Release the owned speech service on close.
+    fn unload(&self) {}
 }
+
 /// VAD/turn detector adapter. Times are seconds from the detector's monotonic clock.
+#[async_trait]
 pub trait CascadeDetector: Send + Sync {
-    fn push(&mut self, pcm16_mono_16k: &[u8]) -> Vec<CascadeTurnEvent>;
+    async fn feed(&mut self, samples: &[f32]) -> Result<Vec<CascadeTurnEvent>, String>;
+    fn in_speech(&self) -> bool;
+    fn speech_prob(&self) -> f32;
 }
 #[derive(Clone, Debug, PartialEq)]
-pub enum CascadeTurnEvent { SpeechStarted, SpeechProgress { probability:f32 }, SpeechPaused, TurnEnded { speech_s:f32 } }
+pub enum CascadeTurnEvent {
+    SpeechStarted { t: f64 },
+    SpeechProgress { t: f64, audio: Vec<f32> },
+    SpeechPaused { t: f64, audio: Vec<f32> },
+    TurnEnded { t: f64, audio: Vec<f32>, p_complete: f64, reason: String },
+}
+
+/// Streaming backchannel detector (Python `BackchannelModel`).
+#[async_trait]
+pub trait CascadeBackchannel: Send + Sync {
+    async fn feed(&mut self, samples: &[f32], bot_state: [f32; 8])
+        -> Result<Option<crate::live::backchannel::BackchannelDecision>, String>;
+    async fn reset(&mut self) -> Result<(), String> { Ok(()) }
+}
+
+/// Snapshot of the brain counters a reply timing needs.
+#[derive(Clone, Debug, Default)]
+pub struct BrainSnapshot {
+    pub last_prefill_ms: Option<f64>,
+    pub last_waited_for_prefill_ms: f64,
+    pub last_prompt_n: Option<i64>,
+}
+
+/// Streaming reply/announcement used by the adapter (implemented by `cascade_brain::Reply`).
+#[async_trait]
+pub trait CascadeReplyStream: Send {
+    async fn next(&mut self) -> Result<Option<ReplyItem>, String>;
+}
+
+/// Dropping a reply closes it (Python `agen.aclose()`).
+#[async_trait]
+impl CascadeReplyStream for crate::live::cascade_brain::Reply {
+    async fn next(&mut self) -> Result<Option<ReplyItem>, String> {
+        crate::live::cascade_brain::Reply::next(self).await.map_err(|e| e.to_string())
+    }
+}
+
+/// The CascadeBrain surface the voice adapter drives; tests can inject a fake.
+pub trait CascadeBrainDriver: Send + Sync {
+    async fn warm(&self) -> Result<(), String> { Ok(()) }
+    fn prefill(&self, text: &str);
+    fn reply(&self, user_text: &str) -> Box<dyn CascadeReplyStream>;
+    fn announce(&self) -> Box<dyn CascadeReplyStream>;
+    fn add_result(&self, delegation_id: &str, text: &str);
+    fn retract_last_turn(&self);
+    fn should_announce(&self, user_speech_prob: f32, bot_speaking: bool) -> bool;
+    fn spoken(&self, text: &str, interrupted: bool);
+    fn brain_stats(&self) -> BrainSnapshot;
+}
+
+impl CascadeBrainDriver for CascadeBrain {
+    async fn warm(&self) -> Result<(), String> { CascadeBrain::warm(self).await; Ok(()) }
+    fn prefill(&self, text: &str) { CascadeBrain::prefill(self, text); }
+    fn reply(&self, user_text: &str) -> Box<dyn CascadeReplyStream> { Box::new(CascadeBrain::reply(self, user_text)) }
+    fn announce(&self) -> Box<dyn CascadeReplyStream> { Box::new(CascadeBrain::announce(self)) }
+    fn add_result(&self, delegation_id: &str, text: &str) { CascadeBrain::add_result(self, delegation_id, text); }
+    fn retract_last_turn(&self) { CascadeBrain::retract_last_turn(self); }
+    fn should_announce(&self, user_speech_prob: f32, bot_speaking: bool) -> bool {
+        CascadeBrain::should_announce(self, user_speech_prob, bot_speaking)
+    }
+    fn spoken(&self, text: &str, interrupted: bool) { CascadeBrain::spoken(self, text, interrupted); }
+    fn brain_stats(&self) -> BrainSnapshot {
+        let stats = CascadeBrain::stats(self);
+        BrainSnapshot { last_prefill_ms: stats.last_prefill_ms,
+            last_waited_for_prefill_ms: stats.last_waited_for_prefill_ms, last_prompt_n: stats.last_prompt_n }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct CascadeStats { pub input_frames:u64, pub turns:u64, pub transcriptions:u64, pub replies:u64, pub errors:u64 }
@@ -79,15 +167,16 @@ impl CascadeVoice {
         let down=resample_pcm16(pcm,OUTPUT_RATE,INPUT_RATE);
         self.user_audio.lock().await.extend_from_slice(&down);
         self.stats.lock().await.input_frames+=1;
-        let events=self.detector.lock().await.push(&down);
+        let samples:Vec<f32>=down.as_chunks::<2>().0.iter().map(|b|f32::from(i16::from_le_bytes(*b))/32768.0).collect();
+        let events=self.detector.lock().await.feed(&samples).await.map_err(|e|CascadeVoiceError{kind:CascadeErrorKind::Host,message:e})?;
         let mut output=Vec::new();
         for event in events {match event {
-            CascadeTurnEvent::SpeechStarted=>output.push(CascadeOutput::Control(json!({"type":"speech_started"}))),
-            CascadeTurnEvent::SpeechProgress{probability}=>output.push(CascadeOutput::Control(json!({"type":"speech_progress","probability":probability}))),
-            CascadeTurnEvent::SpeechPaused=>output.push(CascadeOutput::Control(json!({"type":"speech_paused"}))),
-            CascadeTurnEvent::TurnEnded{speech_s}=>{
+            CascadeTurnEvent::SpeechStarted{..}=>output.push(CascadeOutput::Control(json!({"type":"speech_started"}))),
+            CascadeTurnEvent::SpeechProgress{..}=>output.push(CascadeOutput::Control(json!({"type":"speech_progress"}))),
+            CascadeTurnEvent::SpeechPaused{..}=>output.push(CascadeOutput::Control(json!({"type":"speech_paused"}))),
+            CascadeTurnEvent::TurnEnded{audio,..}=>{
                 self.stats.lock().await.turns+=1;
-                if speech_s<BARGE_IN_SPEECH_S {continue;}
+                if audio.len() as f32 / INPUT_RATE as f32 < BARGE_IN_SPEECH_S {continue;}
                 let audio=std::mem::take(&mut *self.user_audio.lock().await);
                 let text=self.speech.transcribe(&audio).await.map_err(|e|CascadeVoiceError{kind:CascadeErrorKind::Speech,message:e})?;
                 self.stats.lock().await.transcriptions+=1;
