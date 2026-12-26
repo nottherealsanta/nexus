@@ -59,10 +59,20 @@ fn has_images(images: &Value) -> bool {
 
 impl Runtime {
     pub(crate) fn check_turn_start(&self, session: &Session, allow_running: bool) -> CoreResult<()> {
+        self.check_turn_start_with(session, allow_running, false)
+    }
+
+    /// `handing_off` lets the handoff's own model request recheck a session it is still handing off.
+    pub(crate) fn check_turn_start_with(
+        &self,
+        session: &Session,
+        allow_running: bool,
+        handing_off: bool,
+    ) -> CoreResult<()> {
         if diskspace::critical() {
             return Err(disk_full());
         }
-        if self.state().handoffs.contains(&session.id) {
+        if self.state().handoffs.contains(&session.id) && !handing_off {
             return Err(CoreError::conflict(format!(
                 "session {} is being handed off; a new session opens when the summary is ready",
                 session.id

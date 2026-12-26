@@ -19,6 +19,7 @@ pub mod children;
 pub mod common;
 pub mod continuation;
 pub mod core_api;
+pub mod handoff;
 pub mod handoff_tail;
 pub mod idempotency;
 pub mod models;
@@ -47,7 +48,8 @@ use nx_store::{Store, bus::Bus, inputs::Inputs, retention};
 use nx_types::{CancellationToken, RetryPolicy};
 
 pub use services::{Service, Services};
-pub use state::{HandoffRun, InboxItem, PendingApproval, PendingQuestionWait, State, TurnHandle};
+pub use handoff::HandoffRun;
+pub use state::{InboxItem, PendingApproval, PendingQuestionWait, State, TurnHandle};
 
 pub struct Runtime {
     /// `shared()` upgrades this; tasks and callbacks hold it so they never keep the runtime alive by accident.

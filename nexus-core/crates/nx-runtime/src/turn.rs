@@ -98,6 +98,8 @@ struct Progress {
     prompt_stored: bool,
     /// What the current step runs with, copied from the agent at each refresh.
     model: String,
+    model_ref: String,
+    handoff_stop: bool,
     reasoning_effort: Option<String>,
     fallback_from: Option<String>,
     builtin_lsp: bool,
@@ -606,6 +608,7 @@ impl Host for TurnRun {
         }
         let mut p = lock(&self.progress);
         p.model = agent.model.clone();
+        p.model_ref = agent.model_ref.clone();
         p.reasoning_effort = agent.reasoning_effort.clone();
         p.fallback_from = agent.fallback_from.clone();
     }
@@ -622,6 +625,38 @@ impl Host for TurnRun {
 
     async fn cache_dispatch(&self, provider: &Arc<dyn Provider>, request: &Request, model_ref: &str) {
         self.runtime.cache_dispatch(&self.session_id, provider, request, model_ref).await;
+    }
+
+    async fn should_stop_for_handoff(&self, tokens: Option<i64>) -> bool {
+        let Some(tokens) = tokens else { return false };
+        let (eligible, fallback) = {
+            let p = lock(&self.progress);
+            (p.handoff_stop, p.model_ref.clone())
+        };
+        if !eligible {
+            return false;
+        }
+        let Ok(values) = crate::common::config_values() else { return false };
+        let settings = &values["context"];
+        let token_limit = settings["child_handoff_tokens"].as_f64().unwrap_or(0.0);
+        let percent = settings["child_handoff_percent"].as_f64().unwrap_or(0.0);
+        if token_limit != 0.0 && tokens as f64 >= token_limit {
+            return true;
+        }
+        if percent == 0.0 {
+            return false;
+        }
+        let current = self
+            .runtime
+            .model_ref(&self.session_id)
+            .ok()
+            .flatten()
+            .filter(|reference| !reference.is_empty())
+            .unwrap_or(fallback);
+        self.runtime
+            .window_for(&current)
+            .await
+            .is_some_and(|window| window > 0 && (tokens as f64) * 100.0 >= percent * window as f64)
     }
 }
 
@@ -646,6 +681,8 @@ impl Progress {
             via: None,
             prompt_stored: false,
             model: String::new(),
+            model_ref: String::new(),
+            handoff_stop: false,
             reasoning_effort: None,
             fallback_from: None,
             builtin_lsp: false,
@@ -701,6 +738,14 @@ impl TurnRun {
         {
             let mut p = lock(&self.progress);
             p.model = built.agent.model.clone();
+            p.model_ref = built.agent.model_ref.clone();
+            let reference = built.agent.model_ref.clone();
+            p.handoff_stop = session.parent_id.is_some()
+                && !session.fork.as_deref().is_some_and(|fork| !fork.is_empty())
+                && session.kind == "user"
+                && runtime.depth(&session).is_ok_and(|depth| depth <= 2)
+                && runtime.background_requests.load(std::sync::atomic::Ordering::Relaxed)
+                && !(reference.is_empty() || reference.starts_with("mock/"));
             p.reasoning_effort = built.agent.reasoning_effort.clone();
             p.builtin_lsp = built.builtin_lsp;
         }
@@ -876,7 +921,14 @@ impl TurnRun {
 
     /// What `_run`'s `finally` does: close what is open, settle inputs and waits, and announce idle or start
     /// the next turn.
-    async fn finish(&self, closed: bool, completed: bool, interrupted: bool, start: &TurnStart) {
+    async fn finish(
+        &self,
+        closed: bool,
+        completed: bool,
+        interrupted: bool,
+        start: &TurnStart,
+        cancel: &CancellationToken,
+    ) {
         let runtime = &self.runtime;
         let id = self.turn_id.as_str();
         let sid = self.session_id.as_str();
@@ -911,6 +963,21 @@ impl TurnRun {
         if let Some(browser) = runtime.browser_service.get() {
             browser.turn_ended(sid).await;
         }
+        let mut handed_off = false;
+        let before = tolerate(id, "reading the session", db().session(sid)).flatten();
+        let mock_model = tolerate(id, "reading the model", runtime.model_ref(sid))
+            .flatten()
+            .is_none_or(|reference| reference.is_empty() || reference.starts_with("mock/"));
+        if completed
+            && runtime.background_requests.load(std::sync::atomic::Ordering::Relaxed)
+            && before.as_ref().is_some_and(|s| {
+                s.parent_id.is_some() && !s.fork.as_deref().is_some_and(|fork| !fork.is_empty())
+            })
+            && !cancel.is_cancelled()
+            && !mock_model
+        {
+            handed_off = runtime.auto_handoff_current(sid, cancel).await;
+        }
         runtime.state().turns.remove(sid);
         runtime.state().cache_blocked.insert(sid.to_owned(), false);
         runtime.cache_waiting(sid).await;
@@ -939,10 +1006,17 @@ impl TurnRun {
         tolerate(id, "moving the directory", runtime.apply_pending_directory(sid));
         runtime.cancel_approvals(sid);
         runtime.close_questions(Some(&HashSet::from([sid.to_owned()])), "the turn ended without an answer");
-        let leftover = runtime.state().inboxes.remove(sid).unwrap_or_default();
+        let mut leftover = runtime.state().inboxes.remove(sid).unwrap_or_default();
         let watcher = runtime.state().notify.get(sid).cloned();
-        if runtime.state().notify.contains_key(sid) {
+        if !handed_off && runtime.state().notify.contains_key(sid) {
             tolerate(id, "delivering the report", runtime.deliver(sid).await);
+        }
+        if handed_off {
+            tolerate(
+                id,
+                "moving inputs to the continuation",
+                runtime.move_to_continuation(sid, std::mem::take(&mut leftover)),
+            );
         }
         let session = tolerate(id, "reading the session", db().session(sid)).flatten();
         let queued = tolerate(id, "reading the queue", runtime.inputs.queued(sid)).unwrap_or_default();
@@ -997,6 +1071,21 @@ impl TurnRun {
                     tolerate(id, "announcing the session", runtime.publish_updated(&session.id));
                 }
             }
+            if completed
+                && runtime.background_requests.load(std::sync::atomic::Ordering::Relaxed)
+                && session.as_ref().is_some_and(|s| s.parent_id.is_none())
+                && !mock_model
+                && let Ok(handle) = tokio::runtime::Handle::try_current()
+            {
+                let background = runtime.shared();
+                let session_id = sid.to_owned();
+                let task = handle.spawn(async move {
+                    let _ = background.auto_handoff(&session_id).await;
+                });
+                let mut state = runtime.state();
+                state.background.retain(|handle| !handle.is_finished());
+                state.background.push(task);
+            }
         }
         let session = tolerate(id, "reading the session", db().session(sid)).flatten();
         if let Some(parent) = session.and_then(|s| s.parent_id)
@@ -1015,6 +1104,7 @@ impl TurnRun {
 }
 
 async fn run_turn(run: Arc<TurnRun>, start: TurnStart, cancel: CancellationToken) {
+    let turn_cancel = cancel.clone();
     let driven = AssertUnwindSafe(run.drive(&start, cancel)).catch_unwind().await;
     let outcome = driven.unwrap_or_else(|panic| Err(Failure::Internal(format!("panic: {}", panic_text(&*panic)))));
     let (mut completed, mut interrupted, mut closed) = (false, false, false);
@@ -1039,7 +1129,11 @@ async fn run_turn(run: Arc<TurnRun>, start: TurnStart, cancel: CancellationToken
     if let Ok(result) = recorded {
         (completed, interrupted, closed) = result;
     }
-    if AssertUnwindSafe(run.finish(closed, completed, interrupted, &start)).catch_unwind().await.is_err() {
+    if AssertUnwindSafe(run.finish(closed, completed, interrupted, &start, &turn_cancel))
+        .catch_unwind()
+        .await
+        .is_err()
+    {
         // Last resort: the turn must not stay running.
         let error = json!({"kind": "internal", "message": "the turn ended without a recorded outcome"});
         let done = run.runtime.store.db().finish_turn(&run.turn_id, "interrupted", 0, Some(&error));
