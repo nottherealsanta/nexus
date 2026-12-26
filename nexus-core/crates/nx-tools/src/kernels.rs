@@ -183,7 +183,9 @@ impl Kernels {
     }
 
     pub fn get(&self, kernel_id: &str) -> Result<Arc<Kernel>, ToolError> {
-        locked(&self.0.registry).find(kernel_id).ok_or_else(|| ToolError(self.missing(kernel_id)))
+        // The guard must be gone before `missing` takes the registry again.
+        let found = locked(&self.0.registry).find(kernel_id);
+        found.ok_or_else(|| ToolError(self.missing(kernel_id)))
     }
 
     pub fn list(&self) -> Vec<Arc<Kernel>> {
@@ -219,12 +221,20 @@ impl Kernels {
             kernel.touch();
             return Ok(kernel);
         }
+        // Asked without the registry lock: the daemon takes its own lock to answer.
+        let mut active = HashSet::new();
+        if let Some(is_active) = &self.0.is_active {
+            let items = self.list();
+            if items.len() >= MAX_KERNELS {
+                active.extend(items.iter().filter(|k| is_active(&k.created_by)).map(|k| k.id.clone()));
+            }
+        }
         let mut registry = locked(&self.0.registry);
         if registry.items.len() >= MAX_KERNELS {
             let victim = registry
                 .items
                 .iter()
-                .filter(|k| !k.busy() && !self.0.is_active.as_ref().is_some_and(|a| a(&k.created_by)))
+                .filter(|k| !k.busy() && !active.contains(&k.id))
                 .min_by(|a, b| locked(&a.state).last_used.total_cmp(&locked(&b.state).last_used))
                 .cloned()
                 .ok_or_else(|| {
@@ -784,7 +794,9 @@ impl Kernels {
             && (dead || fatal(text))
         {
             self.retire(kernel).await;
-            text.push_str("; kernel discarded");
+            // The calls the cell made have had their effects, as when a state transfer fails.
+            let lost = text.contains(crate::sidecar::STOPPED);
+            text.push_str(if lost { "; kernel discarded; do not replay tool calls" } else { "; kernel discarded" });
             (run.publish)("kernel.deleted", json!({"id": kernel.id, "reason": text}));
         }
         let mut stdout = printed.clipped();
@@ -820,7 +832,9 @@ impl Kernels {
             note = self.keep_outputs(kernel, &calls, &shared.parsed).await;
         }
         let large = printed.size > STDOUT_CLIP;
-        let (kept_outputs, registered) = (locked(&kernel.state).kept_outputs_chars, self.registered(kernel));
+        // One lock at a time: the registry is taken before a kernel's state elsewhere.
+        let kept_outputs = locked(&kernel.state).kept_outputs_chars;
+        let registered = self.registered(kernel);
         if large && !printed.over_budget() && registered && printed.size + kept_outputs <= MAX_KEPT_CHARS {
             let full = printed.text.clone();
             if self.request(kernel, json!({"op": "set", "name": "last_stdout", "value": full})).await.is_ok() {

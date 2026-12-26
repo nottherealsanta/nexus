@@ -83,7 +83,7 @@ async fn job_states_pages_and_scope() {
     done(&job).await;
     until("notice", || !finished.lock().unwrap().is_empty()).await;
     assert_eq!((job.status(), job.output().as_str()), ("done", "helloworld"));
-    assert_eq!(*finished.lock().unwrap(), [job.id.clone()]);
+    assert_eq!(*finished.lock().unwrap(), std::slice::from_ref(&job.id));
     let data = job.json(false);
     assert_eq!((data["turn_id"].as_str(), data["tool_call_id"].as_str()), (Some("turn_1"), Some("call_1")));
     assert!(data.get("hidden_failures").is_none() && data.get("terminal_id").is_none(), "{data}");

@@ -12,6 +12,7 @@ use crate::kernels::{Kernels, Run};
 use crate::{DefaultSettings, bash, edit, extensions, glob, grep, patch, read, skills, write};
 
 mod files;
+mod kernels;
 mod process;
 mod web;
 

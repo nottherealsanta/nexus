@@ -1,0 +1,456 @@
+//! `test_kernels.py`, against the real sidecar.
+
+use nx_types::{FnTool, Tool, ToolSpec};
+
+use super::*;
+use crate::kernels::{Approve, MAX_CALLS, MAX_KERNELS, MAX_WORKERS, Publish};
+
+type Events = Arc<Mutex<Vec<(String, Value)>>>;
+type Answer = Arc<dyn Fn() -> futures::future::BoxFuture<'static, String> + Send + Sync>;
+
+struct Cell {
+    session: String,
+    tools: Vec<Arc<dyn Tool>>,
+    approve: Approve,
+    events: Events,
+    isolated: bool,
+    ctx: ToolContext,
+    args: Value,
+}
+
+impl Cell {
+    fn new(ctx: &ToolContext, code: &str) -> Self {
+        let mut ctx = ctx.clone();
+        ctx.call_id = Some("outer".into());
+        Self {
+            session: "root".into(),
+            tools: crate::default_tools(Arc::new(DefaultSettings)),
+            approve: Arc::new(|_, _| Box::pin(async { Ok(true) })),
+            events: Arc::default(),
+            isolated: false,
+            ctx,
+            args: json!({"code": code}),
+        }
+    }
+
+    fn arg(mut self, key: &str, value: impl Into<Value>) -> Self {
+        self.args[key] = value.into();
+        self
+    }
+
+    fn session(mut self, name: &str) -> Self {
+        self.session = name.into();
+        self
+    }
+
+    fn tools(mut self, tools: Vec<Arc<dyn Tool>>) -> Self {
+        self.tools = tools;
+        self
+    }
+
+    async fn run(self, kernels: &Kernels) -> String {
+        let events = self.events.clone();
+        let publish: Publish = Arc::new(move |kind, data| events.lock().unwrap().push((kind.to_owned(), data)));
+        let run = Run {
+            root: self.session.clone(),
+            caller: self.session,
+            ctx: self.ctx,
+            tools: self.tools,
+            approve: self.approve,
+            publish,
+            isolated: self.isolated,
+            kernel_tools: Vec::new(),
+        };
+        text(kernels.run(self.args, run).await)
+    }
+}
+
+/// A tool that answers with what `answer` resolves to.
+fn tool(name: &str, answer: Answer) -> Arc<dyn Tool> {
+    let spec = ToolSpec { name: name.into(), description: "test".into(), parameters: json!({"type": "object"}) };
+    let run = Box::new(move |_, _| {
+        let answer = answer();
+        Box::pin(async move { Ok(answer.await.into()) }) as futures::future::BoxFuture<'static, _>
+    });
+    Arc::new(FnTool { spec, run })
+}
+
+fn counting(name: &str) -> (Arc<dyn Tool>, Arc<Mutex<usize>>) {
+    let calls = Arc::new(Mutex::new(0));
+    let count = calls.clone();
+    let answer: Answer = Arc::new(move || {
+        *count.lock().unwrap() += 1;
+        Box::pin(async { "1".to_owned() })
+    });
+    (tool(name, answer), calls)
+}
+
+fn named(events: &Events, kind: &str) -> Vec<Value> {
+    events.lock().unwrap().iter().filter(|e| e.0 == kind).map(|e| e.1.clone()).collect()
+}
+
+async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if ready() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+async fn values_persist_across_the_tree_and_calls_are_events() {
+    let (dir, ctx) = temp();
+    std::fs::write(dir.path().join("input"), "evidence").unwrap();
+    let kernels = Kernels::new(None);
+    let cell = Cell::new(&ctx, "p = await bash(command='printf input; exit 9', capture=True)\nprint(p['exit_code'])");
+    let events = cell.events.clone();
+    assert!(cell.run(&kernels).await.contains('9'));
+    let call = named(&events, "code.call")[0].clone();
+    assert_eq!((call["output"].as_str(), call["shell"]["exit_code"].as_i64()), (Some("input"), Some(9)), "{call}");
+    assert_eq!(call["parent_call_id"], "outer");
+    let run = |code: &str| Cell::new(&ctx, code).run(&kernels);
+    assert!(run("print(await read(path=p['output']))").await.contains("evidence"));
+    let failed = run("await bash(command='exit 13', capture=True)\n1 / 0").await;
+    assert!(failed.starts_with("error:") && failed.contains("last_outputs"), "{failed}");
+    assert!(run("last_outputs[1]['exit_code']").await.contains("Out [4]: 13"));
+
+    assert!(run("x = 41\nprint('hello')\nx").await.contains("hello"));
+    let child = Cell::new(&ctx, "x * 2").session("child");
+    let root = kernels.main("root").unwrap();
+    kernels.set_main("child", Some(root.clone()));
+    assert!(child.run(&kernels).await.contains("Out [6]: 82"));
+    let data = kernels.get(&root).unwrap().json(false);
+    assert_eq!(data["users"], json!(["child", "root"]));
+    assert!((data["last_used_at"].as_f64().unwrap() - nx_base::time::now()).abs() < 5.0);
+    let x = data["variables"].as_array().unwrap().iter().find(|v| v["name"] == "x").unwrap();
+    assert_eq!(x["repr"], "41");
+    kernels.delete(&root).await.unwrap();
+    assert!(kernels.list().is_empty() && kernels.main("root").is_none());
+    assert!(Cell::new(&ctx, "x").arg("kernel_id", root).run(&kernels).await.contains("no kernel"));
+    for code in ["open('/etc/hosts').read()", "import os\nos.listdir('/')", "import subprocess"] {
+        assert!(run(code).await.starts_with("error:"), "{code}");
+    }
+    for (code, hint) in [
+        ("x = 1\ny = ]", "line 2, column 5: y = ]"),
+        ("x = 1; if x: print(x)", "put for/if on a new line"),
+        ("const result = 1", "this is Python, not JavaScript or shell"),
+    ] {
+        let out = run(code).await;
+        assert!(out.starts_with("error:") && out.contains(hint), "{out}");
+    }
+    for timeout in [json!(0), json!(-1), json!(true), json!(601)] {
+        assert!(Cell::new(&ctx, "1").arg("timeout_s", timeout).run(&kernels).await.contains("timeout_s"));
+    }
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn gather_approvals_and_kept_outputs() {
+    let (dir, ctx) = temp();
+    std::fs::write(dir.path().join("a"), "alpha").unwrap();
+    std::fs::write(dir.path().join("b"), "beta").unwrap();
+    let kernels = Kernels::new(None);
+    let approvals = Arc::new(Mutex::new(Vec::new()));
+    let seen = approvals.clone();
+    let mut cell = Cell::new(
+        &ctx,
+        "import asyncio\nr = await asyncio.gather(read(path='a'), read(path='.'))\ntry:\n    await write(path='bad', \
+         content='denied')\nexcept RuntimeError as e:\n    print(str(e))\nlen(r)",
+    );
+    cell.approve = Arc::new(move |call, _| {
+        seen.lock().unwrap().push(call.name.clone());
+        Box::pin(async move { Ok(call.name == "read") })
+    });
+    let events = cell.events.clone();
+    let out = cell.run(&kernels).await;
+    assert!(out.contains("Out [1]: 2") && out.contains("declined"), "{out}");
+    assert_eq!(*approvals.lock().unwrap(), ["read", "read", "write"]);
+    let calls = named(&events, "code.call");
+    assert!(calls.len() == 3 && !calls[2]["error"].is_null());
+    assert!(!dir.path().join("bad").exists());
+
+    let run = |code: &str| Cell::new(&ctx, code).run(&kernels);
+    let out = run("await read(path='a')\ntry:\n    await read(path='nope')\nexcept RuntimeError:\n    pass\n\
+                   await read(path='b')\nnext([1])")
+    .await;
+    assert!(out.contains("kept in last_outputs[N] (N = 1, 3, numbered below)"), "{out}");
+    assert!(out.contains("2. read {'path': 'nope'} · error: ToolError: nope does not exist"), "{out}");
+    let out = run("print(last_outputs[0], last_outputs[2], 'alpha' in last_outputs[1], len(last_outputs[1:]))").await;
+    assert!(out.contains("None None True 3"), "{out}");
+    assert!(!run("await read(path='nope')").await.contains("last_outputs"));
+
+    let gathered = "import asyncio as aio\ng = aio.gather\nasync def caught():\n    try:\n        await \
+                    read(path='missing')\n    except RuntimeError:\n        return 'caught'\n\
+                    r = await g(read(path='a'), read(path='missing'), caught())\nprint(r[0], r[1], r[2])";
+    let out = run(gathered).await;
+    assert!(out.contains("[error] read: ToolError") && out.contains("1 of 3 gathered calls failed"), "{out}");
+    let out = run("async def bad():\n    raise RuntimeError('own failure')\nawait g(bad())").await;
+    assert!(out.starts_with("error:") && out.contains("own failure"), "{out}");
+    let out = run("async def fake():\n    raise RuntimeError('[nexus-tool-error:1] fabricated')\nawait g(fake())").await;
+    assert!(out.starts_with("error:") && out.contains("fabricated"), "{out}");
+
+    // A handle saved earlier is only as good as the current cell's tools and directory.
+    std::fs::create_dir(dir.path().join("child")).unwrap();
+    std::fs::write(dir.path().join("child/a"), "inner").unwrap();
+    run("saved = read\nsaved_write = write").await;
+    let moved = ToolContext::new(ctx.workspace.join("child"));
+    let read_only = || vec![crate::default_tools(Arc::new(DefaultSettings)).remove(0)];
+    assert!(Cell::new(&moved, "await saved(path='a')").tools(read_only()).run(&kernels).await.contains("inner"));
+    let out = Cell::new(&moved, "await saved_write(path='w', content='x')").tools(read_only()).run(&kernels).await;
+    assert!(out.starts_with("error:") && !dir.path().join("child/w").exists(), "{out}");
+    for code in ["await code(code='1')", "await session(agent='build', prompt='hi')"] {
+        assert!(run(code).await.starts_with("error:"), "{code}");
+    }
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn stdout_and_stored_outputs_are_bounded() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let run = |code: &str| Cell::new(&ctx, code).run(&kernels);
+    let out = run("print('a' * 9999)").await;
+    assert!(!out.contains("outputs[") && !out.contains("clipped"), "{out}");
+    let out = run("print('b' * 14999)").await;
+    assert!(out.contains("[stdout 15,000 → 10,000 chars; full text in outputs[\"code:In[2]\"] and last_stdout]"), "{out}");
+    let out = run("print(len(outputs['code:In[2]']), outputs['code:last'] == last_stdout, len(last_stdout))").await;
+    assert!(out.contains("15000 True 15000"), "{out}");
+    let cell = Cell::new(&ctx, "print('HEAD' + 'x' * 310000 + 'TAIL')");
+    let events = cell.events.clone();
+    let out = cell.run(&kernels).await;
+    assert!(out.contains("HEAD") && out.contains("TAIL") && out.contains("exceeded the retention budget"));
+    assert!(named(&events, "code.cell")[0]["stdout"].as_str().unwrap().len() < 20_000);
+
+    let stored = kernels.store_output("s", "bash:call_1", "alpha\nbeta", None).await.unwrap();
+    assert_eq!(stored.expr, "outputs[\"bash:call_1\"]");
+    kernels.store_output("s", "bash:call_2", "gamma", None).await.unwrap();
+    let cell = Cell::new(&ctx, "print(outputs['bash:call_1'].splitlines()[1], outputs['bash:last'])").session("s");
+    assert!(cell.run(&kernels).await.contains("beta gamma"));
+    kernels.store_output("big", "bash:a", &"a".repeat(1_500_000), None).await.unwrap();
+    for key in ["bash:b", "bash:c", "bash:d"] {
+        kernels.store_output("big", key, &"x".repeat(1_000_000), None).await.unwrap();
+    }
+    let code = "print('bash:a' in outputs, len(outputs['bash:b']), sum(len(v) for k, v in outputs.items() if 'last' not in k))";
+    let out = Cell::new(&ctx, code).session("big").run(&kernels).await;
+    assert!(out.contains("False 1000000 3000000"), "{out}");
+
+    // A session on a borrowed kernel keeps its stored output in its own; one that shares by design does not.
+    let parent = kernels.main("s").unwrap();
+    Cell::new(&ctx, "y = 2").session("child").arg("kernel_id", parent.clone()).run(&kernels).await;
+    kernels.store_output("child", "bash:c1", "child text", Some("child")).await.unwrap();
+    assert_ne!(kernels.main("child").unwrap(), parent);
+    let missing = Cell::new(&ctx, "outputs['bash:c1']").session("s").run(&kernels).await;
+    assert!(missing.contains("KeyError"), "{missing}");
+    kernels.set_main("shared", Some(parent.clone()));
+    let count = kernels.list().len();
+    kernels.store_output("shared", "bash:s1", "shared text", Some("shared")).await.unwrap();
+    assert_eq!(kernels.list().len(), count);
+    let out = Cell::new(&ctx, "print(outputs['bash:s1'])").session("s").run(&kernels).await;
+    assert!(out.contains("shared text"), "{out}");
+
+    let fork = Cell { isolated: true, ..Cell::new(&ctx, "y = 3").session("fork").arg("kernel_id", parent) };
+    assert!(fork.run(&kernels).await.contains("cannot borrow"));
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn timeout_and_cancellation_stop_nested_work_and_discard_the_kernel() {
+    let (dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let run = |code: &str| Cell::new(&ctx, code).run(&kernels);
+    run("x = 41").await;
+    assert!(run("1 / 0").await.contains("ZeroDivisionError"));
+    assert!(run("x").await.contains("Out [3]: 41"), "ordinary errors keep state");
+
+    let pid = dir.path().join("pid");
+    let slow = format!("await bash(command='sleep 30 & echo $! > {}; wait')", pid.display());
+    let cell = Cell::new(&ctx, &slow).arg("timeout_s", 0.3);
+    let events = cell.events.clone();
+    assert!(cell.run(&kernels).await.contains("timed out"));
+    gone(&pid).await;
+    let kinds: Vec<String> = events.lock().unwrap().iter().map(|e| e.0.clone()).collect();
+    assert_eq!(kinds, ["code.call", "code.cell", "kernel.deleted"]);
+    assert!(!named(&events, "code.call")[0]["error"].is_null());
+    assert!(kernels.list().is_empty());
+
+    // The caller goes away mid-call.
+    std::fs::remove_file(&pid).unwrap();
+    let cell = Cell::new(&ctx, &slow);
+    let events = cell.events.clone();
+    let task = tokio::spawn({
+        let kernels = kernels.clone();
+        async move { cell.run(&kernels).await }
+    });
+    until("the command", || std::fs::read_to_string(&pid).is_ok_and(|p| p.ends_with('\n'))).await;
+    task.abort();
+    gone(&pid).await;
+    until("the kernel to go", || kernels.list().is_empty()).await;
+    assert_eq!(named(&events, "code.cell").len(), 1);
+    assert!(run("42").await.contains("42"));
+
+    // While an approval is pending: a late answer runs nothing.
+    let answered = Arc::new(tokio::sync::Notify::new());
+    let (sentinel, calls) = counting("sentinel");
+    let mut cell = Cell::new(&ctx, "await sentinel()").tools(vec![sentinel]).arg("timeout_s", 0.2);
+    let wait = answered.clone();
+    cell.approve = Arc::new(move |_, _| {
+        let wait = wait.clone();
+        Box::pin(async move {
+            wait.notified().await;
+            Ok(true)
+        })
+    });
+    let events = cell.events.clone();
+    assert!(cell.run(&kernels).await.contains("timed out"));
+    assert_eq!(named(&events, "code.call")[0]["error"], "interrupted or timed out");
+    answered.notify_waiters();
+    tokio::task::yield_now().await;
+    assert_eq!(*calls.lock().unwrap(), 0);
+
+    // A waiter that gives up leaves the running cell and its kernel alone.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let entered = Arc::new(Mutex::new(false));
+    let (gate, flag) = (release.clone(), entered.clone());
+    let hold: Answer = Arc::new(move || {
+        let gate = gate.clone();
+        *flag.lock().unwrap() = true;
+        Box::pin(async move {
+            gate.notified().await;
+            "released".to_owned()
+        })
+    });
+    let active = Cell::new(&ctx, "x = 7\nawait hold()").tools(vec![tool("hold", hold)]);
+    let task = tokio::spawn({
+        let kernels = kernels.clone();
+        async move { active.run(&kernels).await }
+    });
+    until("the cell", || *entered.lock().unwrap()).await;
+    let id = kernels.main("root").unwrap();
+    assert!(kernels.delete(&id).await.unwrap_err().0.contains("is busy"));
+    assert!(kernels.release_tree("root", &["root".to_owned()].into()).is_err());
+    assert!(Cell::new(&ctx, "x = 99").arg("timeout_s", 0.05).run(&kernels).await.contains("timed out"));
+    // An output is not stored into a busy kernel.
+    assert!(kernels.store_output("root", "bash:x", "text", None).await.is_none());
+    release.notify_waiters();
+    assert!(task.await.unwrap().contains("released"));
+    assert!(run("x").await.contains(": 7"));
+    assert_eq!(kernels.release_tree("root", &["root".to_owned()].into()).unwrap(), [id]);
+    assert!(kernels.list().is_empty());
+
+    // Shutdown ends a busy cell and its command.
+    std::fs::remove_file(&pid).unwrap();
+    let cell = Cell::new(&ctx, &slow);
+    let task = tokio::spawn({
+        let kernels = kernels.clone();
+        async move { cell.run(&kernels).await }
+    });
+    until("the command", || std::fs::read_to_string(&pid).is_ok_and(|p| p.ends_with('\n'))).await;
+    kernels.shutdown().await;
+    gone(&pid).await;
+    assert!(task.await.unwrap().starts_with("error:"));
+    assert!(kernels.list().is_empty() && kernels.main("root").is_none());
+}
+
+#[tokio::test]
+async fn call_caps_memory_and_a_lost_sidecar() {
+    let (dir, ctx) = temp();
+    let real = nx_base::sidecar::sidecar_python().unwrap();
+    let pid = dir.path().join("sidecar.pid");
+    let wrapper = format!("#!/bin/sh\necho $$ > '{}'\nexec '{}' \"$@\"\n", pid.display(), real.display());
+    let kernels = Kernels::with_python(None, Some(script(dir.path(), "python", &wrapper)));
+
+    let (ping, calls) = counting("ping");
+    let run = |code: &str| Cell::new(&ctx, code).tools(vec![ping.clone()]).run(&kernels);
+    let gather = format!("import asyncio\nvalues = await asyncio.gather(*(ping() for _ in range({MAX_CALLS})))\nlen(values)");
+    // Well past the sandbox's own suspension allowance, without replaying a call.
+    for _ in 0..(1100 / MAX_CALLS) {
+        assert!(run(&gather).await.contains(&format!("{MAX_CALLS} calls")));
+    }
+    assert_eq!(*calls.lock().unwrap(), 1100 / MAX_CALLS * MAX_CALLS);
+    let out = run(&format!("for _ in range({}):\n await ping()", MAX_CALLS + 1)).await;
+    assert!(out.contains("nested call limit"), "{out}");
+    assert!(run("await ping()").await.contains("1 call"));
+
+    // The process dies under a cell: the call is not replayed, the kernel is gone and the next one works.
+    let file = pid.clone();
+    let count = Arc::new(Mutex::new(0));
+    let effects = count.clone();
+    let kill: Answer = Arc::new(move || {
+        *effects.lock().unwrap() += 1;
+        let pid = std::fs::read_to_string(&file).unwrap();
+        std::process::Command::new("kill").args(["-9", pid.trim()]).status().unwrap();
+        Box::pin(async { "done".to_owned() })
+    });
+    let cell = Cell::new(&ctx, "await effect()").tools(vec![tool("effect", kill)]);
+    let events = cell.events.clone();
+    let out = cell.run(&kernels).await;
+    assert!(out.starts_with("error:") && out.contains("do not replay"), "{out}");
+    assert_eq!(*count.lock().unwrap(), 1);
+    assert_eq!(named(&events, "kernel.deleted").len(), 1);
+    assert!(run("1 + 1").await.contains(": 2"));
+
+    let out = run("x = 'a' * 100000000").await;
+    assert!(out.starts_with("error:") && out.to_lowercase().contains("memory"), "{out}");
+    assert!(kernels.list().is_empty());
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_registry_evicts_the_least_recently_used_idle_kernel() {
+    let (_dir, ctx) = temp();
+    let active = Arc::new(Mutex::new(HashSet::from(["s0".to_owned()])));
+    let running = active.clone();
+    let kernels = Kernels::new(Some(Arc::new(move |sid: &str| running.lock().unwrap().contains(sid))));
+    let select = |sid: String| kernels.select(&sid, &sid, None);
+    let ids: Vec<String> = (0..MAX_KERNELS).map(|i| select(format!("s{i}")).unwrap().id.clone()).collect();
+    select("s1".into()).unwrap();
+    select("one-more".into()).unwrap();
+    // s0 is running a turn and s1 was just used, so s2 goes.
+    assert!(kernels.get(&ids[0]).is_ok() && kernels.get(&ids[1]).is_ok() && kernels.get(&ids[2]).is_err());
+    let out = Cell::new(&ctx, "1").arg("kernel_id", ids[2].clone()).run(&kernels).await;
+    assert!(out.contains(&format!("kernel {} was reclaimed (idle, limit reached); its variables are gone", ids[2])), "{out}");
+    let out = Cell::new(&ctx, "1").session("s2").run(&kernels).await;
+    assert!(out.contains(&format!("previous kernel {} was reclaimed", ids[2])) && out.contains("In [1]"), "{out}");
+    assert!(!Cell::new(&ctx, "1").session("s2").run(&kernels).await.contains("reclaimed"));
+    assert!(Cell::new(&ctx, "1").arg("kernel_id", "krn_nope").run(&kernels).await.contains("no kernel krn_nope"));
+    active.lock().unwrap().extend((0..MAX_KERNELS).map(|i| format!("s{i}")).chain(["one-more".to_owned()]));
+    let error = kernels.select("full", "full", None).err().unwrap();
+    assert!(error.0.contains("every kernel is busy"), "{error}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn cells_past_the_worker_cap_wait_for_a_slot() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let entered = Arc::new(Mutex::new(0));
+    let (held, count) = (gate.clone(), entered.clone());
+    let hold: Answer = Arc::new(move || {
+        let gate = held.clone();
+        *count.lock().unwrap() += 1;
+        Box::pin(async move {
+            gate.acquire().await.unwrap().forget();
+            "7".to_owned()
+        })
+    });
+    let hold = tool("hold", hold);
+    let tasks: Vec<_> = (0..=MAX_WORKERS)
+        .map(|i| {
+            let cell = Cell::new(&ctx, "int(await hold())").session(&format!("w{i}")).tools(vec![hold.clone()]);
+            let kernels = kernels.clone();
+            tokio::spawn(async move { cell.run(&kernels).await })
+        })
+        .collect();
+    until("every slot", || *entered.lock().unwrap() == MAX_WORKERS).await;
+    // The last cell has no worker; it cannot reach the tool until one is released.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(*entered.lock().unwrap(), MAX_WORKERS);
+    gate.add_permits(MAX_WORKERS + 1);
+    for task in tasks {
+        assert!(task.await.unwrap().contains("Out [1]: 7"));
+    }
+    kernels.shutdown().await;
+}
