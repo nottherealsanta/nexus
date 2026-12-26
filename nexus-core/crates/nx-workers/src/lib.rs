@@ -2,8 +2,10 @@
 
 mod access;
 pub mod acp;
+pub mod agent;
 pub mod antigravity;
 pub mod base;
+pub mod claude_code;
 mod labels;
 pub mod records;
 pub mod registry;

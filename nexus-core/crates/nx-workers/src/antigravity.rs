@@ -313,7 +313,7 @@ impl StreamParser {
                 }
                 let info = data["tool_info"].as_object().cloned().unwrap_or_default();
                 let mut events = Vec::new();
-                if !self.tools.contains_key(&index) {
+                if let std::collections::btree_map::Entry::Vacant(slot) = self.tools.entry(index) {
                     let name = if truthy(&data["tool_name"]) { Some(&data["tool_name"]) } else { info.get("name") };
                     let name = name.and_then(Value::as_str).unwrap_or("unknown");
                     let input = info.get("parameters").cloned().unwrap_or_else(|| json!({}));
@@ -323,7 +323,7 @@ impl StreamParser {
                         ("input".to_owned(), input),
                     ]);
                     events.push(WorkerEvent::new("tool.start", Value::Object(tool.clone())));
-                    self.tools.insert(index, tool);
+                    slot.insert(tool);
                 }
                 let Some(state) = state.as_str() else {
                     self.error = Some("malformed tool step state".into());

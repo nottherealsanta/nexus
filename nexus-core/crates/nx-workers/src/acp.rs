@@ -47,7 +47,7 @@ pub enum AcpError {
     /// A request produced no response before its caller-supplied timeout.
     Timeout(String),
     /// A JSON-RPC error response, with the remote fields kept for callers.
-    Response { method: String, code: i64, message: String, data: Value },
+    Response { method: String, code: i64, message: String, data: Box<Value> },
     /// A callback failed.
     Callback(String),
     /// Refused input (Python `ValueError`).
@@ -382,7 +382,7 @@ impl Inner {
                     method: pending.method,
                     code,
                     message: safe_text(text, 500),
-                    data: error["data"].clone(),
+                    data: Box::new(error["data"].clone()),
                 })
             }
         };
@@ -398,7 +398,7 @@ impl Inner {
                 method: pending.method,
                 code: REQUEST_CANCELLED,
                 message: "Request cancelled".into(),
-                data: Value::Null,
+                data: Box::new(Value::Null),
             };
             let _ = pending.reply.send(Err(error));
         }
