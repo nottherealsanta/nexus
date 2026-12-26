@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use nx_voice::engine::{EngineConfig, WorkerEngine};
 use nx_voice::manager::{Host, Limits, VoiceManager};
+use nx_voice::speech::SpeechService;
 use nx_voice::store::{COHERE_MODEL_ID, MODEL_ID, ModelStore};
 
 const PHOTON_MODULES: &str = "moondream kestrel kestrel_native kestrel_kernels torch numpy huggingface_hub";
@@ -18,7 +19,19 @@ pub fn configured_repo() -> String {
         .unwrap_or_else(|| MODEL_ID.to_owned())
 }
 
-fn interpreter() -> PathBuf {
+/// The text-to-speech model download, kept between status reads.
+#[derive(Clone, Default)]
+pub struct TtsJob {
+    pub running: bool,
+    pub error: Option<String>,
+}
+
+/// The one text-to-speech worker.
+pub fn speech() -> SpeechService {
+    SpeechService::new([interpreter().into_os_string(), "-m".into(), "nexus_sidecar.voice.tts".into()])
+}
+
+pub fn interpreter() -> PathBuf {
     nx_base::sidecar::sidecar_python().unwrap_or_else(|_| PathBuf::from("python3"))
 }
 

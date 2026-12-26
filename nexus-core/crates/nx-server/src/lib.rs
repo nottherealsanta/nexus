@@ -10,6 +10,7 @@ pub mod recorder;
 pub mod routes;
 pub mod source;
 pub mod voice;
+pub mod wake;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -71,6 +72,7 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
     app.owned.spawn(background(shutdown.clone(), async { nx_llm::catalog::warm().await }));
     app.owned.spawn(background(shutdown.clone(), app.providers.usage.clone().run()));
     app.providers.workers.warm_agy_models();
+    wake::start(&app);
     // Reconciles what a previous process left and starts transcribing.
     if let Err(error) = app.recorder() {
         tracing::warn!("the recorder did not start: {error}");

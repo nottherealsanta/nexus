@@ -96,7 +96,7 @@ fn load_agents(path: Option<&str>) -> Result<AgentSet, CoreError> {
     agents::load(path).map_err(config_error)
 }
 
-fn config_values() -> Result<Value, CoreError> {
+pub(super) fn config_values() -> Result<Value, CoreError> {
     Ok(config_file()?.read().map_err(config_error)?["values"].clone())
 }
 

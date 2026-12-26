@@ -13,8 +13,11 @@ use futures::{Stream, StreamExt};
 use nx_base::json::{self, PyOptions};
 use nx_files::file_watch::FileWatches;
 use nx_runtime::Runtime;
+use nx_services::push::{PushService, WebPushSender};
+use nx_services::wake::WakeService;
 use nx_types::{CoreError, EventSink, Publish};
 use nx_voice::manager::VoiceManager;
+use nx_voice::speech::SpeechService;
 use nx_workers::TerminalService;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
@@ -24,6 +27,7 @@ use crate::client_views::ClientViews;
 use crate::http::{Body, BodySource, HttpRequest, HttpResponse, Query, error_response, json_object};
 use crate::idempotency::{self, MutationLocks};
 use crate::recorder::Recorder;
+use crate::voice::TtsJob;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const API_VERSION_MAJOR: i64 = 1;
@@ -92,6 +96,10 @@ pub struct App {
     pub terminals: Arc<TerminalService>,
     pub providers: crate::routes::providers::State,
     voice: std::sync::OnceLock<VoiceManager>,
+    speech: std::sync::OnceLock<SpeechService>,
+    pub tts_job: Mutex<TtsJob>,
+    pub wake: Arc<WakeService>,
+    pub push: PushService,
     recorder: Mutex<Option<Arc<Recorder>>>,
     timings: Mutex<Vec<Value>>,
 }
@@ -121,13 +129,16 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
             tracing::warn!("publishing {kind} failed: {}", error.message());
         }
     }));
-    Arc::new(App {
+    let client_views = ClientViews::new();
+    let wake = crate::wake::service(Arc::new(runtime.bus.clone()), client_views.clone());
+    let push = PushService::new(None, Arc::new(WebPushSender::default()), None, nx_services::system_clock());
+    let app = Arc::new(App {
         runtime,
         token: config.token,
         url: config.url,
         code: config.code,
         code_on_disk: config.code_on_disk,
-        client_views: ClientViews::new(),
+        client_views,
         mutation_locks: MutationLocks::default(),
         shutdown: CancellationToken::new(),
         open_streams: AtomicUsize::new(0),
@@ -142,9 +153,15 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         logins,
         terminals,
         voice: Default::default(),
+        speech: Default::default(),
+        tts_job: Default::default(),
+        wake,
+        push,
         recorder: Default::default(),
         timings: Mutex::new(Vec::new()),
-    })
+    });
+    crate::wake::warm_on_hold(&app);
+    app
 }
 
 /// One in-flight request: path params, query, headers and the body (read at most once).
@@ -620,6 +637,10 @@ impl App {
         self.voice.get_or_init(crate::voice::manager)
     }
 
+    pub fn speech(&self) -> &SpeechService {
+        self.speech.get_or_init(crate::voice::speech)
+    }
+
     /// The recorder, built and started on first use (Python does it at startup). Must run in a Tokio runtime.
     pub fn recorder(&self) -> Result<Arc<Recorder>, nx_recorder::RecorderError> {
         let mut slot = self.recorder.lock().unwrap_or_else(PoisonError::into_inner);
@@ -645,6 +666,11 @@ impl App {
         if let Some(voice) = self.voice.get() {
             voice.close().await;
         }
+        if let Some(speech) = self.speech.get() {
+            speech.stop().await;
+            speech.unload();
+        }
+        self.push.close().await;
         self.providers.close().await;
         self.terminals.shutdown().await;
         self.runtime.shutdown().await;

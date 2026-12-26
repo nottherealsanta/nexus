@@ -1895,3 +1895,69 @@ async fn recordings_capture_recover_export_and_delete() {
     assert_eq!(status, 204);
     app.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn client_view_wake_presence_and_push() {
+    let env = env();
+    let app = &env.app;
+    let mut stream = EventStream::open(&env.store, &env.runtime.bus, None, None).unwrap();
+    let stream_id = stream.stream_id.clone();
+    app.client_views.attach(&mut stream);
+
+    let report = json!({"stream_id": stream_id, "client_id": "client-a", "panel": "main"});
+    let (status, view) = send(app, "POST", "/api/client/view", report).await;
+    assert_eq!((status, view["client_id"].as_str(), view.get("stream_id")), (200, Some("client-a"), None));
+    let spaced = json!({"stream_id": stream_id, "client_id": "a b"});
+    assert_eq!(send(app, "POST", "/api/client/view", spaced).await.0, 400);
+    let gone = json!({"stream_id": "stream_gone", "client_id": "client-a"});
+    assert_eq!(send(app, "POST", "/api/client/view", gone).await.1["code"], "stream_closed");
+
+    let holder = json!({"client_id": "client-a", "stream_id": stream_id});
+    let (status, lease) = send(app, "POST", "/api/wake/listener", holder).await;
+    assert_eq!(status, 200, "{lease}");
+    let token = lease["token"].as_str().unwrap().to_owned();
+    let (status, state) = send(app, "GET", "/api/wake/listener", Value::Null).await;
+    assert_eq!((status, state.get("token")), (200, None), "the capability is never read back: {state}");
+    assert_eq!(send(app, "POST", "/api/wake/listener/heartbeat", json!({"token": token})).await.0, 200);
+    let forged = send(app, "POST", "/api/wake", json!({"token": "x", "phrase": "nexus", "score": 1, "at": "1"})).await;
+    assert_eq!(forged.0, 400, "{forged:?}");
+    let heard = json!({"token": token, "phrase": "nexus", "score": 0.9, "at": "1"});
+    assert_eq!(send(app, "POST", "/api/wake", heard).await, (202, json!({"accepted": true})));
+    let playing = json!({"client_id": "client-a", "stream_id": stream_id, "playing": true});
+    assert_eq!(send(app, "POST", "/api/voice/playback", playing).await.0, 200);
+    let vague = json!({"client_id": "client-a", "stream_id": stream_id, "playing": 1});
+    assert_eq!(send(app, "POST", "/api/voice/playback", vague).await.0, 400);
+    let release =
+        call(app, "POST", "/api/wake/listener/release", auth(), json!({"token": token}).to_string().into()).await;
+    assert_eq!(release.status, 204);
+    let large = call(app, "POST", "/api/wake", auth(), vec![b' '; 70 * 1024]).await;
+    assert_eq!(large.status, 400);
+
+    let present = json!({"client": "client-a", "active": true});
+    assert_eq!(call(app, "POST", "/api/presence", auth(), present.to_string().into()).await.status, 204);
+    assert_eq!(send(app, "POST", "/api/presence", json!({"client": "client-a"})).await.0, 400);
+    let (status, key) = send(app, "GET", "/api/push/vapid", Value::Null).await;
+    assert!(status == 200 && key["publicKey"].as_str().is_some_and(|k| !k.is_empty()), "{key}");
+    assert_eq!(send(app, "POST", "/api/push/subscriptions", json!({"endpoint": ""})).await.0, 400);
+    let gone = json!({"endpoint": "https://push.example/unknown"});
+    let response = call(app, "DELETE", "/api/push/subscriptions", auth(), gone.to_string().into()).await;
+    assert_eq!(response.status, 204);
+    assert_eq!(send(app, "POST", "/api/push/test", json!({})).await.0, 200);
+    app.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voice_routes_refuse_what_they_cannot_do() {
+    let env = env();
+    let app = &env.app;
+    let (status, body) = send(app, "GET", "/api/voice", Value::Null).await;
+    assert!(status == 200 && body["stt"]["state"].is_string() && body["tts"]["state"].is_string(), "{body}");
+    let bad = call(app, "POST", "/api/voice/transcribe", auth(), b"not audio".to_vec()).await;
+    assert_eq!(bad.status, 400, "{}", json_body(&bad));
+    let partial = call(app, "POST", "/api/voice/transcribe?partial=2", auth(), Vec::new()).await;
+    assert_eq!(json_body(&partial), json!({"error": "partial must be 0 or 1"}));
+    assert_eq!(send(app, "DELETE", "/api/voice/other", Value::Null).await.0, 404);
+    assert_eq!(send(app, "POST", "/api/voice/speak/stop", json!({})).await, (200, json!({"stopped": false})));
+    assert_eq!(send(app, "POST", "/api/voice/speak", json!({"session_id": "ses_none"})).await.0, 404);
+    app.shutdown().await;
+}

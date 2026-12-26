@@ -6,12 +6,14 @@ pub mod config;
 pub mod events;
 pub mod fs;
 pub mod info;
+pub mod live;
 pub mod mcp;
 pub mod projects;
 pub mod providers;
 pub mod recordings;
 pub mod terminals;
 pub mod tools;
+pub mod voice;
 
 use crate::app::RouteSpec;
 pub(crate) use projects::{project, publish, session};
@@ -33,19 +35,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("GET", "/api/snapshot"),
     ("GET", "/api/attention"),
     ("POST", "/api/attention/seen"),
-    ("GET", "/api/voice"),
-    ("POST", "/api/voice/transcribe"),
-    ("POST", "/api/voice/stt/prepare"),
-    ("POST", "/api/voice/stt/download"),
-    ("POST", "/api/voice/tts/download"),
-    ("DELETE", "/api/voice/{target}"),
-    ("POST", "/api/voice/speak"),
-    ("POST", "/api/voice/speak/stop"),
-    ("POST", "/api/presence"),
-    ("GET", "/api/push/vapid"),
-    ("DELETE", "/api/push/subscriptions"),
-    ("POST", "/api/push/subscriptions"),
-    ("POST", "/api/push/test"),
     ("GET", "/api/search/service"),
     ("GET", "/api/browser"),
     ("GET", "/api/session/{id}/browser"),
@@ -167,7 +156,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("POST", "/api/session/{id}/permission/{pid}"),
     ("GET", "/api/session/{id}/question"),
     ("POST", "/api/session/{id}/question/{qid}"),
-    ("POST", "/api/client/view"),
     ("GET", "/api/manager"),
     ("GET", "/api/manager/episode"),
     ("GET", "/api/manager/context"),
@@ -191,14 +179,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("POST", "/api/manager/card/dismiss"),
     ("POST", "/api/manager/card/choose"),
     ("POST", "/api/manager/navigate/result"),
-    ("GET", "/api/wake/listener"),
-    ("POST", "/api/wake/listener"),
-    ("POST", "/api/wake/listener/heartbeat"),
-    ("POST", "/api/wake/listener/release"),
-    ("POST", "/api/wake"),
-    ("POST", "/api/wake/acknowledge"),
-    ("GET", "/api/voice/playback"),
-    ("POST", "/api/voice/playback"),
 ];
 
 pub fn specs() -> Vec<RouteSpec> {
@@ -236,6 +216,23 @@ pub fn specs() -> Vec<RouteSpec> {
         },
         RouteSpec { methods: POST, pattern: "/api/agent/{name}/reset", wrapped: true, handler: config::agent_reset },
         RouteSpec { methods: GET, pattern: "/api/extension", wrapped: true, handler: config::extension_list },
+        RouteSpec { methods: GET, pattern: "/api/voice", wrapped: true, handler: voice::status },
+        RouteSpec { methods: POST, pattern: "/api/voice/transcribe", wrapped: true, handler: voice::transcribe },
+        RouteSpec { methods: POST, pattern: "/api/voice/stt/prepare", wrapped: true, handler: voice::stt_prepare },
+        RouteSpec { methods: POST, pattern: "/api/voice/stt/download", wrapped: true, handler: voice::stt_download },
+        RouteSpec { methods: POST, pattern: "/api/voice/tts/download", wrapped: true, handler: voice::tts_download },
+        RouteSpec { methods: &["DELETE"], pattern: "/api/voice/{target}", wrapped: true, handler: voice::remove },
+        RouteSpec { methods: POST, pattern: "/api/voice/speak", wrapped: true, handler: voice::speak },
+        RouteSpec { methods: POST, pattern: "/api/voice/speak/stop", wrapped: true, handler: voice::speak_stop },
+        RouteSpec { methods: POST, pattern: "/api/presence", wrapped: true, handler: live::presence },
+        RouteSpec { methods: GET, pattern: "/api/push/vapid", wrapped: true, handler: live::push_vapid },
+        RouteSpec {
+            methods: &["DELETE", "POST"],
+            pattern: "/api/push/subscriptions",
+            wrapped: true,
+            handler: live::push_subscriptions,
+        },
+        RouteSpec { methods: POST, pattern: "/api/push/test", wrapped: true, handler: live::push_test },
         RouteSpec { methods: GET, pattern: "/api/mcp", wrapped: true, handler: mcp::list },
         RouteSpec { methods: POST, pattern: "/api/mcp", wrapped: true, handler: mcp::add },
         RouteSpec {
@@ -374,6 +371,7 @@ pub fn specs() -> Vec<RouteSpec> {
             wrapped: true,
             handler: projects::session_git_diff,
         },
+        RouteSpec { methods: POST, pattern: "/api/client/view", wrapped: true, handler: live::client_view },
         RouteSpec { methods: GET, pattern: "/api/event", wrapped: true, handler: events::events },
         RouteSpec { methods: GET, pattern: "/api/fs/stat", wrapped: true, handler: fs::fs_stat },
         RouteSpec { methods: GET, pattern: "/api/fs/list", wrapped: true, handler: fs::fs_list },
@@ -457,5 +455,11 @@ pub fn specs() -> Vec<RouteSpec> {
             wrapped: true,
             handler: recordings::transcript_retry,
         },
+        RouteSpec { methods: GET_POST, pattern: "/api/wake/listener", wrapped: true, handler: live::listener },
+        RouteSpec { methods: POST, pattern: "/api/wake/listener/heartbeat", wrapped: true, handler: live::heartbeat },
+        RouteSpec { methods: POST, pattern: "/api/wake/listener/release", wrapped: true, handler: live::release },
+        RouteSpec { methods: POST, pattern: "/api/wake", wrapped: true, handler: live::detect },
+        RouteSpec { methods: POST, pattern: "/api/wake/acknowledge", wrapped: true, handler: live::acknowledge },
+        RouteSpec { methods: GET_POST, pattern: "/api/voice/playback", wrapped: true, handler: live::playback },
     ]
 }
