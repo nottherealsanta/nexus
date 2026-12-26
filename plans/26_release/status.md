@@ -6,7 +6,7 @@
 
 | Check | Result |
 | --- | --- |
-| Rust tests | 969 pass, from a clean build |
+| Rust tests | 970 pass, in a fresh worktree too (two had passed only in the folder they were written in) |
 | Parity scenarios, compared byte for byte with the Python Core | 34 of 34, provider requests included |
 | Routes | All 282 and both WebSockets |
 | The built clients (`nexus check-apps`) | 49 of 49: Rune web 30, Rune phone layout 13 (in Chrome), TUI 6 |
@@ -27,6 +27,18 @@
 | List of archived sessions (18.7 MB) | 136 ms | 181 ms |
 
 One request at a time costs about the same: most of it is SQLite. The gain is under load.
+
+Large answers were improved after that table. On a synthetic database (930 MB, 4,824 sessions, `nexus.bench.fixture`):
+
+| | Python | Rust before | Rust now |
+| --- | --- | --- | --- |
+| List of all sessions (16.4 MB), median | 136 ms | 250 ms | 101 ms |
+| Memory after the large answers | 1,693 MiB | 2,210 MiB | 1,013 MiB |
+| Memory under load | 2,288 MiB | 3,350 MiB | 1,492 MiB |
+| 8 clients browsing | 16 requests/s | 31 requests/s | 41 requests/s |
+
+Lists keep snapshots without the prompts and tool definitions they never read, and the binary uses `mimalloc`: macOS's
+allocator held 1.2 GB with 150 MB in use. `/api/snapshot` is still slower than Python (96 and 84 ms).
 
 ## How to try it
 
@@ -51,8 +63,7 @@ NEXUS_CORE=python scripts/nexus restart     # back to the Python Core: same home
 
 1. The user's trial, then merge and release.
 2. Remove the Python Core (plan step 7).
-3. Building one very large answer takes more time and memory than in Python.
-4. Browser, context and LSP inside a session have tests but no scenario compared with Python.
+3. Browser, context and LSP inside a session have tests but no scenario compared with Python.
 
 ## What the port taught
 

@@ -163,6 +163,31 @@ async fn colliding_mcp_targets_are_granted_and_allowed_separately() {
     task.abort();
 }
 
+/// Lists read snapshots without their large parts and look columns up in batches: a row must still be the session.
+#[tokio::test]
+async fn a_listed_session_equals_the_session_itself() {
+    let runtime = new_runtime();
+    let root = session(&runtime, "ask", None);
+    let child = session(&runtime, "yolo", Some(&root));
+    let snapshot = json!({
+        "version": 1, "origin": "created", "created": 1.5, "directory": "/elsewhere",
+        "agent": {"name": "build", "source": "builtin", "model": "a/b", "effort": "low", "prompt": "long"},
+        "agent_prompt": "long", "system_prompt": "long", "tool_definitions": {"read": {"name": "read"}},
+        "tool_order": ["read"], "granted_tools": ["read"], "child_agents": [{"name": "scout"}],
+        "skills": {"items": {"s": {"description": "d", "scope": "global"}}},
+        "mcp": {"servers": ["m"], "tools": {"m": 2}, "scopes": {"m": "global"}, "warnings": {}},
+    });
+    for s in [&root, &child] {
+        runtime.store.db().set_snapshot(&s.id, &snapshot).unwrap();
+    }
+    let alone = |s: &Session| runtime.session_json(s).unwrap();
+    for _ in 0..2 {
+        let listed = runtime.sessions_json(&[root.clone(), child.clone()]).unwrap();
+        assert_eq!(listed, [alone(&root), alone(&child)]);
+    }
+    assert_eq!(runtime.store.db().snapshot(&root.id).unwrap(), Some(snapshot));
+}
+
 #[tokio::test]
 async fn a_question_resolves_once_and_closing_says_why() {
     let runtime = new_runtime();

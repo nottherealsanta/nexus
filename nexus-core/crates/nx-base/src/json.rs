@@ -186,7 +186,7 @@ fn is_float(text: &str) -> bool {
 
 fn has_big_int(value: &Value) -> bool {
     match value {
-        Value::Number(n) => !is_float(&n.to_string()) && n.as_i64().is_none() && n.as_u64().is_none(),
+        Value::Number(n) => n.as_i64().is_none() && n.as_u64().is_none() && !is_float(n.as_str()),
         Value::Array(a) => a.iter().any(has_big_int),
         Value::Object(o) => o.values().any(has_big_int),
         _ => false,
@@ -199,9 +199,9 @@ enum Style {
 }
 
 fn write_number(out: &mut String, number: &Number, style: &Style) {
-    let text = number.to_string();
-    if !is_float(&text) {
-        out.push_str(if text == "-0" { "0" } else { &text });
+    let text = number.as_str();
+    if !is_float(text) {
+        out.push_str(if text == "-0" { "0" } else { text });
         return;
     }
     let value: f64 = text.parse().unwrap_or(f64::NAN);
@@ -222,7 +222,13 @@ fn write_number(out: &mut String, number: &Number, style: &Style) {
 /// A JSON string literal. `ensure_ascii` escapes everything outside printable ASCII as UTF-16 units.
 pub fn write_string(out: &mut String, text: &str, ensure_ascii: bool) {
     out.push('"');
-    for c in text.chars() {
+    let mut rest = text;
+    // Runs that need no escape are copied whole.
+    while let Some(at) = rest.bytes().position(|b| b < 0x20 || b == b'"' || b == b'\\' || (ensure_ascii && b > 0x7e)) {
+        out.push_str(&rest[..at]);
+        let mut chars = rest[at..].chars();
+        let Some(c) = chars.next() else { break };
+        rest = chars.as_str();
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
@@ -239,6 +245,7 @@ pub fn write_string(out: &mut String, text: &str, ensure_ascii: bool) {
             c => out.push(c),
         }
     }
+    out.push_str(rest);
     out.push('"');
 }
 

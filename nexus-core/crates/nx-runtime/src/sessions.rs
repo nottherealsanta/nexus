@@ -1,5 +1,6 @@
 //! Sessions: their JSON, creation, forks, updates, notices, archive and deletion.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
@@ -33,6 +34,8 @@ pub struct Batch {
     snapshots: HashMap<String, Arc<Value>>,
     handoffs: HashMap<String, Map<String, Value>>,
     stopped: HashMap<String, Vec<Value>>,
+    /// Each directory with its links resolved; many sessions share one.
+    directories: HashMap<String, String>,
 }
 
 /// Everything about a new session that is decided before it is written.
@@ -243,7 +246,13 @@ impl Runtime {
         let ids: Vec<String> = sessions.iter().filter(|s| s.kind != "manager").map(|s| s.id.clone()).collect();
         let snapshots = self.read_db(|db| db.snapshots_shared(&ids))?;
         let (handoffs, stopped) = self.read_db(|db| db.handoffs_shared(&ids))?;
-        let batch = Batch { children, continued, snapshots, handoffs, stopped };
+        let mut directories = HashMap::new();
+        for session in sessions {
+            if !directories.contains_key(&session.directory) {
+                directories.insert(session.directory.clone(), resolved(&session.directory));
+            }
+        }
+        let batch = Batch { children, continued, snapshots, handoffs, stopped, directories };
         sessions.iter().map(|s| self.session_json_with(s, Some(&batch))).collect()
     }
 
@@ -259,10 +268,10 @@ impl Runtime {
         }
         let disabled: HashSet<String> = s.disabled().into_iter().collect();
         let filled = |v: &str| v.to_owned();
-        let described = (|| -> CoreResult<(Value, String, &'static str)> {
+        let described = (|| -> CoreResult<(Cow<'_, Value>, String, &'static str)> {
             let snapshot = match batch.and_then(|b| b.snapshots.get(&s.id)) {
-                Some(snapshot) => Value::clone(snapshot),
-                None => self.snapshot_for(s)?,
+                Some(snapshot) => Cow::Borrowed(&**snapshot),
+                None => Cow::Owned(self.snapshot_for(s)?),
             };
             let (model, source) = self.resolve_model(s, &snapshot["agent"])?;
             Ok((snapshot, model, source))
@@ -364,7 +373,11 @@ impl Runtime {
         put("workspace", json!({"entry": flag("entry"), "active": flag("activated")}));
         put("starting_directory", json!(starting));
         put("worktree_request", request);
-        put("directory_changed", json!(resolved(&s.directory) != starting));
+        let current = match batch.and_then(|b| b.directories.get(&s.directory)) {
+            Some(directory) => Cow::Borrowed(directory),
+            None => Cow::Owned(resolved(&s.directory)),
+        };
+        put("directory_changed", json!(*current != starting));
         put("directory_change", json!(change));
         put("permission", json!(s.permission));
         put("status", json!(if busy { "busy" } else { "idle" }));

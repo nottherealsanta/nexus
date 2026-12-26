@@ -39,43 +39,55 @@ const DELETE_TABLES: [DeleteTable; 16] = [
     ("manager_handle", 200, None),
 ];
 const SNAPSHOT_PARSED_MAX: usize = 20000;
+/// The large parts of a snapshot no list view reads. Every session's snapshot is kept, so they would be most of
+/// Core's memory.
+const SNAPSHOT_LIST_OMITS: [&str; 3] = ["tool_definitions", "system_prompt", "agent_prompt"];
 
 pub(crate) const LAST_USER_MESSAGE_AT: &str = "(select max(m.created) from message m where m.session_id = session.id and m.role = 'user' and m.notices is null) as last_user_message_at";
 pub(crate) const RUN_STARTED_AT: &str = "(select max(t.started) from turn t where t.session_id = session.id and coalesce(json_extract(t.data, '$.notice'), 0) = 0 and coalesce((select m.notices from message m  where m.session_id = t.session_id and m.seq > t.start_seq and m.role = 'user'  order by m.seq limit 1), '') = '') as run_started_at";
 
+/// The stored columns in the order `session_row` reads them: by position, since a lookup by name for every column
+/// of every row is slow on a long list.
+const SESSION_COLUMNS: &str = "session.id, session.project_id, session.directory, session.title, session.model, \
+    session.permission, session.created, session.updated, session.effort, session.agent, \
+    session.parent_id, session.parent_call_id, session.launched_by, session.disabled_tools, \
+    session.archived, session.revision, session.continued_from, session.kind, session.topic, \
+    session.topic_seq, session.fork, session.report_to, session.report_pending, session.carried_to, \
+    session.resume_marker";
+
 fn session_sql(rest: &str) -> String {
-    format!("select session.*, {LAST_USER_MESSAGE_AT}, {RUN_STARTED_AT} from session{rest}")
+    format!("select {SESSION_COLUMNS}, {LAST_USER_MESSAGE_AT}, {RUN_STARTED_AT} from session{rest}")
 }
 
 fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
     Ok(Session {
-        id: row.get("id")?,
-        project_id: row.get("project_id")?,
-        directory: row.get("directory")?,
-        title: row.get("title")?,
-        model: row.get("model")?,
-        permission: row.get("permission")?,
-        created: row.get("created")?,
-        updated: row.get("updated")?,
-        effort: row.get("effort")?,
-        agent: row.get("agent")?,
-        parent_id: row.get("parent_id")?,
-        parent_call_id: row.get("parent_call_id")?,
-        launched_by: row.get("launched_by")?,
-        disabled_tools: row.get("disabled_tools")?,
-        archived: row.get("archived")?,
-        revision: row.get("revision")?,
-        continued_from: row.get("continued_from")?,
-        kind: row.get("kind")?,
-        topic: row.get("topic")?,
-        topic_seq: row.get("topic_seq")?,
-        fork: row.get("fork")?,
-        report_to: row.get("report_to")?,
-        report_pending: row.get("report_pending")?,
-        carried_to: row.get("carried_to")?,
-        resume_marker: row.get("resume_marker")?,
-        last_user_message_at: row.get("last_user_message_at")?,
-        run_started_at: row.get("run_started_at")?,
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        directory: row.get(2)?,
+        title: row.get(3)?,
+        model: row.get(4)?,
+        permission: row.get(5)?,
+        created: row.get(6)?,
+        updated: row.get(7)?,
+        effort: row.get(8)?,
+        agent: row.get(9)?,
+        parent_id: row.get(10)?,
+        parent_call_id: row.get(11)?,
+        launched_by: row.get(12)?,
+        disabled_tools: row.get(13)?,
+        archived: row.get(14)?,
+        revision: row.get(15)?,
+        continued_from: row.get(16)?,
+        kind: row.get(17)?,
+        topic: row.get(18)?,
+        topic_seq: row.get(19)?,
+        fork: row.get(20)?,
+        report_to: row.get(21)?,
+        report_pending: row.get(22)?,
+        carried_to: row.get(23)?,
+        resume_marker: row.get(24)?,
+        last_user_message_at: row.get(25)?,
+        run_started_at: row.get(26)?,
     })
 }
 
@@ -239,8 +251,8 @@ impl Db {
         data.map(|d| parse(&d)).transpose()
     }
 
-    /// Parsed snapshots by session id (sessions without one are absent), for list views. Unchanged snapshots
-    /// are neither read nor parsed again.
+    /// Parsed snapshots by session id (sessions without one are absent), for list views: without the prompts and
+    /// tool definitions, which `snapshot` has. Unchanged snapshots are neither read nor parsed again.
     pub fn snapshots_shared(&self, session_ids: &[String]) -> Result<HashMap<String, Arc<Value>>> {
         let mut out = HashMap::new();
         for chunk in session_ids.chunks(500) {
@@ -277,7 +289,15 @@ impl Db {
             )?;
             for (id, data, version) in rows {
                 // Unparsable is absent: the per-session path raises the error where it is handled.
-                let Ok(parsed) = parse(&data) else { continue };
+                let Ok(mut parsed) = parse(&data) else { continue };
+                if let Some(snapshot) = parsed.as_object_mut() {
+                    for key in SNAPSHOT_LIST_OMITS {
+                        snapshot.shift_remove(key);
+                    }
+                    if let Some(agent) = snapshot.get_mut("agent").and_then(Value::as_object_mut) {
+                        agent.shift_remove("prompt");
+                    }
+                }
                 let parsed = Arc::new(parsed);
                 let mut cache = lock(&self.shared.snapshots);
                 if cache.len() >= SNAPSHOT_PARSED_MAX {
@@ -430,7 +450,7 @@ impl Db {
     pub fn descendants(&self, session_id: &str) -> Result<Vec<Session>> {
         self.rows(
             &format!(
-                "with recursive down(id) as (select id from session where parent_id = ? union all select s.id from session s join down on s.parent_id = down.id) select session.*, {LAST_USER_MESSAGE_AT}, {RUN_STARTED_AT} from session join down using (id) order by created"
+                "with recursive down(id) as (select id from session where parent_id = ? union all select s.id from session s join down on s.parent_id = down.id) select {SESSION_COLUMNS}, {LAST_USER_MESSAGE_AT}, {RUN_STARTED_AT} from session join down using (id) order by created"
             ),
             [session_id],
             session_row,
