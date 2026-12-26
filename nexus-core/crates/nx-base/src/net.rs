@@ -124,11 +124,15 @@ pub fn check_url(url: &str) -> Result<Url, FetchError> {
     Ok(parsed)
 }
 
-async fn public_address(url: &Url, options: &Options) -> Result<SocketAddr, FetchError> {
+async fn public_address<F: Future<Output = std::io::Result<Vec<SocketAddr>>>>(
+    url: &Url,
+    options: &Options,
+    lookup: &impl Fn(String, u16) -> F,
+) -> Result<SocketAddr, FetchError> {
     let host = url.host_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']');
     let port = url.port_or_known_default().unwrap_or(80);
     let unresolved = || refused("host name could not be resolved");
-    let addresses: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await.map_err(|_| unresolved())?.collect();
+    let addresses = lookup(host.to_owned(), port).await.map_err(|_| unresolved())?;
     if !options.allow_non_public && !addresses.iter().all(|a| is_public(a.ip())) {
         return Err(refused("destination is not a public internet address"));
     }
@@ -140,10 +144,21 @@ fn failed(error: reqwest::Error) -> FetchError {
 }
 
 pub async fn get(url: &str, options: Options) -> Result<Response, FetchError> {
+    let system = async |host: String, port: u16| Ok(tokio::net::lookup_host((host, port)).await?.collect());
+    get_with(url, options, system).await
+}
+
+/// [`get`] with the name lookup supplied. Each hop looks the name up once, checks every answer and connects to the
+/// checked address, so a name that answers differently later (DNS rebinding) reaches nothing.
+pub async fn get_with<F: Future<Output = std::io::Result<Vec<SocketAddr>>>>(
+    url: &str,
+    options: Options,
+    lookup: impl Fn(String, u16) -> F,
+) -> Result<Response, FetchError> {
     let mut url = check_url(url)?;
     let start = origin(&url);
     for _ in 0..=MAX_REDIRECTS {
-        let address = public_address(&url, &options).await?;
+        let address = public_address(&url, &options, &lookup).await?;
         // One client per hop: it is pinned to the address just checked.
         let client = reqwest::Client::builder()
             .no_proxy()
