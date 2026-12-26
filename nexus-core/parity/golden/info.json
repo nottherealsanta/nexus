@@ -86,7 +86,7 @@
       "page_count": 114,
       "freelist_pages": 0,
       "free_bytes": 0,
-      "file_bytes": 385024,
+      "file_bytes": 466944,
       "auto_vacuum": 2
      }
     },

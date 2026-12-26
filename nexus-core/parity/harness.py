@@ -285,6 +285,23 @@ class Ctx:
         self.obs.append(entry)
         return parsed
 
+    def websocket(self, path: str) -> None:
+        """A WebSocket handshake without frames to send: the status line, and the close code if Core closes at once."""
+        self.hits.append(("WS", path.split("?")[0]))
+        with socket.create_connection(("127.0.0.1", self.core.port), timeout=10) as sock:
+            sock.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.core.port}\r\nConnection: Upgrade\r\n"
+                          "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                          "Sec-WebSocket-Key: cGFyaXR5cGFyaXR5cGFyaQ==\r\n\r\n").encode())
+            stream = sock.makefile("rb")
+            entry: dict[str, Any] = {"request": f"WS {path}", "status": int(stream.readline().split()[1])}
+            while stream.readline().strip():
+                pass
+            if entry["status"] == 101:
+                head = stream.read(2)
+                if len(head) == 2 and head[0] & 0x0F == 8:
+                    entry["close"] = int.from_bytes(stream.read(head[1] & 0x7F)[:2], "big")
+        self.obs.append(entry)
+
     def get(self, path: str, **kw: Any) -> Any:
         return self.call("GET", path, **kw)
 
