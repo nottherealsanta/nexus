@@ -263,11 +263,42 @@ pub fn speak(app: Arc<App>, mut ctx: Ctx) -> Reply {
         let body = ctx.body().await?;
         let preview = body.get("preview") == Some(&Value::Bool(true));
         let session_id = body.get("session_id").map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_owned));
+        let manager_text = !preview && !body.contains_key("session_id") && body.contains_key("text");
         let text = if preview {
             Ok(nx_voice::voices::preview_sentence().to_owned())
-        } else if session_id.is_none() && body.contains_key("text") {
-            // Needs the Manager's call holder, which `nx-runtime` does not expose yet.
-            return Err(CoreError::Internal("manager speech is not available yet".into()));
+        } else if manager_text {
+            let stream_id = super::manager::view_text(&body, "stream_id", false)?.unwrap_or("").to_owned();
+            let manager = crate::manager::service(&app.runtime)?;
+            manager
+                .require_holder(&stream_id)
+                .map_err(|error| CoreError::Forbidden(error.0))?;
+            let raw = match body.get("text") {
+                Some(Value::String(text)) => text,
+                _ => return Err(CoreError::Invalid("text must be a non-empty string".into())),
+            };
+            if nx_base::compat::py_strip(raw).is_empty() {
+                return Err(CoreError::Invalid("text must be a non-empty string".into()));
+            }
+            let cleaned = nx_manager::redact::redact(raw);
+            let cleaned = nx_base::compat::py_strip(&cleaned).to_owned();
+            let count = cleaned.chars().count();
+            if count > 1200 {
+                return Ok(HttpResponse::json(
+                    422,
+                    &json!({"error": format!("text is {count} characters; the limit is 1200"),
+                            "code": "speech_text_too_long"}),
+                ));
+            }
+            for _ in 0..200 {
+                if !app.speech().busy() {
+                    break;
+                }
+                manager
+                    .require_holder(&stream_id)
+                    .map_err(|error| CoreError::Forbidden(error.0))?;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            Ok(cleaned)
         } else {
             let session_id = session_id.unwrap_or_default();
             session(&app, &session_id)?;

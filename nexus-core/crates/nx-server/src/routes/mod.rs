@@ -8,6 +8,7 @@ pub mod events;
 pub mod fs;
 pub mod info;
 pub mod live;
+pub mod manager;
 pub mod mcp;
 pub mod projects;
 pub mod providers;
@@ -61,29 +62,7 @@ pub const PENDING: &[(&str, &str)] = &[
     ("GET", "/api/lsp"),
     ("PATCH", "/api/lsp/{language}"),
     ("POST", "/api/lsp/{language}/stop"),
-    ("GET", "/api/manager"),
-    ("GET", "/api/manager/episode"),
-    ("GET", "/api/manager/context"),
-    ("GET", "/api/manager/audit"),
-    ("GET", "/api/manager/soul"),
-    ("PUT", "/api/manager/soul"),
-    ("GET", "/api/manager/memory"),
-    ("PUT", "/api/manager/memory"),
-    ("POST", "/api/manager/consent"),
-    ("GET", "/api/manager/session"),
-    ("POST", "/api/manager/session"),
-    ("POST", "/api/manager/live/stop"),
-    ("POST", "/api/manager/start"),
-    ("POST", "/api/manager/wake"),
-    ("POST", "/api/manager/stop"),
-    ("POST", "/api/manager/live/start"),
     ("WS", "/api/manager/live/audio"),
-    ("POST", "/api/manager/say"),
-    ("POST", "/api/manager/cancel"),
-    ("POST", "/api/manager/activity"),
-    ("POST", "/api/manager/card/dismiss"),
-    ("POST", "/api/manager/card/choose"),
-    ("POST", "/api/manager/navigate/result"),
 ];
 
 pub fn specs() -> Vec<RouteSpec> {
@@ -646,6 +625,30 @@ pub fn specs() -> Vec<RouteSpec> {
             handler: sessions::question_reply,
         },
         RouteSpec { methods: POST, pattern: "/api/client/view", wrapped: true, handler: live::client_view },
+        RouteSpec { methods: GET, pattern: "/api/manager", wrapped: true, handler: manager::status },
+        RouteSpec { methods: GET, pattern: "/api/manager/episode", wrapped: true, handler: manager::episodes },
+        RouteSpec { methods: GET, pattern: "/api/manager/context", wrapped: true, handler: manager::context },
+        RouteSpec { methods: GET, pattern: "/api/manager/audit", wrapped: true, handler: manager::audit },
+        RouteSpec { methods: GET_PUT, pattern: "/api/manager/soul", wrapped: true, handler: manager::soul },
+        RouteSpec { methods: GET_PUT, pattern: "/api/manager/memory", wrapped: true, handler: manager::memory },
+        RouteSpec { methods: POST, pattern: "/api/manager/consent", wrapped: true, handler: manager::consent },
+        RouteSpec { methods: GET_POST, pattern: "/api/manager/session", wrapped: true, handler: manager::session },
+        RouteSpec { methods: POST, pattern: "/api/manager/live/stop", wrapped: true, handler: manager::live_stop },
+        RouteSpec { methods: POST, pattern: "/api/manager/start", wrapped: true, handler: manager::start },
+        RouteSpec { methods: POST, pattern: "/api/manager/wake", wrapped: true, handler: manager::wake },
+        RouteSpec { methods: POST, pattern: "/api/manager/stop", wrapped: true, handler: manager::stop },
+        RouteSpec { methods: POST, pattern: "/api/manager/live/start", wrapped: true, handler: manager::live_start },
+        RouteSpec { methods: POST, pattern: "/api/manager/say", wrapped: true, handler: manager::say },
+        RouteSpec { methods: POST, pattern: "/api/manager/cancel", wrapped: true, handler: manager::cancel },
+        RouteSpec { methods: POST, pattern: "/api/manager/activity", wrapped: true, handler: manager::activity },
+        RouteSpec { methods: POST, pattern: "/api/manager/card/dismiss", wrapped: true, handler: manager::card_dismiss },
+        RouteSpec { methods: POST, pattern: "/api/manager/card/choose", wrapped: true, handler: manager::card_choose },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/manager/navigate/result",
+            wrapped: true,
+            handler: manager::navigate_result,
+        },
         RouteSpec { methods: GET, pattern: "/api/event", wrapped: true, handler: events::events },
         RouteSpec { methods: GET, pattern: "/api/fs/stat", wrapped: true, handler: fs::fs_stat },
         RouteSpec { methods: GET, pattern: "/api/fs/list", wrapped: true, handler: fs::fs_list },

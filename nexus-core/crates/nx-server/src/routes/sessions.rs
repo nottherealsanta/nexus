@@ -591,7 +591,23 @@ pub fn prompt(app: Arc<App>, mut ctx: Ctx) -> Reply {
         let key = mutation.as_ref().map(|mutation| mutation.key.clone());
         let found = app.runtime.session(&sid)?;
         if found.kind == "manager" {
-            return Err(CoreError::Internal("Manager session prompts are not ported yet".into()));
+            let wrong_mode = match body.get("mode") {
+                None => false,
+                Some(Value::String(mode)) => mode != "send",
+                Some(_) => true,
+            };
+            if truthy(body.get("images")) || truthy(body.get("pastes")) || wrong_mode {
+                return Err(invalid("Manager session prompts accept text in send mode only"));
+            }
+            let manager = super::manager::manager(&app)?;
+            let mut result = manager
+                .typed_session(&sid, body.get("text").unwrap_or(&Value::Null))
+                .await
+                .map_err(super::manager::say_error)?;
+            if let Some(key) = mutation.as_ref().map(|mutation| mutation.key.clone()) {
+                result["idempotency_key"] = key.into();
+            }
+            return Ok(HttpResponse::json(202, &result));
         }
         let text = match body.get("text") {
             None => String::new(),
