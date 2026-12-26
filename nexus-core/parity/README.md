@@ -15,6 +15,9 @@ uv run python parity/routes.py                                  # server routes 
 No request leaves the machine: the fake server is also the Core's HTTP(S) proxy and lists refused URLs under
 `escaped`. A scenario's directory is always `/tmp/nxp-<uid>/<name>` (the Core hashes paths), locked against concurrent runs.
 
+`fake_lsp.py` and `fake_browser_use.py` stand in for a language server and for browser-use. A scenario with a stand-in must
+assert that it was used: two Cores that refuse in the same words also match.
+
 ## Normalization (`harness.py`)
 
 Placeholders replace ids, random tokens, times, ports, paths and measured durations. Also, because Python itself

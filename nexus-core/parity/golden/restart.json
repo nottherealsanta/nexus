@@ -7600,7 +7600,7 @@
     {
      "id": 20,
      "session_id": "<ses:1>",
-     "seq": 22,
+     "seq": 23,
      "time": "<time>",
      "type": "turn_end",
      "data": "{\"type\":\"turn_end\",\"stop\":\"end_turn\",\"steps\":1}",
@@ -7615,7 +7615,7 @@
     {
      "id": 21,
      "session_id": "<ses:1>",
-     "seq": 23,
+     "seq": 24,
      "time": "<time>",
      "type": "turn.summary",
      "data": "{\"id\":\"<trn:1>\",\"status\":\"completed\",\"started\":<epoch>,\"finished\":<epoch>,\"start_seq\":0,\"steps\":1,\"stop\":\"end_turn\",\"ended\":{\"stop\":\"end_turn\",\"steps\":1},\"er
@@ -7634,7 +7634,7 @@
     {
      "id": 22,
      "session_id": "<ses:1>",
-     "seq": 24,
+     "seq": 25,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"idle\",\"turn_id\":\"<trn:1>\",\"origin\":\"prompt\"}",
@@ -7649,7 +7649,7 @@
     {
      "id": 23,
      "session_id": "<ses:1>",
-     "seq": 25,
+     "seq": 26,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"busy\",\"turn_id\":\"<trn:2>\",\"origin\":\"prompt\"}",
@@ -7664,7 +7664,7 @@
     {
      "id": 24,
      "session_id": "<ses:1>",
-     "seq": 26,
+     "seq": 27,
      "time": "<time>",
      "type": "session.updated",
      "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"before\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launch
@@ -7695,7 +7695,7 @@
     {
      "id": 25,
      "session_id": "<ses:1>",
-     "seq": 27,
+     "seq": 28,
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:3>\",\"session_id\":\"<ses:1>\",\"seq\":3,\"created\":<epoch>,\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"during\",\"origin\":null,\"raw\":null}]}",
@@ -7710,7 +7710,7 @@
     {
      "id": 26,
      "session_id": "<ses:1>",
-     "seq": 28,
+     "seq": 29,
      "time": "<time>",
      "type": "step_start",
      "data": "{\"type\":\"step_start\",\"step\":1}",
@@ -7725,7 +7725,7 @@
     {
      "id": 27,
      "session_id": "<ses:1>",
-     "seq": 29,
+     "seq": 30,
      "time": "<time>",
      "type": "wire_request",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:9>\"}",
@@ -7740,7 +7740,7 @@
     {
      "id": 28,
      "session_id": "<ses:1>",
-     "seq": 30,
+     "seq": 31,
      "time": "<time>",
      "type": "wire_response",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:2>\"}",
@@ -7755,7 +7755,7 @@
     {
      "id": 29,
      "session_id": "<ses:1>",
-     "seq": 31,
+     "seq": 32,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:10>\"}",
@@ -7770,7 +7770,7 @@
     {
      "id": 30,
      "session_id": "<ses:1>",
-     "seq": 32,
+     "seq": 33,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:11>\"}",
@@ -7785,7 +7785,7 @@
     {
      "id": 31,
      "session_id": "<ses:1>",
-     "seq": 33,
+     "seq": 34,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:12>\"}",
@@ -7800,7 +7800,7 @@
     {
      "id": 32,
      "session_id": "<ses:1>",
-     "seq": 35,
+     "seq": 36,
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:4>\",\"session_id\":\"<ses:1>\",\"seq\":4,\"created\":<epoch>,\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"interrupted\",\"origin\":null,\"raw\":null}]}
@@ -7816,7 +7816,7 @@
     {
      "id": 33,
      "session_id": "<ses:1>",
-     "seq": 36,
+     "seq": 37,
      "time": "<time>",
      "type": "session.error",
      "data": "{\"kind\":\"interrupted\",\"message\":\"interrupted by the user\"}",
@@ -7831,7 +7831,7 @@
     {
      "id": 34,
      "session_id": "<ses:1>",
-     "seq": 37,
+     "seq": 38,
      "time": "<time>",
      "type": "turn.summary",
      "data": "{\"id\":\"<trn:2>\",\"status\":\"interrupted\",\"started\":<epoch>,\"finished\":<epoch>,\"start_seq\":2,\"steps\":1,\"stop\":null,\"ended\":null,\"error\":{\"kind\":\"interrupted\",\"mes
@@ -7850,7 +7850,7 @@
     {
      "id": 35,
      "session_id": "<ses:1>",
-     "seq": 38,
+     "seq": 39,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"idle\",\"turn_id\":\"<trn:2>\",\"origin\":\"prompt\"}",

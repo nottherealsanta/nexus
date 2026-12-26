@@ -417,15 +417,21 @@ def settle_attention(raw: dict[str, Any]) -> dict[str, Any]:
             events = [v for v in value if isinstance(v, dict) and {v.get("type"), v.get("event")} & set(UNTIMELY)]
             if not events:
                 return [walk(v, key) for v in value]
-            # `seq` counts live events too, so it has its own gaps, per list (a restart starts it again).
-            seqs = sorted(s for v in events if type(s := (v.get("data") if "event" in v else v).get("seq")) is int)
-            out = []
+            # `seq` counts live events too, so it has its own gaps, per list. A restart starts it again: `gone` is the
+            # events taken out since the last one.
+            out, gone, last_seq = [], 0, 0
             for item in value:
-                if item in events:
-                    continue
                 holder = item.get("data") if isinstance(item, dict) and "event" in item else item
-                if isinstance(holder, dict) and type(holder.get("seq")) is int:
-                    holder["seq"] -= bisect.bisect_right(seqs, holder["seq"])
+                seq = holder.get("seq") if isinstance(holder, dict) else None
+                if type(seq) is int:
+                    if seq < last_seq:
+                        gone = 0
+                    last_seq = seq
+                if item in events:
+                    gone += type(seq) is int
+                    continue
+                if type(seq) is int:
+                    holder["seq"] -= gone
                 out.append(walk(item, key))
             return out
         if isinstance(value, dict):

@@ -5,12 +5,15 @@ Keep them deterministic: script every model reply, wait for a state before the n
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 from fake_provider import Reply
-from harness import CHAT, MESSAGES, RESPONSES, Ctx
+from harness import CHAT, HERE, MESSAGES, RESPONSES, Ctx
 
 SCENARIOS: dict = {}
 
@@ -706,6 +709,155 @@ def manager(c: Ctx) -> None:
     c.post("/api/manager/activity", {"stream_id": stream, "speaking": False, "listening": True})
     c.post("/api/manager/cancel", {"stream_id": stream})
     c.post("/api/manager/stop", {"stream_id": stream})
+
+
+@scenario
+def context(c: Ctx) -> None:
+    """What the next request holds and how full the window is: before, during and after a session's work."""
+    (c.work / "AGENTS.md").write_text("# House rules\n\nRun the tests. Ünïcode 😀.\n")
+    skill = c.work / ".agents/skills/greet/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: greet\ndescription: Say hello.\n---\nSay hello.\n")
+
+    def look(sid: str, *queries: str) -> None:
+        for query in queries or ("?summary=1", "?summary=1&breakdown=true"):
+            c.get(f"/api/session/{sid}/context{query}")
+
+    c.post("/api/draft/context", {"project": project(c), "model": MESSAGES})
+    for model in (RESPONSES, MESSAGES, CHAT):
+        sid = c.session(model)
+        look(sid)
+        tool_turn(c, sid, "read it 😀", call("read", path="hello.txt"), call("skill", name="greet"))
+        look(sid)
+        look(sid, "?breakdown=1")
+    # Another model's window; what was measured belongs to the old one.
+    c.patch(f"/api/session/{sid}", {"model": RESPONSES})
+    look(sid)
+    c.prompt(sid, "again", Reply(text="fine", usage=(90_000, 10, 80_000)))
+    look(sid)
+    tool_turn(c, sid, "delegate", call("session", agent="scout", prompt="look", wait=True), then="child done")
+    c.get(f"/api/session/{sid}/usage")
+    c.get(f"/api/session/{sid}/subagent-usage")
+    c.get("/api/session/ses_000000000000000000/context")
+    c.restart()
+    look(sid)
+
+
+@scenario
+def lsp(c: Ctx) -> None:
+    server = c.root / "fake_lsp.py"
+    shutil.copy(HERE / "fake_lsp.py", server)
+    (c.work / "ty.toml").write_text("")
+    (c.work / "lib.py").write_text("def helper():\n    return '😀', helper\n\ndef boom():\n    return 1\n")
+    (c.work / "use.py").write_text("from lib import helper\nx = '😀é'; y = helper()\nBAD = 1\n")
+    sid = c.session()
+
+    def lookups(text: str, *requests: dict) -> None:
+        code = (f"import json\nfor request in json.loads({json.dumps(requests)!r}):\n    try:\n        print(json.dumps(await lsp(**request)))\n"
+                "    except Exception as error:\n        print(type(error).__name__, error)")
+        tool_turn(c, sid, text, call("code", code=code))
+
+    lookups("while it is off", {"action": "definition", "path": "use.py", "symbol": "helper"})
+    with (c.home / "config.toml").open("a") as config:
+        config.write("\n[lsp]\nenabled = true\n[lsp.servers.python]\ncommand = " + json.dumps(["python3", str(server)])
+                     + "\n[lsp.servers.rust]\ncommand = [\"no-such-server\"]\n[lsp.servers.broken]\ncommand = [\"false\"]\n"
+                     + "extensions = [\".broken\"]\nroot_markers = [\"ty.toml\"]\n")
+    c.wait("the changed config to be noticed", lambda: any(e.get("event") == "config.changed" for e in c.main.items))
+    lookups("names", {"action": "symbols", "path": "lib.py"}, {"action": "symbols", "query": "help"},
+            {"action": "definition", "path": "use.py", "symbol": "helper"},
+            {"action": "definition", "path": "use.py", "symbol": "helper", "line": 2},
+            {"action": "definition", "path": "use.py", "symbol": "absent"}, {"action": "definition", "symbol": "helper"},
+            {"action": "references", "path": "lib.py", "symbol": "helper"},
+            {"action": "references", "path": "lib.py", "symbol": "helper", "limit": 1})
+    lookups("the rest", {"action": "hover", "path": "use.py", "symbol": "helper"},
+            {"action": "implementations", "path": "lib.py", "symbol": "helper"},
+            {"action": "diagnostics", "path": "use.py"}, {"action": "diagnostics", "path": "lib.py"})
+    (c.work / "use.py").write_text("from lib import helper\n\nz = helper\n")
+    lookups("after an edit", {"action": "diagnostics", "path": "use.py"}, {"action": "references", "path": "lib.py", "symbol": "helper"})
+    lookups("wrong", {"action": "rename"}, {"action": "definition", "path": "use.py"},
+            {"action": "hover", "path": "none.py", "symbol": "x"}, {"action": "definition", "path": "../core.log", "symbol": "x"},
+            {"action": "definition", "path": "hello.txt", "symbol": "alpha"})
+    (c.work / "a.rs").write_text("fn main() {}\n")
+    lookups("not installed", {"action": "definition", "path": "a.rs", "symbol": "main"})
+    c.patch("/api/lsp/python", {"enabled": False})
+    lookups("switched off", {"action": "definition", "path": "use.py", "symbol": "helper"})
+    c.patch("/api/lsp/python", {"enabled": True})
+    c.patch("/api/lsp/cobol", {"enabled": True})
+    c.patch("/api/lsp/python", {"enabled": "yes"})
+    lookups("on again", {"action": "definition", "path": "use.py", "symbol": "helper"})
+    lookups("it crashes, then answers", {"action": "hover", "path": "lib.py", "symbol": "boom"},
+            {"action": "definition", "path": "use.py", "symbol": "helper"})
+    c.post("/api/lsp/python/stop")
+    c.post("/api/lsp/cobol/stop")
+    c.transcript(sid)
+
+
+BROWSER_BIN = f"/tmp/nxp-{os.getuid()}/browser/bin"  # the scenario's directory: `harness.scratch`
+
+
+@scenario(env={"PATH": f"{BROWSER_BIN}:/usr/bin:/bin:/usr/sbin:/sbin"})
+def browser(c: Ctx) -> None:
+    """The user's browser, with `uvx browser-use` replaced; what Nexus's own needs is a real browser engine."""
+    sid = c.session()
+    mine = {"browser": "user", "reason": "to check the page"}
+    c.get(f"/api/session/{sid}/browser")
+    c.get("/api/browser/tabs")
+
+    def answered(sid: str, code: str, reply: dict) -> None:
+        path = f"/api/session/{sid}/permission"
+        c.fake.add(Reply(tools=[call("browser_exec", code=code, **mine)]), Reply(text="done"))
+        c.post(f"/api/session/{sid}/prompt", {"text": "open it"})
+        request = pending(c, path)[0]
+        c.get(path)
+        c.post(f"{path}/{request['id']}", reply)
+        c.idle(sid)
+
+    answered(sid, "print('nothing installed')", {"reply": "allow"})
+    script = Path(BROWSER_BIN, "uvx")
+    script.parent.mkdir(exist_ok=True)
+    script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{HERE}/fake_browser_use.py" "$@"\n')
+    script.chmod(0o755)
+    running, profile = c.root / "My Browser", c.root / "profile"
+    running.write_text("")
+    profile.mkdir()
+    (profile / "DevToolsActivePort").write_text("9222\n/devtools/browser/stand-in\n")
+    c.patch("/api/config", {"expected_revision": c.get("/api/config", show=False)["revision"], "set": {
+        "browser.user_browser": "Custom", "browser.user_browser_path": str(running), "browser.user_browser_profile": str(profile)}})
+    answered(sid, "print('not running')", {"reply": "allow"})
+    process = subprocess.Popen([str(running), "600"], executable="/bin/sleep")  # Core looks for it in `ps`
+    try:
+        drive_browser(c, sid, answered, mine)
+    finally:
+        process.kill()
+        process.wait()
+
+
+def drive_browser(c: Ctx, sid: str, answered, mine: dict) -> None:
+    tool_turn(c, sid, "no reason", call("browser_exec", code="print(1)", browser="user"))
+    for reply in ({"reply": "deny", "note": "not my browser"}, {"reply": "allow", "scope": "session"}):
+        answered(sid, "print(new_tab('https://a.example/'))", reply)
+    tool_turn(c, sid, "look", call("browser_exec", code="print(page_info())\nprint([t['url'] for t in list_tabs()])", **mine),
+              call("browser_exec", code="1 / 0", **mine), call("browser_screenshot", **mine))
+    tool_turn(c, sid, "the user's tab", call("browser_exec", code="switch_tab('user-tab')\nprint(current_tab())", **mine))
+    c.get(f"/api/session/{sid}/browser")
+    # Refusals alone would match on both Cores and prove little.
+    assert "a.example" in json.dumps(c.get("/api/browser/tabs")), "the stand-in was not used"
+    other = c.session()
+    answered(other, "switch_tab('tab-1')\nprint(page_info())", {"reply": "allow", "scope": "session"})
+    c.prompt(sid, "what happened", Reply(text="it was taken"))
+    c.get("/api/browser/tabs/tab-1/screenshot")
+    c.get("/api/browser/tabs/none/screenshot")
+    c.post("/api/browser/tabs/none/front")
+    c.delete("/api/browser/tabs/tab-1")
+    c.delete("/api/browser/tabs/none")
+    c.get("/api/browser/tabs")
+    c.transcript(sid)
+    c.transcript(other)
+    c.restart()
+    answered(sid, "print(page_info())", {"reply": "allow", "scope": "session"})  # the grant ended with the Core
+    c.get(f"/api/session/{sid}/browser")
+    c.delete(f"/api/session/{sid}/browser/user")
+    c.get(f"/api/session/{sid}/browser")
 
 
 @scenario

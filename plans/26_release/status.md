@@ -6,11 +6,12 @@
 
 | Check | Result |
 | --- | --- |
-| Rust tests | 970 pass, in a fresh worktree too (two had passed only in the folder they were written in) |
-| Parity scenarios, compared byte for byte with the Python Core | 34 of 34, provider requests included |
+| Rust tests | 971 pass, in a fresh worktree too (two had passed only in the folder they were written in) |
+| Parity scenarios, compared byte for byte with the Python Core | 37 of 37, provider requests included; the browser, context and LSP inside a session since 2026-12-26 |
 | Routes | All 282 and both WebSockets |
 | The built clients (`nexus check-apps`) | 49 of 49: Rune web 30, Rune phone layout 13 (in Chrome), TUI 6 |
 | A copy of the user's 2.4 GB database | Opens; 603 of 610 answers equal, the others are times and log positions each Core writes at startup |
+| Real language servers | `ty`, rust-analyzer, Pyright, TypeScript and clangd: every lookup equal to Python, also after an edit, a killed server and shutdown |
 | Manager safety | All 14 red-team, 26 authority and 4 consent cases, without a change to the ported code |
 | Going back and forth | Four switches between the two Cores on one home: each reads what the other wrote, all answers equal, the database intact |
 | Installer | Its test passes; a real install took over from a running Python daemon on the same home |
@@ -55,7 +56,7 @@ NEXUS_CORE=python scripts/nexus restart     # back to the Python Core: same home
 
 - Any real provider: sign-in, token refresh, streaming, rate limits, usage pages.
 - Real voice: models, microphone, GPT-Live, the cascade server. A network that blocks direct WebRTC connections.
-- A real browser through the extension; real language servers; a real external worker (Antigravity, Claude Code).
+- A real browser (Nexus's own engine, and through the extension; the parity scenario replaces browser-use); a real external worker (Antigravity, Claude Code).
 - The phone layout in WebKit; a real iPhone; Linux at run time; the release workflow.
 - A long run: days of uptime, database maintenance over time.
 
@@ -63,7 +64,6 @@ NEXUS_CORE=python scripts/nexus restart     # back to the Python Core: same home
 
 1. The user's trial, then merge and release.
 2. Remove the Python Core (plan step 7).
-3. Browser, context and LSP inside a session have tests but no scenario compared with Python.
 
 ## What the port taught
 
@@ -71,5 +71,7 @@ NEXUS_CORE=python scripts/nexus restart     # back to the Python Core: same home
 - What Python does between two `await`s nobody sees halfway. In Rust another thread can: a finished handoff read as running.
 - A part "kept in Python" must be the original code. A compact rewrite of turn detection judged 26 of 120 recordings differently.
 - Scenarios compare what is asked for. That nothing started the disk monitor showed only in a comparison of the startup lists.
+- Python's `sum` of floats corrects rounding errors; Rust's does not. A session cost read 0.018227999999999998 (`compat::py_sum`).
+- "All tests pass" held only in the folder they were written in: one fixture held its path, another was ignored by git.
 - A flaky test was a real bug about as often as not. Each was followed to its cause.
 - A build folder grows by gigabytes an hour (36 GB at one point); a clean build with all tests takes 6.5 GB and about two minutes.

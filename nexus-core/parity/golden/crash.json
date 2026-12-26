@@ -7669,7 +7669,7 @@
     {
      "id": 23,
      "session_id": "<ses:1>",
-     "seq": 25,
+     "seq": 26,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"busy\",\"turn_id\":\"<trn:2>\",\"origin\":\"prompt\"}",
@@ -7684,7 +7684,7 @@
     {
      "id": 24,
      "session_id": "<ses:1>",
-     "seq": 26,
+     "seq": 27,
      "time": "<time>",
      "type": "session.updated",
      "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"before\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launch
@@ -7715,7 +7715,7 @@
     {
      "id": 25,
      "session_id": "<ses:1>",
-     "seq": 27,
+     "seq": 28,
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:3>\",\"session_id\":\"<ses:1>\",\"seq\":3,\"created\":<epoch>,\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"during\",\"origin\":null,\"raw\":null}]}",
@@ -7730,7 +7730,7 @@
     {
      "id": 26,
      "session_id": "<ses:1>",
-     "seq": 28,
+     "seq": 29,
      "time": "<time>",
      "type": "step_start",
      "data": "{\"type\":\"step_start\",\"step\":1}",
@@ -7745,7 +7745,7 @@
     {
      "id": 27,
      "session_id": "<ses:1>",
-     "seq": 29,
+     "seq": 30,
      "time": "<time>",
      "type": "wire_request",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:9>\"}",
@@ -7760,7 +7760,7 @@
     {
      "id": 28,
      "session_id": "<ses:1>",
-     "seq": 30,
+     "seq": 31,
      "time": "<time>",
      "type": "wire_response",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:2>\"}",
@@ -7775,7 +7775,7 @@
     {
      "id": 29,
      "session_id": "<ses:1>",
-     "seq": 31,
+     "seq": 32,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:10>\"}",
@@ -7790,7 +7790,7 @@
     {
      "id": 30,
      "session_id": "<ses:1>",
-     "seq": 32,
+     "seq": 33,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:11>\"}",
@@ -7805,7 +7805,7 @@
     {
      "id": 31,
      "session_id": "<ses:1>",
-     "seq": 33,
+     "seq": 34,
      "time": "<time>",
      "type": "wire_event",
      "data": "{\"$nexus_payload\":\"stored\",\"sha\":\"<sha:12>\"}",
@@ -8185,7 +8185,7 @@
     {
      "id": 54,
      "session_id": "<ses:1>",
-     "seq": 25,
+     "seq": 26,
      "time": "<time>",
      "type": "session.status",
      "data": "{\"status\":\"idle\",\"turn_id\":\"<trn:3>\",\"origin\":\"prompt\"}",
