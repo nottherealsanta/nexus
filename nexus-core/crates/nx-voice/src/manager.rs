@@ -938,7 +938,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(70)).await;
         assert!(!unlimited.is_finished(), "a disabled recorder timeout waits for the engine");
         gate.add_permits(1);
-        assert!(matches!(unlimited.await.expect("join"), Ok(_)));
+        assert!(unlimited.await.expect("join").is_ok());
     }
 
     #[tokio::test]
