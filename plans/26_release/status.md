@@ -60,6 +60,23 @@ This replaces the `nx-runtime` and `nx-server` rows above.
 - In progress: sub agents, MCP, skills and browser in a session; services and session routes; Manager safety tests;
   the Manager connected to runtime, server and voice.
 
+## Update (2026-12-26, 14:45): 28 of 34 parity scenarios pass
+
+| Fails | Cause |
+| --- | --- |
+| `crash_in_tool` | After a crash during a tool the port is still in use, so the Core cannot restart; being found |
+| `misc` | One extra `config.changed` event |
+| `catalog_listing` | `type` missing on rows; costs 1.0 instead of 1 |
+| `recorder` | Error text for a missing checksum header |
+| `manager` | `turn_end` comes before the speech events |
+| `info` | LSP routes missing |
+
+- 30 of 282 routes are missing: browser 26, LSP 3, the Manager audio WebSocket.
+- Correction to 14:20: the server's dispatch already ran every mutation in its own task (`ead2c261`), so a dropped connection did
+  not end a handoff. Real-socket tests now prove it (`2095124c`).
+- In progress: the four failures above that are not `manager` or `info`; Manager integration; browser and LSP routes; external
+  workers; Manager safety tests.
+
 ## Log
 
 - 2026-12-26 00:00 to 00:55: phase 0 landed; the leaf crates started.
