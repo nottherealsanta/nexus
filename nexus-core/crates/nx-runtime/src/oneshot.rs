@@ -1,277 +1,299 @@
-//! runtime.py 3320-3842: one-shot requests, titles, /btw, handoff.
+//! runtime.py 3320-3416: one-shot requests, conversation titles and `/btw`.
 //!
-//! The handoff controller is separated from provider/session work so a stop can be
-//! observed at the summary-to-session commit boundary without holding a lock.
+//! One model request that never runs tools: titles and `/btw` use it. `/btw`'s fork creation lives here until
+//! the `children.rs` port of `_fork` is wired in.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Arc;
+use std::time::Duration;
 
-/// The in-memory state for one running handoff attempt.
-///
-/// Durable state remains in `nx_store`; this object coordinates the live request
-/// and lets stop callers await the attempt's final result.
-pub(crate) struct HandoffRun {
-    pub(crate) id: String,
-    pub(crate) session_id: String,
-    pub(crate) reason: String,
-    pub(crate) started_at: f64,
-    pub(crate) stop_requested: AtomicBool,
-    state: Mutex<HandoffRunState>,
-    done: tokio::sync::Notify,
-}
+use async_trait::async_trait;
+use nx_store::SessionUpdate;
+use nx_types::{
+    CoreError, CoreResult, EventSink, Message, Part, Provider, Publish, Request, Role, Session, Text,
+    ToolCall, ToolError,
+};
+use serde_json::{Value, json};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum HandoffRunState {
-    Running,
-    Stopping,
-    Committing,
-    Completed,
-    Stopped,
-    Failed,
-}
+use crate::Runtime;
+use crate::agent_loop::{Host, LoopError, LoopEvent};
 
-impl HandoffRun {
-    pub(crate) fn new(id: String, session_id: String, reason: String, started_at: f64) -> Self {
-        Self {
-            id,
-            session_id,
-            reason,
-            started_at,
-            stop_requested: AtomicBool::new(false),
-            state: Mutex::new(HandoffRunState::Running),
-            done: tokio::sync::Notify::new(),
-        }
-    }
+pub(crate) const BTW_MARKER: &str = "[Nexus side question] This is a quick side question from the user, answered in \
+a hidden side view that is not part of the main conversation. Only read: make no edits and run no long-running or \
+heavy commands (no builds or full test suites). You have at most 10 tool calls and about two minutes, so be quick, \
+answer fast and be very much to the point. Keep the reply short: answer in a few sentences or a short list, no \
+headings, no preamble, no recap of what you looked at. Give more detail only if the question asks for it.\n\n\
+Question: ";
 
-    fn state(&self) -> MutexGuard<'_, HandoffRunState> {
-        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
+const TITLE_TIMEOUT_S: u64 = 20;
 
-    pub(crate) fn status(&self) -> HandoffRunState {
-        self.state().clone()
-    }
+/// A host for requests that are sent, never looped: no events, no approvals, messages unchanged.
+pub(crate) struct NoHost;
 
-    pub(crate) fn request_stop(&self) -> bool {
-        let mut state = self.state();
-        match *state {
-            HandoffRunState::Running => {
-                self.stop_requested.store(true, Ordering::Release);
-                *state = HandoffRunState::Stopping;
-                true
-            }
-            HandoffRunState::Stopping => {
-                self.stop_requested.store(true, Ordering::Release);
-                true
-            }
-            HandoffRunState::Committing | HandoffRunState::Completed | HandoffRunState::Stopped
-            | HandoffRunState::Failed => false,
-        }
-    }
-
-    /// Atomically move to the commit phase unless a stop already won the race.
-    pub(crate) fn begin_commit(&self) -> Result<(), HandoffStop> {
-        let mut state = self.state();
-        if self.stop_requested.load(Ordering::Acquire) || *state == HandoffRunState::Stopping {
-            return Err(HandoffStop);
-        }
-        if *state != HandoffRunState::Running {
-            return Err(HandoffStop);
-        }
-        *state = HandoffRunState::Committing;
+#[async_trait]
+impl Host for NoHost {
+    async fn emit(&self, _event: LoopEvent) -> Result<(), LoopError> {
         Ok(())
     }
+    async fn approve(&self, _call: &ToolCall, _args: &Value) -> Result<bool, ToolError> {
+        Ok(false)
+    }
+}
 
-    pub(crate) fn finish(&self, state: HandoffRunState) {
-        debug_assert!(matches!(state, HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed));
-        *self.state() = state;
-        self.done.notify_waiters();
+fn title_request(model: String, prompt: Message) -> Request {
+    Request {
+        model,
+        instructions: "You write short titles.".into(),
+        messages: vec![prompt],
+        tools: Vec::new(),
+        reasoning_effort: None,
+        conversation_id: None,
+        thread_id: None,
+        direct: None,
+    }
+}
+
+impl Runtime {
+    /// `provider_for(ref)` with the runtime's scripted-provider override.
+    pub(crate) fn oneshot_provider(&self, reference: &str) -> CoreResult<(Arc<dyn Provider>, String)> {
+        if let Some(found) = self.providers.get().and_then(|providers| providers(reference)) {
+            return Ok(found);
+        }
+        nx_llm::hub::provider_for(reference, &|_| None).map_err(|e| CoreError::Upstream(e.message))
     }
 
-    pub(crate) async fn wait(&self) {
-        loop {
-            let notified = self.done.notified();
-            if matches!(self.status(), HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed) {
-                return;
-            }
-            notified.await;
+    /// Record a one-shot exchange in the event stream, never in the agent's context.
+    pub(crate) fn record_oneshot(&self, session_id: &str, kind: &str, result: &Value) {
+        let mut data = json!({
+            "kind": kind,
+            "request": result["body"],
+            "text": result["text"],
+            "usage": result["usage"],
+        });
+        if let Some(model) = result.get("model") {
+            data["model"] = model.clone();
+        }
+        if let Err(error) = self.bus.publish("oneshot", data, Publish::session(session_id)) {
+            tracing::warn!("publishing oneshot for {session_id}: {error}");
         }
     }
-}
 
-/// Internal control-flow signal: a stop arrived before the new session committed.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct HandoffStop;
-
-impl std::fmt::Display for HandoffStop {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("handoff was stopped")
-    }
-}
-
-impl std::error::Error for HandoffStop {}
-
-impl crate::Runtime {
-    /// Record a one-shot exchange in the event stream, never in the agent's context.
-    pub(crate) fn record_oneshot(&self, session_id: &str, kind: &str, result: &serde_json::Value) {
-        self.bus.publish(
-            "oneshot",
-            serde_json::json!({
-                "kind": kind,
-                "request": result["body"],
-                "text": result["text"],
-                "usage": result["usage"],
-                "model": result.get("model"),
-            }),
-            Some(session_id),
-        );
+    /// The agent for `session` with its stored history, and its request.
+    pub(crate) fn oneshot_agent(&self, session: &Session) -> CoreResult<crate::assembly::Built> {
+        let live = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut built = self.agent(session, &live)?;
+        let history = self.store.db().messages(&session.id)?;
+        built.agent.messages = history.into_iter().map(|stored| stored.message).collect();
+        Ok(built)
     }
 
-    /// Issue one independent provider request for an auxiliary task.
-    pub async fn oneshot_request(
+    /// `_oneshot_request`: the session's own provider and settled history plus one instruction.
+    pub(crate) fn oneshot_request(
         &self,
-        provider: &dyn nx_types::Provider,
-        request: nx_types::Request,
-    ) -> Result<serde_json::Value, nx_types::CoreError> {
-        nx_llm::oneshot::ask(provider, request)
-            .await
-            .map_err(|error| nx_types::CoreError::Internal(error.to_string()))
+        session: &Session,
+        instruction: &str,
+        messages: Option<&[Message]>,
+        system: Option<&str>,
+    ) -> CoreResult<(Arc<dyn Provider>, Request)> {
+        if self.worker_ref(session)?.is_some() {
+            return Err(CoreError::conflict(
+                "External workers do not support one-shots; send a follow-up to the sub agent",
+            ));
+        }
+        let built = self.oneshot_agent(session)?;
+        let base = built.agent.request(&NoHost);
+        let history_source: Vec<Message> = match messages {
+            Some(messages) => messages.to_vec(),
+            None => base.messages.clone(),
+        };
+        let settled = nx_llm::oneshot::settled(&history_source);
+        let mut request = nx_llm::oneshot::with_instruction(&base, instruction, Some(settled));
+        if let Some(system) = system {
+            request.instructions = system.to_owned();
+            request.tools.clear();
+            request.reasoning_effort = None;
+        }
+        Ok((built.agent.provider.clone(), request))
     }
 
-    /// Make a short title for a stopped voice recording; unusable configured models are skipped.
-    pub async fn recording_title(&self, transcript: &str) -> Result<Option<String>, nx_types::CoreError> {
-        let config = nx_config::config::ConfigFile::default()
-            .read()
-            .map_err(|error| nx_types::CoreError::Internal(error.to_string()))?;
-        let refs = config["values"]["context"]["title_models"]
+    /// A session whose model is not a mock gets model-generated titles.
+    pub fn titled(&self, session: &Session) -> CoreResult<bool> {
+        let snapshot = self.snapshot_for(session)?;
+        let model = self.resolve_model(session, &snapshot["agent"])?.0;
+        Ok(!model.starts_with("mock/"))
+    }
+
+    /// Try each `[context] title_models` ref in turn; with none working the first words stay.
+    pub async fn retitle(&self, session_id: &str, first: &str, placeholder: &str) {
+        let failed = |error: CoreError| tracing::warn!("titling session {session_id} failed: {error}");
+        let session = match self.store.db().session(session_id) {
+            Ok(Some(session)) => session,
+            _ => return,
+        };
+        if session.title != placeholder {
+            return;
+        }
+        match self.titled(&session) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => return failed(error),
+        }
+        let first: String = first.chars().take(2000).collect();
+        let prompt = Message::new(
+            Role::User,
+            vec![Part::Text(Text::new(format!(
+                "{}\n\nMessage:\n{first}",
+                nx_llm::oneshot::TITLE_INSTRUCTION
+            )))],
+        );
+        let values = match crate::common::config_values() {
+            Ok(values) => values,
+            Err(error) => return failed(error),
+        };
+        let refs: Vec<String> = values["context"]["title_models"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(serde_json::Value::as_str);
-        let transcript: String = transcript.chars().take(4000).collect();
-        let prompt = nx_types::Message::new(
-            nx_types::Role::User,
-            vec![nx_types::Part::Text(nx_types::Text::new(format!(
-                "{}\n\nTranscript:\n{}",
-                nx_llm::oneshot::RECORDING_TITLE_INSTRUCTION,
-                transcript
-            )))],
-        );
-        for model_ref in refs {
-            if model_ref.starts_with("mock/") {
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        for reference in refs {
+            let Ok((provider, model)) = self.oneshot_provider(&reference) else { continue };
+            let request = title_request(model, prompt.clone());
+            let result = match tokio::time::timeout(Duration::from_secs(TITLE_TIMEOUT_S), nx_llm::oneshot::ask(provider.as_ref(), request)).await {
+                Ok(Ok(result)) => result,
+                _ => continue,
+            };
+            let title = nx_llm::oneshot::clean_title(result["text"].as_str().unwrap_or_default());
+            if title.is_empty() {
                 continue;
             }
-            let Ok((provider, model)) = nx_llm::hub::provider_for(model_ref, &|_| None) else {
+            let mut recorded = result;
+            recorded["model"] = reference.into();
+            self.record_oneshot(session_id, "title", &recorded);
+            let current = match self.store.db().session(session_id) {
+                Ok(session) => session,
+                Err(_) => return,
+            };
+            if current.is_some_and(|current| current.title == placeholder) {
+                let _ = self.update_session(session_id, SessionUpdate { title: Some(title), ..Default::default() });
+            }
+            return;
+        }
+    }
+
+    /// Make a short title for a stopped voice recording; unusable configured models are skipped.
+    pub async fn recording_title(&self, transcript: &str) -> CoreResult<Option<String>> {
+        let values = crate::common::config_values()?;
+        let refs: Vec<String> = values["context"]["title_models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        let transcript: String = transcript.chars().take(4000).collect();
+        let prompt = Message::new(
+            Role::User,
+            vec![Part::Text(Text::new(format!(
+                "{}\n\nTranscript:\n{transcript}",
+                nx_llm::oneshot::RECORDING_TITLE_INSTRUCTION
+            )))],
+        );
+        for reference in refs {
+            if reference.starts_with("mock/") {
                 continue;
+            }
+            let Ok((provider, model)) = self.oneshot_provider(&reference) else { continue };
+            let request = title_request(model, prompt.clone());
+            let result = match tokio::time::timeout(Duration::from_secs(TITLE_TIMEOUT_S), nx_llm::oneshot::ask(provider.as_ref(), request)).await {
+                Ok(Ok(result)) => result,
+                _ => continue,
             };
-            let request = nx_types::Request {
-                model,
-                instructions: "You write short titles.".into(),
-                messages: vec![prompt.clone()],
-                tools: Vec::new(),
-                reasoning_effort: None,
-                conversation_id: None,
-                thread_id: None,
-                direct: None,
-            };
-            let result = tokio::time::timeout(
-                std::time::Duration::from_secs(30),
-                nx_llm::oneshot::ask(provider.as_ref(), request),
-            )
-            .await;
-            let Ok(Ok(result)) = result else { continue };
-            let Some(text) = result["text"].as_str() else { continue };
-            let title = nx_llm::oneshot::clean_title(text);
+            let title = nx_llm::oneshot::clean_title(result["text"].as_str().unwrap_or_default());
             if !title.is_empty() {
                 return Ok(Some(title));
             }
         }
         Ok(None)
     }
-}
 
-// Handoff settlement/report helpers are kept on Runtime so every exit path makes
-// the durable row, event stream, deferred reports and live controller agree.
-impl crate::Runtime {
-    /// Record a stop that won before the new session entered its commit phase.
-    pub(crate) async fn settle_handoff_stopped(
-        &self,
-        controller: &HandoffRun,
-    ) -> Result<(), nx_types::CoreError> {
-        if matches!(controller.status(), HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed) {
-            return Ok(());
+    /// A hidden read-only fork; only its own context changes, never the parent's.
+    pub async fn btw(&self, session_id: &str, question: &str, request_id: Option<&str>) -> CoreResult<Value> {
+        let session = self.session(session_id)?;
+        if self.worker_ref(&session)?.is_some() {
+            return Err(CoreError::conflict(
+                "/btw is unavailable on external workers: the CLI's full context cannot be forked",
+            ));
         }
-        let stopped_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| nx_types::CoreError::Internal(error.to_string()))?
-            .as_secs_f64();
-        self.store.update_handoff(
-            &controller.id, "stopped", Some(stopped_at), Some(stopped_at), None, None,
+        let question = nx_base::compat::py_strip(question);
+        if question.is_empty() {
+            return Err(CoreError::Invalid("question must not be empty".into()));
+        }
+        if let Some(request_id) = request_id
+            && (request_id.is_empty() || request_id.chars().count() > 128)
+        {
+            return Err(CoreError::Invalid("request_id must be a string of 1 to 128 characters".into()));
+        }
+        let question = question.to_owned();
+        let request_id = request_id.map_or_else(|| nx_base::ids::new_id("btw"), str::to_owned);
+        let child = self.fork(&session, &question, Some(&question), None, true, 16).await?;
+        let built = self.oneshot_agent(&child)?;
+        let request = built.agent.request(&NoHost);
+        let body = built.agent.provider.body(&request).map_err(|e| CoreError::Upstream(e.message))?;
+        let inherited_context = nx_base::json::py_dumps(
+            &body,
+            &nx_base::json::PyOptions::default().unicode().indented(2),
+        );
+        let info = child.fork_info().unwrap_or(Value::Null);
+        let inherited = info["inherited"].clone();
+        self.bus
+            .apublish(
+                "btw.started",
+                json!({"session": child.id, "question": question, "request_id": request_id, "inherited": inherited}),
+                Publish::session(session_id),
+            )
+            .await?;
+        self.prompt(
+            &child.id,
+            crate::prompt::Prompt { text: format!("{BTW_MARKER}{question}"), ..Default::default() },
         )?;
-        self.bus.publish(
-            "session.handoff_stopped",
-            serde_json::json!({"handoff_id": controller.id, "started_at": controller.started_at, "stopped_at": stopped_at}),
-            Some(&controller.session_id),
-        )?;
-        self.flush_deferred_reports(&controller.session_id).await?;
-        controller.finish(HandoffRunState::Stopped);
-        Ok(())
+        Ok(json!({
+            "session": child.id, "request_id": request_id, "inherited": inherited,
+            "inherited_context": inherited_context,
+        }))
     }
 
-    /// Persist and publish a failed handoff once; repeated cleanup is harmless.
-    pub(crate) async fn fail_handoff(
-        &self,
-        controller: &HandoffRun,
-        error: &str,
-        to_session_id: Option<&str>,
-    ) -> Result<(), nx_types::CoreError> {
-        if matches!(controller.status(), HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed) {
-            return Ok(());
+    /// What a client reads while or after a `/btw` side question.
+    pub fn btw_state(&self, session_id: &str) -> CoreResult<Value> {
+        let session = self.session(session_id)?;
+        if session.kind != "btw" {
+            return Err(CoreError::Invalid("not a side-question session".into()));
         }
-        let error = if error.is_empty() { "error" } else { error };
-        let finished_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|cause| nx_types::CoreError::Internal(cause.to_string()))?
-            .as_secs_f64();
-        self.store.update_handoff(
-            &controller.id, "failed", None, Some(finished_at), to_session_id, Some(error),
-        )?;
-        self.bus.publish(
-            "session.handoff_failed",
-            serde_json::json!({"session_id": controller.session_id, "reason": controller.reason,
-                "error": error, "handoff_id": controller.id}),
-            Some(&controller.session_id),
-        )?;
-        self.flush_deferred_reports(&controller.session_id).await?;
-        controller.finish(HandoffRunState::Failed);
-        Ok(())
-    }
-
-    /// Return the public representation of a persisted handoff row.
-    pub(crate) fn handoff_truth(
-        &self,
-        row: &serde_json::Value,
-    ) -> Result<serde_json::Value, nx_types::CoreError> {
-        let status = row.get("status").and_then(serde_json::Value::as_str).unwrap_or_default();
-        match status {
-            "completed" => {
-                let mut payload = serde_json::json!({"id": row.get("id"), "status": "completed"});
-                if let Some(to_session) = row.get("to_session_id").and_then(serde_json::Value::as_str) {
-                    if let Some(session) = self.store.session(to_session)? {
-                        payload["session"] = self.session_json(&session, None);
-                    }
-                }
-                Ok(payload)
-            }
-            "failed" => {
-                let mut payload = serde_json::json!({"id": row.get("id"), "status": "failed"});
-                if let Some(error) = row.get("error").filter(|value| !value.is_null() && value.as_str() != Some("")) {
-                    payload["error"] = error.clone();
-                }
-                Ok(payload)
-            }
-            _ => Ok(serde_json::json!({"id": row.get("id"), "status": "stopped"})),
-        }
+        let info = session.fork_info().unwrap_or(Value::Null);
+        let inherited = info["inherited"].as_u64().unwrap_or(0) as usize;
+        let partial = self.state().live_partials.get(session_id).map(|partial| partial.json());
+        let turns = self.store.db().turn_summaries(session_id, None, None, 1)?;
+        let turns = turns["turns"].as_array().cloned().unwrap_or_default();
+        let error = self.state().errors.get(session_id).cloned().or_else(|| {
+            turns.last().and_then(|turn| turn["error"]["message"].as_str().map(str::to_owned))
+        });
+        let messages = self.store.db().messages(session_id)?;
+        let messages: Vec<Value> = messages.iter().skip(inherited).map(crate::common::message_json).collect();
+        let events = self.store
+            .db()
+            .events(session_id, 0, 1000, Some(&["tool_start", "tool_end", "code.call"]))?;
+        let head = self.store.db().log_head()?;
+        Ok(json!({
+            "session": session_id,
+            "head": head,
+            "calls": info["calls"],
+            "inherited": inherited,
+            "running": self.has_turn(session_id),
+            "error": error,
+            "messages": messages,
+            "partial": partial,
+            "events": events,
+        }))
     }
 }
 
-// Last Python function ported: _handoff_truth.

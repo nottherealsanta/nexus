@@ -229,7 +229,17 @@ impl Runtime {
             let words = full.split_whitespace().collect::<Vec<_>>().join(" ");
             let quick: String = words.chars().take(TITLE_CHARS).collect();
             let quick = if quick.is_empty() { "Image".to_owned() } else { quick };
-            self.update_session(session_id, SessionUpdate { title: Some(quick), ..Default::default() })?;
+            self.update_session(session_id, SessionUpdate { title: Some(quick.clone()), ..Default::default() })?;
+            if !full.trim().is_empty() && self.background_requests.load(Ordering::Relaxed)
+                && let Ok(handle) = tokio::runtime::Handle::try_current()
+            {
+                let runtime = self.shared();
+                let (sid, first) = (session_id.to_owned(), full.clone());
+                let task = handle.spawn(async move { runtime.retitle(&sid, &first, &quick).await });
+                let mut state = self.state();
+                state.background.retain(|handle| !handle.is_finished());
+                state.background.push(task);
+            }
         }
         let structured = given || has_image || text_parts.iter().any(|p| p.collapsed);
         let parts = if structured { all_parts(&text_parts) } else { vec![text_part(args.text.clone())] };
@@ -458,7 +468,7 @@ impl Runtime {
         Ok(link)
     }
 
-    fn begin_continuation(
+    pub(crate) fn begin_continuation(
         &self,
         session: &Session,
         mutation: Option<NewMutation>,

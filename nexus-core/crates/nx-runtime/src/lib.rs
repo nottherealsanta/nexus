@@ -15,12 +15,14 @@ pub mod agent_loop;
 pub mod approvals;
 pub mod assembly;
 pub mod checks;
+pub mod children;
 pub mod common;
 pub mod continuation;
 pub mod core_api;
 pub mod handoff_tail;
 pub mod idempotency;
 pub mod models;
+pub mod oneshot;
 pub mod policy;
 pub mod preferences;
 pub mod projects;
@@ -67,7 +69,7 @@ pub struct Runtime {
     pub mutation_lifetime: f64,
     /// The Manager, automations, scheduled sends and attention; set once after construction.
     services: OnceLock<Arc<dyn Services>>,
-    providers: OnceLock<assembly::Providers>,
+    pub(crate) providers: OnceLock<assembly::Providers>,
     /// Titles and automatic handoffs make their own model requests; tests with scripted providers turn
     /// this off.
     pub background_requests: AtomicBool,

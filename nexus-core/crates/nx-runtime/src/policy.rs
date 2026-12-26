@@ -275,7 +275,7 @@ impl Runtime {
     }
 
     /// Tell the session that continues this job's work, never the one that handed it off.
-    fn deliver_job_notice(&self, job: Arc<Job>) -> nx_types::CoreResult<()> {
+    pub(crate) fn deliver_job_notice(&self, job: Arc<Job>) -> nx_types::CoreResult<()> {
         let Some(target) = self.job_session(&job)? else { return Ok(()) };
         if self.state().handoffs.contains(&target) && !self.has_turn(&target) {
             self.state().deferred_jobs.entry(target).or_default().push(job); // nothing can start until it settles

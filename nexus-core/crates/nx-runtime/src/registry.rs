@@ -192,7 +192,7 @@ fn definition_of(name: &str, description: String, parameters: Value) -> Value {
     json!({"name": name, "description": description, "parameters": parameters})
 }
 
-fn session_definition(child_agents: &Value) -> Value {
+pub(crate) fn session_definition(child_agents: &Value) -> Value {
     let rows: Vec<&Value> = child_agents.as_array().into_iter().flatten().collect();
     let listing: Vec<String> = rows
         .iter()

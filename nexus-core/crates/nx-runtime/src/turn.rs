@@ -940,6 +940,10 @@ impl TurnRun {
         runtime.cancel_approvals(sid);
         runtime.close_questions(Some(&HashSet::from([sid.to_owned()])), "the turn ended without an answer");
         let leftover = runtime.state().inboxes.remove(sid).unwrap_or_default();
+        let watcher = runtime.state().notify.get(sid).cloned();
+        if runtime.state().notify.contains_key(sid) {
+            tolerate(id, "delivering the report", runtime.deliver(sid).await);
+        }
         let session = tolerate(id, "reading the session", db().session(sid)).flatten();
         let queued = tolerate(id, "reading the queue", runtime.inputs.queued(sid)).unwrap_or_default();
         if let Some(next) = queued.first()
@@ -956,11 +960,19 @@ impl TurnRun {
                 runtime.state().inboxes.entry(sid.to_owned()).or_default().extend(leftover);
             }
             tolerate(id, "starting the queued input", runtime.start_input(sid, next, true));
+            if let Some(watcher) = watcher.as_ref()
+                && db().session(watcher).ok().flatten().is_some()
+            {
+                tolerate(id, "routing the queued report", runtime.route_report(sid, watcher));
+            }
         } else if !leftover.is_empty() && session.is_some() {
             // Notices that arrived as the turn ended.
             let notices: Vec<Notice> = leftover.into_iter().map(notice_of).collect();
             let text = notices.iter().map(|n| n.text.as_str()).collect::<Vec<_>>().join("\n\n");
             let metadata = notices.into_iter().filter_map(|n| n.metadata).collect();
+            if let Some(watcher) = watcher.as_ref() {
+                tolerate(id, "routing the report", runtime.route_report(sid, watcher));
+            }
             tolerate(id, "prompting with the notices", runtime.prompt_notice(sid, &text, metadata));
         } else {
             let busy = session
@@ -1159,29 +1171,45 @@ impl Runtime {
             Some(failure) => format!("Nexus failed during this turn ({failure})"),
             None => "interrupted by the user".to_owned(),
         };
-        let parts = calls
-            .into_iter()
-            .map(|call| {
-                let error = |output: String| ToolResult {
-                    call_id: call.id.clone(),
-                    output,
-                    is_error: true,
-                    ..ToolResult::default()
-                };
-                Part::ToolResult(if let Some(result) = finished.get(&call.id) {
-                    result.clone()
-                } else if waiting.contains(&call.id) {
-                    error(format!("{cause} while this call was waiting for approval; it did not run"))
-                } else if started.contains(&call.id) {
-                    error(format!(
-                        "{cause} while this tool was running; its result is unknown and it may have changed \
-                         the workspace"
-                    ))
+        let mut parts = Vec::with_capacity(calls.len());
+        for call in calls {
+            let error = |output: String| ToolResult {
+                call_id: call.id.clone(),
+                output,
+                is_error: true,
+                ..ToolResult::default()
+            };
+            let part = if let Some(result) = finished.get(&call.id) {
+                result.clone()
+            } else if waiting.contains(&call.id) {
+                error(format!("{cause} while this call was waiting for approval; it did not run"))
+            } else if started.contains(&call.id)
+                && matches!(call.name.as_str(), "session" | "fork")
+                && let Some(child) = self.child_for_call(session_id, &call.id)?
+            {
+                let outcome = if failure.is_some() {
+                    "the sub agent was not stopped and may still be working"
                 } else {
-                    error(format!("{cause} before this tool ran"))
-                })
-            })
-            .collect();
+                    "the sub agent was interrupted too and may have changed the workspace. On continue this \
+                     session resumes it and its result will arrive as a sub agent report"
+                };
+                error(format!(
+                    "{cause} while sub agent {} ({}) was working; {outcome}.{}{}",
+                    child.id,
+                    Self::child_label(&child),
+                    self.resume_hint(Some(session_id), &child.id)?,
+                    self.child_size(&child.id)?
+                ))
+            } else if started.contains(&call.id) {
+                error(format!(
+                    "{cause} while this tool was running; its result is unknown and it may have changed \
+                     the workspace"
+                ))
+            } else {
+                error(format!("{cause} before this tool ran"))
+            };
+            parts.push(Part::ToolResult(part));
+        }
         let message = Message { role: Role::Tool, parts };
         let stored = self.store.db().save_tool_message(session_id, &message, Some(turn_id))?;
         self.publish_message(session_id, &stored)

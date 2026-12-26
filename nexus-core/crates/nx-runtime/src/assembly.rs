@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use futures::FutureExt;
 use indexmap::IndexMap;
+use nx_config::agents as agents_;
 use nx_config::hooks::{HookRunner, config_hooks};
 use nx_types::{
     CoreError, CoreResult, Message, Provider, Session, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolSpec,
@@ -256,6 +257,7 @@ impl Runtime {
         };
 
         let mut tools: IndexMap<String, Arc<dyn Tool>> = IndexMap::new();
+        let weak = self.weak();
         for name in names.iter().filter(|n| *n != "code") {
             let spec = definition(name);
             let tool = match name.as_str() {
@@ -263,6 +265,88 @@ impl Runtime {
                 "bash_output" => self.bash_output_tool(spec, session, &root.id),
                 "bash_kill" => self.bash_kill_tool(spec, &root.id),
                 "ask" => self.ask_tool(spec, &session.id),
+                "session" | agents_::FORK_TOOL => {
+                    let weak = weak.clone();
+                    let session_id = session.id.clone();
+                    let fork = name == agents_::FORK_TOOL;
+                    let wait_default = if fork {
+                        true
+                    } else {
+                        definitions["session"]["parameters"]["properties"]["wait"]["default"]
+                            .as_bool()
+                            .unwrap_or(true)
+                    };
+                    bound(spec, move |args, ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let args = if fork {
+                                let mut map = args.as_object().cloned().unwrap_or_default();
+                                map.insert("agent".into(), agents_::FORK_AGENT.into());
+                                Value::Object(map)
+                            } else {
+                                if args.get("agent").and_then(Value::as_str) == Some(agents_::FORK_AGENT) {
+                                    return Err(ToolError::new(
+                                        "`session` launches named agents; to fork yourself use the `fork` tool",
+                                    ));
+                                }
+                                args
+                            };
+                            let text = runtime.launch(&session_id, &args, ctx.call_id.as_deref(), wait_default).await?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
+                agents_::MESSAGE_TOOL => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let text = runtime.message_child(&session_id, &args).await?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
+                agents_::LIST_TOOL => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |_, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let text = runtime.list_children(&session_id)?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
+                agents_::INSPECT_TOOL => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let text = runtime.inspect_child(&session_id, &args)?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
+                agents_::ESCALATE_TOOL => {
+                    let (weak, session_id) = (weak.clone(), session.id.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session_id) = (weak.clone(), session_id.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            let child = runtime.session(&session_id).map_err(|e| ToolError::new(e.to_string()))?;
+                            let text = runtime.escalate(&child, &args)?;
+                            Ok(ToolOutput::from(text))
+                        }
+                    })
+                }
                 name if !frozen[name].is_null() => {
                     let record = frozen[name].clone();
                     bound(spec, move |args, ctx| {
