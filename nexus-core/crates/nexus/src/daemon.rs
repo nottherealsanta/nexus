@@ -521,12 +521,60 @@ pub fn serve(port: Option<u16>, host_arg: Option<&str>) -> Result<()> {
 
 /// The HTTP server on the already-bound listener: `nx-server` owns the router and graceful shutdown.
 fn run_server(listener: TcpListener, token: String, url: String) -> Result<()> {
-    let _ = (listener, token, url);
-    Err(Error::Plain(
-        "nexus: the Rust server (nx-server) does not expose its serve function yet; `nexus serve` cannot start \
-         until it does"
-            .into(),
-    ))
+    use nx_store::bus::Bus;
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Error::Expected(error.to_string()))?;
+    runtime.block_on(async move {
+        listener.set_nonblocking(true)?;
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        let store = tokio::task::spawn_blocking(nx_store::Store::open_home)
+            .await
+            .map_err(|error| Error::Expected(error.to_string()))?
+            .map_err(|error| Error::Expected(error.to_string()))?;
+        let bus = Bus::new(Some(store.clone()), nx_store::bus::QUEUE_MAX);
+        let runtime =
+            nx_runtime::Runtime::new(store, bus).map_err(|error| Error::Expected(error.to_string()))?;
+        {
+            let runtime = runtime.clone();
+            tokio::task::spawn_blocking(move || runtime.recover())
+                .await
+                .map_err(|error| Error::Expected(error.to_string()))?
+                .map_err(|error| Error::Expected(error.to_string()))?;
+        }
+        let app = nx_server::build_app(runtime, &token, &url);
+        let mut server = Box::pin(nx_server::serve(app.clone(), listener));
+        let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .map_err(|error| Error::Expected(error.to_string()))?;
+        let result = tokio::select! {
+            result = &mut server => result.map_err(Error::from),
+            _ = async {
+                tokio::select! {
+                    _ = terminate.recv() => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+            } => {
+                let mut shutdown = Box::pin(app.shutdown());
+                tokio::select! {
+                    () = &mut shutdown => {
+                        tokio::time::timeout(Duration::from_secs(5), &mut server)
+                            .await
+                            .map_or(Ok(()), |result| result.map_err(Error::from))
+                    }
+                    result = &mut server => {
+                        shutdown.await;
+                        result.map_err(Error::from)
+                    }
+                }
+            }
+        };
+        if result.is_err() {
+            app.shutdown().await;
+        }
+        result
+    })
 }
 
 #[cfg(test)]

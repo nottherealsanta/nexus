@@ -1785,6 +1785,8 @@ dependencies = [
  "nx-config",
  "nx-files",
  "nx-llm",
+ "nx-runtime",
+ "nx-server",
  "nx-store",
  "nx-tools",
  "nx-types",

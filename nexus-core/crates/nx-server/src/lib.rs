@@ -80,6 +80,10 @@ async fn axum_handler(State(app): State<Arc<App>>, request: axum::extract::Reque
 /// Serve `app` on `listener` until [`App::shutdown`] cancels its token.
 pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io::Result<()> {
     let shutdown = app.shutdown.clone();
+    // Legacy agent copies a crash left behind.
+    if let Ok(Err(error)) = tokio::task::spawn_blocking(nx_config::agent_overrides::startup_cleanup).await {
+        tracing::warn!("legacy agent cleanup failed; continuing: {error}");
+    }
     // Sign-ins a restart interrupted.
     if let Ok(Err(error)) = tokio::task::spawn_blocking(nx_llm::accounts::purge_pending).await {
         tracing::error!("could not drop unfinished accounts ({error}); continuing");
@@ -95,6 +99,7 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
     if let Err(error) = app.recorder() {
         tracing::warn!("the recorder did not start: {error}");
     }
+    app.runtime.start_maintenance().await;
     axum::serve(listener, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move { shutdown.cancelled().await })
         .await
