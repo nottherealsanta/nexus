@@ -104,3 +104,62 @@ impl Perf {
         self.slow_turn_starts.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_phases() -> HashMap<String, f64> {
+        TURN_START_PHASES.iter().map(|name| ((*name).to_owned(), 0.0)).collect()
+    }
+
+    #[test]
+    fn slow_turn_starts_keep_rounded_phases_in_order_and_skip_fast_ones() {
+        let perf = Perf::new();
+        assert_eq!(perf.turn_start_slow_ms(), 500.0);
+        let mut phases = empty_phases();
+        phases.insert("hooks".into(), 600.0);
+        phases.insert("agent_build".into(), 12.34);
+        perf.record_turn_start("trn_slow", 620.5, &phases);
+        perf.record_turn_start("trn_fast", 499.0, &phases);
+        let entries = perf.slow_turn_starts();
+        assert_eq!(entries.len(), 1);
+        let entry = &entries[0];
+        assert_eq!(entry["turn_id"], "trn_slow");
+        assert_eq!(entry["total_ms"], 620.5);
+        assert_eq!(entry["phases"]["hooks"], 600.0);
+        assert_eq!(entry["phases"]["agent_build"], 12.3);
+        assert_eq!(entry["phases"]["other"], 8.2);
+        assert!(entry["at"].is_number());
+        let keys: Vec<&str> = entry["phases"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, TURN_START_PHASES);
+        perf.clear_slow_turn_starts();
+        assert!(perf.slow_turn_starts().is_empty());
+    }
+
+    #[test]
+    fn measured_phases_are_not_adjusted_when_their_sum_exceeds_total() {
+        let perf = Perf::with_turn_start_slow_ms(0.0);
+        let mut phases = empty_phases();
+        phases.insert("hooks".into(), 600.0);
+        phases.insert("agent_build".into(), 30.0);
+        perf.record_turn_start("trn_over", 620.5, &phases);
+        let entry = &perf.slow_turn_starts()[0];
+        assert_eq!(entry["phases"]["hooks"], 600.0);
+        assert_eq!(entry["phases"]["agent_build"], 30.0);
+        assert_eq!(entry["phases"]["other"], 0.0);
+    }
+
+    #[test]
+    fn slow_turn_starts_keep_the_newest_two_hundred() {
+        let perf = Perf::with_turn_start_slow_ms(0.0);
+        let phases = empty_phases();
+        for index in 0..205 {
+            perf.record_turn_start(&format!("trn_{index}"), 600.0, &phases);
+        }
+        let entries = perf.slow_turn_starts();
+        assert_eq!(entries.len(), 200);
+        assert_eq!(entries[0]["turn_id"], "trn_5");
+        assert_eq!(entries[199]["turn_id"], "trn_204");
+    }
+}
