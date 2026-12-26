@@ -180,9 +180,8 @@ async fn a_request_is_answered_once_its_answer_is_on_the_way() {
     );
     let mut options = AcpOptions::new(agent.to_str().unwrap(), &[], dir.path());
     options.environ = Some(environ(dir.path()));
-    options.on_permission = Some(Arc::new(|_| {
-        Box::pin(async { Ok(Some(json!({"outcome": {"outcome": "x".repeat(512 * 1024)}}))) })
-    }));
+    options.on_permission =
+        Some(Arc::new(|_| Box::pin(async { Ok(Some(json!({"outcome": {"outcome": "x".repeat(512 * 1024)}}))) })));
     let client = AcpClient::start(options).unwrap();
     client.request("session/prompt", json!({}), Some(Duration::from_secs(8))).await.unwrap();
     assert_eq!(client.pending_inbound(), 0);
@@ -512,6 +511,7 @@ fn fake_agy(dir: &Path, body: &str) -> AntigravityWorker {
              if '--help' in sys.argv:\n print('--input-format --output-format stream-json --model --mode auto accept-edits plan --print-timeout'); sys.exit(0)\n\
              def send(kind, data, **extra):\n print(json.dumps({{'event': kind, kind: data, **extra}}), flush=True)\n\
              def init():\n send('init', {{'cwd': os.getcwd(), 'model': '{LEGACY_MODEL}', 'permission_mode': 'auto'}}, conversation_id='c1')\n\
+             if not os.path.exists('noread'):\n sys.stdin.readline()\n\
              {body}\n"
         ),
     );
@@ -520,6 +520,18 @@ fn fake_agy(dir: &Path, body: &str) -> AntigravityWorker {
 
 fn legacy_run(dir: &Path) -> LegacyRun<'static> {
     LegacyRun { prompt: "test", model: LEGACY_MODEL, workspace: dir.into(), ..LegacyRun::default() }
+}
+
+#[tokio::test]
+async fn a_cli_that_closes_stdin_before_reading_its_prompt_has_not_received_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("noread"), "").unwrap();
+    // More than a pipe holds, so the write cannot finish first; the CLI lives on, so only the write can report it.
+    let prompt = "\n".repeat(60_000);
+    let run = LegacyRun { prompt: &prompt, ..legacy_run(dir.path()) };
+    let result = fake_agy(dir.path(), "os.close(0); time.sleep(60)").run(run).await.unwrap();
+    assert_eq!(result.status, "failed");
+    assert_eq!(result.error.as_deref(), Some("agy closed stdin before prompt delivery completed"));
 }
 
 #[tokio::test]
