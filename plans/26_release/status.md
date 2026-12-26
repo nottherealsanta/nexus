@@ -40,6 +40,15 @@ This replaces the `nx-runtime` and `nx-server` rows above.
   (`CoreApi`, titles, `/btw`, handoff); `nx-server` with `nexus serve` and the first parity run.
 - Next: the rest of `nx-tools` (its uncommitted kernel tests), the remaining routes, then phase 4.
 
+## Update (2026-12-26, 14:00): turns run over HTTP
+
+- `nexus serve` runs on Rust (`caec43b7`). The parity harness drove real turns through it; no scenario passes yet. In the nine
+  scenarios compared in full, provider request bodies are byte-identical to Python's.
+- Remaining differences: attention, automations and scheduled sends are not connected; the built-in agents' path is not
+  canonical; `check_*` table text; HTTP header order and spacing; version string; 93 of 282 routes are missing.
+- Decided: Rust stays 0.26.0 and the harness masks the version; headers are compared sorted, without `connection` and `host`.
+- Build folders are 24 GB (limit 15), 74 GB free. To be pruned when a lane is idle.
+
 ## Log
 
 - 2026-12-26 00:00 to 00:55: phase 0 landed; the leaf crates started.
