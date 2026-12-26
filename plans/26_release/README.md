@@ -1,6 +1,7 @@
 # Release 0.26: the Core in Rust
 
-**State:** in progress on branch `26/rust-core` (worktree `~/repos/wt/26-rust-core`). Not merged to `main`.
+**State:** complete enough to try, on branch `26/rust-core` (worktree `~/repos/wt/26-rust-core`). Not merged to `main`. It has not
+talked to a real provider; [status.md](status.md) lists what is not verified.
 
 **Request (user, 2026-12-25):** rewrite the Core completely in Rust, in a branch; everything must work; watch disk
 space, compile time and test time; some parts, such as the kernel, may stay Python.
@@ -87,12 +88,15 @@ Core. Pointing a provider at the fake server uses a development-only setting (`N
 
 ## Phases
 
-- [ ] 0. Workspace, `nx-base`, `nx-types`, empty crates; the harness recorded against the Python Core
-- [ ] 1. Leaf crates in parallel
-- [ ] 2. Runtime, manager, services
-- [ ] 3. Server and CLI; first complete turn on the Rust Core
-- [ ] 4. Parity across all scenarios; the TUI and Rune against the Rust Core
-- [ ] 5. Launcher, installer, workflows, docs; remove the ported Python
+- [x] 0. Workspace, `nx-base`, `nx-types`, empty crates; the harness recorded against the Python Core
+- [x] 1. Leaf crates in parallel
+- [x] 2. Runtime, manager, services
+- [x] 3. Server and CLI; first complete turn on the Rust Core
+- [x] 4. Parity across all scenarios; the TUI and Rune against the Rust Core
+- [x] 5. Launcher, installer, workflows, docs
+- [ ] 6. The user's trial with real providers, then merge
+- [ ] 7. Remove the ported Python: `nexus-core/nexus`, `tests`; move the built-in agents and the inspector page to `crates/`,
+  and keep the recorded parity answers
 
 ## Build budget
 

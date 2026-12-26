@@ -128,6 +128,10 @@ Gaps to close for this table to hold:
 
 ## Speed: Rust inside Core
 
+> **Done differently (user, 2026-12-25):** Core was rewritten in Rust as a whole (option C below) for release 0.26, against the
+> Python Core as its specification. The text below is the reasoning of the time. See
+> [plan 26](plans/26_release/README.md) for what changed and what was measured.
+
 ### Where Python is the limit, and where it is not
 
 > Revisited 2026-11-17 in plan 50 (archived in git history): client timings show requests queued

@@ -1855,6 +1855,10 @@ description once written, else `null`) and `topic_seq`.
 
 ## Performance
 
+(The Rust Core's report is the same with three differences: routes are named by their path pattern, `loop` measures how late
+its scheduler wakes a sleeping task, and a stall has no `stacks` or `holders`. A request's `cpu` covers the thread it
+finished on.)
+
 Core times every API request in its route wrapper (`nexus/perf.py`) and answers
 with `server-timing: app;dur=<ms>, cpu;dur=<ms>`: `app` is the handler's wall
 time (auth, the idempotency lock, the handler and JSON encoding), `cpu` the CPU

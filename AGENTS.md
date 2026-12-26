@@ -54,15 +54,18 @@ file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberat
   **Exception: external worker children** (`docs/external-workers.md`, D2): an external worker's timeline opens
   with a card saying what context Nexus could not see and what was not applied, then shows everything Nexus
   observes, in order. Nothing else may use this exception.
-- Task tools (`nexus-core/nexus/tools/`) act on the workspace. Changes to Nexus state (session, workspace, worktree,
+- Task tools (`nexus-core/crates/nx-tools/`) act on the workspace. Changes to Nexus state (session, workspace, worktree,
   model) belong to the control plane, never a task tool; the model reaches control only through exposed control tools.
 - State lives in `~/.nexus` (`$NEXUS10_HOME`) once `nexus migrate` has marked it; before then `~/.nexus` is old
   Nexus's and `~/.nexus10` a pre-release home. Never run `nexus migrate` against the real home from an agent session;
   use a scratch `$NEXUS10_HOME` for tests.
 - Update the matching file in `plans/` when a step lands or a decision changes.
 
-Run `nexus check` (`scripts/nexus`) as the one gate; see [docs/development.md](docs/development.md). Use `uv add <pkg>`
-in `nexus-core`, never pip install. NSH web tests, from `nexus-nsh`:
+Run `nexus check` (`scripts/nexus`) as the one gate; see [docs/development.md](docs/development.md). **Core is Rust** (`nexus-core/crates`, plan 26): run `cargo test --workspace` and the parity scenarios
+(`uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"`) in `nexus-core` after changing it. Tokio
+tasks started one after another do not run in that order, unlike asyncio's: use one queue where order matters. The Python
+Core (`nexus-core/nexus`, `NEXUS_CORE=python`) is the reference until it is removed; do not add features to it. Use
+`uv add <pkg>` for Python (`nexus-core/sidecar`), never pip install. NSH web tests, from `nexus-nsh`:
 `node scripts/nsh-web.mjs test --target web <file>.test.tsx` (no `--browser`); never `npx nsh`. Visual checks use the
 screenshot skills, not ad-hoc Playwright scripts.
 
