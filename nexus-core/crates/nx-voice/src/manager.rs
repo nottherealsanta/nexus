@@ -780,15 +780,46 @@ mod tests {
         async fn close(&self) {}
     }
 
+    struct Tracked {
+        gate: Arc<tokio::sync::Semaphore>,
+        closes: Arc<std::sync::atomic::AtomicUsize>,
+        fail: bool,
+    }
+
+    #[async_trait]
+    impl Engine for Tracked {
+        async fn load(&self) -> Result<(), VoiceError> { Ok(()) }
+        async fn transcribe(&self, _: &[u8]) -> Result<String, VoiceError> {
+            self.gate.acquire().await.map_err(|_| closed())?.forget();
+            if self.fail { Err(failure("x", "boom")) } else { Ok("hi".into()) }
+        }
+        async fn close(&self) {
+            self.closes.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
     /// A manager whose runtime is absent, so no model files or workers are needed.
-    fn manager() -> VoiceManager {
+    fn empty_manager(limits: Limits) -> VoiceManager {
         let host = Host {
             repo: Arc::new(|| store::MODEL_ID.to_owned()),
             available: Arc::new(|_| false),
             engine: Arc::new(|_, _| Arc::new(Fake { gate: Arc::new(tokio::sync::Semaphore::new(0)), fail: false })),
             download: Arc::new(|_| Box::pin(async { Ok(()) })),
         };
-        VoiceManager::new(host, ModelStore::new(None), Limits::default())
+        VoiceManager::new(host, ModelStore::new(None), limits)
+    }
+
+    fn manager() -> VoiceManager {
+        empty_manager(Limits::default())
+    }
+
+    async fn tracked(limits: Limits, permits: usize, fail: bool) -> (VoiceManager, Arc<tokio::sync::Semaphore>, Arc<std::sync::atomic::AtomicUsize>) {
+        let manager = empty_manager(limits);
+        let gate = Arc::new(tokio::sync::Semaphore::new(permits));
+        let closes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        *manager.inner.engine.lock().await = Some(Arc::new(Tracked { gate: Arc::clone(&gate), closes: Arc::clone(&closes), fail }));
+        manager.inner.loaded.store(true, Ordering::SeqCst);
+        (manager, gate, closes)
     }
 
     /// Put an already loaded engine in place.
@@ -866,5 +897,67 @@ mod tests {
         job.abort();
         let _ = job.await;
         assert!(!manager.loaded() && !manager.scheduler_busy());
+    }
+
+    #[tokio::test]
+    async fn idle_engine_is_unloaded_after_the_configured_delay() {
+        let (manager, _gate, closes) = tracked(
+            Limits { idle_unload: Duration::from_millis(30), ..Limits::default() }, 1, false,
+        ).await;
+        assert_eq!(manager.transcribe(wav(), false).await.expect("transcribe").text, "hi");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while manager.loaded() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(!manager.loaded());
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+        manager.close().await;
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn recorder_timeout_bounds_only_recorder_work_and_can_be_disabled() {
+        let limits = Limits { recorder_timeout: Some(Duration::from_millis(40)), ..Limits::default() };
+        let (manager, _gate, closes) = tracked(limits, 0, false).await;
+        let job = window(&manager, WindowKind::Final);
+        let result = tokio::time::timeout(Duration::from_secs(1), job).await.expect("bounded").expect("join");
+        assert!(matches!(result, Err(TranscribeError::Voice { code, .. }) if code == VOICE_TIMEOUT));
+        assert_eq!(closes.load(Ordering::SeqCst), 1);
+        assert!(!manager.loaded());
+        assert_eq!(manager.error().as_deref(), Some("Recorder transcription timed out"));
+
+        let (manager, gate, _closes) = tracked(limits, 0, false).await;
+        let interactive = { let manager = manager.clone(); tokio::spawn(async move { manager.transcribe(wav(), false).await }) };
+        tokio::time::sleep(Duration::from_millis(70)).await;
+        assert!(!interactive.is_finished(), "interactive calls are not bounded by the recorder timeout");
+        gate.add_permits(1);
+        assert_eq!(interactive.await.expect("join").expect("interactive").text, "hi");
+
+        let (manager, gate, _closes) = tracked(Limits { recorder_timeout: None, ..Limits::default() }, 0, false).await;
+        let unlimited = window(&manager, WindowKind::Final);
+        tokio::time::sleep(Duration::from_millis(70)).await;
+        assert!(!unlimited.is_finished(), "a disabled recorder timeout waits for the engine");
+        gate.add_permits(1);
+        assert!(matches!(unlimited.await.expect("join"), Ok(_)));
+    }
+
+    #[tokio::test]
+    async fn interactive_requests_are_serialized_and_bounded() {
+        let (manager, gate) = loaded(false, 0).await;
+        let mut jobs = Vec::new();
+        for _ in 0..MAX_PENDING {
+            let manager = manager.clone();
+            jobs.push(tokio::spawn(async move { manager.transcribe(wav(), false).await }));
+        }
+        settle().await;
+        let busy = manager.transcribe(wav(), false).await.map(drop).map_err(|error| error.code);
+        assert_eq!(busy, Err("voice_busy".into()));
+        let preview = manager.transcribe(wav(), true).await.map(drop).map_err(|error| error.code);
+        assert_eq!(preview, Err("voice_busy".into()));
+        gate.add_permits(100);
+        for job in jobs {
+            assert_eq!(job.await.expect("join").expect("transcribe").text, "hi");
+        }
+        manager.close().await;
     }
 }
