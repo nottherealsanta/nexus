@@ -251,11 +251,17 @@ async fn the_older_sse_transport_answers_on_its_event_stream() {
             post(move |Json(request): Json<Value>| async move {
                 if let Some(id) = request.get("id") {
                     let result = match request["method"].as_str().unwrap() {
-                        "tools/list" => json!({"tools": [{"name": "who"}]}),
-                        "tools/call" => json!({"content": [{"type": "text", "text": "over sse"}]}),
-                        _ => json!({}),
+                        "initialize" => Some(json!({"protocolVersion": "2024-11-05", "capabilities": {},
+                            "serverInfo": {"name": "s", "version": "1"}})),
+                        "tools/list" => Some(json!({"tools": [{"name": "who"}]})),
+                        "tools/call" => Some(json!({"content": [{"type": "text", "text": "over sse"}]})),
+                        _ => None,
                     };
-                    let message = json!({"jsonrpc": "2.0", "id": id, "result": result});
+                    let message = match result {
+                        Some(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                        None => json!({"jsonrpc": "2.0", "id": id,
+                            "error": {"code": -32601, "message": "Method not found"}}),
+                    };
                     post_to.lock().unwrap().as_ref().unwrap().send(format!("data: {message}\n\n")).unwrap();
                 }
                 StatusCode::ACCEPTED
