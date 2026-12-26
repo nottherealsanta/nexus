@@ -99,6 +99,15 @@ This replaces the `nx-runtime` and `nx-server` rows above.
 5. A large real-sized database copy, speed against Python, the TUI and Rune against the Rust Core.
 6. Porting ledger rows, docs, launcher, installer, release workflows, removal of the ported Python.
 
+## Update (2026-12-26, 16:00): all 34 parity scenarios pass
+
+- Browser routes (26) and the extension's WebSocket, LSP routes (3), LSP reconcile after a settings change, and skill install
+  for a session are in (`3faa7160`). Tested without a real browser or language server: token, origin and loopback refusals,
+  shared control only for owned tabs, session images, the switch that writes only its own setting.
+- One route is left: `WS /api/manager/live/audio`.
+- Fixed: a finished handoff could briefly read as running (Python never yields there; Rust has other threads).
+- The orchestrator now does the remaining work alone, in the order of the list above.
+
 ## Log
 
 - 2026-12-26 00:00 to 00:55: phase 0 landed; the leaf crates started.
