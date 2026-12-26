@@ -2045,6 +2045,8 @@ version = "0.26.0"
 dependencies = [
  "libc",
  "nx-base",
+ "nx-config",
+ "nx-files",
  "nx-types",
  "regex",
  "serde_json",

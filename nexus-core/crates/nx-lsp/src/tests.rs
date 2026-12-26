@@ -8,6 +8,8 @@ use serde_json::{Map, Value, json};
 
 use crate::*;
 
+mod guard;
+
 const CODE: &str = "class Greeter:\n    def hello(self):\n        return 1\n\n\nclass Other:\n    def hello(self):\n        return 2\n\n\ndef use():\n    Greeter().hello()\n";
 
 fn fake() -> String {
