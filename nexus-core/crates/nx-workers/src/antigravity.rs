@@ -1199,6 +1199,8 @@ struct Handlers {
     approve: Option<Approve>,
     auto: bool,
     config_seen: watch::Sender<bool>,
+    /// Set once the run is cancelled or the prompt has ended: nothing may be allowed after that.
+    over: CancellationToken,
 }
 
 /// Records an approval that was cancelled while pending.
@@ -1313,9 +1315,17 @@ impl Handlers {
             )
             .await;
         };
+        if self.over.is_cancelled() {
+            self.deny(&title, true);
+            return Ok(None);
+        }
         let mut guard = Interrupted { handlers: self, title: Some(safe_acp(&title, 200)) };
         let decision = approve(call, acp_args(&tool["rawInput"])).await;
         guard.title = None;
+        if self.over.is_cancelled() {
+            self.deny(&title, true);
+            return Ok(None);
+        }
         let allowed = match decision {
             Ok(Some(allowed)) => allowed,
             undecided => {
@@ -1443,6 +1453,7 @@ impl AntigravityAcpWorker {
             approve: run.approve.clone(),
             auto: run.policy.permission_mode == "auto",
             config_seen: watch::Sender::new(false),
+            over: run.cancel.child_token(),
         });
         let mut options = AcpOptions::new(self.executable.clone(), &["acp"], &workspace);
         options.environ = Some(self.env.clone());
@@ -1473,6 +1484,7 @@ impl AntigravityAcpWorker {
             outcome = exchange => Some(outcome),
             () = run.cancel.cancelled() => None,
         };
+        handlers.over.cancel();
         let diagnostics = client.as_ref().map(AcpClient::diagnostics).unwrap_or_default();
         let mut emit_failure = None;
         match outcome {
@@ -1857,7 +1869,9 @@ impl AntigravityAcpWorker {
             ))
             .await?;
         let params = json!({"sessionId": session_id, "prompt": [{"type": "text", "text": run.prompt}]});
-        let answer = client.request("session/prompt", params, None).await?;
+        let answer = client.request("session/prompt", params, None).await;
+        handlers.over.cancel();
+        let answer = answer?;
         client.flush_notifications().await;
         if !answer.is_object() {
             return setup("the ACP prompt result was not an object");

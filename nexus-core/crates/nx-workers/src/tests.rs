@@ -19,6 +19,8 @@ use crate::registry::Registry;
 use crate::transcript::{SubagentReader, TranscriptReader};
 use nx_types::{Message, Part, Role, Text};
 
+mod guard;
+
 const MODEL: &str = "gemini-test";
 
 fn core() -> PathBuf {
