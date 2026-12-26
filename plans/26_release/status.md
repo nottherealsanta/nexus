@@ -27,12 +27,27 @@ No turn has run on the Rust Core. Two things block it: `nx-runtime` does not com
 
 The parity harness covers 209 of 284 routes and passes on the Python Core. It has not run against Rust.
 
+## Update (2026-12-26, 13:10): turns run in the runtime, not yet over HTTP
+
+This replaces the `nx-runtime` and `nx-server` rows above.
+
+- `nx-runtime` compiles and its 16 tests pass. Nine scripted turns (text, tool, allowed, denied, interrupted, retry,
+  failed, steer, queue) match the Python Runtime. Missing: sub agents, MCP, skills, browser and context in a session, titles,
+  `/btw`, handoff, `CoreApi`.
+- `nx-server` serves 138 of 282 routes. `nexus serve` is not wired, so no client has run a turn on the Rust Core.
+- `nx-manager` and `nx-voice` did not compile when work stopped; both were mid-edit.
+- In progress, one builder each: `nx-manager`; `nx-voice`; `nx-runtime` (sub agents, MCP, skills, browser); `nx-runtime`
+  (`CoreApi`, titles, `/btw`, handoff); `nx-server` with `nexus serve` and the first parity run.
+- Next: the rest of `nx-tools` (its uncommitted kernel tests), the remaining routes, then phase 4.
+
 ## Log
 
 - 2026-12-26 00:00 to 00:55: phase 0 landed; the leaf crates started.
 - 00:55: the provider's rate limit stopped several builders. `nx-mcp` was left half-edited, so nothing above it could
   compile, and `nx-runtime` was written without a compiler. All work stopped at 03:23.
 - 07:25: resumed; `nx-mcp` repaired; every crate but `nx-runtime` compiles.
+- 08:22: the rate limit stopped all builders again, with about 12,000 lines uncommitted.
+- 13:00: resumed; the runtime work was tested and committed; five builders started.
 
 ## Rules learned
 
