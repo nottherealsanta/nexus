@@ -9,6 +9,7 @@ pub mod local;
 pub mod pwa;
 pub mod recorder;
 pub mod routes;
+pub mod services;
 pub mod source;
 pub mod voice;
 pub mod wake;
@@ -99,6 +100,7 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
     if let Err(error) = app.recorder() {
         tracing::warn!("the recorder did not start: {error}");
     }
+    services::install(&app.runtime).map_err(std::io::Error::other)?;
     app.runtime.start_maintenance().await;
     axum::serve(listener, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move { shutdown.cancelled().await })

@@ -168,6 +168,9 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         timings: Mutex::new(Vec::new()),
     });
     crate::wake::warm_on_hold(&app);
+    if let Err(error) = crate::services::install(&app.runtime) {
+        tracing::error!("the services did not start: {}", error.message());
+    }
     app
 }
 
