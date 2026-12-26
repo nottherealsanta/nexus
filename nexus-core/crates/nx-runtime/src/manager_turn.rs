@@ -35,3 +35,10 @@ pub(crate) fn build(runtime: &Runtime, session: &Session, _live: &LiveMessages) 
     agent.retry_policy = runtime.retry_policy;
     Ok(Built { agent, builtin_lsp: false })
 }
+
+impl Runtime {
+    /// `provider_for(ref)` with the runtime's scripted-provider override, for modules wired over the runtime.
+    pub fn provider_lookup(&self, reference: &str) -> Result<(std::sync::Arc<dyn nx_types::Provider>, String), String> {
+        self.provider_for(reference).map_err(|error| error.message().to_owned())
+    }
+}

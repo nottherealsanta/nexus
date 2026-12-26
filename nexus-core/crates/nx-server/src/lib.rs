@@ -6,6 +6,7 @@ pub mod client_views;
 pub mod http;
 pub mod idempotency;
 pub mod local;
+pub mod manager;
 pub mod pwa;
 pub mod recorder;
 pub mod routes;
