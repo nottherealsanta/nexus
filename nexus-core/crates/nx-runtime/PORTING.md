@@ -6,14 +6,14 @@ Functions (lines). A nested function counts with the function around it.
 
 | File | Ported | Partial | Missing |
 | --- | ---: | ---: | ---: |
-| runtime.py | 167 (2849) | 5 (997) | 127 (2413) |
+| runtime.py | 188 (3264) | 7 (1190) | 104 (1805) |
 | loop.py | 20 (496) | 0 (0) | 1 (9) |
-| recovery.py | 0 (0) | 0 (0) | 31 (646) |
-| continuation.py | 0 (0) | 0 (0) | 5 (118) |
-| handoff_tail.py | 0 (0) | 0 (0) | 3 (66) |
-| checks.py | 0 (0) | 0 (0) | 42 (791) |
+| recovery.py | 27 (620) | 0 (0) | 4 (26) |
+| continuation.py | 5 (118) | 0 (0) | 0 (0) |
+| handoff_tail.py | 3 (66) | 0 (0) | 0 (0) |
+| checks.py | 34 (740) | 0 (0) | 8 (51) |
 
-Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs, oneshot.rs, perf.rs, section_tests.rs, snapshot_parity.rs, surfaces.rs.
+Uncompiled drafts in `src/` (not part of the crate): section_tests.rs, snapshot_parity.rs.
 
 ## runtime.py
 
@@ -25,7 +25,7 @@ Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs,
 | `worktree_notice` | 10 | missing |
 | `Conflict.__init__` | 4 | missing |
 | `RevisionConflict.__init__` | 5 | missing |
-| `_HandoffRun.__init__` | 10 | missing |
+| `_HandoffRun.__init__` | 10 | `handoff.rs::new` |
 | `failure_advice` | 32 | missing |
 | `project_json` | 3 | missing |
 | `message_json` | 3 | missing |
@@ -43,8 +43,8 @@ Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs,
 | `Runtime._lsp_tool` | 20 | missing |
 | `Runtime._tool_changed_paths` | 22 | missing |
 | `Runtime._notify_lsp_paths` | 16 | missing |
-| `Runtime.recover` | 26 | missing |
-| `Runtime._recover_handoffs` | 27 | missing |
+| `Runtime.recover` | 26 | `recovery.rs::recover` |
+| `Runtime._recover_handoffs` | 27 | `recovery.rs::recover_handoffs` |
 | `Runtime.start_maintenance` | 8 | `lib.rs::start_maintenance` |
 | `Runtime.mutation_lock` | 16 | `idempotency.rs::mutation_lock` |
 | `Runtime.replay_mutation` | 23 | `idempotency.rs::replay_mutation` |
@@ -168,40 +168,40 @@ Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs,
 | `Runtime._fire_session_end` | 23 | `sessions.rs::fire_session_end` |
 | `Runtime.archive_stale_sessions` | 35 | `sessions.rs::archive_stale_sessions` |
 | `Runtime.archive_stale_sessions_async` | 83 | `sessions.rs::archive_stale_sessions_async` |
-| `Runtime.context` | 4 | missing (unchecked draft: surfaces.rs) |
+| `Runtime.context` | 4 | missing |
 | `Runtime._catalog_window` | 7 | missing |
 | `Runtime._cached_catalog_window` | 9 | missing |
-| `Runtime._in_catalog` | 13 | missing (unchecked draft: surfaces.rs) |
-| `Runtime.image_input` | 6 | missing (unchecked draft: surfaces.rs) |
-| `Runtime._data_url` | 17 | missing (unchecked draft: surfaces.rs) |
-| `Runtime.render_media` | 34 | missing (unchecked draft: surfaces.rs) |
-| `Runtime._render_user_images` | 17 | missing (unchecked draft: surfaces.rs) |
-| `Runtime.measured_input` | 10 | missing (unchecked draft: surfaces.rs) |
-| `Runtime.switch_cost` | 27 | missing (unchecked draft: surfaces.rs) |
-| `Runtime.context_usage` | 61 | missing (unchecked draft: surfaces.rs) |
+| `Runtime._in_catalog` | 13 | missing |
+| `Runtime.image_input` | 6 | missing |
+| `Runtime._data_url` | 17 | missing |
+| `Runtime.render_media` | 34 | missing |
+| `Runtime._render_user_images` | 17 | missing |
+| `Runtime.measured_input` | 10 | missing |
+| `Runtime.switch_cost` | 27 | missing |
+| `Runtime.context_usage` | 61 | missing |
 | `Runtime._context_parts` | 35 | missing |
 | `Runtime._context_stats` | 7 | missing |
 | `Runtime.draft_context` | 27 | missing |
 | `Runtime._draft_view` | 31 | missing |
 | `Runtime._draft_details` | 17 | missing |
-| `Runtime._oneshot_request` | 11 | missing (unchecked draft: oneshot.rs) |
-| `Runtime._record_oneshot` | 5 | missing (unchecked draft: oneshot.rs) |
-| `Runtime.btw` | 20 | missing |
-| `Runtime.btw_state` | 13 | missing |
-| `Runtime._titled` | 2 | missing |
-| `Runtime._retitle` | 21 | missing |
-| `Runtime.recording_title` | 16 | missing (unchecked draft: oneshot.rs) |
-| `Runtime._handoff_disabled` | 17 | missing |
-| `Runtime.handoff` | 169 | missing |
-| `Runtime._settle_handoff_stopped` | 13 | missing (unchecked draft: oneshot.rs) |
-| `Runtime._fail_handoff` | 16 | missing (unchecked draft: oneshot.rs) |
-| `Runtime._handoff_truth` | 16 | missing (unchecked draft: oneshot.rs) |
-| `Runtime.stop_handoff` | 37 | missing |
-| `Runtime.remove_handoff` | 16 | missing |
-| `Runtime._handoff_candidates` | 22 | missing |
-| `Runtime._carry_entry` | 5 | missing |
-| `Runtime._apply_handoff_carry` | 68 | missing |
-| `Runtime._auto_handoff` | 36 | missing |
+| `Runtime._oneshot_request` | 11 | `oneshot.rs::oneshot_request` |
+| `Runtime._record_oneshot` | 5 | `oneshot.rs::record_oneshot` |
+| `Runtime.btw` | 20 | `oneshot.rs::btw` |
+| `Runtime.btw_state` | 13 | `oneshot.rs::btw_state` |
+| `Runtime._titled` | 2 | `oneshot.rs::titled` |
+| `Runtime._retitle` | 21 | `oneshot.rs::retitle` |
+| `Runtime.recording_title` | 16 | `oneshot.rs::recording_title` |
+| `Runtime._handoff_disabled` | 17 | `handoff.rs::handoff_disabled` |
+| `Runtime.handoff` | 169 | `handoff.rs::handoff` (partial: a dropped handoff task does not cancel or clear live state) |
+| `Runtime._settle_handoff_stopped` | 13 | `handoff.rs::settle_handoff_stopped` |
+| `Runtime._fail_handoff` | 16 | `handoff.rs::fail_handoff` |
+| `Runtime._handoff_truth` | 16 | `handoff.rs::handoff_truth` |
+| `Runtime.stop_handoff` | 37 | `handoff.rs::stop_handoff` |
+| `Runtime.remove_handoff` | 16 | `handoff.rs::remove_handoff` |
+| `Runtime._handoff_candidates` | 22 | `handoff.rs::handoff_candidates` |
+| `Runtime._carry_entry` | 5 | `handoff.rs::carry_entry` |
+| `Runtime._apply_handoff_carry` | 68 | `handoff.rs::apply_handoff_carry` |
+| `Runtime._auto_handoff` | 36 | `handoff.rs::auto_handoff` |
 | `Runtime.default_disabled` | 15 | `registry.rs::default_disabled` |
 | `Runtime.check_tool_names` | 12 | `registry.rs::check_tool_names` |
 | `Runtime._root` | 5 | `assembly.rs::root` |
@@ -210,7 +210,7 @@ Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs,
 | `Runtime._deliver_job_notice` | 12 | `policy.rs::deliver_job_notice` |
 | `Runtime._job_session` | 15 | `policy.rs::job_session` |
 | `Runtime._job_root` | 12 | `policy.rs::job_root` |
-| `Runtime._move_to_continuation` | 18 | missing |
+| `Runtime._move_to_continuation` | 18 | `handoff.rs::move_to_continuation` |
 | `Runtime._job_notice` | 11 | `policy.rs::job_notice` |
 | `Runtime._refresh_call` | 11 | `assembly.rs::refresh_call` |
 | `Runtime._cache_warming_enabled` | 2 | `policy.rs::cache_warming_enabled` |
@@ -222,45 +222,45 @@ Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs,
 | `Runtime._agent` | 283 | `assembly.rs::agent` (partial: browser, session, fork, message, automation and workspace tools, skills, MCP, LSP kernel function are error tools or absent; no external workers or Manager) |
 | `Runtime._btw_budget` | 9 | `policy.rs::btw_budget` |
 | `Runtime._hook_runner` | 3 | `assembly.rs::agent` |
-| `Runtime._mcp_definition` | 41 | missing (unchecked draft: mcp_skills.rs) |
-| `Runtime._mcp_allowed` | 4 | missing (unchecked draft: mcp_skills.rs) |
-| `Runtime._mcp_search` | 43 | missing (unchecked draft: mcp_skills.rs) |
-| `Runtime._mcp_call` | 19 | missing (unchecked draft: mcp_skills.rs) |
+| `Runtime._mcp_definition` | 41 | missing |
+| `Runtime._mcp_allowed` | 4 | missing |
+| `Runtime._mcp_search` | 43 | missing |
+| `Runtime._mcp_call` | 19 | missing |
 | `Runtime._used_browser` | 16 | missing |
 | `Runtime._media_saver` | 11 | missing |
-| `Runtime.save_artifact` | 9 | missing (unchecked draft: mcp_skills.rs) |
+| `Runtime.save_artifact` | 9 | missing |
 | `Runtime._load_skill` | 27 | missing |
-| `Runtime.announce_skills_added` | 11 | missing (unchecked draft: mcp_skills.rs) |
-| `Runtime._session_tool` | 9 | missing (unchecked draft: children.rs) |
-| `Runtime._launch` | 85 | missing (unchecked draft: children.rs) |
-| `Runtime._fork` | 53 | missing (unchecked draft: children.rs) |
-| `Runtime._agent_origin` | 4 | missing (unchecked draft: children.rs) |
-| `Runtime._message_child` | 53 | missing (unchecked draft: children.rs) |
-| `Runtime._list_children` | 12 | missing (unchecked draft: children.rs) |
+| `Runtime.announce_skills_added` | 11 | missing |
+| `Runtime._session_tool` | 9 | missing |
+| `Runtime._launch` | 85 | missing |
+| `Runtime._fork` | 53 | missing |
+| `Runtime._agent_origin` | 4 | missing |
+| `Runtime._message_child` | 53 | missing |
+| `Runtime._list_children` | 12 | missing |
 | `Runtime._elapsed` | 8 | missing |
 | `Runtime._tool_duration` | 5 | missing |
 | `Runtime._tool_call_text` | 23 | missing |
 | `Runtime._clip_answer` | 11 | missing |
-| `Runtime._inspect_child` | 75 | missing (unchecked draft: children.rs) |
-| `Runtime._escalate` | 17 | missing (unchecked draft: children.rs) |
-| `Runtime._attention` | 7 | missing (unchecked draft: children.rs) |
-| `Runtime._child_label` | 4 | missing (unchecked draft: children.rs) |
-| `Runtime._child_for_call` | 6 | missing (unchecked draft: children.rs) |
-| `Runtime._resume_hint` | 8 | missing (unchecked draft: children.rs) |
-| `Runtime._child_size_parts` | 12 | missing (unchecked draft: children.rs) |
+| `Runtime._inspect_child` | 75 | missing |
+| `Runtime._escalate` | 17 | missing |
+| `Runtime._attention` | 7 | missing |
+| `Runtime._child_label` | 4 | missing |
+| `Runtime._child_for_call` | 6 | missing |
+| `Runtime._resume_hint` | 8 | missing |
+| `Runtime._child_size_parts` | 12 | missing |
 | `Runtime._token_total` | 7 | missing |
-| `Runtime._child_size` | 20 | missing (unchecked draft: children.rs) |
-| `Runtime._child_report` | 28 | missing (unchecked draft: children.rs) |
-| `Runtime._route_report` | 4 | missing (unchecked draft: children.rs) |
-| `Runtime._continuation_head` | 15 | missing (unchecked draft: children.rs) |
-| `Runtime._owned_children` | 31 | missing (unchecked draft: children.rs) |
-| `Runtime._owned_child` | 10 | missing (unchecked draft: children.rs) |
+| `Runtime._child_size` | 20 | missing |
+| `Runtime._child_report` | 28 | missing |
+| `Runtime._route_report` | 4 | missing |
+| `Runtime._continuation_head` | 15 | missing |
+| `Runtime._owned_children` | 31 | missing |
+| `Runtime._owned_child` | 10 | missing |
 | `Runtime._send_report` | 6 | missing |
 | `Runtime._deliver` | 43 | missing |
 | `Runtime._flush_deferred_reports` | 14 | missing |
 | `Runtime._deliver_pending_reports` | 10 | missing |
 | `Runtime._child_notice` | 33 | missing |
-| `Runtime._check_turn_start` | 24 | missing |
+| `Runtime._check_turn_start` | 24 | `prompt.rs::check_turn_start` (partial: no handing-off exception; see check_turn_start_with) |
 | `Runtime._begin_turn` | 44 | `prompt.rs::begin_turn` |
 | `Runtime.prompt` | 64 | `prompt.rs::prompt` |
 | `Runtime.interrupt_prompt` | 47 | `prompt.rs::interrupt_prompt` |
@@ -281,7 +281,7 @@ Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs,
 | `Runtime.older_history` | 5 | `prompt.rs::older_history` |
 | `Runtime.open_session_async` | 10 | `prompt.rs::open_session` |
 | `Runtime.older_history_async` | 6 | `prompt.rs::older_history` |
-| `Runtime._run` | 572 | `turn.rs::run_turn` (partial: no auto handoff, child report delivery, retitle or turn-start timing) |
+| `Runtime._run` | 572 | `turn.rs::run_turn` (partial) |
 | `Runtime._turn_summary` | 9 | missing |
 | `Runtime.publish_turn_summary_sync` | 5 | missing |
 | `Runtime.publish_turn_summary` | 15 | `turn.rs::publish_turn_summary` |
@@ -350,98 +350,98 @@ Uncompiled drafts in `src/` (not part of the crate): children.rs, mcp_skills.rs,
 | Python | Lines | Rust |
 | --- | ---: | --- |
 | `Recovery.__init__` | 10 | missing |
-| `Recovery._session_exists` | 5 | missing |
-| `Recovery._event_keys` | 7 | missing |
-| `Recovery._external` | 5 | missing |
-| `Recovery._transcript_tail` | 42 | missing |
+| `Recovery._session_exists` | 5 | `recovery.rs::session_exists` |
+| `Recovery._event_keys` | 7 | `recovery.rs::has_event` |
+| `Recovery._external` | 5 | `recovery.rs::external` |
+| `Recovery._transcript_tail` | 42 | `recovery.rs::transcript_tail` |
 | `Recovery._checkpoint` | 3 | missing |
-| `Recovery.run` | 18 | missing |
-| `Recovery._probe_open_jobs` | 17 | missing |
-| `Recovery._close_lost_bash_jobs` | 22 | missing |
-| `Recovery._prepare_legacy` | 7 | missing |
-| `Recovery._recover` | 73 | missing |
-| `Recovery._publish_message` | 11 | missing |
-| `Recovery._publish_unnannounced_messages` | 23 | missing |
-| `Recovery._finish_completed` | 20 | missing |
+| `Recovery.run` | 18 | `recovery.rs::run` |
+| `Recovery._probe_open_jobs` | 17 | `recovery.rs::probe_open_jobs` |
+| `Recovery._close_lost_bash_jobs` | 22 | `recovery.rs::close_lost_bash_jobs` |
+| `Recovery._prepare_legacy` | 7 | `recovery.rs::prepare_legacy` |
+| `Recovery._recover` | 73 | `recovery.rs::recover` |
+| `Recovery._publish_message` | 11 | `recovery.rs::publish_message` |
+| `Recovery._publish_unnannounced_messages` | 23 | `recovery.rs::publish_unannounced_messages` |
+| `Recovery._finish_completed` | 20 | `recovery.rs::finish_completed` |
 | `Recovery._durable_turn_end` | 7 | missing |
-| `Recovery._restore_completed_response` | 21 | missing |
-| `Recovery._close_tool_calls` | 33 | missing |
-| `Recovery._cancel_waits` | 30 | missing |
-| `Recovery._losses` | 7 | missing |
-| `Recovery._notice` | 13 | missing |
-| `Recovery._notice_text` | 143 | missing |
-| `Recovery._finish_worker_record` | 7 | missing |
-| `Recovery._publish_idle` | 8 | missing |
-| `Recovery._publish_recovered` | 5 | missing |
-| `_media` | 2 | missing |
-| `classify_call` | 60 | missing |
-| `question_answers` | 18 | missing |
-| `open_questions` | 3 | missing |
-| `open_approvals` | 14 | missing |
-| `_request_summary` | 6 | missing |
+| `Recovery._restore_completed_response` | 21 | `recovery.rs::restore_completed_response` |
+| `Recovery._close_tool_calls` | 33 | `recovery.rs::close_tool_calls` |
+| `Recovery._cancel_waits` | 30 | `recovery.rs::cancel_waits` |
+| `Recovery._losses` | 7 | `recovery.rs::losses` |
+| `Recovery._notice` | 13 | `recovery.rs::notice` |
+| `Recovery._notice_text` | 143 | `recovery.rs::notice_text` |
+| `Recovery._finish_worker_record` | 7 | `recovery.rs::finish_worker_record` |
+| `Recovery._publish_idle` | 8 | `recovery.rs::publish_idle` |
+| `Recovery._publish_recovered` | 5 | `recovery.rs::publish_recovered` |
+| `_media` | 2 | `recovery.rs::media` |
+| `classify_call` | 60 | `recovery.rs::classify_call` |
+| `question_answers` | 18 | `recovery.rs::question_answers` |
+| `open_questions` | 3 | `recovery.rs::open_questions` |
+| `open_approvals` | 14 | `recovery.rs::open_approvals` |
+| `_request_summary` | 6 | `recovery.rs::request_summary` |
 | `_time` | 6 | missing |
 
 ## continuation.py
 
 | Python | Lines | Rust |
 | --- | ---: | --- |
-| `Reconciliation.json` | 2 | missing |
-| `predecessor` | 29 | missing |
-| `unresolved_calls` | 26 | missing |
-| `reconcile` | 42 | missing |
-| `_notice_text` | 19 | missing |
+| `Reconciliation.json` | 2 | `continuation.rs::json` |
+| `predecessor` | 29 | `continuation.rs::predecessor` |
+| `unresolved_calls` | 26 | `continuation.rs::unresolved_calls` |
+| `reconcile` | 42 | `continuation.rs::reconcile` |
+| `_notice_text` | 19 | `continuation.rs::notice_text` |
 
 ## handoff_tail.py
 
 | Python | Lines | Rust |
 | --- | ---: | --- |
-| `_clean` | 7 | missing |
-| `_units` | 31 | missing |
-| `select_tail` | 28 | missing |
+| `_clean` | 7 | `handoff_tail.rs::clean` |
+| `_units` | 31 | `handoff_tail.rs::units` |
+| `select_tail` | 28 | `handoff_tail.rs::select_tail` |
 
 ## checks.py
 
 | Python | Lines | Rust |
 | --- | ---: | --- |
-| `parse` | 103 | missing |
-| `_strip` | 46 | missing |
-| `recognize_words` | 99 | missing |
-| `narrowing` | 31 | missing |
-| `_move` | 6 | missing |
-| `_harmless` | 5 | missing |
-| `find` | 42 | missing |
-| `_hidden_by` | 30 | missing |
-| `_from_codes` | 30 | missing |
-| `judge` | 26 | missing |
-| `project_checks` | 17 | missing |
-| `fingerprint` | 49 | missing |
-| `Pending.discard` | 4 | missing |
-| `Pending.finish` | 8 | missing (unchecked draft: oneshot.rs) |
+| `parse` | 103 | `checks.rs::parse` |
+| `_strip` | 46 | `checks.rs::strip` |
+| `recognize_words` | 99 | `checks.rs::recognize_words` |
+| `narrowing` | 31 | `checks.rs::narrowing` |
+| `_move` | 6 | `checks.rs::moved_to` |
+| `_harmless` | 5 | `checks.rs::harmless` |
+| `find` | 42 | `checks.rs::find` |
+| `_hidden_by` | 30 | `checks.rs::hidden_by` |
+| `_from_codes` | 30 | `checks.rs::from_codes` |
+| `judge` | 26 | `checks.rs::judge` |
+| `project_checks` | 17 | `checks.rs::project_checks` |
+| `fingerprint` | 49 | `checks.rs::fingerprint` |
+| `Pending.discard` | 4 | `checks.rs::discard` |
+| `Pending.finish` | 8 | `checks.rs::finish` |
 | `Pending.abort` | 6 | missing |
-| `Pending.judged` | 12 | missing |
-| `Pending.save` | 6 | missing |
-| `_covers` | 7 | missing |
-| `_current` | 10 | missing |
+| `Pending.judged` | 12 | `checks.rs::judged` |
+| `Pending.save` | 6 | `checks.rs::save` |
+| `_covers` | 7 | `checks.rs::covers` |
+| `_current` | 10 | `checks.rs::current` |
 | `Checks.__init__` | 26 | missing |
 | `Checks.db` | 3 | missing |
 | `Checks._db` | 3 | missing |
 | `Checks._read` | 3 | missing |
-| `Checks.begin` | 28 | missing |
-| `Checks.job_finished` | 4 | missing |
-| `Checks.turn_started` | 20 | missing |
-| `Checks.ready` | 4 | missing |
-| `Checks._tree_sessions` | 4 | missing |
+| `Checks.begin` | 28 | `checks.rs::begin` |
+| `Checks.job_finished` | 4 | `checks.rs::job_finished` |
+| `Checks.turn_started` | 20 | `checks.rs::turn_started` |
+| `Checks.ready` | 4 | `checks.rs::ready` |
+| `Checks._tree_sessions` | 4 | `checks.rs::tree_sessions` |
 | `Checks._external` | 4 | missing |
 | `Checks._moved` | 3 | missing |
-| `Checks.turn_finished` | 19 | missing |
-| `Checks._now` | 9 | missing |
-| `Checks._load` | 34 | missing (unchecked draft: section_tests.rs) |
-| `Checks.rollup` | 29 | missing |
-| `Checks.attach` | 15 | missing |
-| `Checks._latest_turn` | 3 | missing |
+| `Checks.turn_finished` | 19 | `checks.rs::turn_finished` |
+| `Checks._now` | 9 | `checks.rs::now` |
+| `Checks._load` | 34 | `checks.rs::load` |
+| `Checks.rollup` | 29 | `checks.rs::rollup` |
+| `Checks.attach` | 15 | `checks.rs::attach` |
+| `Checks._latest_turn` | 3 | `checks.rs::latest_turn` |
 | `Checks._root_turn` | 3 | missing |
-| `Checks.latest` | 7 | missing |
-| `Checks._signature` | 3 | missing |
-| `Checks.watch` | 7 | missing |
-| `Checks._poll` | 18 | missing |
-| `Checks.stop` | 5 | missing |
+| `Checks.latest` | 7 | `checks.rs::latest` |
+| `Checks._signature` | 3 | `checks.rs::signature` |
+| `Checks.watch` | 7 | `checks.rs::watch` |
+| `Checks._poll` | 18 | `checks.rs::poll` |
+| `Checks.stop` | 5 | `checks.rs::stop` |
