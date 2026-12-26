@@ -6,6 +6,7 @@ mod browser;
 mod consent;
 mod context;
 mod digest;
+mod effort;
 mod essentials;
 mod guards;
 mod memory;
