@@ -77,6 +77,28 @@ This replaces the `nx-runtime` and `nx-server` rows above.
 - In progress: the four failures above that are not `manager` or `info`; Manager integration; browser and LSP routes; external
   workers; Manager safety tests.
 
+## Update (2026-12-26, 15:15): 33 of 34 parity scenarios pass
+
+- 33 of 34 pass, five full runs in a row; `info` waits for the LSP routes. `cargo test --workspace`: 951 passed, 0 failed. This
+  replaces the table of 14:45.
+- Fixed: the listening socket was inherited by a tool's process, so the Core could not restart after a crash; two deadlocks in
+  the kernel registry; an external worker started before its state was stored; a settings write was announced twice.
+- External workers run as sub agents, compared with Python through a fake ACP agent (no real CLI). No built-in tool of a
+  session is unbound.
+- Harness: the order in which MCP servers close at shutdown is no longer compared; Python closes them at once.
+- 14:46: all builders stopped, provider `opendesign` has no credit (HTTP 402).
+
+**Left, in this order**
+
+1. 26 browser routes, 3 LSP routes, the extension's core URL, reconcile after a settings change (design notes are in the
+   builder's handoff). Then `surfaces_parity`: browser, context and LSP compared with Python.
+2. Live voice for the Manager: adapters from `nx-voice`, `WS /api/manager/live/audio`, the warm pool.
+3. Manager: `test_manager_voice_context`, the rest of `test_manager_turn`, three small differences in `src`; then its safety
+   review.
+4. `nexus web`, `nexus bench`.
+5. A large real-sized database copy, speed against Python, the TUI and Rune against the Rust Core.
+6. Porting ledger rows, docs, launcher, installer, release workflows, removal of the ported Python.
+
 ## Log
 
 - 2026-12-26 00:00 to 00:55: phase 0 landed; the leaf crates started.
