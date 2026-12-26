@@ -741,8 +741,11 @@ async fn stale_generation_is_ignored() {
     let voice = FakeVoice::new();
     let harness = Harness::start(voice, clock(), small_config()).await;
     harness.upload(&speech(4_800)).await;
-    let snapshot = harness.wait_state("preparing").await;
-    let before = snapshot["durable_offset"].as_u64().unwrap();
+    harness.wait_state("preparing").await;
+    let offset = || harness.snapshot().and_then(|snapshot| snapshot["durable_offset"].as_u64());
+    harness.wait(|| offset() == Some(4_800)).await; // the upload's own offset may still be on its way
+    let before = 4_800;
+    assert_eq!(offset(), Some(before));
     harness.scheduler.audio_committed(&harness.id, 99, before + 999_999);
     harness.settle().await;
     let snapshot = harness.snapshot().unwrap();

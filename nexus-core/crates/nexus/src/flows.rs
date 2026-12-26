@@ -761,6 +761,7 @@ mod tests {
 
     #[test]
     fn resolve_path_makes_absolute_and_expands_user() {
+        let _env = crate::test_support::lock(); // other tests change HOME
         let resolved = resolve_path(".");
         assert!(resolved.starts_with('/'));
         let home = resolve_path("~");
