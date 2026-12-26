@@ -1624,8 +1624,8 @@ impl Provider for GatedProvider {
         Ok(json!({}))
     }
 
-    fn stream(&self, _: Request) -> ProviderEvents {
-        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+    fn stream(&self, request: Request) -> ProviderEvents {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         let events = |text: &str| {
             vec![
                 Ok(Event::TextDelta { text: text.to_owned() }),
@@ -1634,7 +1634,8 @@ impl Provider for GatedProvider {
                 Ok(Event::Done { stop: Stop::EndTurn, response_id: None, detail: None }),
             ]
         };
-        if call == 1 {
+        // Gate the handoff's request by what it asks: how many came before it is not fixed.
+        if format!("{request:?}").contains("Write that handoff now") {
             let (entered, release) = (self.entered.clone(), self.release.clone());
             let wait = async move {
                 entered.notify_one();
@@ -1732,6 +1733,19 @@ async fn real_socket_drop_finishes_handoff_clears_state_and_accepts_a_prompt() {
     let sid = session.id.clone();
     env.runtime.prompt(&sid, Prompt { text: "go".into(), ..Prompt::default() }).expect("prompt");
     wait_no_turn(&env.runtime, &sid).await;
+    // Another request may reach the provider before the handoff's (with the Manager on, which another test turns on,
+    // a session topic): it must not be taken for the handoff, or the socket drops before the request is read.
+    tokio::time::timeout(Duration::from_secs(10), env.runtime.btw(&sid, "side", None))
+        .await
+        .expect("a request that is not the handoff was held")
+        .expect("btw");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while provider.calls.load(Ordering::SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the other request did not reach the provider");
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
