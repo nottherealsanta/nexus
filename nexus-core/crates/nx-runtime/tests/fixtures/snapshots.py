@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[4]
@@ -33,6 +34,8 @@ def main() -> None:
     def ref(value) -> int:
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace(str(WORK), "{WORK}")
         text = text.replace(str(CORE), "{CORE}")
+        # The prompt names the local date; the fixture must hold on any day.
+        text = text.replace(f"Today: {datetime.now().astimezone().date().isoformat()}", "Today: {TODAY}")
         if text not in pool:
             pool.append(text)
         return pool.index(text)
