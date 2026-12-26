@@ -25,7 +25,7 @@ fn definitions_and_fixed_texts_name_only_the_two_tools() {
         let browser = &spec.parameters["properties"]["browser"];
         assert_eq!((&browser["enum"], &browser["default"]), (&json!(["nexus", "user"]), &json!("nexus")));
         assert!(!spec.parameters["properties"]["reason"].is_null());
-        assert!(!spec.parameters["required"].as_array().unwrap().contains(&json!("reason")));
+        assert!(!spec.parameters["required"].as_array().is_some_and(|r| r.contains(&json!("reason"))));
         let text = format!("{}{}", spec.description, spec.parameters);
         assert!(!text.contains("start_remote_daemon") && !text.contains("browser_login"));
     }
@@ -389,7 +389,8 @@ async fn front_needs_a_visible_browser_and_an_owned_tab() {
     assert!(matches!(hidden, BrowserError::TabHidden(_)));
     assert!(matches!(env.service.front("user-tab").await, Err(BrowserError::TabNotFound(_))));
     env.host.show_window.store(true, std::sync::atomic::Ordering::Relaxed);
-    let tab = env.open("s", "https://b.example/").await;
+    env.go("s", "new_tab('https://b.example/')").await; // restarts headed: the ids start again
+    let tab = env.owned("s").await.remove(0);
     env.service.front(&tab).await.unwrap();
     assert!(env.go("s", "print(ACTIVATED)").await.contains(&tab));
     let event = env.host.of("browser.front").pop().unwrap();
@@ -485,7 +486,9 @@ async fn show_restores_on_a_live_page_when_the_startup_page_is_gone() {
         _ => Ok(json!({"windowId": 1})),
     });
     env.go("s", "print(1)").await;
-    assert_eq!(env.service.show(None).await.unwrap(), "normal");
+    let launched = locked(&env.machine.launched)[0].0.clone();
+    launched.show(None).await.unwrap();
+    assert_eq!(launched.window(), "normal");
     assert_eq!(env.window().sent("Target.activateTarget").last().unwrap()["targetId"], "live");
 }
 
