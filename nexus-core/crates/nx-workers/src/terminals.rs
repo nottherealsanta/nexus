@@ -159,6 +159,7 @@ pub struct Terminal {
     finished: watch::Sender<bool>,
     close_lock: tokio::sync::Mutex<()>,
     persist: Option<Arc<Persist>>,
+    clock: LeaseClock,
 }
 
 fn signal_group(pgid: i32, signal: i32) {
@@ -221,7 +222,7 @@ struct Spawn<'a> {
 }
 
 impl Terminal {
-    fn spawn(spawn: Spawn<'_>, extra: &ExtraEnv, persist: Option<Arc<Persist>>) -> Result<Arc<Self>> {
+    fn spawn(spawn: Spawn<'_>, extra: &ExtraEnv, persist: Option<Arc<Persist>>, clock: LeaseClock) -> Result<Arc<Self>> {
         let (master, slave) = open_pty(spawn.rows, spawn.cols)?;
         let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
         let mut command = tokio::process::Command::new(shell);
@@ -279,6 +280,7 @@ impl Terminal {
             finished: watch::Sender::new(false),
             close_lock: tokio::sync::Mutex::new(()),
             persist,
+            clock,
         });
         let weak = Arc::downgrade(&terminal);
         tokio::spawn(read_loop(weak, fd, terminal.output_done.subscribe()));
@@ -407,7 +409,7 @@ impl Terminal {
         let id = token_urlsafe();
         let attachment = Attachment {
             client_id: client_id.into(),
-            created: Instant::now(),
+            created: (self.clock)(),
             connected: false,
             input_seq: 0,
             digest: [0; 32],
@@ -421,7 +423,7 @@ impl Terminal {
         let expired: Vec<String> = state
             .attachments
             .iter()
-            .filter(|(_, a)| !a.connected && a.created.elapsed() > LEASE)
+            .filter(|(_, a)| !a.connected && (self.clock)().saturating_duration_since(a.created) > LEASE)
             .map(|(id, _)| id.clone())
             .collect();
         for id in expired {
@@ -794,10 +796,14 @@ impl Registry {
     }
 }
 
+/// What attachment leases are measured with.
+pub type LeaseClock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
 pub struct TerminalService {
     registry: Mutex<Registry>,
     persist: Option<Arc<Persist>>,
     extra_env: ExtraEnv,
+    clock: LeaseClock,
 }
 
 impl TerminalService {
@@ -835,7 +841,13 @@ impl TerminalService {
             }
             transaction.commit()?;
         }
-        Ok(Self { registry: Mutex::default(), persist: db.map(|db| Arc::new(Persist(Mutex::new(db)))), extra_env })
+        Ok(Self { registry: Mutex::default(), persist: db.map(|db| Arc::new(Persist(Mutex::new(db)))), extra_env, clock: Arc::new(Instant::now) })
+    }
+
+    /// Measure the attachment leases of later terminals with `clock`.
+    pub fn with_lease_clock(mut self, clock: LeaseClock) -> Self {
+        self.clock = clock;
+        self
     }
 
     fn save(&self, metadata: &Value) -> Result<()> {
@@ -976,7 +988,7 @@ impl TerminalService {
             return invalid("workspace does not exist");
         }
         let spawn = Spawn { project_id, workspace, creator, session_id, rows, cols };
-        let terminal = Terminal::spawn(spawn, &self.extra_env, self.persist.clone())?;
+        let terminal = Terminal::spawn(spawn, &self.extra_env, self.persist.clone(), self.clock.clone())?;
         registry.terminals.push(terminal.clone());
         Ok(terminal)
     }
@@ -1250,6 +1262,61 @@ mod tests {
         service.shutdown().await;
         assert!(terminals.iter().all(|t| t.status() == "closed"));
         assert!(service.get("missing").is_err());
+    }
+
+    #[tokio::test]
+    async fn unconnected_attachments_expire_after_their_lease() {
+        let now = Arc::new(Mutex::new(Instant::now()));
+        let clock = now.clone();
+        let service = service(None).with_lease_clock(Arc::new(move || *clock.lock().unwrap()));
+        let terminal = new(&service);
+        let watching = terminal.attach("watching").unwrap();
+        let _stream = terminal.open_stream(&watching, None).unwrap();
+        let (timely, late) = (terminal.attach("timely").unwrap(), terminal.attach("late").unwrap());
+        for _ in 3..MAX_ATTACHMENTS {
+            terminal.attach("filler").unwrap();
+        }
+        *now.lock().unwrap() += LEASE;
+        assert!(terminal.attach("full").is_err());
+        let _timely = terminal.open_stream(&timely, None).unwrap();
+        *now.lock().unwrap() += Duration::from_millis(1);
+        let expired = terminal.open_stream(&late, None).map(drop).unwrap_err().to_string();
+        assert_eq!(expired, "attachment expired or disconnected");
+        terminal.attach("room again").unwrap();
+        terminal.check_attachment(&watching).unwrap();
+        terminal.check_attachment(&timely).unwrap();
+        service.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_abrupt_exit_loses_no_output() {
+        let service = service(None);
+        for _ in 0..5 {
+            let terminal = new(&service);
+            let aid = terminal.attach("me").unwrap();
+            let _stream = terminal.open_stream(&aid, None).unwrap();
+            terminal.control(&aid, "acquire").unwrap();
+            terminal.input(&aid, 1, b"head -c 500000 /dev/zero | tr '\\0' Q; printf 'E%sD' N; kill -9 $$\n").unwrap();
+            tokio::time::timeout(Duration::from_secs(10), terminal.finished.subscribe().wait_for(|d| *d))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(terminal.metadata()["signal"], 9);
+            let aid = terminal.attach("after").unwrap();
+            let replay = terminal.open_stream(&aid, Some(0)).unwrap();
+            let output: Vec<u8> = replay
+                .replay
+                .iter()
+                .filter(|frame| frame["type"] == "output")
+                .flat_map(|frame| BASE64.decode(frame["data"].as_str().unwrap()).unwrap())
+                .collect();
+            let tail = String::from_utf8_lossy(&output[output.len().saturating_sub(40)..]).into_owned();
+            // The echoed command holds lone `Q`s, so count the one long run.
+            let run = output.split(|b| *b != b'Q').map(<[u8]>::len).max();
+            assert_eq!(run, Some(500_000), "{tail}");
+            assert!(tail.ends_with("QEND"), "{tail}");
+        }
+        service.shutdown().await;
     }
 
     #[tokio::test]
