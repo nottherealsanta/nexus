@@ -423,6 +423,29 @@ async fn worktrees_refuse_bad_targets_and_reviews_report_blockers() {
     assert_eq!(review["commits"][0]["subject"], "add new");
 }
 
+#[tokio::test]
+async fn blame_ranges_and_clip_and_stashes_by_sha() {
+    let (_t, root) = repo("printf 'one\\ntwo\\n' > f; git add f; git commit -qm one; echo three >> f; \
+                           yes '' | head -60000 > long; git add long; git commit -qm long f long");
+    fs::write(root.join("f"), "one\ntwo\nthree\nworking\n").unwrap();
+    let blame = git_history::blame(&root, &root, &json!("f")).await.unwrap();
+    let ranges = blame["ranges"].as_array().unwrap();
+    assert_eq!(ranges.len(), 3, "{blame}");
+    assert_eq!((&ranges[2]["start"], &ranges[2]["count"], &ranges[2]["sha"]), (&json!(4), &json!(1), &Value::Null));
+    assert_eq!(blame["clipped"], false);
+    assert_eq!(git_history::blame(&root, &root, &json!("long")).await.unwrap()["clipped"], true);
+    assert!(git_history::blame(&root, &root, &json!("../escape")).await.is_err());
+
+    act(&root, "stash_push", "", json!({"message": "work"})).await.unwrap();
+    let entry = git_history::stash(&root, &root).await.unwrap()["entries"][0].clone();
+    assert_eq!((&entry["message"], &entry["branch"], &entry["index"]), (&json!("work"), &json!("main"), &json!(0)));
+    act(&root, "stash_apply", "", json!({"sha": entry["sha"]})).await.unwrap();
+    assert!(read(&root.join("f")).ends_with("working\n"));
+    act(&root, "stash_drop", "", json!({"sha": entry["sha"]})).await.unwrap();
+    let stale = act(&root, "stash_pop", "", json!({"sha": entry["sha"]})).await.unwrap_err();
+    assert_eq!((stale.code, stale.status), (Some("stale_stash"), 409));
+}
+
 fn alive(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process exists.
     unsafe { libc::kill(pid, 0) == 0 }

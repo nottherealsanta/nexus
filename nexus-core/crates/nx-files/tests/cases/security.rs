@@ -170,6 +170,15 @@ fn the_deepest_root_wins_saves_are_announced_and_recent_files_stay_private() {
     let event = fs_api::saved_event(&projects, &json!({"path": file, "revision": "r"})).unwrap();
     assert_eq!((&event["workspace"], &event["source"]), (&json!(root.join("inner")), &json!("editor")));
     assert!(fs_api::saved_event(&projects, &json!({"path": "/nowhere/a", "revision": "r"})).is_none());
+    let second = root.parent().unwrap().join("second");
+    fs::create_dir(&second).unwrap();
+    let two = [projects[0].clone(), ("q".to_string(), second.clone())];
+    let count = |action: &str, path: &Path, to: Option<&Path>| {
+        fs_api::mutation_events(&two, action, &json!({"path": path, "to": to})).len()
+    };
+    assert_eq!(count("rename", &root.join("a"), Some(&second.join("a"))), 2);
+    assert_eq!(count("rename", Path::new("/nowhere/a"), Some(&second.join("a"))), 1);
+    assert_eq!(count("trash", Path::new("/nowhere/a"), None), 0);
 
     let store = root.parent().unwrap().join("state/recent-files.json");
     std::thread::scope(|scope| {

@@ -90,6 +90,10 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_failure_and_choice() {
+        if cfg!(target_os = "macos") {
+            let args = command(Some("/x y")).unwrap();
+            assert_eq!(args, ["osascript", "-e", SCRIPT, "/x y"]);
+        }
         let sh = |script: &str| vec!["/bin/sh".to_string(), "-c".into(), script.into()];
         assert_eq!(run(sh("exit 1"), false).await, Ok(None));
         assert_eq!(run(sh("echo 'User canceled. (-128)' >&2; exit 1"), true).await, Ok(None));
