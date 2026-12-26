@@ -134,7 +134,7 @@ async fn in_progress_operations_are_named_and_refuse_changes() {
         ("git rebase side", "git rebase --abort", "rebase"),
         ("git cherry-pick side", "git cherry-pick --abort", "cherry-pick"),
         ("git revert --no-edit side", "git revert --abort", "revert"),
-        ("git bisect start", "git bisect reset -q", "bisect"),
+        ("git bisect start", "git bisect reset", "bisect"),
     ] {
         sh(&root, &format!("{start} >/dev/null 2>&1 || true"));
         assert_eq!(status(&root).await["operation"], name);
@@ -247,7 +247,7 @@ async fn partial_patches_keep_bytes_that_are_not_utf8_and_refuse_stale_diffs() {
 #[tokio::test]
 async fn status_counts_upstream_stash_detached_and_omitted_rows() {
     let (_t, root) = repo(BASE);
-    sh(&root, "git init -q --bare ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
+    sh(&root, "git init -q --bare -b main ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
                git clone -q ../remote.git ../peer; cd ../peer; echo r > r; git add r; git commit -qm r; git push -q");
     sh(&root, "echo l > l; git add l; git commit -qm l; git fetch -q; printf 'base\\ns\\n' > base.txt; git add base.txt; \
                printf 'base\\ns\\nu\\n' > base.txt");
@@ -352,7 +352,7 @@ async fn history_follows_renames_clips_and_reads_without_touching_the_index() {
 #[tokio::test]
 async fn sync_reports_the_failed_part_and_each_worktree_keeps_100_commands() {
     let (_t, root) = repo(BASE);
-    sh(&root, "git init -q --bare ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
+    sh(&root, "git init -q --bare -b main ../remote.git; git remote add origin ../remote.git; git push -qu origin main; \
                git config remote.origin.pushurl http://user:secret@127.0.0.1:1/r.git; \
                git worktree add -q ../linked -b linked");
     let error = act(&root, "sync", "", json!({})).await.unwrap_err();

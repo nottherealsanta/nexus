@@ -92,7 +92,7 @@ fn protected_folders_hold_under_other_spellings_and_trashed_links_keep_their_tar
     for root in fs_api::protected_roots(&[("p".into(), root.join("Proj"))]) {
         if root.exists() {
             let path = root.to_string_lossy();
-            assert_eq!(code(mutate_any_with("trash", &path, None, &[root.clone()], &never)), "protected_path");
+            assert_eq!(code(mutate_any_with("trash", &path, None, std::slice::from_ref(&root), &never)), "protected_path");
         }
     }
     let to_bin = |path: &Path| fs::rename(path, root.join("bin/x")).map_err(|e| e.to_string());

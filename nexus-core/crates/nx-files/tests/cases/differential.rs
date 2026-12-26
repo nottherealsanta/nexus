@@ -305,6 +305,75 @@ async fn partial_staging_and_mutations_match_python() {
 }
 
 #[tokio::test]
+async fn in_progress_operations_match_python() {
+    let Some(python) = python() else { return };
+    let base = r#"
+at() { export GIT_COMMITTER_DATE="2026-01-0${1}T00:00:00Z" GIT_AUTHOR_DATE="2026-01-0${1}T00:00:00Z"; }
+at 1; echo base > f; git add f; git commit -qm base; git checkout -qb side
+at 2; echo side > f; git commit -qam side; git checkout -q main
+at 3; echo main > f; git commit -qam main
+at 4
+"#;
+    for start in ["git rebase side", "git cherry-pick side", "git revert --no-edit HEAD~1", "git bisect start"] {
+        let calls = json!([
+            ["status", []],
+            ["git_status", []],
+            ["diff", ["f"]],
+            ["index", ["stage", ["f"]]],
+            ["discard", [["f"]]],
+            ["action", ["commit", "m", {}]],
+            ["action", ["stage_all", "", {}]],
+            ["action", ["switch", "side", {}]],
+            ["patch", [{"path": "f", "area": "unstaged", "op": "stage", "diff_id": "x", "lines": [1]}]],
+        ]);
+        compare(&python, &format!("{base}{start} >/dev/null 2>&1 || true"), calls).await;
+    }
+}
+
+#[tokio::test]
+async fn patches_of_whole_file_changes_match_python() {
+    let Some(python) = python() else { return };
+    let setup = r#"
+printf 'one\ntwo\nthree\n' > 'old name'; cp 'old name' gone; printf 'a\nb' > eof; printf '\000a\n' > bin
+git add -A; GIT_COMMITTER_DATE='2026-01-01T00:00:00Z' git commit -qm one --date='2026-01-01T00:00:00Z'
+git mv 'old name' 'new name'; printf 'one\nTWO\nthree\n' > 'new name'
+printf '1\n2\n3\n' > added; git add added; printf '1\nII\n3\n' > added
+rm gone; printf 'a\nb\nc\n' > eof; printf '\000b\n' > bin
+"#;
+    let (_t, probe) = repo(setup);
+    let mut calls = vec![json!(["status", []])];
+    for (path, area, op) in [
+        ("new name", "unstaged", "stage"),
+        ("new name", "staged", "unstage"),
+        ("added", "unstaged", "discard"),
+        ("added", "staged", "unstage"),
+        ("gone", "unstaged", "stage"),
+        ("gone", "unstaged", "discard"),
+        ("eof", "unstaged", "stage"),
+        ("eof", "unstaged", "discard"),
+        ("bin", "unstaged", "stage"),
+    ] {
+        // Each patch is made against the untouched copy, so later ones may be refused as stale by both.
+        let diff = git_ops::diff(&probe, &probe, &path.into()).await.unwrap();
+        let lines: Vec<usize> = diff[area]
+            .as_str()
+            .unwrap()
+            .split('\n')
+            .enumerate()
+            .skip_while(|(_, l)| !l.starts_with("@@"))
+            .filter(|(_, l)| l.starts_with(['+', '-']))
+            .map(|(i, _)| i)
+            .collect();
+        let lines = if lines.is_empty() { vec![0] } else { lines };
+        calls.push(json!(["diff", [path]]));
+        calls.push(json!(["patch", [{"path": path, "area": area, "op": op,
+                                     "diff_id": diff[format!("{area}_id")], "lines": lines}]]));
+        calls.push(json!(["diff", [path]]));
+    }
+    compare(&python, setup, calls.into()).await;
+}
+
+#[tokio::test]
 async fn conflicts_match_python() {
     let Some(python) = python() else { return };
     let setup = r#"
