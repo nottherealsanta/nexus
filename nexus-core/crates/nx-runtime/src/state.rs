@@ -7,7 +7,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-/// One running turn. Cancelling asks the owned task to stop; `done` flips when its bookkeeping has finished.
+/// One running turn. Cancelling asks the owned task to stop; `done` turns true when the task, bookkeeping
+/// included, has ended.
 #[derive(Clone)]
 pub struct TurnHandle {
     pub cancel: CancellationToken,

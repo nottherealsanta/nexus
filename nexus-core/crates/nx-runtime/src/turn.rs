@@ -1,31 +1,14 @@
-//! Turn cancellation and lifecycle operations.
+//! The lifetime of turn tasks. What a turn does (`_begin_turn`, `_run`, `handle`) is not ported.
 
-use nx_types::CoreResult;
+use std::sync::Arc;
 
-use crate::Runtime;
+use tokio_util::sync::CancellationToken;
 
-impl Runtime {
-    /// Cancel a running turn and wait until its owner has completed durable cleanup.
-    ///
-    /// The turn task owns its bookkeeping; callers only request cancellation and wait for its done signal.
-    pub async fn interrupt(&self, session_id: &str, _reason: &str) -> CoreResult<bool> {
-        let Some(turn) = self.state().turns.get(session_id).cloned() else {
-            return Ok(false);
-        };
-        let mut done = turn.done;
-        turn.cancel.cancel();
-        while !*done.borrow() {
-            if done.changed().await.is_err() {
-                break;
-            }
-        }
-        Ok(true)
-    }
-}
+use crate::{Runtime, TurnHandle};
 
-/// Removes the active-turn entry and wakes interrupt waiters on every task exit, including panic.
+/// Removes the active-turn entry and wakes waiters on every task exit, including panic.
 struct TurnTaskGuard {
-    runtime: std::sync::Arc<Runtime>,
+    runtime: Arc<Runtime>,
     session_id: String,
     done: tokio::sync::watch::Sender<bool>,
 }
@@ -38,55 +21,43 @@ impl Drop for TurnTaskGuard {
 }
 
 impl Runtime {
-    /// Run one prepared provider turn inside an already-committed durable turn.
+    /// Start a turn body after the caller has committed its durable turn row. `false` if the session
+    /// already runs a turn (nothing is started).
     ///
-    /// Agent construction and concrete tool execution are supplied by the caller; callbacks own the ordered
-    /// persistence-before-publish boundary. This method deliberately holds no runtime state lock across awaits.
-    pub async fn run_turn_loop<C, X>(
-        &self,
-        mut agent: crate::agent_loop::AgentLoop,
-        user: nx_types::Message,
-        executor: &X,
-        callbacks: &C,
-        cancel: nx_types::CancellationToken,
-    ) -> CoreResult<crate::agent_loop::TurnOutcome>
+    /// The task always runs to its end: cancelling only sets the token, which the body hands to the
+    /// provider stream and the tools, so its bookkeeping cannot be interrupted however often it is asked.
+    pub fn spawn_turn<F, Fut>(self: &Arc<Self>, session_id: &str, run: F) -> bool
     where
-        C: crate::agent_loop::LoopCallbacks,
-        X: crate::agent_loop::ToolExecutor,
+        F: FnOnce(Arc<Self>, CancellationToken) -> Fut,
+        Fut: Future<Output = ()> + Send + 'static,
     {
-        agent.turn(user, executor, callbacks, cancel).await.map_err(|error| {
-            nx_types::CoreError::Internal(format!("turn execution failed: {error}").into())
-        })
+        let cancel = CancellationToken::new();
+        let (done, done_rx) = tokio::sync::watch::channel(false);
+        match self.state().turns.entry(session_id.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(_) => return false,
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(TurnHandle { cancel: cancel.clone(), done: done_rx });
+            }
+        }
+        let guard = TurnTaskGuard { runtime: self.clone(), session_id: session_id.to_owned(), done };
+        let body = run(self.clone(), cancel);
+        tokio::spawn(async move {
+            let _guard = guard;
+            body.await;
+        });
+        true
     }
 
-    /// Start a turn body after its durable turn row has been committed by the caller.
-    ///
-    /// The future owns all event bookkeeping. Cancellation drops it, while this guard always clears
-    /// in-memory state and signals interrupt waiters, including if unwinding follows a panic.
-    pub fn spawn_turn<F, Fut>(
-        self: &std::sync::Arc<Self>,
-        session_id: String,
-        run: F,
-    ) -> tokio::task::JoinHandle<CoreResult<()>>
-    where
-        F: FnOnce(std::sync::Arc<Self>, tokio_util::sync::CancellationToken) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = CoreResult<()>> + Send + 'static,
-    {
-        let cancel = tokio_util::sync::CancellationToken::new();
-        let (done, done_rx) = tokio::sync::watch::channel(false);
-        self.state().turns.insert(session_id.clone(), crate::TurnHandle {
-            cancel: cancel.clone(),
-            done: done_rx,
-        });
-        let runtime = self.clone();
-        let run_cancel = cancel.clone();
-        tokio::spawn(async move {
-            let _guard = TurnTaskGuard { runtime: runtime.clone(), session_id, done };
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => Ok(()),
-                result = run(runtime, run_cancel) => result,
-            }
-        })
+    /// Cancel a running turn and wait until its task has ended; `false` if none runs. This is only the
+    /// task part of `interrupt`: approvals, questions and descendants are not ported.
+    pub(crate) async fn stop_turn(&self, session_id: &str) -> bool {
+        let Some(turn) = self.state().turns.get(session_id).cloned() else {
+            return false;
+        };
+        let mut done = turn.done;
+        turn.cancel.cancel();
+        // An error means the sender is gone, which only happens once the task has ended.
+        let _ = done.wait_for(|done| *done).await;
+        true
     }
 }

@@ -1,54 +1,29 @@
 //! The runtime and agent loop (`runtime.py` and its helpers).
 //!
 //! `Runtime` is shared as an `Arc`; each section of `runtime.py` is one file with its own `impl Runtime` block.
+//! `PORTING.md` lists what is ported. Source files not declared below are unchecked drafts that do not
+//! compile: they are not part of the crate and nothing in them counts as ported.
 //!
 //! ## Lock order
 //!
-//! Async locks, outermost first: a mutation lock (`idempotency`), then `report_lock`, then `worktree_lock`, then
-//! `file_lock`. Take them only in that order. `state` is a synchronous leaf lock: it is never held across an await,
-//! a store call, a publish, or while another lock is taken. No lock is held across a provider call, a tool run or an
+//! Async locks, outermost first: a mutation lock, then `report_lock`, then `worktree_lock`, then `file_lock`.
+//! Take them only in that order. `state` is a synchronous leaf lock: it is never held across an await, a store
+//! call, a publish, or while another lock is taken. No lock is held across a provider call, a tool run or an
 //! approval or question wait.
-#![recursion_limit = "256"]
 
-pub mod common;
-pub mod idempotency;
-pub mod projects;
-pub mod models;
-pub mod preferences;
-pub mod registry;
-pub mod snapshots;
-pub mod sessions;
-pub mod workspace;
-pub mod surfaces;
-pub mod oneshot;
-pub mod policy;
-pub mod assembly;
-pub mod mcp_skills;
-pub mod children;
-pub mod prompt;
-pub mod turn;
-pub mod approvals;
-pub mod questions;
 pub mod agent_loop;
-pub mod recovery;
-pub mod continuation;
-pub mod handoff_tail;
-pub mod checks;
-pub mod perf;
-pub mod core_api;
 pub mod services;
 mod state;
-#[cfg(test)]
-pub mod test_support;
+mod turn;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use nx_store::{Store, bus::Bus, inputs::Inputs, retention};
 use nx_types::{CancellationToken, RetryPolicy};
 
 pub use services::{Service, Services};
-pub use state::{State, TurnHandle};
+pub use state::{InboxItem, PendingApproval, PendingQuestionWait, State, TurnHandle};
 
 pub struct Runtime {
     /// `shared()` upgrades this; tasks and callbacks hold it so they never keep the runtime alive by accident.
@@ -60,21 +35,16 @@ pub struct Runtime {
     pub kernels: nx_tools::kernels::Kernels,
     pub jobs: nx_tools::bash_jobs::Jobs,
     /// Serializes Nexus file mutations for this daemon.
-    pub file_lock: tokio::sync::Mutex<()>,
+    pub file_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes worktree create/delete so they cannot conflict.
     pub worktree_lock: tokio::sync::Mutex<()>,
     /// Serializes report-route delivery and handoff route moves.
-    pub(crate) report_lock: tokio::sync::Mutex<()>,
+    pub report_lock: tokio::sync::Mutex<()>,
     pub retry_policy: RetryPolicy,
     pub retention: Arc<retention::Retention>,
     pub mutation_lifetime: f64,
     /// The Manager, automations, scheduled sends and attention; set once after construction.
-    pub(crate) services: OnceLock<Arc<dyn Services>>,
-    /// Built on first use by their sections.
-    pub(crate) mcp_manager: OnceLock<Arc<nx_mcp::McpManager>>,
-    pub(crate) mcp_logins_cell: OnceLock<Arc<nx_mcp::oauth::Logins>>,
-    pub(crate) browser_service: OnceLock<Arc<nx_browser::service::BrowserService>>,
-    pub(crate) lsp_manager: OnceLock<Arc<nx_lsp::LspManager>>,
+    services: OnceLock<Arc<dyn Services>>,
 }
 
 #[async_trait::async_trait]
@@ -94,6 +64,7 @@ impl retention::RetentionHost for Runtime {
 }
 
 impl Runtime {
+    /// `bus` must have been built on `store`, so every event is durable before a subscriber sees it.
     pub fn new(store: Store, bus: Bus) -> nx_store::Result<Arc<Self>> {
         use nx_llm::retry::Retry;
         let settings = retention::Settings::default();
@@ -103,14 +74,12 @@ impl Runtime {
         let retention = Arc::new(retention::Retention::new(store.clone(), bus.clone(), settings));
         let pressure = Arc::downgrade(&retention);
         store.peek(|db| {
+            let pressure = pressure.clone();
             db.set_pressure(
                 Some(wire_bytes),
-                Some(Arc::new({
-                    let pressure = pressure.clone();
-                    move || {
-                        if let Some(retention) = pressure.upgrade() {
-                            retention.note_pressure();
-                        }
+                Some(Arc::new(move || {
+                    if let Some(retention) = pressure.upgrade() {
+                        retention.note_pressure();
                     }
                 })),
             );
@@ -135,10 +104,6 @@ impl Runtime {
                 retention,
                 mutation_lifetime,
                 services: OnceLock::new(),
-                mcp_manager: OnceLock::new(),
-                mcp_logins_cell: OnceLock::new(),
-                browser_service: OnceLock::new(),
-                lsp_manager: OnceLock::new(),
             }
         }))
     }
@@ -164,6 +129,7 @@ impl Runtime {
         let _ = self.services.set(services);
     }
 
+    /// Called once the event loop runs.
     pub async fn start_maintenance(&self) {
         self.retention.note_pressure();
         let retention = self.retention.clone();
@@ -183,16 +149,22 @@ impl Runtime {
             let mut state = self.state();
             (std::mem::take(&mut state.background), state.turns.keys().cloned().collect::<Vec<_>>())
         };
-        for task in background {
+        for task in &background {
             task.abort();
         }
-        for session_id in turns {
-            // A failure to close one turn must not keep the others running; recovery finishes it at next start.
-            if let Err(error) = self.interrupt(&session_id, "the daemon is shutting down").await {
-                tracing::warn!("interrupting {session_id} at shutdown failed: {error}");
-            }
+        // Dropping a waiter's reply reads as "denied" or "closed" by the turn that waits on it.
+        {
+            let mut state = self.state();
+            state.approvals.clear();
+            state.questions.clear();
         }
-        self.close_questions(None, "the daemon is shutting down");
+        for session_id in turns {
+            self.stop_turn(&session_id).await;
+        }
+        for task in background {
+            // Aborted above; the result only says so.
+            let _ = task.await;
+        }
         if let Some(services) = self.services.get() {
             services.stop().await;
         }
@@ -205,22 +177,13 @@ impl Runtime {
         }
         self.jobs.shutdown().await;
         self.kernels.shutdown().await;
-        let projects: HashSet<String> = self.state().project_mcps.keys().cloned().collect();
-        let mut managers: HashMap<String, Arc<nx_mcp::ProjectMcp>> = std::mem::take(&mut self.state().project_mcps);
-        for project in projects {
-            if let Some(manager) = managers.remove(&project) {
-                manager.close().await;
-            }
-        }
-        if let Some(mcp) = self.mcp_manager.get() {
-            mcp.close().await;
-        }
-        if let Some(browser) = self.browser_service.get() {
-            browser.close().await;
-        }
-        if let Some(lsp) = self.lsp_manager.get() {
-            lsp.close().await;
+        let projects = std::mem::take(&mut self.state().project_mcps);
+        for manager in projects.into_values() {
+            manager.close().await;
         }
         nx_tools::skills::install::release_all();
     }
 }
+
+#[cfg(test)]
+mod tests;
