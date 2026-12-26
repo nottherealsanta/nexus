@@ -1666,3 +1666,58 @@ async fn providers_accounts_sign_in_models_and_usage() {
     let remembered = json_body(&get(app, "/api/model/last?agent=build").await.1);
     assert_eq!(remembered["model"], "groq/m");
 }
+
+// -- terminals ---------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn terminals_attach_stream_and_local_guard() {
+    let (env, id, root, _dir) = project_env();
+    let app = &env.app;
+    let new = json!({"project_id": id, "workspace": root.to_string_lossy(), "client_id": "c1"});
+    let (status, body) =
+        send(app, "POST", "/api/terminal", json!({"project_id": id, "workspace": "/", "client_id": "c"})).await;
+    assert_eq!((status, body), (400, json!({"error": "workspace is outside project"})));
+    let cross = [auth(), vec![("origin".into(), "http://evil.example".into())]].concat();
+    let refused = call(app, "POST", "/api/terminal", cross, new.to_string().into_bytes()).await;
+    assert_eq!((refused.status, json_body(&refused)), (403, json!({"error": "terminal origin is not allowed"})));
+
+    let (status, terminal) = send(app, "POST", "/api/terminal", new.clone()).await;
+    assert_eq!((status, &terminal["status"]), (201, &json!("running")), "{terminal}");
+    let base = format!("/api/terminal/{}", terminal["id"].as_str().unwrap());
+    assert_eq!(json_body(&get(app, &format!("/api/terminal?project_id={id}")).await.1)[0]["id"], terminal["id"]);
+    let (status, attached) = send(app, "POST", &format!("{base}/attach"), json!({"client_id": "c1"})).await;
+    assert_eq!(status, 200);
+    let aid = attached["attachment_id"].as_str().unwrap().to_owned();
+    let (status, body) = send(app, "POST", &format!("{base}/nope"), json!({"attachment_id": aid})).await;
+    assert_eq!((status, body), (404, json!({"error": "unknown action"})));
+    assert_eq!(get(app, &format!("{base}/stream?attachment_id={aid}&after=x")).await.0, 400);
+    let (status, response) = get(app, &format!("{base}/stream?attachment_id={aid}&after=0")).await;
+    assert_eq!(status, 200);
+    assert_eq!(header(&response, "content-type"), Some("text/event-stream; charset=utf-8"));
+    assert_eq!(get(app, &format!("{base}/stream?attachment_id={aid}")).await.0, 409);
+    let (status, _) =
+        send(app, "POST", &format!("{base}/control"), json!({"attachment_id": aid, "action": "acquire"})).await;
+    assert_eq!(status, 200);
+    let input = json!({"attachment_id": aid, "input_seq": 1, "data": "ZWNobyBoaQo="});
+    let (status, body) = send(app, "POST", &format!("{base}/input"), input).await;
+    assert_eq!((status, body), (200, json!({"input_seq": 1})));
+    let Body::Stream(mut stream) = response.body else { panic!("a stream") };
+    let first = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
+    let first = String::from_utf8(first.expect("output").expect("frame").expect("bytes").to_vec()).unwrap();
+    assert!(first.starts_with("id: ") && first.contains("\nevent: "), "{first}");
+    drop(stream);
+    let (status, body) = send(app, "PATCH", &base, json!({"name": "shell", "x": 1})).await;
+    assert_eq!((status, body), (400, json!({"error": "expected name"})));
+    let closed = call(app, "DELETE", &base, auth(), Vec::new()).await;
+    assert_eq!(closed.status, 200);
+
+    // Without a token only a direct loopback peer with a loopback Host may use terminals.
+    let open = env_with("", QUEUE_MAX);
+    let host = vec![("host", "127.0.0.1:4747")];
+    let remote = call_from(&open.app, "10.0.0.2", "GET", "/api/terminal/x", host.clone(), Vec::new()).await;
+    assert_eq!(remote.status, 403);
+    let rebound = call(&open.app, "GET", "/api/terminal/x", vec![("host", "evil.example")], Vec::new()).await;
+    assert_eq!(rebound.status, 403);
+    let local = call(&open.app, "GET", "/api/terminal/x", host, Vec::new()).await;
+    assert_eq!(local.status, 404);
+}

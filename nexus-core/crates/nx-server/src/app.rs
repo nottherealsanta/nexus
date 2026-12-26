@@ -14,6 +14,7 @@ use nx_base::json::{self, PyOptions};
 use nx_files::file_watch::FileWatches;
 use nx_runtime::Runtime;
 use nx_types::{CoreError, EventSink, Publish};
+use nx_workers::TerminalService;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -85,6 +86,8 @@ pub struct App {
     pub signed_out: Mutex<HashSet<String>>,
     /// MCP sign-ins in progress.
     pub logins: Arc<nx_mcp::oauth::Logins>,
+    /// The user's terminals.
+    pub terminals: Arc<TerminalService>,
     pub providers: crate::routes::providers::State,
     timings: Mutex<Vec<Value>>,
 }
@@ -104,6 +107,8 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         }
     }));
     let providers = crate::routes::providers::State::new(runtime.store.db().path().to_path_buf());
+    let database = runtime.store.db().path().to_path_buf();
+    let terminals = Arc::new(crate::routes::terminals::service(&database).expect("the terminal service"));
     let weak = Arc::downgrade(&runtime);
     let logins = Arc::new(nx_mcp::oauth::Logins::new(move |kind: &str, data: Value| {
         if let Some(runtime) = weak.upgrade()
@@ -131,6 +136,7 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         signed_out: Default::default(),
         providers,
         logins,
+        terminals,
         timings: Mutex::new(Vec::new()),
     })
 }
@@ -437,6 +443,13 @@ impl App {
                 return HttpResponse::error(401, "missing or wrong token (see daemon.json)");
             }
         }
+        // Terminals: with no token, locality is the only credential, so it is checked before any replay.
+        if self.token.is_empty()
+            && spec.pattern.starts_with("/api/terminal")
+            && let Some(refused) = crate::routes::terminals::refusal(self, &ctx)
+        {
+            return refused;
+        }
         match self.wrapped_inner(spec, ctx).await {
             Ok(response) => response,
             Err(error) => error_response(&error),
@@ -587,6 +600,7 @@ impl App {
         self.owned.wait().await;
         self.drain_streams(1000).await;
         self.providers.close().await;
+        self.terminals.shutdown().await;
         self.runtime.shutdown().await;
     }
 }

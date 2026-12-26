@@ -9,6 +9,7 @@ pub mod info;
 pub mod mcp;
 pub mod projects;
 pub mod providers;
+pub mod terminals;
 pub mod tools;
 
 use crate::app::RouteSpec;
@@ -189,14 +190,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("POST", "/api/manager/card/dismiss"),
     ("POST", "/api/manager/card/choose"),
     ("POST", "/api/manager/navigate/result"),
-    ("GET", "/api/terminal"),
-    ("POST", "/api/terminal"),
-    ("DELETE", "/api/terminal/{id}"),
-    ("GET", "/api/terminal/{id}"),
-    ("PATCH", "/api/terminal/{id}"),
-    ("POST", "/api/terminal/{id}/attach"),
-    ("GET", "/api/terminal/{id}/stream"),
-    ("POST", "/api/terminal/{id}/{action}"),
     ("GET", "/api/recordings"),
     ("POST", "/api/recordings"),
     ("DELETE", "/api/recordings/{id}"),
@@ -406,5 +399,15 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: POST, pattern: "/api/fs/mutate", wrapped: true, handler: fs::fs_mutate },
         RouteSpec { methods: GET, pattern: "/api/recent-files", wrapped: true, handler: fs::recent_get },
         RouteSpec { methods: POST, pattern: "/api/recent-files", wrapped: true, handler: fs::recent_post },
+        RouteSpec { methods: GET_POST, pattern: "/api/terminal", wrapped: true, handler: terminals::collection },
+        RouteSpec {
+            methods: &["GET", "PATCH", "DELETE"],
+            pattern: "/api/terminal/{id}",
+            wrapped: true,
+            handler: terminals::resource,
+        },
+        RouteSpec { methods: POST, pattern: "/api/terminal/{id}/attach", wrapped: true, handler: terminals::attach },
+        RouteSpec { methods: GET, pattern: "/api/terminal/{id}/stream", wrapped: true, handler: terminals::stream },
+        RouteSpec { methods: POST, pattern: "/api/terminal/{id}/{action}", wrapped: true, handler: terminals::action },
     ]
 }
