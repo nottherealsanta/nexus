@@ -523,6 +523,12 @@ async fn case_cancelled(work: &Path) -> Value {
         "cancel marker",
     )
     .await;
+    // The marker is written by the agent itself; its last state may still be on the way to the store.
+    let settled = || {
+        let events = case.runtime.store.db().events(&child.id, 0, 5000, None).unwrap();
+        events.iter().any(|row| row["type"] == "session.worker" && get(row, "data").to_string().contains("ran its own tools"))
+    };
+    until(settled, "worker notes").await;
     case.runtime.interrupt(&child.id, None).await.unwrap();
     wait_idle(&case.runtime, &root.id).await;
     let record = build_record(&case.runtime, &root.id, &work.to_string_lossy(), None);

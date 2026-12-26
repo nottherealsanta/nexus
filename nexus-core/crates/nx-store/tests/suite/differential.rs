@@ -23,7 +23,8 @@ fn run(args: &[&str], out: &Path) -> Value {
 fn undated(text: &str, generated: f64) -> String {
     let stamp = nx_base::json::py_float_repr(generated);
     let shown = nx_base::time::utc_seconds(generated);
-    text.replace(&stamp, "GENERATED").replace(&shown, "GENERATED_AT")
+    // Only the header's: a session made in the same second prints the same text.
+    text.replacen(&stamp, "GENERATED", 1).replacen(&shown, "GENERATED_AT", 1)
 }
 
 #[test]
