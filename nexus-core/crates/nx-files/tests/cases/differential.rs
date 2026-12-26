@@ -167,6 +167,9 @@ async fn compare(python: &Path, setup: &str, calls: Value) {
     if first.parent().unwrap().join("linked").exists() {
         sh(first.parent().unwrap(), &format!("cp -Rp linked '{}/linked'", base.display()));
         let linked = base.join("linked").display().to_string();
+        // The copy still points at the first repository, and some Git versions then repair that one.
+        std::fs::write(base.join("linked/.git"), format!("gitdir: {}/repo/.git/worktrees/linked\n", base.display()))
+            .unwrap();
         sh(&base.join("repo"), &format!("git worktree repair '{linked}' >/dev/null 2>&1"));
     }
     let second = base.join("repo");
