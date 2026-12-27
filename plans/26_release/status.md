@@ -6,7 +6,7 @@
 
 | Check | Result |
 | --- | --- |
-| Rust tests | 976 pass, three runs in a row |
+| Rust tests | 983 pass on the merged branch (`d0e73852`), clippy and fmt clean, parity 49 of 49 three times |
 | Parity scenarios, compared with the Python Core after normalizing ids, times and measured values | 49 of 49, five runs in a row, provider requests included |
 | Routes | All 284 are registered (two are WebSockets). Scenarios reach 281, many only by a refusal or wrong-state answer; the other three download models or a browser |
 | The built clients (`nexus check-apps`) | 49 of 49: Rune web 30, Rune phone layout 13 (in Chrome), TUI 6 |
