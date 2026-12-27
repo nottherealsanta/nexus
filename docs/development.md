@@ -569,11 +569,14 @@ stays Python runs in processes of its own from `nexus-core/sidecar/`: the `code`
 cd nexus-core
 cargo test --workspace                                  # about two minutes from nothing, seconds after a change
 cargo clippy --workspace --all-targets -- -D warnings
-uv sync --project sidecar                               # the sidecar's environment; the launcher does this too
+uv sync --project sidecar                               # the sidecar's environment; add --extra voice for voice (see below)
 cargo build -p nexus
 uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"   # 49 scenarios recorded from the Python Core
 uv run python parity/bench.py --db ~/.nexus/nexus.db --core python --core "$PWD/target/release/nexus serve"
 ```
+
+The launcher syncs the sidecar too. After `nexus voice init` it adds the voice extra, also when the binary is already current,
+and it never removes an installed one: every home shares this environment. A plain `uv sync` does remove it.
 
 The launcher builds `target/release/nexus` when a source is newer. `NEXUS_CORE=python nexus restart` goes back to the Python
 Core on the same home and database, and `nexus restart` returns. `parity/bench.py` works on a copy of the database: it

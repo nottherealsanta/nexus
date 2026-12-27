@@ -169,7 +169,7 @@ The Linux differences are explained; none was a fault in the Core:
 
 - Codex: everything, sign-in and token refresh included. A device sign-in that nobody approves times out cleanly.
 - OpenCode and OpenDesign turns: both accounts refused for billing. Real rate limits. Sign-in with any provider.
-- Real voice: models, microphone, GPT-Live, the cascade server. A network that blocks direct WebRTC connections.
+- Real voice: text-to-speech, microphone, GPT-Live, the cascade server. A network that blocks direct WebRTC connections.
 - The browser through the extension; a real external worker (Antigravity, Claude Code).
 - The phone layout in WebKit; a real iPhone; x86-64 Linux on real hardware, and its full test run.
 - On GitHub: the Linux and Intel builds, the runner images, the release PR and the upload of the files.

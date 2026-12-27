@@ -2,8 +2,9 @@
 use crate::{hf_cache, model::VoiceError};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::{Component, Path, PathBuf},
+    sync::{Mutex, PoisonError},
 };
 
 pub const MODEL_ID: &str = "moondream/parakeet-redux";
@@ -42,7 +43,7 @@ pub const COHERE_MANIFEST: &[(&str, u64, &str)] = &[
     ("generation_config.json", 250, "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4"),
     ("model.safetensors", 564_756_357, "f2f6c7d47702ff49b4b17d94f1876d92e136d6abfd74cc2364ddf0769764790f"),
     ("model.safetensors.index.json", 121_012, "dec1badb7abe7cf7402daba85a426daafcfda7ca8c437b697013c9235f35dc74"),
-    ("processor_config.json", 1187, "c6b8badb39b4621af0348edf9c2fca088ff178d8b8e664933c5023ced493b773"),
+    ("processor_config.json", 1187, "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773"),
     ("special_tokens_map.json", 4086, "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf"),
     ("tokenizer.json", 1_816_684, "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"),
     ("tokenizer_config.json", 4238, "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3"),
@@ -171,21 +172,28 @@ pub fn verify_snapshot(repo: &str, directory: &Path, manifest: Option<&Manifest>
         if !metadata.is_file() || metadata.len() != size {
             return Err(VoiceError::new("verification", format!("voice snapshot size mismatch for {name}")));
         }
-        let bytes = std::fs::read(&path)
+        // In pieces: a model is half a gigabyte.
+        let mut hash = Sha256::new();
+        std::fs::File::open(&path)
+            .and_then(|mut file| std::io::copy(&mut file, &mut hash))
             .map_err(|_| VoiceError::new("verification", format!("cannot read voice snapshot file {name}")))?;
-        let hash = format!("{:x}", Sha256::digest(bytes));
-        if hash != digest {
+        if format!("{:x}", hash.finalize()) != digest {
             return Err(VoiceError::new("verification", format!("voice snapshot hash mismatch for {name}")));
         }
     }
     Ok(directory.to_path_buf())
 }
+/// Size, modification and change time, and inode of each pinned file.
+type Signatures = Vec<(u64, i64, i64, i64, i64, u64)>;
+
 pub struct ModelStore {
     pub repo: Option<String>,
+    /// Snapshots that passed verification; one is hashed again only when a file changed.
+    verified: Mutex<HashMap<PathBuf, Signatures>>,
 }
 impl ModelStore {
     pub fn new(repo: Option<String>) -> Self {
-        Self { repo }
+        Self { repo, verified: Mutex::default() }
     }
     pub fn cache_sizes(&self) -> BTreeMap<String, u64> {
         repos()
@@ -204,13 +212,51 @@ impl ModelStore {
             .ok_or_else(|| VoiceError::new("invalid_model", format!("no pinned voice manifest for {selected}")))?;
         let path = hf_cache::find(&spec.repo, &spec.revision, &spec.files)
             .ok_or_else(|| VoiceError::new("not_cached", "voice model is not fully cached"))?;
-        verify_snapshot(selected, &path, None)?;
+        let signatures = signatures(&path, &spec.files)?;
+        let known = |store: &Self| store.verified.lock().unwrap_or_else(PoisonError::into_inner).get(&path).cloned();
+        if known(self).as_ref() != Some(&signatures) {
+            if let Err(error) = verify_snapshot(selected, &path, None) {
+                tracing::warn!("voice model {selected} failed verification: {}", error.message);
+                return Err(error);
+            }
+            self.verified.lock().unwrap_or_else(PoisonError::into_inner).insert(path.clone(), signatures);
+        }
         Ok(ModelPaths { model_dir: path })
     }
 }
+
+fn signatures(directory: &Path, files: &[String]) -> Result<Signatures, VoiceError> {
+    use std::os::unix::fs::MetadataExt as _;
+    let signature = |name: &String| {
+        let m = std::fs::metadata(directory.join(name))
+            .map_err(|_| VoiceError::new("verification", format!("voice snapshot is missing {name}")))?;
+        Ok((m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(), m.ino()))
+    };
+    files.iter().map(signature).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pinned values against the real files, for each model this machine has downloaded.
+    #[test]
+    fn cached_models_match_their_pinned_manifests() {
+        for spec in repos() {
+            if hf_cache::find(&spec.repo, &spec.revision, &spec.files).is_none() {
+                eprintln!("{} is not downloaded; not checked", spec.repo);
+                continue;
+            }
+            let store = ModelStore::new(Some(spec.repo.clone()));
+            assert_eq!(store.verified_paths(None).map(drop).map_err(|e| e.message), Ok(()), "{}", spec.repo);
+            assert_eq!(store.verified.lock().unwrap().len(), 1);
+            // A remembered snapshot is not read again.
+            let again = std::time::Instant::now();
+            store.verified_paths(None).unwrap();
+            assert!(again.elapsed().as_millis() < 100, "{} was hashed again", spec.repo);
+        }
+    }
+
     #[test]
     fn manifest_and_rejection() {
         assert_eq!(manifest_for(MODEL_ID).map(|m| m.len()), Ok(4));

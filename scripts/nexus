@@ -109,10 +109,28 @@ core_fresh() {
 }
 
 # The parts of Core that stay Python: the `code` kernel, user tools and, once `nexus voice init` ran, the voice models.
+# All homes share this environment, so a sync for a home without voice (a scratch one) keeps voice when it is there.
+sidecar_has_voice() {
+  local found
+  for found in "$SIDECAR"/.venv/lib/python*/site-packages/onnxruntime; do
+    if [ -d "$found" ]; then return 0; fi
+  done
+  return 1
+}
+
 sidecar_sync() {
   local extra=()
-  [ ! -f "$HOME_DIR/voice.json" ] || extra=(--extra voice)
+  if [ -f "$HOME_DIR/voice.json" ] || sidecar_has_voice; then extra=(--extra voice); fi
   uv sync --quiet --frozen --project "$SIDECAR" ${extra[@]+"${extra[@]}"}
+}
+
+# A binary built without the launcher leaves the environment as it was: add voice when this home uses it.
+ensure_sidecar_voice() {
+  [ -f "$HOME_DIR/voice.json" ] || return 0
+  if sidecar_has_voice; then return 0; fi
+  ensure_uv
+  printf '› Installing the voice runtime for the Rust Core...\n' >&2
+  sidecar_sync >&2 || printf 'nexus: the voice runtime could not be installed; Core runs without voice\n' >&2
 }
 
 build_core() {
@@ -124,7 +142,10 @@ build_core() {
 
 ensure_core() {
   [ "$CORE_KIND" = rust ] || { ensure_uv; return 0; }
-  if core_fresh && [ -x "$SIDECAR/.venv/bin/python" ] && [ ! "$SIDECAR/uv.lock" -nt "$CORE_BIN" ]; then return 0; fi
+  if core_fresh && [ -x "$SIDECAR/.venv/bin/python" ] && [ ! "$SIDECAR/uv.lock" -nt "$CORE_BIN" ]; then
+    ensure_sidecar_voice
+    return 0
+  fi
   ensure_uv
   printf '› Building Core (sources changed)...\n' >&2
   build_core
