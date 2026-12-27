@@ -962,7 +962,11 @@ check_apps() {
 core_tests() {
   (cd "$CORE" && cargo test --workspace --quiet && cargo clippy --workspace --all-targets --quiet -- -D warnings)
   printf '› Core parity scenarios\n'
-  (cd "$CORE" && cargo build --quiet -p nexus && uv run python parity/run.py check --core "$CORE/target/debug/nexus serve")
+  # The answers were recorded without voice, which this checkout's sidecar has after `nexus voice init`.
+  local plain="$CORE/target/parity-sidecar"
+  UV_PROJECT_ENVIRONMENT="$plain" uv sync --quiet --frozen --project "$SIDECAR"
+  (cd "$CORE" && cargo build --quiet -p nexus &&
+    NEXUS_SIDECAR_PYTHON="$plain/bin/python" uv run python parity/run.py check --core "$CORE/target/debug/nexus serve")
 }
 
 check_all() {

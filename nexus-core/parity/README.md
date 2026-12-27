@@ -41,7 +41,8 @@ No request leaves the machine: the fake server is also the Core's HTTP(S) proxy 
 `escaped`. A scenario's directory is always `/tmp/nxp-<uid>/<name>` (the Core hashes paths), locked against concurrent runs.
 
 Record and check the Python Core in an environment without the `voice` extra: with it, `recorder` says `model_not_cached`
-where the recording says `dependency_missing`.
+where the recording says `dependency_missing`. The same holds for the Rust Core's sidecar: `NEXUS_SIDECAR_PYTHON` names
+another interpreter, and `nexus check` builds one without voice in `target/parity-sidecar`.
 
 `fake_lsp.py` and `fake_browser_use.py` stand in for a language server and for browser-use. A scenario with a stand-in must
 assert that it was used: two Cores that refuse in the same words also match.

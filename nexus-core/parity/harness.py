@@ -102,6 +102,8 @@ class Core:
             "HTTP_PROXY": fake.url, "HTTPS_PROXY": fake.url, "ALL_PROXY": "", "NO_PROXY": "127.0.0.1,localhost",
             "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-fake", "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date, **extra_env}
+        if sidecar := os.environ.get("NEXUS_SIDECAR_PYTHON"):  # one without the voice extra (README.md)
+            self.env["NEXUS_SIDECAR_PYTHON"] = sidecar
         self.process: subprocess.Popen | None = None
         self.token = ""
         self.version = self.code = ""

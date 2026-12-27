@@ -1,6 +1,6 @@
 # 0.26 Rust Core: status
 
-**2026-12-27: re-verified on the branch, with live calls to Claude, Copilot and Codex. Not merged.**
+**2026-12-27: re-verified on the branch, with live calls to Claude, Copilot and Codex. Merged and released as 0.26.0.**
 
 ## What is proven
 
@@ -172,13 +172,16 @@ Fixed, all in Rust only:
 
 The other intermittent failures were faults in tests, scenarios or the harness; each was traced to its cause.
 
-Open; only the last one comes from the port:
+Open; only the last two come from the port:
 
 - An unknown model with an effort set answers "unsupported effort", not "model not found". Both Cores.
 - `web_search` says "no matching results" when the search engines refused the request. Both Cores.
 - `nexus check` needs numpy for the Python voice tests and installs it only for a home where voice is set up.
 
 - A remote `search_url` or duplex voice server gets no `User-Agent`, unlike from Python. Rust only.
+- Children of Core inherit descriptors that macOS's network library opens without close-on-exec (`com.apple.netsrc`); Python
+  closed every extra one. None of Nexus's own files is passed on. Inside a Nexus shell it fails the test
+  `children_started_by_bash_kernel_and_terminal_inherit_only_their_own_descriptors`; close them first. Rust only.
 
 The Linux differences are explained; none was a fault in the Core:
 
@@ -202,7 +205,7 @@ The Linux differences are explained; none was a fault in the Core:
 
 ## Left
 
-1. The user's trial, then merge and release.
+1. Some days of daily use on the release.
 2. Remove the Python Core (plan step 7).
 
 ## What the port taught

@@ -1,7 +1,7 @@
 # Release 0.26: the Core in Rust
 
-**State:** complete enough to try, on branch `26/rust-core` (worktree `~/repos/wt/26-rust-core`). Not merged to `main`. Live calls
-to Claude and Copilot pass; [status.md](status.md) lists what is not verified.
+**State:** merged to `main` and released as 0.26.0 on 2026-12-27, on the user's go after a day's trial. Live calls to Claude,
+Copilot and Codex pass; [status.md](status.md) lists what is not verified.
 
 **Request (user, 2026-12-25):** rewrite the Core completely in Rust, in a branch; everything must work; watch disk
 space, compile time and test time; some parts, such as the kernel, may stay Python.
@@ -97,7 +97,7 @@ a porting ledger row; the recorded Python answers do not change.
 - [x] 3. Server and CLI; first complete turn on the Rust Core
 - [x] 4. Parity across all scenarios; the TUI and Rune against the Rust Core
 - [x] 5. Launcher, installer, workflows, docs
-- [ ] 6. The user's trial with real providers, then merge
+- [x] 6. The user's trial with real providers, then merge
 - [ ] 7. Remove the ported Python: `nexus-core/nexus`, `tests`; move the built-in agents and the inspector page to `crates/`,
   and keep the recorded parity answers
 
