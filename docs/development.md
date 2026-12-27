@@ -412,6 +412,20 @@ Core suppresses ordinary phone pushes while a desktop client has reported user i
 last 180 seconds; phone-only activity does not suppress them, and test pushes always send. Clients throttle input
 reports to at most one per 30 seconds. Presence is in memory and is not tied to a session.
 
+### Android tablet APK
+
+`nexus android` builds `nexus-rune/target/android/nexus-rune-arm64-v8a.apk`, a client only: it runs no Core and
+shows the **desktop** layout (a window under 600 px wide would get the phone layout). `--install` adds it to the
+connected `adb` device; otherwise copy the file to the tablet and open it (Android asks to allow the install).
+Turn on Tailscale on the tablet and enter Core's address once, for example `http://<mac>.<tailnet>.ts.net:4747`.
+The connection is plain HTTP inside the tailnet; `https://` addresses are not supported.
+
+It needs `brew install openjdk kotlin`, and an Android SDK (`ANDROID_HOME`, default `~/Library/Android/sdk`) with
+`platform-tools`, `platforms;android-35`, `build-tools;35.0.0` and an NDK (`ndk;27.2.12479018`). Rune's `rune`
+CLI is installed into `~/.cache/nexus/rune-cli/` on first use. The APK is signed with Rune's local debug key, so an
+APK built on another machine will not install over it. Android has no microphone, audio playback or recording yet
+(they report unavailable, as on iOS), and nothing has been verified on a physical tablet.
+
 The phone Settings page has a **Core connection** row and the first-run **Connect** screen (also `nexus ios` on a
 device with no bundled/saved address): a `nexus pair` link or an address is checked with `GET /api/info`, then saved
 and used for every request. On iOS the saved address is `Documents/nexus-core.json`; the PWA stores it in

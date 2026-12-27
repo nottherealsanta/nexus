@@ -435,6 +435,7 @@ A client-specific UI difference between the TUI and NSH also needs a row, statin
 | Usage was not on the phone | Rune phone: a read-only **Usage** page under Settings with the desktop's numbers and Refresh (2026-12-25) | User request |
 | A full disk failed every running turn with a storage error and no warning | Core watches free space: a banner below 10 GB, no new turns below 2 GB, and a turn stopped by it ends as `disk_full` and can be continued. Rune and the TUI show the banner and, on request, the largest build folders (mouse only in the TUI); the phone shows the banner only (2026-12-25) | User request |
 | Whether an agent ran its tests was only visible by reading its commands | Core records the tests, linters, type checks and builds that really ran, their result and whether the code changed since, on turn summaries and `GET …/checks`; `passed` only when exit 0 can mean nothing else, and never added to the model's context. Rune and the TUI list them in the reply's footer and Turn details, failures first, with `no checks ran` and `code changed since`; not on the phone (2026-12-25) | User request |
+| No Android client | Rune builds an Android tablet APK (`nexus android`): a client only, with the desktop layout, connecting to Core over plain HTTP inside the tailnet. It does not focus the composer by itself (that opens the on-screen keyboard); no dictation, audio or recording yet; not verified on a physical tablet (2026-12-27) | User request: tablet-optimized, desktop look |
 
 ## The Rust Core (0.26)
 
