@@ -4,8 +4,9 @@
 //! path is resolved and checked against Git's own `worktree list --porcelain` metadata: a requested path is
 //! never trusted to be a worktree, and removal never deletes anything Git does not list.
 //!
-//! `git worktree remove` is called without `--force`, so Git itself also refuses a dirty or locked worktree.
-//! Branches are never deleted.
+//! `git worktree remove` is called without `--force`, so Git itself also refuses a dirty or locked worktree. The
+//! exception is a worktree with submodules, which Git only removes forced, after `worktree_submodules` has checked
+//! it. Branches are never deleted.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -19,6 +20,7 @@ use tokio::sync::{Semaphore, watch};
 use crate::error::GitError;
 use crate::proc::{self, Limits, ProcError};
 use crate::sys;
+use crate::worktree_submodules;
 
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// `git.changed` published when a background refresh found a new value.
@@ -170,7 +172,9 @@ pub async fn status(path: &Path) -> Status {
         return (None, 0);
     }
     let folder = path.to_string_lossy();
-    let Ok(out) = git(&["-C", &folder, "status", "--porcelain", "--untracked-files=normal"], path).await else {
+    // `--ignore-submodules=none`: no `ignore` setting may hide changes inside a submodule.
+    let args = ["-C", &folder, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"];
+    let Ok(out) = git(&args, path).await else {
         return (None, 0);
     };
     let changes = out.lines().filter(|line| !nx_base::compat::py_strip(line).is_empty()).count() as u64;
@@ -604,7 +608,13 @@ pub async fn remove(directory: &Path, path: &str) -> Result<Value> {
         }
         _ => {}
     }
-    git(&["worktree", "remove", &target.to_string_lossy()], &main).await?;
+    let folder = target.to_string_lossy();
+    let mut args = vec!["worktree", "remove"];
+    if worktree_submodules::check(&main, &target).await? {
+        args.push("--force");
+    }
+    args.push(&folder);
+    git(&args, &main).await?;
     invalidate(std::slice::from_ref(&target));
     Ok(described(existing, &main, &[]))
 }

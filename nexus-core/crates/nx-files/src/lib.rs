@@ -22,6 +22,7 @@ pub mod trash_bin;
 pub mod walk;
 pub mod workspace;
 pub mod worktree_merge;
+mod worktree_submodules;
 pub mod worktrees;
 
 pub use error::{FileError, GitError};

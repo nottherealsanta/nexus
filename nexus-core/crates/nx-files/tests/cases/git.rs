@@ -49,6 +49,75 @@ async fn worktrees_are_created_listed_and_removed_only_when_clean() {
     assert_eq!(worktrees::start_offer(&root).await.unwrap()["dirty"], false);
 }
 
+const COMMIT: &str = "git -c user.name=A -c user.email=a@b -c commit.gpgsign=false commit -q";
+
+/// `repo` with submodule `sub` (pushed to `origin`) and a linked worktree `../tree` with it initialized.
+fn with_submodule() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let (temp, root) = repo(ONE);
+    sh(
+        &root,
+        &format!(
+            "git init -q -b main ../origin; cd ../origin; echo s > s; git add s; {COMMIT} -m s; cd ../repo; \
+             git -c protocol.file.allow=always submodule --quiet add ../origin sub; {COMMIT} -m sub; \
+             git worktree add -q -b topic ../tree; cd ../tree; \
+             git -c protocol.file.allow=always submodule --quiet update --init"
+        ),
+    );
+    let tree = root.parent().unwrap().join("tree");
+    (temp, root, tree)
+}
+
+async fn refusal(root: &std::path::Path, tree: &std::path::Path) -> String {
+    let error = worktrees::remove(root, "../tree").await.unwrap_err().message;
+    assert!(tree.join("sub/s").is_file(), "{error}");
+    error
+}
+
+#[tokio::test]
+async fn a_clean_worktree_with_a_pushed_submodule_is_removed_and_its_branch_kept() {
+    let (_t, root, tree) = with_submodule();
+    worktrees::remove(&root, "../tree").await.unwrap();
+    assert!(!tree.exists());
+    sh(&root, "git rev-parse --verify -q refs/heads/topic");
+}
+
+#[tokio::test]
+async fn submodule_commits_that_would_be_lost_refuse_the_removal() {
+    let (_t, root, tree) = with_submodule();
+    // Committed in the superproject too, so the worktree is clean.
+    sh(&tree, &format!("cd sub; echo n > n; git add n; {COMMIT} -m n; cd ..; git add sub; {COMMIT} -m bump"));
+    let error = refusal(&root, &tree).await;
+    assert!(error.contains("would be lost: sub (1 commit(s)); push"), "{error}");
+
+    // Held by a ref of the main checkout's submodule repository, it is not lost.
+    sh(&root, "git -C sub fetch -q ../../tree/sub HEAD:refs/heads/kept");
+    // A branch and a stash that are not checked out are.
+    sh(
+        &tree.join("sub"),
+        &format!(
+            "git checkout -q -b side; echo m > m; git add m; {COMMIT} -m m; git checkout -q --detach HEAD~1; \
+             test -z \"$(git status --porcelain)\""
+        ),
+    );
+    let error = refusal(&root, &tree).await;
+    assert!(error.contains("sub (1 commit(s))"), "{error}");
+    sh(&tree.join("sub"), "git branch -qD side; echo z >> s; git -c user.name=A -c user.email=a@b stash -q");
+    assert!(refusal(&root, &tree).await.contains("would be lost: sub ("));
+    sh(&tree.join("sub"), "git stash drop -q");
+    worktrees::remove(&root, "../tree").await.unwrap();
+}
+
+#[tokio::test]
+async fn changes_inside_a_submodule_are_dirty_whatever_the_config_says() {
+    let (_t, root, tree) = with_submodule();
+    sh(&root, "git config submodule.sub.ignore all; git config diff.ignoreSubmodules all");
+    std::fs::write(tree.join("sub/s"), "changed").unwrap();
+    assert!(refusal(&root, &tree).await.contains("dirty worktree"));
+    sh(&tree.join("sub"), "git checkout -q -- s; git config status.showUntrackedFiles no; echo u > untracked");
+    let error = refusal(&root, &tree).await;
+    assert!(error.contains("dirty worktree"), "{error}");
+}
+
 #[tokio::test]
 async fn a_cached_status_is_served_until_invalidated() {
     let (_t, root) = repo(ONE);
