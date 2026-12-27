@@ -196,14 +196,14 @@ export function viewportCases({ env, core, width, phone }) {
     const done = await core.session("Needs opening", `${tag} needs opening`);
     const other = await core.session("Needs marking", `${tag} needs marking`);
     await app.load();
-    await app.click(/^Needs me/);
+    await app.click(/^\d+ sessions? needs? you$/);
     for (const title of ["Needs asking", "Needs opening", "Needs marking"]) {
       await app.box(app.role("button", { name: new RegExp(`^${title}, `) }), `"${title}" in Needs me`);
     }
     await app.click(/^Needs opening, /);
     await app.sees(`ack: ${tag} needs opening`);
     await app.until(async () => (await state(done.id)) !== "finished", "opening to mark the session seen");
-    await app.click(/^Needs me/);
+    await app.click(/^\d+ sessions? needs? you$/);
     await app.click("Mark all seen");
     await app.until(async () => !["finished", "failed"].includes(await state(other.id)), "Mark all seen to reach Core");
     assert.equal(await state(asking.id), "waiting", "Mark all seen must not answer a question");

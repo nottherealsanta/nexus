@@ -51,6 +51,7 @@ is stored in Core, so every device agrees. Unseen results are not archived autom
   that ended before the upgrade counts as seen; a turn cut off by a Core restart is not `failed`. `review` looks at the root's
   folder only (decided for 0.25).
 - [x] Rune (`b1b0749`): one list from the header, grouped by reason, across projects; open, mark seen, mark all seen; keyboard.
+  Since 2026-12-27 the header shows only an orange dot, and only while a session waits, failed or finished unseen.
 - [x] Phone: failed and finished join Needs you on Sessions; Rune's sidebar marks use the same source.
 - [ ] TUI sidebar marks still use its own memory. After 0.25.
 
