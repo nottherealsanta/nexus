@@ -603,10 +603,14 @@ def hooks(c: Ctx) -> None:
     script.write_text("import json,sys\ndata=json.load(sys.stdin)\ncommand=data.get('tool_input',{}).get('command','')\n"
                       "if 'forbidden' in command: print(json.dumps({'decision':'block','message':'no'}))\n"
                       "else: print(json.dumps({'decision':'allow','context':'hook saw it'}))\n")
-    with (c.home / "config.toml").open("a") as config:
-        for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "TurnEnd"):
-            config.write(f"\n[[hooks.{event}]]\nname = \"{event}\"\ncommand = {json.dumps(["python3", str(script)])}\n")
-    c.restart()
+
+    def configure() -> None:
+        with (c.home / "config.toml").open("a") as config:
+            for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "TurnEnd"):
+                config.write(f"\n[[hooks.{event}]]\nname = \"{event}\"\ncommand = {json.dumps(["python3", str(script)])}\n")
+
+    # A running Core announces the change only if its watcher is quicker than the restart.
+    c.restart(between=configure)
     sid = c.session()
     tool_turn(c, sid, "run", call("bash", command="echo fine"))
     tool_turn(c, sid, "run", call("bash", command="echo forbidden"))
