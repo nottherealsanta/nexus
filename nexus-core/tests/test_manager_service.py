@@ -516,10 +516,6 @@ async def test_running_work_pauses_the_idle_countdown_until_a_full_idle_period_a
 
 
 async def test_pending_delegation_blocks_the_idle_end(h):
-    h.manager.call_idle_seconds = 0.1
-    h.open_stream()
-    started = await h.start()
-
     class Pending:
         def __init__(self) -> None:
             self._pending_delegations = {"d1"}
@@ -527,8 +523,13 @@ async def test_pending_delegation_blocks_the_idle_end(h):
         async def close(self, reason="done"):
             pass
 
+    # Pending before the call starts: a slow start must not reach the idle limit first.
     voice = Pending()
     h.manager.live = voice
+    h.manager.call_idle_seconds = 0.1
+    h.open_stream()
+    started = await h.start()
+    assert h.manager.live is voice
     await asyncio.sleep(0.2)
     assert h.manager.call.active
     voice._pending_delegations.clear()
