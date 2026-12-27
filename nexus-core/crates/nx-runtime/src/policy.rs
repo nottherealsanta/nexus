@@ -83,7 +83,7 @@ fn job_id(args: &Value) -> Result<String, ToolError> {
         .ok_or_else(|| ToolError::new("job_id must be a non-empty string"))
 }
 
-fn job_notice(job: &Job) -> String {
+fn job_notice(job: &Job, target: &str) -> String {
     let done = job.snapshot();
     let mut head = format!(
         "→ Background Shell Done: {}\njob {} · {}",
@@ -97,9 +97,14 @@ fn job_notice(job: &Job) -> String {
     if done.dropped > 0 {
         head.push_str(&format!(" · {} chars dropped", done.dropped));
     }
-    let skip = done.output.chars().count().saturating_sub(NOTICE_CHARS);
-    let mut output: String = done.output.chars().skip(skip).collect();
-    if skip > 0 {
+    let tail = done.output.chars().count().saturating_sub(NOTICE_CHARS);
+    let start = job.shown_until(target, tail);
+    let mut output: String = done.output.chars().skip(start).collect();
+    if output.is_empty() && !done.output.is_empty() {
+        output = "[output already returned by bash_output]".to_owned();
+    } else if start > tail {
+        output = format!("[… output before this was already returned by bash_output …]\n{output}");
+    } else if tail > 0 {
         output = format!("[… earlier output omitted …]\n{output}");
     }
     let output = if output.is_empty() { "(no output)" } else { &output };
@@ -281,7 +286,7 @@ impl Runtime {
             self.state().deferred_jobs.entry(target).or_default().push(job); // nothing can start until it settles
             return Ok(());
         }
-        self.notify_session(&target, &job_notice(&job), Vec::new(), !job.user_stopped())
+        self.notify_session(&target, &job_notice(&job, &target), Vec::new(), !job.user_stopped())
     }
 
     /// Its session, or the continuation of a handoff made after the job started.
@@ -477,5 +482,89 @@ impl Runtime {
             tracing::warn!("recording cache refresh usage failed: {error}");
         }
         usage.cached_input_tokens > 0
+    }
+}
+
+#[cfg(test)]
+mod job_notice_tests {
+    use std::sync::Arc;
+
+    use nx_tools::bash;
+    use nx_tools::bash_jobs::{Job, Jobs, Start};
+    use nx_types::ToolContext;
+    use serde_json::{Value, json};
+
+    use super::job_notice;
+
+    async fn job(command: &str) -> Arc<Job> {
+        let start = Start {
+            session_id: "s".into(),
+            root: "s".into(),
+            command: command.into(),
+            directory: std::env::temp_dir(),
+            env: Vec::new(),
+            timeout: None,
+            turn_id: None,
+            tool_call_id: None,
+        };
+        let job = Jobs::new().start(start, Arc::new(|_| Box::pin(async {}))).unwrap();
+        while job.finished().is_none() {
+            job.wait(job.size(), 1.0).await;
+        }
+        job
+    }
+
+    async fn read(job: &Job, reader: &str, visible: bool, args: Value) {
+        let mut ctx = ToolContext::new(std::env::temp_dir());
+        ctx.model_visible = visible;
+        bash::read_job(job, args, &ctx, Some(reader), false).await.unwrap();
+    }
+
+    fn body(job: &Job, target: &str) -> String {
+        let notice = job_notice(job, target);
+        let lines: Vec<&str> = notice.split('\n').collect();
+        assert!(lines[1].contains("· exit code "), "{notice}");
+        assert!(lines.last().unwrap().starts_with("Use bash_output(job_id="), "{notice}");
+        lines[2..lines.len() - 1].join("\n")
+    }
+
+    #[tokio::test]
+    async fn the_notice_drops_what_was_already_shown() {
+        const ALL: &str = "[output already returned by bash_output]";
+        const SEEN: &str = "[… output before this was already returned by bash_output …]";
+        let cases: [(&[Value], String); 7] = [
+            (&[], "abcdef".into()),
+            (&[json!({})], ALL.into()),
+            (&[json!({"limit": 2})], format!("{SEEN}\ncdef")),
+            (&[json!({"offset": 3})], "abcdef".into()),
+            (&[json!({"limit": 2}), json!({"offset": 4})], format!("{SEEN}\ncdef")),
+            (&[json!({"limit": 2}), json!({"offset": 2, "limit": 2})], format!("{SEEN}\nef")),
+            (&[json!({"offset": 4, "limit": 2}), json!({"offset": 0, "limit": 5})], ALL.into()),
+        ];
+        for (reads, expected) in cases {
+            let job = job("printf abcdef").await;
+            for args in reads {
+                read(&job, "s", true, args.clone()).await;
+            }
+            assert_eq!(body(&job, "s"), expected, "{reads:?}");
+        }
+
+        let unicode = job("printf 'é€🙂日本'; exit 2").await;
+        read(&unicode, "s", false, json!({"capture": true})).await;
+        read(&unicode, "s", false, json!({"offset": 0})).await;
+        read(&unicode, "other", true, json!({"offset": 0})).await;
+        assert_eq!(body(&unicode, "s"), "é€🙂日本");
+        read(&unicode, "s", true, json!({"offset": 0, "limit": 3})).await;
+        assert_eq!(body(&unicode, "s"), format!("{SEEN}\n日本"));
+        assert_eq!(body(&unicode, "continuation"), "é€🙂日本");
+        assert!(job_notice(&unicode, "s").contains("exit code 2"));
+
+        let long = job("printf 'aaaaaaaaaa%04000d' 0").await;
+        let full = format!("[… earlier output omitted …]\n{}", "0".repeat(4000));
+        assert_eq!(body(&long, "s"), full);
+        read(&long, "s", true, json!({"limit": 10})).await;
+        assert_eq!(body(&long, "s"), full);
+        read(&long, "s", true, json!({"limit": 2})).await;
+        assert_eq!(body(&long, "s"), format!("{SEEN}\n{}", "0".repeat(3998)));
     }
 }

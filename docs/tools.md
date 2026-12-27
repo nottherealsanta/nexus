@@ -960,7 +960,11 @@ running job (the same kill as `bash_kill`; the finish notice reports `killed`). 
   is busy. The notice begins `→ Background Shell Done: <command>`, then a line
   with the job id, status, exit code and any dropped-character count, a
   4,000-character output tail (`[… earlier output omitted …]` when clipped) and
-  a `bash_output(job_id=…)` hint. It is model context like any notice; the TUI
+  a `bash_output(job_id=…)` hint. The leading part of that tail which `bash_output`
+  has already returned to the receiving session without a gap is left out
+  (`[… output before this was already returned by bash_output …]`; `[output already returned by bash_output]`
+  when that is the whole tail). `capture=True` reads, reads inside `code` and other sessions' reads do not count,
+  so a handoff continuation gets the full tail. It is model context like any notice; the TUI
   and NSH render it as a context notice, not a user-message card, and transcript
   export treats it as a notice. A job killed because its session or the daemon
   is going away is silent.

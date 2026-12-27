@@ -126,6 +126,8 @@ pub struct Job {
     changed: tokio::sync::Notify,
     done: CancellationToken,
     cursors: Mutex<HashMap<String, usize>>,
+    /// Per reader session, the merged character ranges `bash_output` has put in its model context.
+    shown: Mutex<HashMap<String, Vec<(usize, usize)>>>,
     task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -178,6 +180,28 @@ impl Job {
     }
     pub(crate) fn cursors(&self) -> MutexGuard<'_, HashMap<String, usize>> {
         locked(&self.cursors)
+    }
+    pub(crate) fn note_shown(&self, reader: &str, start: usize, end: usize) {
+        if start >= end {
+            return;
+        }
+        let mut shown = locked(&self.shown);
+        let ranges = shown.entry(reader.to_owned()).or_default();
+        ranges.push((start, end));
+        ranges.sort_unstable();
+        ranges.dedup_by(|next, last| {
+            let joins = next.0 <= last.1;
+            if joins {
+                last.1 = last.1.max(next.1);
+            }
+            joins
+        });
+    }
+    /// The first character at or after `start` that `reader` has not been shown.
+    pub fn shown_until(&self, reader: &str, start: usize) -> usize {
+        let shown = locked(&self.shown);
+        let mut ranges = shown.get(reader).into_iter().flatten();
+        ranges.find(|(low, high)| (*low..*high).contains(&start)).map_or(start, |range| range.1)
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -360,6 +384,7 @@ impl Jobs {
             changed: tokio::sync::Notify::new(),
             done: CancellationToken::new(),
             cursors: Mutex::default(),
+            shown: Mutex::default(),
             task: Mutex::default(),
         }
     }
