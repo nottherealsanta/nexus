@@ -3923,7 +3923,7 @@ class Runtime:
         if target in self.handoffs and target not in self.turns:
             self.deferred_jobs.setdefault(target, []).append(job)  # nothing can start until the handoff settles
             return
-        self._notify(target, self._job_notice(job), wake=not job.user_stopped)
+        self._notify(target, self._job_notice(job, target), wake=not job.user_stopped)
 
     def _job_session(self, job: Job) -> str | None:
         """Where a job's notice belongs: its session, or the continuation of a handoff made after it started.
@@ -3974,14 +3974,21 @@ class Runtime:
             self._start_input(head.id, queued[0], queued=True)
 
     @staticmethod
-    def _job_notice(job: Job) -> str:
+    def _job_notice(job: Job, target: str | None = None) -> str:
         head = f"→ Background Shell Done: {clip(repr(job.command), 500)}\njob {job.id} · {job.status}"
         if job.exit_code is not None:
             head += f" · exit code {job.exit_code}{job.hidden}"
         if job.dropped:
             head += f" · {job.dropped} chars dropped"
-        output = job.output[-NOTICE_CHARS:]
-        if len(job.output) > len(output):
+        full = job.output
+        tail = max(0, len(full) - NOTICE_CHARS)
+        start = job.shown_until(target, tail) if target else tail
+        output = full[start:]
+        if full and not output:
+            output = "[output already returned by bash_output]"
+        elif start > tail:
+            output = f"[… output before this was already returned by bash_output …]\n{output}"
+        elif tail:
             output = f"[… earlier output omitted …]\n{output}"
         return f"{head}\n{output or '(no output)'}\nUse bash_output(job_id=\"{job.id}\") for the retained output."
 

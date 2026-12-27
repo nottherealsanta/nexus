@@ -116,7 +116,24 @@ class Job:
     decoder: Any = field(default_factory=lambda: codecs.getincrementaldecoder("utf-8")("replace"))
 
     cursors: dict[str, int] = field(default_factory=dict)
+    # Per reader session, the merged character ranges `bash_output` has put in its model context.
+    shown: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
     changed: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def note_shown(self, reader: str, start: int, end: int) -> None:
+        if start >= end:
+            return
+        merged: list[tuple[int, int]] = []
+        for low, high in sorted([*self.shown.get(reader, []), (start, end)]):
+            if merged and low <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(high, merged[-1][1]))
+            else:
+                merged.append((low, high))
+        self.shown[reader] = merged
+
+    def shown_until(self, reader: str, start: int) -> int:
+        """The first character at or after `start` that `reader` has not been shown."""
+        return next((high for low, high in self.shown.get(reader, []) if low <= start < high), start)
 
     def wake(self) -> None:
         self.changed.set()

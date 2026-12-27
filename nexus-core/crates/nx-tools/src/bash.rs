@@ -454,6 +454,9 @@ pub async fn read_job(
     if let Some(reader) = reader {
         let next = result.shell.as_ref().and_then(|s| s["next_offset"].as_u64()).unwrap_or(0);
         cursors.insert(reader.to_owned(), next as usize);
+        if ctx.model_visible && !capture {
+            job.note_shown(reader, offset.min(next as usize), next as usize);
+        }
     }
     Ok(result)
 }

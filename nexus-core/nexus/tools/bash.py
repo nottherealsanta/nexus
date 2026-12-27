@@ -231,6 +231,9 @@ async def read_job(job: Any, args: dict[str, Any], ctx: ToolContext, *, reader: 
     result = report(job, {"offset": offset, "limit": limit}, capture=capture)
     if reader:
         job.cursors[reader] = result.shell["next_offset"]
+        if ctx.model_visible and not capture:
+            end = result.shell["next_offset"]
+            job.note_shown(reader, min(offset, end), end)
     return result
 
 
