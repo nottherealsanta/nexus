@@ -23,7 +23,7 @@ use crate::{Settings, py};
 pub const JOB_ID_HINT: &str = "Use bash_output(job_id=…) to read it; a notice arrives when it finishes.";
 const DEFAULT_FOREGROUND_TIMEOUT: f64 = 120.0;
 const MAX_FOREGROUND_TIMEOUT: f64 = 600.0;
-const BASH_OUTPUT_CHARS: usize = 12_000; // bash's own cap; other tools keep MAX_OUTPUT_CHARS
+const BASH_OUTPUT_CHARS: usize = 8_000; // bash's own cap; other tools keep MAX_OUTPUT_CHARS
 
 /// Records the exit codes of the command's last pipeline, so `cmd 2>&1 | tail` cannot report a failing `cmd`
 /// as plain "exit code 0".

@@ -187,8 +187,8 @@ async fn long_output_is_clipped_stored_and_archived() {
     let flood = json!({"command": "printf '%041000d\\n' 0"});
     let out = archived(flood, &ctx, &jobs).await.text;
     let job = jobs.list(Some("r"))[0].clone();
-    assert!(out.chars().count() < 12_300, "{}", out.len());
-    assert!(out.contains("[clipped 41,001 → 12,000 chars; full output in code as outputs[\"bash:call_17\"]"), "{out}");
+    assert!(out.chars().count() < 8_300, "{}", out.len());
+    assert!(out.contains("[clipped 41,001 → 8,000 chars; full output in code as outputs[\"bash:call_17\"]"), "{out}");
     assert!(out.trim_end().ends_with(&format!("(also bash_output job={} offset=0)]", job.id)));
     assert_eq!(job.size(), 41_001);
     let (publish, _) = collect();
@@ -196,6 +196,16 @@ async fn long_output_is_clipped_stored_and_archived() {
     let res = cell(&kernels, json!({"code": check}), &ctx, &publish).await;
     assert!(res.contains("41001 True"), "{res}");
     assert!(!archived(json!({"command": "echo hi"}), &ctx, &jobs).await.text.contains("clipped"));
+
+    // Either side of the limit: 9,000 characters are clipped and kept whole, 7,900 are untouched.
+    let out = archived(json!({"command": "printf '%08999d\\n' 0"}), &ctx, &jobs).await.text;
+    assert!(out.contains("[clipped 9,000 → 8,000 chars; full output in code as "), "{out}");
+    let whole = format!("{}\n", "0".repeat(8999));
+    assert!(jobs.list(Some("r")).iter().any(|j| j.output() == whole));
+    let res = cell(&kernels, json!({"code": "print(len(outputs['bash:last']))"}), &ctx, &publish).await;
+    assert!(res.contains("9000"), "{res}");
+    let out = archived(json!({"command": "printf '%07899d\\n' 0"}), &ctx, &jobs).await.text;
+    assert_eq!(out, format!("[exit code 0]\n{}\n", "0".repeat(7899)));
 
     // A failing build is filtered for the model and kept raw.
     let noise: String = (0..300).map(|i| format!("test tests::case_{i} ... ok\n")).collect();
@@ -213,9 +223,9 @@ async fn long_output_is_clipped_stored_and_archived() {
     ctx.store_output = None;
     let long = json!({"command": "printf '%020000d\\n' 0"});
     let out = archived(long.clone(), &ctx, &jobs).await.text;
-    assert!(out.contains("[clipped 20,001 → 12,000 chars; full output: bash_output(job_id=\"job_"), "{out}");
+    assert!(out.contains("[clipped 20,001 → 8,000 chars; full output: bash_output(job_id=\"job_"), "{out}");
     let out = shell(long.clone(), &ctx).await.unwrap().text;
-    assert!(out.ends_with("[clipped 20,001 → 12,000 chars]"), "{out}");
+    assert!(out.ends_with("[clipped 20,001 → 8,000 chars]"), "{out}");
     let dropped = archived(json!({"command": "yes | head -c 1100000"}), &ctx, &jobs).await.text;
     assert!(dropped.ends_with("offset=0; retained prefix, 100,000 characters dropped)]"), "{dropped}");
 
@@ -224,7 +234,7 @@ async fn long_output_is_clipped_stored_and_archived() {
     ctx.store_output = Some(Arc::new(|_, _| Box::pin(async { panic!("a cell's output must not be stored") })));
     let captured = json!({"command": "printf '%020000d\\n' 0", "capture": true});
     assert_eq!(archived(captured, &ctx, &jobs).await.text.len(), 20_001);
-    assert!(archived(long, &ctx, &jobs).await.text.contains("[clipped 20,001 → 12,000 chars"));
+    assert!(archived(long, &ctx, &jobs).await.text.contains("[clipped 20,001 → 8,000 chars"));
     jobs.shutdown().await;
     kernels.shutdown().await;
 }

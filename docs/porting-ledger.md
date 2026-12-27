@@ -456,3 +456,4 @@ The Python Core is the specification: 37 scenarios, compared byte for byte, and 
 | grep without ripgrep used Python's `re` | It uses Rust's `regex` | Same engine family as ripgrep |
 | A finished job's notice always repeated the output tail | The Rust Core leaves out what `bash_output` already returned to that session | Notices repeated about 338k characters in a week |
 | grep returned only matching lines | In the Rust Core an optional `context` (0 to 20) also returns the lines around each match | One call instead of a shell search plus file reads |
+| Foreground bash results were clipped at 12,000 characters | The Rust Core clips at 8,000; the full output stays retrievable | User decision 2026-12-27; about 2,570 results a week hit the old limit |

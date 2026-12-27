@@ -894,12 +894,13 @@ Run a command with `/bin/bash -c` in the workspace.
 * The output starts with `[exit code N]`, or `[exit code N, no output]`, or
   `[killed after Ns timeout]`. A non-zero exit code is a normal result, not an
   error result. Output is decoded as UTF-8 with replacement and clipped at
-  **12,000 characters** (head and tail; bash's own cap, `BASH_OUTPUT_CHARS`; other tools keep 30,000).
+  **8,000 characters** in the Rust Core, 12,000 in the Python Core (head and tail; bash's own cap,
+  `BASH_OUTPUT_CHARS`; other tools keep 30,000).
   Test/build output is first reduced by `tools/output_filter.py`. When the shown text differs from the raw output
   (folded, filtered or clipped), the full raw output is stored as `outputs["bash:<call_id>"]` (and `outputs["bash:last"]`)
   in the session's own `code` kernel when the agent has `code` (kernel lock wait at most 2 s; otherwise skipped) and always
   in the `bash_output` archive. The result ends with one line:
-  `[clipped 41,200 → 12,000 chars; full output in code as outputs["bash:call_17"] (also bash_output job=… offset=0)]`,
+  `[clipped 41,200 → 8,000 chars; full output in code as outputs["bash:call_17"] (also bash_output job=… offset=0)]`,
   `[filtered …]` when the test filter produced the shown text, or `[… full output: bash_output(job_id=…, offset=0)]`
   without a kernel. When the archive kept only a prefix, the bash_output label adds
   `; retained prefix, N characters dropped`. Output captured inside a `code` cell is not stored in `outputs`
