@@ -33,14 +33,6 @@ pub const DEFAULT_HOST: &str = "0.0.0.0";
 pub const START_TIMEOUT_S: f64 = 15.0;
 pub const STOP_TIMEOUT_S: f64 = 10.0;
 pub const KILL_TIMEOUT_S: f64 = 2.0;
-#[allow(dead_code)]
-pub const LOG_FORMAT: &str = "%(asctime)s %(levelname)s %(name)s: %(message)s";
-
-/// The daemon process's one logging setup: warnings and errors go to stderr (daemon.log) with a timestamp.
-pub fn configure_logging() {
-    // The Rust binary writes its warnings through `tracing`; the format mirrors LOG_FORMAT.
-}
-
 pub fn info_path() -> Result<PathBuf> {
     Ok(nx_base::paths::home()?.join("daemon.json"))
 }
@@ -481,7 +473,7 @@ fn token_urlsafe(bytes: usize) -> String {
 
 /// Run the daemon in the foreground (`serve`).
 pub fn serve(port: Option<u16>, host_arg: Option<&str>) -> Result<()> {
-    configure_logging();
+    crate::logging::configure_logging();
     if nx_base::executables::find("rg").is_none() {
         eprintln!("ripgrep (rg) missing; grep will use the slower built-in search");
     }

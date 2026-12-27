@@ -9,6 +9,7 @@ mod doctor;
 mod entry;
 mod error;
 mod flows;
+mod logging;
 mod migrate;
 mod pair;
 mod perf;
