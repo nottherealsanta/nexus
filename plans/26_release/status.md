@@ -75,6 +75,23 @@ On the same synthetic database, three runs per release build on fresh scratch Co
 Both response bodies matched byte for byte. A deep message cursor went from 0.44 to 0.14 ms in the SQL microbenchmark;
 the session-links query went from 1.86 to 0.42 ms. These are not end-to-end speedups for either route.
 
+### Session lists and JSON encoding (second pass)
+
+Compared with `e406f8f5` on the synthetic fixture above. Three runs per release build, medians, compression off,
+fresh scratch Core per case. Warm means one identical list request first. Server CPU comes from `ps` (10 ms resolution).
+All response lengths and hash prefixes matched.
+
+| Request | Sampled peak RSS | Wall time | Server CPU |
+| --- | --- | --- | --- |
+| First list including archived sessions (18.4 MB) | 266 → 157 MiB | 2,170 → 2,107 ms | 480 → 370 ms |
+| Warm list | 297 → 185 MiB | 98 → 83 ms | 100 → 80 ms |
+| Unpaged `/message` | 223 → 223 MiB | 964 → 912 ms | 190 → 150 ms |
+| `/context` with a mock provider | 692 → 623 MiB | 1,286 → 1,013 ms | 510 → 240 ms |
+
+Lists now encode one session at a time and decode one uncached snapshot at a time, skipping unused top-level prompt
+and tool-definition fields. JSON scans long unescaped runs in blocks. The context result includes faster mock tool
+result formatting; it does not predict a live provider's speed. Rust tests 988 passed, parity 49/49, fmt and Clippy clean.
+
 ## How to try it
 
 ```sh

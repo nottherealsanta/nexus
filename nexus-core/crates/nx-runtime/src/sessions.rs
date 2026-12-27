@@ -111,16 +111,17 @@ pub fn switches<S: for<'a> Index<&'a str, Output = Value>>(
     disabled: &HashSet<String>,
     started: bool,
 ) -> (Vec<Value>, Vec<Value>) {
-    let entries = |value: &Value| value.as_object().cloned().unwrap_or_default();
+    fn entries(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
+        value.as_object().into_iter().flatten()
+    }
     let book = &snapshot["skills"];
     let mut skills: Vec<Value> = entries(&book["items"])
-        .into_iter()
         .map(|(n, r)| {
             let state = if disabled.contains(&format!("{SKILL_PREFIX}{n}")) { "off" } else { "on" };
             json!({"name": n, "description": r["description"], "scope": r["scope"], "locked": false, "state": state})
         })
         .collect();
-    skills.extend(entries(&book["off"]).into_iter().map(|(n, r)| {
+    skills.extend(entries(&book["off"]).map(|(n, r)| {
         json!({"name": n, "description": r["description"], "scope": r["scope"], "locked": started, "state": "off"})
     }));
     let mcp = &snapshot["mcp"];
@@ -133,8 +134,8 @@ pub fn switches<S: for<'a> Index<&'a str, Output = Value>>(
                    "scope": mcp["scopes"][n.as_str()], "warnings": notes(&n), "state": state})
         })
         .collect();
-    servers.extend(entries(&mcp["unavailable"]).into_iter().map(|(n, e)| {
-        json!({"server": n, "tools": null, "locked": true, "error": e, "warnings": notes(&n), "state": "unavailable"})
+    servers.extend(entries(&mcp["unavailable"]).map(|(n, e)| {
+        json!({"server": n, "tools": null, "locked": true, "error": e, "warnings": notes(n), "state": "unavailable"})
     }));
     servers.extend(strings(&mcp["off"]).into_iter().map(|n| {
         json!({"server": n, "tools": null, "locked": started, "error": null, "warnings": notes(&n), "state": "off"})
@@ -262,8 +263,11 @@ impl Runtime {
 
     // -- session JSON --------------------------------------------------------
 
-    /// `session_json` for many sessions with the per-session lookups batched; same output.
-    pub fn sessions_json(&self, sessions: &[Session]) -> CoreResult<Vec<Value>> {
+    /// Batch lookups, but keep only one decoded session alongside the response buffer.
+    pub fn sessions_json_body(&self, sessions: &[Session]) -> CoreResult<Vec<u8>> {
+        if sessions.is_empty() {
+            return Ok(b"[]".to_vec());
+        }
         let (children, continued) = self.read_db(|db| db.session_links())?;
         let ids: Vec<String> = sessions.iter().filter(|s| s.kind != "manager").map(|s| s.id.clone()).collect();
         let snapshots = self.read_db(|db| db.snapshots_shared(&ids))?;
@@ -275,7 +279,21 @@ impl Runtime {
             }
         }
         let batch = Batch { children, continued, snapshots, handoffs, stopped, directories };
-        sessions.iter().map(|s| self.session_json_with(s, Some(&batch))).collect()
+        let render = |s: &Session| self.session_json_with(s, Some(&batch));
+        let mut out = String::from("[");
+        for (i, session) in sessions.iter().enumerate() {
+            if i != 0 {
+                out.push(',');
+            }
+            if !nx_base::json::append_orjson(&mut out, &render(session)?) {
+                // A big integer changes the encoding of the entire array, including earlier floats.
+                drop(out);
+                let rows = sessions.iter().map(render).collect::<CoreResult<_>>()?;
+                return Ok(nx_base::json::dumps_owned(Value::Array(rows)));
+            }
+        }
+        out.push(']');
+        Ok(out.into_bytes())
     }
 
     pub fn session_json(&self, session: &Session) -> CoreResult<Value> {
@@ -365,7 +383,7 @@ impl Runtime {
                    "started_at": h.get("started_at")})
         });
         let busy = self.busy_in(s, batch)?;
-        let mut out = Map::new();
+        let mut out = Map::with_capacity(48);
         let mut put = |key: &str, value: Value| {
             out.insert(key.to_owned(), value);
         };
@@ -381,16 +399,16 @@ impl Runtime {
         put("automation", json!(tag));
         put("fork", json!(s.fork_info()));
         put("worker", json!(worker));
-        put("children", json!(children));
-        put("model", json!(model));
+        put("children", Value::from(children));
+        put("model", Value::String(model));
         put("model_source", json!(model_source));
         put("effort", json!(effort));
         put("effort_source", json!(effort_source));
-        put("tools", json!(tools));
+        put("tools", Value::from(tools));
         put("disabled_tools", json!(sorted_disabled));
         put("snapshot", info);
-        put("skills", json!(skills));
-        put("mcp", json!(servers));
+        put("skills", Value::Array(skills));
+        put("mcp", Value::Array(servers));
         let flag = |key: &str| state[key].as_bool().unwrap_or(false);
         put("workspace", json!({"entry": flag("entry"), "active": flag("activated")}));
         put("starting_directory", json!(starting));
@@ -405,7 +423,7 @@ impl Runtime {
         put("status", json!(if busy { "busy" } else { "idle" }));
         put("handing_off", json!(handing_off));
         put("handoff", json!(handoff));
-        put("stopped_handoffs", json!(stopped));
+        put("stopped_handoffs", Value::Array(stopped));
         put("archived", json!(s.archived != 0));
         put("revision", json!(s.revision));
         put("state", json!(continued_to.as_ref().map(|_| "handed_off")));
@@ -459,6 +477,9 @@ impl Runtime {
             let descendants = self.read_db(|db| db.descendants(&session.id))?;
             return Ok(descendants.iter().any(|c| self.has_turn(&c.id)));
         };
+        if !batch.children.contains_key(&session.id) {
+            return Ok(false);
+        }
         let mut pending = vec![session.id.as_str()];
         let mut seen = HashSet::from([session.id.as_str()]);
         while let Some(next) = pending.pop() {

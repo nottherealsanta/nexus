@@ -4,6 +4,7 @@ mod dsl;
 mod manager_demo;
 mod scenarios;
 
+use std::fmt::Write;
 use std::sync::LazyLock;
 
 use nx_base::json::{PyOptions, py_dumps};
@@ -87,15 +88,20 @@ pub fn part_repr(part: &Part) -> String {
                 })
                 .collect();
             let comma = if media.len() == 1 { "," } else { "" };
-            format!(
+            let output = q(&r.output);
+            let mut repr = String::with_capacity(output.len() + 128);
+            write!(
+                repr,
                 "ToolResult(call_id={}, output={}, is_error={}, media=({}{comma}), raw={}, diff={})",
                 q(&r.call_id),
-                q(&r.output),
+                output,
                 flag(r.is_error),
                 media.join(", "),
                 raw_of(r.raw.as_ref()),
                 text_of(r.diff.as_deref())
             )
+            .unwrap();
+            repr
         }
         Part::Image(i) => format!(
             "Image(data_url={}, name={}, artifact={}, mime={})",

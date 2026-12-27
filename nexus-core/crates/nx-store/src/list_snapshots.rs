@@ -5,12 +5,43 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Index;
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 /// The large parts of a snapshot no list view reads.
 const OMITS: [&str; 3] = ["tool_definitions", "system_prompt", "agent_prompt"];
 const NULL: &Value = &Value::Null;
+
+/// Skip large prompt strings and tool schemas before allocating them. Older Python snapshots may
+/// need the tolerant decoder; `insert` also removes omitted fields for that path.
+pub(crate) fn parse_list_snapshot(text: &str) -> serde_json::Result<Value> {
+    struct Fields;
+    impl<'de> Visitor<'de> for Fields {
+        type Value = Value;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a session snapshot")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+            let mut kept = Map::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if OMITS.contains(&key.as_str()) {
+                    map.next_value::<IgnoredAny>()?;
+                } else {
+                    kept.insert(key, map.next_value()?);
+                }
+            }
+            Ok(Value::Object(kept))
+        }
+    }
+    let mut decoder = serde_json::Deserializer::from_str(text);
+    decoder
+        .deserialize_map(Fields)
+        .and_then(|value| decoder.end().map(|_| value))
+        .or_else(|_| nx_base::json::loads(text))
+}
 
 /// A stored snapshot without its prompts and tool definitions, read like the JSON object it was: `snapshot["agent"]`.
 #[derive(Debug)]
@@ -92,6 +123,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn list_decode_skips_only_top_level_omissions() {
+        let text = r#"{"system_prompt":"long","tool_definitions":[{}],"agent_prompt":"long","nested":{"agent_prompt":"keep"}}"#;
+        assert_eq!(parse_list_snapshot(text).unwrap(), json!({"nested":{"agent_prompt":"keep"}}));
+        assert_eq!(parse_list_snapshot(r#"{"created":NaN}"#).unwrap(), json!({"created":null}));
+        assert!(parse_list_snapshot("{} garbage").is_err());
+    }
 
     #[test]
     fn equal_parts_are_shared_and_unused_ones_dropped() {

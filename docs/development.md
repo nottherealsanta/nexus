@@ -679,6 +679,11 @@ For long-history changes, measure full `/api/session/{id}/context` and unpaged `
 on fresh scratch Cores. Compare both the response bytes and peak process memory. The browsing benchmark uses paged
 `/message` requests; it does not measure unpaged history or a deep `before` seek.
 
+For session lists, measure `GET /api/session?archived=include` twice on each fresh Core. The first request fills the
+list snapshot cache, skipping prompt and tool-definition fields during decoding. The second uses cached snapshots.
+Both encode sessions individually into one response buffer; a big integer requires re-encoding the whole list with
+Python-compatible formatting. Compare response hashes as well as latency, server CPU and sampled peak RSS.
+
 ## Offline database compaction
 
 `nexus db compact` is a read-only dry run. `nexus db compact --apply` requires the

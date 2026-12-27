@@ -190,7 +190,8 @@ pub fn children(app: Arc<App>, ctx: Ctx) -> Reply {
             })
             .await
             .map_err(CoreError::from)?;
-        ok(&Value::Array(app.runtime.sessions_json(&rows)?))
+        let body = app.runtime.sessions_json_body(&rows)?;
+        Ok(response(200, body, Some("application/json"), Vec::new()))
     })
 }
 

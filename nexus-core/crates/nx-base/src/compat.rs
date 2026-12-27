@@ -68,7 +68,13 @@ pub fn py_strip(text: &str) -> &str {
 /// `repr(str)`. Printability beyond ASCII covers controls, spaces and the common format characters.
 pub fn py_repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
-    let mut out = String::from(quote);
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push(quote);
+    if text.bytes().all(|b| (0x20..=0x7e).contains(&b) && b != b'\\' && b != quote as u8) {
+        out.push_str(text);
+        out.push(quote);
+        return out;
+    }
     for c in text.chars() {
         let hidden = c.is_control()
             || (c != ' ' && c.is_whitespace())

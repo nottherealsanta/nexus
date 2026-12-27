@@ -73,9 +73,22 @@ pub fn encoded_size(value: &Value, measure: fn(&str) -> usize) -> usize {
     }
 }
 
+// Fixed-size reductions let LLVM vectorize the scan. Only the scalar search returns a UTF-8 boundary.
+fn first_escape(text: &str) -> Option<usize> {
+    let mut bytes = text.as_bytes();
+    while let Some((block, rest)) = bytes.split_first_chunk::<32>() {
+        if block.iter().fold(false, |found, &b| found | (b < 0x20) | (b == b'"') | (b == b'\\')) {
+            break;
+        }
+        bytes = rest;
+    }
+    let start = text.len() - bytes.len();
+    bytes.iter().position(|&b| b < 0x20 || b == b'"' || b == b'\\').map(|i| start + i)
+}
 /// The length of a JSON string literal, as `encoded_size`.
 pub fn string_size(text: &str, measure: fn(&str) -> usize) -> usize {
-    let escapes = text.bytes().map(|b| match b {
+    let start = if text.len() >= 64 { first_escape(text).unwrap_or(text.len()) } else { 0 };
+    let escapes = text[start..].bytes().map(|b| match b {
         b'"' | b'\\' | b'\n' | b'\r' | b'\t' | 8 | 12 => 1,
         0..0x20 => 5,
         _ => 0,
@@ -300,7 +313,11 @@ pub fn write_string(out: &mut String, text: &str, ensure_ascii: bool) {
     out.push('"');
     let mut rest = text;
     // Runs that need no escape are copied whole.
-    while let Some(at) = rest.bytes().position(|b| b < 0x20 || b == b'"' || b == b'\\' || (ensure_ascii && b > 0x7e)) {
+    while let Some(at) = if ensure_ascii {
+        rest.bytes().position(|b| !(0x20..=0x7e).contains(&b) || b == b'"' || b == b'\\')
+    } else {
+        first_escape(rest)
+    } {
         out.push_str(&rest[..at]);
         let mut chars = rest[at..].chars();
         let Some(c) = chars.next() else { break };
@@ -385,6 +402,20 @@ fn write_value(out: &mut String, value: &Value, style: &Style, depth: usize) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn escapes_across_block_boundaries() {
+        for n in 0..100 {
+            for suffix in ["", "\n", "\u{0}", "\"", "\\", "😀\t", "é\r"] {
+                let text = format!("{}{suffix}end", "a".repeat(n));
+                let expected = serde_json::to_string(&text).unwrap();
+                let mut out = String::new();
+                write_string(&mut out, &text, false);
+                assert_eq!(out, expected);
+                assert_eq!(string_size(&text, str::len), expected.len());
+                assert_eq!(string_size(&text, |s| s.chars().count()), expected.chars().count());
+            }
+        }
+    }
     #[test]
     fn loads_accepts_what_python_writes() {
         let text = r#"{"a":NaN,"b":[Infinity,-Infinity],"c":"NaN \ud800x \ud83d\ude00 \\ud800"}"#;

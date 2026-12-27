@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::db::{Db, lock, marks, parse, text};
 use crate::error::{Error, Result};
-use crate::list_snapshots::ListSnapshot;
+use crate::list_snapshots::{ListSnapshot, parse_list_snapshot};
 use crate::projects::resolve;
 
 pub const DELETE_BUDGET_MS: f64 = 15.0;
@@ -277,17 +277,17 @@ impl Db {
             if stale.is_empty() {
                 continue;
             }
-            let rows: Vec<(String, String, i64)> = self.rows(
-                &format!(
-                    "select session_id, data, version from session_snapshot where session_id in ({})",
-                    marks(stale.len())
-                ),
-                params_from_iter(&stale),
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            for (id, data, version) in rows {
+            let mut statement = self.conn.prepare_cached(&format!(
+                "select session_id, data, version from session_snapshot where session_id in ({})",
+                marks(stale.len())
+            ))?;
+            let mut rows = statement.query(params_from_iter(&stale))?;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                let data: String = row.get(1)?;
+                let version = row.get(2)?;
                 // Unparsable is absent: the per-session path raises the error where it is handled.
-                let Ok(parsed) = parse(&data) else { continue };
+                let Ok(parsed) = parse_list_snapshot(&data) else { continue };
                 let kept = lock(&self.shared.snapshots).insert(id.clone(), version, parsed, SNAPSHOT_PARSED_MAX);
                 out.insert(id, kept);
             }

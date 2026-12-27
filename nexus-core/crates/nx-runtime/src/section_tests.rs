@@ -181,11 +181,19 @@ async fn a_listed_session_equals_the_session_itself() {
         runtime.store.db().set_snapshot(&s.id, &snapshot).unwrap();
     }
     let alone = |s: &Session| runtime.session_json(s).unwrap();
+    assert_eq!(runtime.sessions_json_body(&[]).unwrap(), b"[]");
     for _ in 0..2 {
-        let listed = runtime.sessions_json(&[root.clone(), child.clone()]).unwrap();
-        assert_eq!(listed, [alone(&root), alone(&child)]);
+        let listed = runtime.sessions_json_body(&[root.clone(), child.clone()]).unwrap();
+        assert_eq!(listed, nx_base::json::dumps(&json!([alone(&root), alone(&child)])));
     }
     assert_eq!(runtime.store.db().snapshot(&root.id).unwrap(), Some(snapshot));
+    let mut first = root;
+    first.updated = 0.00001;
+    let mut last = child;
+    last.fork = Some(r#"{"large":18446744073709551616}"#.into());
+    let expected = nx_base::json::dumps(&json!([alone(&first), alone(&last)]));
+    assert!(std::str::from_utf8(&expected).unwrap().contains("1e-05"));
+    assert_eq!(runtime.sessions_json_body(&[first, last]).unwrap(), expected);
 }
 
 #[tokio::test]
