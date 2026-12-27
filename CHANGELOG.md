@@ -9,6 +9,20 @@
 - Store a recording's transcription state only when it changes.
 - Add an Android tablet client, built with `nexus android`: the desktop layout, as a client of a Core on your own network. Not yet tried on a physical tablet (Rune).
 
+## [0.26.0](https://github.com/nottherealsanta/nexus/compare/v0.25.0...v0.26.0) (2026-12-27)
+
+
+### Features
+
+* **core:** development setting that points every provider at one base URL ([1a0d75f](https://github.com/nottherealsanta/nexus/commit/1a0d75f8ca8ce5a429e0dccd687e9b2219280b9f))
+* **core:** parity harness for the Rust Core, recorded from the Python Core ([cc51f06](https://github.com/nottherealsanta/nexus/commit/cc51f06f1899314397eb0cc85aeb17541e536459))
+* **core:** the Core in Rust (26) ([6ff0e08](https://github.com/nottherealsanta/nexus/commit/6ff0e08b6f015c7ed97a33a549e897bda686df36))
+
+
+### Bug fixes
+
+* **core:** the parity harness leaves no detached daemon behind ([684112b](https://github.com/nottherealsanta/nexus/commit/684112b6958c7e6ce378ee0264f103007ae6d5e9))
+
 ## [0.25.0](https://github.com/nottherealsanta/nexus/compare/v0.24.0...v0.25.0) (2026-12-25)
 
 - Fix sub agents being launched twice when an agent started several in the same message as another tool call.
