@@ -17,6 +17,7 @@ These were not checked before the release:
 - Speaking aloud, a live microphone and Manager voice calls on the new Core.
 - Days of continuous running, and database clean-up on a database of several GB.
 - The complete test suite on x86-64 Linux; it passed on arm64 Linux and macOS.
+
 ## [0.25.0](https://github.com/nottherealsanta/nexus/compare/v0.24.0...v0.25.0) (2026-12-25)
 
 - Fix sub agents being launched twice when an agent started several in the same message as another tool call.
