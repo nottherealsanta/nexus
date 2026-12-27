@@ -112,7 +112,14 @@ builds its wire representation. Messages checks its byte limit without serializi
 recording also moves the request payload through the codec and timing update; the above benchmark does not measure
 that path. Rust tests 989 passed, parity 49/49, fmt and Clippy clean.
 
-Separate follow-up, not a release gate: [reduce tool output at the source](../../docs/tool-output-efficiency.md).
+### Less tool output (2026-12-27)
+
+The Rust Core now differs from Python on purpose in three places (user: Rust only): Bash results clip at 8,000
+characters, `grep` takes `context`, and a finished job's notice leaves out output `bash_output` already returned.
+[What was measured, and what was not built](../../docs/tool-output-efficiency.md#first-round-what-landed-and-what-did-not).
+Parity still compares with the answers recorded from Python; the differences are declared in `parity/accepted/`, and any
+other one fails. Rust tests 991 passed; parity 49/49 (29 with only request sizes and token estimates differing beyond the
+declared texts), Python 49/49. No parity scenario reaches the 8,000 limit or the shorter notice; Rust tests cover them.
 
 ## How to try it
 

@@ -86,6 +86,9 @@ database rows, and the **exact request bytes** sent to the provider. A Python-ma
 Core. Pointing a provider at the fake server uses a development-only setting (`NEXUS10_DEV=1` with
 `NEXUS_DEV_PROVIDER_BASE`), the only change made to the Python Core.
 
+Deliberate differences made in Rust after the port (user, 2026-12-27) are declared in `parity/accepted/`, each traced to
+a porting ledger row; the recorded Python answers do not change.
+
 ## Phases
 
 - [x] 0. Workspace, `nx-base`, `nx-types`, empty crates; the harness recorded against the Python Core

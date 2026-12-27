@@ -1,7 +1,8 @@
 # Tool output efficiency: return the evidence the task needs
 
-**Proposal, 2026-12-27.** This is a follow-up to [plan 89](../plans/89-token-efficiency.md), not a change to the
-[tool contract](tools.md) or a prerequisite for 0.26. The [Rust Core measurements](../plans/26_release/status.md#speed-on-that-database-paritybenchpy-60-sessions-release-build)
+**First round landed in the Rust Core, 2026-12-27** ([what landed](#first-round-what-landed-and-what-did-not)); the
+rest is a proposal. This is a follow-up to [plan 89](../plans/89-token-efficiency.md), not a prerequisite for 0.26;
+current behavior is in [tools](tools.md). The [Rust Core measurements](../plans/26_release/status.md#speed-on-that-database-paritybenchpy-60-sessions-release-build)
 address the cost of processing history. This proposal addresses how much text enters history in the first place.
 
 **First target:** halve the total tool-result characters per completed task on matched workloads, including follow-up
@@ -41,8 +42,8 @@ that any particular call was unnecessary.
 | Python | 2,078 | 2.7 |
 | Other | 806 | 0.5 |
 
-**Investigate file reads first.** Shell commands classified as reads alone accounted for roughly half of all tool
-text. Moving the same text from `bash` to `read` would not be a win. Measure the amount actually returned.
+**The file-read row above is too high.** A second pass (below) split each command into its shell segments. Moving the
+same text from `bash` to `read` would not be a win; measure the amount actually returned.
 
 ### Why the stress test looks different
 
@@ -52,6 +53,40 @@ directly, not through the normal tool filters. In the measured session, 4,940 to
 stored parts, versus 9.0 MB for 9,940 assistant messages and 0.8 MB for 5,000 user messages. Just 12 tool messages
 exceeded 500,000 bytes; the other 4,928 still accounted for 130.5 MB. The 93% tool share is **not** a production estimate.
 Keep this fixture unchanged to detect memory regressions; use real tool execution to evaluate output reductions.
+
+### The Bash calls again, split into shell segments
+
+The sample above took the first pattern found anywhere in a command, so `cargo test | tail` could count as a file read.
+Splitting commands on unquoted operators and pipes (same week, 33,113 calls, still a syntactic estimate) gives:
+
+| Bash call | Calls | Million characters |
+| --- | ---: | ---: |
+| Reads of one file | 1,818 | 10.8 |
+| Reads of several files or ranges | 1,439 | 11.5 |
+| A search and a file read in one command | 6,940 | 39.2 |
+| A file read filtered by a pipe | 707 | 2.6 |
+| `head` or `tail` trimming another command | 12,456 | 29.9 |
+| Git, listings or builds together with a file read | 2,009 | 6.4 |
+| Scripts, writes and the rest | 7,744 | 14.9 |
+
+Plain file reads are 22.3 million characters, not 88.8. About 11% of that repeats lines the session had already read.
+Agents mostly use the shell to search and read several places in one call. Why they choose it is inferred, not recorded.
+
+## First round: what landed and what did not
+
+In the Rust Core only (user, 2026-12-27); each has a row in the [porting ledger](porting-ledger.md).
+
+| Change | Last week's figures | State |
+| --- | --- | --- |
+| Bash results clip at 8,000 characters, not 12,000 | 5,019 of 31,918 results were longer; up to 14.0M of 111.0M characters (13%) less, before any follow-up reads | Landed |
+| `grep` takes `context`, the lines around each match | Aimed at the 39.2M of search-and-read commands; the saving depends on agents using it | Landed |
+| A finished job's notice leaves out what `bash_output` already returned | 406 notices repeated about 0.34M characters | Landed |
+| Fold passing tests and build progress at any size | 0.17M of 114.5M characters (0.15%), replayed on stored results. A first estimate of 5.4M assumed one line per passing run | Not merged (`26/output-filter`, `7cca69b8`): too little for 680 added lines and another way to hide output |
+| Outline, symbol or several files in one `read` | Plain reads are smaller than assumed; several files per call returns the same text plus line numbers | Not built |
+| Return a reference for any repeated identical result | About 0.17M characters across all tools | Not built |
+
+No task has been run before and after, so none of this shows an effect on task success. Next: a week of real use on the
+Rust Core, then the same reports, watching for more follow-up calls after clipped results and for use of `context`.
 
 ## Changes to try, in order
 
@@ -122,7 +157,7 @@ suppression. Do not add a model call to summarize every result.
 ## Measure before changing defaults
 
 The existing limits are safety ceilings, not recommended response sizes: `read` defaults to 2,000 lines with a
-30,000-character output bound, `grep` defaults to 100 matches, foreground Bash normally caps at 12,000 characters,
+30,000-character output bound, `grep` defaults to 100 matches, foreground Bash normally caps at 8,000 characters (12,000 until 2026-12-27),
 `bash_output` pages at most 30,000, and `code` normally shows up to 10,000 characters of stdout. Notices can add text.
 See [tools](tools.md) for exceptions, existing filters and retrieval behavior.
 
