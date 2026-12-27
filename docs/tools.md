@@ -698,7 +698,14 @@ moment ago is found) and a plain walk elsewhere. Symlinks are never followed or
 listed, `.git` is never entered, hidden (dot-prefixed) entries are skipped
 unless `include_hidden`, and the walk stops at 50,000 entries (announced).
 
-### `grep {pattern, path?, glob?, regex?, case_insensitive?, include_hidden?, max_matches?, output?}`
+### `grep {pattern, path?, glob?, regex?, case_insensitive?, include_hidden?, max_matches?, context?, output?}`
+
+`context` (0 to 20, default 0, only with `output="content"`) also returns that many lines around each match. Match
+lines keep their format; context lines use `-` (`path-line-text`, or `line-text` for one file), as ripgrep does.
+Overlapping or adjacent windows merge, and `--` separates non-adjacent groups and files. `max_matches` and the
+per-file cap count matches, not context lines; a match left out by a cap can appear as a context line. Context is
+read from each matched file after the search, with lines split on `\n`; a file that cannot be read, or no longer has
+that line, shows the match alone. It records no read observation.
 
 A single file as `path` prints `[file: path]` then `line:text`. `output="files"` lists unique matching paths,
 `"count"` counts matching rows, both within the match budget (additional matches are announced). In default content

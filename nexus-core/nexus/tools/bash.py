@@ -288,7 +288,7 @@ TOOL = Tool(
             "If an earlier stage of a pipeline fails (`cmd | tail`), the status line says so. "
             "Do not wrap commands in `timeout` (missing on macOS); use the timeout parameter. "
             "Use it for git, tests, linters and builds, and for anything the other tools cannot do. "
-            "Read files with `read` (offset, limit) and search with `grep`/`glob`, not `cat`/`head`/`tail`/`sed -n`. "
+            "Read files with `read` (offset, limit) and search with `grep`/`glob` (`grep` with `context` also shows the lines around each match), not `cat`/`head`/`tail`/`sed -n`. "
             "Start git review with `git diff --stat`, then diff only the files you need; do not re-diff unchanged work. "
             "Run tests and builds with quiet flags; their output is filtered to the decisive lines and the full text is "
             "kept in `outputs[\"bash:<call id>\"]` (alias `outputs[\"bash:last\"]`) in `code` — search it there instead of "

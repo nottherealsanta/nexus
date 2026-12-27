@@ -4,8 +4,8 @@
 //! `.gitignore`-aware file list with a backtracking-bounded engine under the same deadline. Matches are
 //! `path:line:text` with paths relative to the workspace.
 
-use std::collections::HashSet;
-use std::io::Read;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,7 @@ const MAX_MATCHES: i64 = 2000;
 const MAX_PATTERN_CHARS: usize = 4096;
 const MAX_LINE_CHARS: usize = 2000;
 const PER_FILE_MATCHES: usize = 10;
+const MAX_CONTEXT: i64 = 20;
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -38,6 +39,9 @@ struct Search {
 /// `(path, line number or -1 for "more in this file", text)`, and whether the limit stopped the search.
 type Matches = (Vec<(String, i64, String)>, bool);
 
+/// The lines of each matched file near its matches, by line number.
+type Around = HashMap<String, HashMap<i64, String>>;
+
 fn compile(pattern: &str, regex: bool, ignore_case: bool) -> Result<fancy_regex::Regex, ToolError> {
     let body = if regex { pattern.to_owned() } else { regex::escape(pattern) };
     let flags = if ignore_case { "(?i)" } else { "" };
@@ -52,7 +56,7 @@ pub async fn run(args: Value, ctx: ToolContext) -> Result<ToolOutput, ToolError>
 }
 
 pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>) -> Result<ToolOutput, ToolError> {
-    arguments(&args, "pattern path glob regex case_insensitive include_hidden max_matches output", &[])?;
+    arguments(&args, "pattern path glob regex case_insensitive include_hidden max_matches context output", &[])?;
     let mode = match args.get("output") {
         None => "content",
         Some(v) => v
@@ -88,6 +92,16 @@ pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>)
             .ok_or_else(|| ToolError::new("max_matches must be a positive integer"))?,
     }
     .min(MAX_MATCHES) as usize;
+    let context = match args.get("context") {
+        None => 0,
+        Some(v) => v
+            .as_i64()
+            .filter(|c| (0..=MAX_CONTEXT).contains(c))
+            .ok_or_else(|| ToolError(format!("context must be an integer from 0 to {MAX_CONTEXT}")))?,
+    };
+    if context > 0 && mode != "content" {
+        return Err(ToolError::new("context works only with output=content"));
+    }
     let path = match args.get("path").filter(|v| truthy(Some(v))) {
         None => None,
         Some(v) => Some(v.as_str().ok_or_else(|| ToolError::new("path must be a non-empty string"))?),
@@ -112,12 +126,23 @@ pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>)
         limit,
     };
     let found = async {
-        match &rg {
-            Some(rg) => ripgrep(rg, &workspace, &root, &search).await,
-            None => scan(&workspace, &root, search.clone()).await,
+        let (matches, more) = match &rg {
+            Some(rg) => ripgrep(rg, &workspace, &root, &search).await?,
+            None => scan(&workspace, &root, search.clone()).await?,
+        };
+        if context == 0 {
+            return Ok((matches, more, Around::new()));
         }
+        let base = workspace.clone();
+        // As in `scan`, the blocking thread watches its own deadline.
+        let deadline = Instant::now() + TIMEOUT;
+        blocking(move || {
+            let around = around(&base, &matches, context, deadline)?;
+            Ok((matches, more, around))
+        })
+        .await
     };
-    let (matches, more) = tokio::time::timeout(TIMEOUT, found).await.unwrap_or_else(|_| Err(too_long()))?;
+    let (matches, more, around) = tokio::time::timeout(TIMEOUT, found).await.unwrap_or_else(|_| Err(too_long()))?;
     let mut lines: Vec<String> = Vec::new();
     if mode == "count" {
         lines.push(format!("{}{} matching lines", if more { "at least " } else { "" }, matches.len()));
@@ -140,6 +165,9 @@ pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>)
             }
             _ => {}
         }
+        if context > 0 {
+            continue;
+        }
         if *number < 0 {
             lines.push("… more matches in this file".into());
             continue;
@@ -148,11 +176,12 @@ pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>)
         if single && lines.is_empty() {
             lines.push(format!("[file: {rel}]"));
         }
-        let mut text = text.clone();
-        if py::len(&text) > MAX_LINE_CHARS {
-            text = format!("{} [… line clipped at {MAX_LINE_CHARS} characters]", py::head(&text, MAX_LINE_CHARS));
-        }
+        let text = clip_line(text);
         lines.push(if single { format!("{number}:{text}") } else { format!("{rel}:{number}:{text}") });
+    }
+    if context > 0 {
+        shown = matches.iter().filter(|(_, number, _)| *number >= 0).count();
+        lines = with_context(&matches, &around, context, outside.as_deref(), single);
     }
     if more {
         lines.push(format!(
@@ -168,6 +197,109 @@ pub(crate) async fn run_with(args: Value, ctx: ToolContext, rg: Option<PathBuf>)
         String::new()
     };
     Ok(clip(&(prefix + &lines.join("\n")), MAX_OUTPUT_CHARS).into())
+}
+
+fn clip_line(text: &str) -> String {
+    if py::len(text) > MAX_LINE_CHARS {
+        format!("{} [… line clipped at {MAX_LINE_CHARS} characters]", py::head(text, MAX_LINE_CHARS))
+    } else {
+        text.to_owned()
+    }
+}
+
+/// The lines of each matched file within `context` of a match, numbered as ripgrep numbers them.
+fn around(
+    workspace: &Path,
+    matches: &[(String, i64, String)],
+    context: i64,
+    deadline: Instant,
+) -> Result<Around, ToolError> {
+    let mut wanted: HashMap<&str, BTreeSet<i64>> = HashMap::new();
+    for (rel, number, _) in matches.iter().filter(|m| m.1 >= 0) {
+        wanted.entry(rel).or_default().extend((number - context).max(1)..=number + context);
+    }
+    let mut around = Around::new();
+    'files: for (rel, numbers) in wanted {
+        let path = workspace.join(rel);
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(path) else { continue };
+        let mut reader = std::io::BufReader::new(file);
+        let last = numbers.last().copied().unwrap_or_default();
+        let mut found = HashMap::new();
+        let mut raw = Vec::new();
+        for number in 1..=last {
+            if Instant::now() > deadline {
+                return Err(too_long());
+            }
+            raw.clear();
+            match reader.read_until(b'\n', &mut raw) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(_) => continue 'files,
+            }
+            if numbers.contains(&number) {
+                let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
+                let line = line.strip_suffix(b"\r").unwrap_or(line);
+                found.insert(number, String::from_utf8_lossy(line).into_owned());
+            }
+        }
+        around.insert(rel.to_owned(), found);
+    }
+    Ok(around)
+}
+
+fn with_context(
+    matches: &[(String, i64, String)],
+    around: &Around,
+    context: i64,
+    outside: Option<&Path>,
+    single: bool,
+) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for group in matches.chunk_by(|a, b| a.0 == b.0) {
+        let name = &group[0].0;
+        let rel = match outside {
+            Some(outside) => outside.join(name).display().to_string(),
+            None => name.clone(),
+        };
+        let found = around.get(name);
+        let hits: HashMap<i64, &str> = group
+            .iter()
+            .filter(|m| m.1 >= 0)
+            .map(|(_, number, text)| (*number, text.strip_suffix('\r').unwrap_or(text)))
+            .collect();
+        let mut numbers: BTreeSet<i64> = hits.keys().copied().collect();
+        if let Some(found) = found {
+            for hit in hits.keys().filter(|hit| found.contains_key(hit)) {
+                numbers.extend((hit - context..=hit + context).filter(|n| found.contains_key(n)));
+            }
+        }
+        let mut previous = None;
+        for number in numbers {
+            if single && lines.is_empty() {
+                lines.push(format!("[file: {rel}]"));
+            } else if !lines.is_empty() && previous != Some(number - 1) {
+                lines.push("--".into());
+            }
+            let (mark, text) = match hits.get(&number) {
+                Some(text) => (':', *text),
+                None => ('-', found.and_then(|f| f.get(&number)).map_or("", String::as_str)),
+            };
+            let text = clip_line(text);
+            lines.push(if single {
+                format!("{number}{mark}{text}")
+            } else {
+                format!("{rel}{mark}{number}{mark}{text}")
+            });
+            previous = Some(number);
+        }
+        if group.iter().any(|m| m.1 < 0) {
+            lines.push("… more matches in this file".into());
+        }
+    }
+    lines
 }
 
 fn too_long() -> ToolError {

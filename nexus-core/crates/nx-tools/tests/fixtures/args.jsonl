@@ -620,27 +620,27 @@
 {"tool": "grep", "args": {"pattern": "alpha", "output": [1]}, "err": "output must be content, files or count"}
 {"tool": "grep", "args": {"pattern": "alpha", "output": {}}, "err": "output must be content, files or count"}
 {"tool": "grep", "args": {"pattern": "alpha", "output": {"a": 1}}, "err": "output must be content, files or count"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": null}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": true}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": false}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": 0}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": 1}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": -1}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": 1.5}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": 2.0}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": 100000}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": ""}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": "1"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": " 2 "}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": "+2"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": "1_0"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": "no"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": "abc"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": []}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": ["a"]}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": [1]}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": {}}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
-{"tool": "grep", "args": {"pattern": "alpha", "bogus": {"a": 1}}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": null}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": true}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": false}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": 0}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": 1}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": -1}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": 1.5}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": 2.0}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": 100000}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": ""}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": "1"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": " 2 "}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": "+2"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": "1_0"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": "no"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": "abc"}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": []}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": ["a"]}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": [1]}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": {}}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
+{"tool": "grep", "args": {"pattern": "alpha", "bogus": {"a": 1}}, "err": "unknown arguments: bogus; accepted keys are pattern path glob regex case_insensitive include_hidden max_matches context output"}
 {"tool": "glob", "args": {"pattern": "**/*.txt"}, "ok": "a.txt"}
 {"tool": "glob", "args": {}, "err": "pattern must be a non-empty string"}
 {"tool": "glob", "args": {"pattern": null}, "err": "pattern must be a non-empty string"}

@@ -4,13 +4,14 @@ Adapted from old Nexus nexus/tools/builtin/grep.py. Uses `rg` when it is on
 PATH (its regex engine cannot backtrack catastrophically) and otherwise a
 killable Python scan over the same `.gitignore`-aware file list. Matches are
 `path:line:text` with paths relative to the workspace. A grep is a search, not a
-read: it records no read observation, so a file still has to be read before it
-is edited.
+read: it records no read observation (`context` lines included), so a file still
+has to be read before it is edited.
 """
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 import os
 import re
@@ -29,11 +30,12 @@ MAX_MATCHES = 2000
 MAX_PATTERN_CHARS = 4096
 MAX_LINE_CHARS = 2000
 PER_FILE_MATCHES = 10
+MAX_CONTEXT = 20
 TIMEOUT = 20.0
 
 
 async def run(args: dict[str, Any], ctx: ToolContext) -> str:
-    arguments(args, "pattern path glob regex case_insensitive include_hidden max_matches output")
+    arguments(args, "pattern path glob regex case_insensitive include_hidden max_matches context output")
     mode = args.get("output", "content")
     if mode not in ("files", "count", "content"):
         raise ToolError("output must be content, files or count")
@@ -53,6 +55,11 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise ToolError("max_matches must be a positive integer")
     limit = min(limit, MAX_MATCHES)
+    context = args.get("context", 0)
+    if isinstance(context, bool) or not isinstance(context, int) or not 0 <= context <= MAX_CONTEXT:
+        raise ToolError(f"context must be an integer from 0 to {MAX_CONTEXT}")
+    if context and mode != "content":
+        raise ToolError("context works only with output=content")
     regex = args.get("regex", True) is not False
     rg = executables.find("rg")
     if regex:
@@ -70,11 +77,17 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     options = {"regex": regex, "ignore_case": bool(args.get("case_insensitive")),
                "hidden": bool(args.get("include_hidden")), "glob": file_glob}
     per_file = mode == "content" and not root.is_file()
-    try:
+
+    async def search() -> tuple[list[tuple[str, int, str]], bool, dict[str, dict[int, str]]]:
         if rg:
-            matches, more = await asyncio.wait_for(_rg(rg, workspace, root, pattern, limit, per_file=per_file, **options), TIMEOUT)
+            matches, more = await _rg(rg, workspace, root, pattern, limit, per_file=per_file, **options)
         else:
-            matches, more = await asyncio.wait_for(_python(workspace, root, pattern, limit, per_file=per_file, **options), TIMEOUT)
+            matches, more = await _python(workspace, root, pattern, limit, per_file=per_file, **options)
+        around = await asyncio.to_thread(_around, workspace, matches, context) if context else {}
+        return matches, more, around
+
+    try:
+        matches, more, around = await asyncio.wait_for(search(), TIMEOUT)
     except TimeoutError as exc:
         raise ToolError(f"the search took longer than {TIMEOUT:g}s and was stopped; simplify the pattern "
                         "or narrow `path` and `glob`") from exc
@@ -85,7 +98,8 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     seen = set()
     shown_matches = 0
     found = False
-    for rel, number, text in matches:
+    for name, number, text in matches:
+        rel = name
         if outside:
             rel = str(outside / rel)
         if number >= 0:
@@ -97,15 +111,19 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
                 lines.append(rel)
                 seen.add(rel)
             continue
+        if context:
+            continue
         if number < 0:
             lines.append("… more matches in this file")
             continue
         shown_matches += 1
         if single and not lines:
             lines.append(f"[file: {rel}]")
-        if len(text) > MAX_LINE_CHARS:
-            text = text[:MAX_LINE_CHARS] + f" [… line clipped at {MAX_LINE_CHARS} characters]"
+        text = _clip_line(text)
         lines.append(f"{number}:{text}" if single else f"{rel}:{number}:{text}")
+    if context:
+        shown_matches = sum(number >= 0 for _, number, _ in matches)
+        lines = _with_context(matches, around, context, outside, single)
     if more:
         lines.append(f"[showing the first {shown_matches} matches; there are more. Narrow the pattern, path or glob, "
                      "or raise max_matches]")
@@ -113,6 +131,70 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         lines.append("no matches")
     prefix = f"[workspace: {ctx.workspace.resolve()}]\n" if ctx.cwd_changed and not outside else ""
     return clip(prefix + "\n".join(lines))
+
+
+def _clip_line(text: str) -> str:
+    if len(text) > MAX_LINE_CHARS:
+        return text[:MAX_LINE_CHARS] + f" [… line clipped at {MAX_LINE_CHARS} characters]"
+    return text
+
+
+def _around(workspace: Path, matches: list[tuple[str, int, str]], context: int) -> dict[str, dict[int, str]]:
+    """The lines of each matched file within `context` of a match, numbered as ripgrep numbers them."""
+    wanted: dict[str, set[int]] = {}
+    for rel, number, _ in matches:
+        if number >= 0:
+            wanted.setdefault(rel, set()).update(range(max(1, number - context), number + context + 1))
+    around: dict[str, dict[int, str]] = {}
+    for rel, numbers in wanted.items():
+        path = workspace / rel
+        found: dict[int, str] = {}
+        last = max(numbers)
+        try:
+            if not path.is_file():
+                continue
+            with path.open("rb") as stream:
+                for number, raw in enumerate(stream, 1):
+                    if number in numbers:
+                        found[number] = raw.removesuffix(b"\n").removesuffix(b"\r").decode("utf-8", "replace")
+                    if number >= last:
+                        break
+        except OSError:
+            continue
+        around[rel] = found
+    return around
+
+
+def _with_context(matches: list[tuple[str, int, str]], around: dict[str, dict[int, str]], context: int,
+                  outside: Path | None, single: bool) -> list[str]:
+    lines: list[str] = []
+    for name, group in itertools.groupby(matches, key=lambda match: match[0]):
+        rel = str(outside / name) if outside else name
+        found = around.get(name, {})
+        hits: dict[int, str] = {}
+        capped = False
+        for _, number, text in group:
+            if number < 0:
+                capped = True
+            else:
+                hits[number] = text.removesuffix("\r")
+        numbers = set(hits)
+        for hit in hits:
+            if hit in found:
+                numbers.update(n for n in range(hit - context, hit + context + 1) if n in found)
+        previous = None
+        for number in sorted(numbers):
+            if single and not lines:
+                lines.append(f"[file: {rel}]")
+            elif lines and (previous is None or number != previous + 1):
+                lines.append("--")
+            mark = ":" if number in hits else "-"
+            text = _clip_line(hits[number] if number in hits else found[number])
+            lines.append(f"{number}{mark}{text}" if single else f"{rel}{mark}{number}{mark}{text}")
+            previous = number
+        if capped:
+            lines.append("… more matches in this file")
+    return lines
 
 
 async def _rg(rg: str, workspace: Path, root: Path, pattern: str, limit: int, *, regex: bool, ignore_case: bool,
@@ -214,7 +296,8 @@ TOOL = Tool(
         name="grep",
         description="Search file contents for text or a regular expression. Returns `path:line:text` (one header then `line:text` for one file), "
                     "sorted by path. Content searches over more than one file show at most 10 matching lines per file "
-                    "with a notice for the rest; searching a single file shows all matches. Respects .gitignore; skips "
+                    "with a notice for the rest; searching a single file shows all matches. Set `context` to also get the "
+                    "lines around each match, instead of a separate read of each place. Respects .gitignore; skips "
                     "binary and hidden files. A match is not a read: read the file before you change it.",
         parameters={
             "type": "object",
@@ -227,6 +310,7 @@ TOOL = Tool(
                 "include_hidden": {"type": "boolean", "description": "Search dot-prefixed files. Default false."},
                 "output": {"type": "string", "enum": ["content", "files", "count"], "description": "Matching lines (default), unique files or line count within max_matches."},
                 "max_matches": {"type": "integer", "description": f"Default {DEFAULT_MATCHES}, at most {MAX_MATCHES}."},
+                "context": {"type": "integer", "description": "Lines to show before and after each match, 0 to 20. Default 0."},
             },
             "required": ["pattern"],
         },

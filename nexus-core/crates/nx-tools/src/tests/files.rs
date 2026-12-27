@@ -346,6 +346,70 @@ async fn grep_results_caps_and_clipping() {
 }
 
 #[tokio::test]
+async fn grep_context() {
+    let (_dir, ctx) = temp();
+    let (_outside, other) = temp();
+    put(&ctx, "a.txt", "one\ntwo\nthree\nhit 4\nfive\nsix\nseven\n");
+    put(&ctx, "b.txt", "hit 1\nb2\nb3\nb4\nhit 5\n");
+    put(&ctx, "c.txt", "α\r\nhit é🎉\r\nhit 3\r\nω\r\n\r\ny\r\nz\r\nhit 8");
+    put(&other, "out.txt", "x\nhit\ny\n");
+    let outside = format!("{}/out.txt", other.workspace.display());
+    for found in grep_both(json!({"pattern": "hit", "path": "a.txt", "context": 0}), &ctx).await {
+        assert_eq!(found, "[file: a.txt]\n4:hit 4");
+    }
+    for (args, expected) in [
+        (
+            json!({"pattern": "hit", "path": "a.txt", "context": 2}),
+            "[file: a.txt]\n2-two\n3-three\n4:hit 4\n5-five\n6-six".to_owned(),
+        ),
+        (
+            json!({"pattern": "hit", "path": "b.txt", "context": 1}),
+            "[file: b.txt]\n1:hit 1\n2-b2\n--\n4-b4\n5:hit 5".to_owned(),
+        ),
+        (
+            json!({"pattern": "hit", "path": "b.txt", "context": 2}),
+            "[file: b.txt]\n1:hit 1\n2-b2\n3-b3\n4-b4\n5:hit 5".to_owned(),
+        ),
+        (
+            json!({"pattern": "hit", "context": 1}),
+            "a.txt-3-three\na.txt:4:hit 4\na.txt-5-five\n--\nb.txt:1:hit 1\nb.txt-2-b2\n--\nb.txt-4-b4\n\
+             b.txt:5:hit 5\n--\nc.txt-1-α\nc.txt:2:hit é🎉\nc.txt:3:hit 3\nc.txt-4-ω\n--\nc.txt-7-z\nc.txt:8:hit 8"
+                .to_owned(),
+        ),
+        (
+            json!({"pattern": "hit", "context": 1, "max_matches": 2}),
+            "a.txt-3-three\na.txt:4:hit 4\na.txt-5-five\n--\nb.txt:1:hit 1\nb.txt-2-b2\n[showing the first 2 matches; \
+             there are more. Narrow the pattern, path or glob, or raise max_matches]"
+                .to_owned(),
+        ),
+        (json!({"pattern": "hit", "path": outside, "context": 1}), format!("[file: {outside}]\n1-x\n2:hit\n3-y")),
+        (json!({"pattern": "absent", "context": 3}), "no matches".to_owned()),
+    ] {
+        for found in grep_both(args.clone(), &ctx).await {
+            assert_eq!(found, expected, "{args}");
+        }
+    }
+    // Matches past the per-file cap are plain context lines; the notice follows the file's last group.
+    put(&ctx, "many.txt", &(1..=12).map(|i| format!("cap {i}\n")).collect::<String>());
+    put(&ctx, "more.txt", "cap\n");
+    let mut expected: Vec<String> = (1..=10).map(|i| format!("many.txt:{i}:cap {i}")).collect();
+    expected.extend(["many.txt-11-cap 11", "… more matches in this file", "--", "more.txt:1:cap"].map(String::from));
+    for found in grep_both(json!({"pattern": "cap", "context": 1}), &ctx).await {
+        assert_eq!(found, expected.join("\n"));
+    }
+    for value in [json!(-1), json!(21), json!(true), json!(false), json!(1.5), json!(2.0), json!("2"), json!(null)] {
+        for found in grep_both(json!({"pattern": "x", "context": value}), &ctx).await {
+            assert_eq!(found, "error: context must be an integer from 0 to 20", "{value}");
+        }
+    }
+    for output in ["files", "count"] {
+        for found in grep_both(json!({"pattern": "x", "context": 1, "output": output}), &ctx).await {
+            assert_eq!(found, "error: context works only with output=content");
+        }
+    }
+}
+
+#[tokio::test]
 async fn searches_leave_the_workspace_only_when_asked_and_respect_gitignore() {
     let (_dir, ctx) = temp();
     let (_outside, other) = temp();

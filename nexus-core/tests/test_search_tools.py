@@ -201,3 +201,48 @@ async def test_read_lists_one_directory(ctx):
     with pytest.raises(ToolError):
         await read({"path": "missing"}, ctx)
     assert "needle" in await read({"path": "notes.md"}, ctx)
+
+
+async def test_grep_context(tmp_path, engine):
+    work = tmp_path / "work"
+    work.mkdir()
+    ctx = ToolContext(work)
+    (work / "a.txt").write_text("one\ntwo\nthree\nhit 4\nfive\nsix\nseven\n")
+    (work / "b.txt").write_text("hit 1\nb2\nb3\nb4\nhit 5\n")
+    (work / "c.txt").write_bytes("α\r\nhit é🎉\r\nhit 3\r\nω\r\n\r\ny\r\nz\r\nhit 8".encode())
+    (tmp_path / "out.txt").write_text("x\nhit\ny\n")
+    a = {"pattern": "hit", "path": "a.txt"}
+    plain = await grep(a, ctx)
+    assert plain == "[file: a.txt]\n4:hit 4" and await grep({**a, "context": 0}, ctx) == plain
+    cases = [
+        ({**a, "context": 2}, "[file: a.txt]\n2-two\n3-three\n4:hit 4\n5-five\n6-six"),
+        ({"pattern": "hit", "path": "b.txt", "context": 1}, "[file: b.txt]\n1:hit 1\n2-b2\n--\n4-b4\n5:hit 5"),
+        ({"pattern": "hit", "path": "b.txt", "context": 2}, "[file: b.txt]\n1:hit 1\n2-b2\n3-b3\n4-b4\n5:hit 5"),
+        ({"pattern": "hit", "context": 1},
+         "a.txt-3-three\na.txt:4:hit 4\na.txt-5-five\n--\nb.txt:1:hit 1\nb.txt-2-b2\n--\nb.txt-4-b4\nb.txt:5:hit 5\n--\n"
+         "c.txt-1-α\nc.txt:2:hit é🎉\nc.txt:3:hit 3\nc.txt-4-ω\n--\nc.txt-7-z\nc.txt:8:hit 8"),
+        ({"pattern": "hit", "context": 1, "max_matches": 2},
+         "a.txt-3-three\na.txt:4:hit 4\na.txt-5-five\n--\nb.txt:1:hit 1\nb.txt-2-b2\n"
+         "[showing the first 2 matches; there are more. Narrow the pattern, path or glob, or raise max_matches]"),
+        ({"pattern": "hit", "path": "../out.txt", "context": 1},
+         f"[file: {tmp_path.resolve() / 'out.txt'}]\n1-x\n2:hit\n3-y"),
+        ({"pattern": "absent", "context": 3}, "no matches"),
+    ]
+    for args, expected in cases:
+        assert await grep(args, ctx) == expected, args
+    # Matches past the per-file cap are plain context lines; the notice follows the file's last group.
+    (work / "many.txt").write_text("".join(f"cap {i}\n" for i in range(1, 13)))
+    (work / "more.txt").write_text("cap\n")
+    expected = [f"many.txt:{i}:cap {i}" for i in range(1, 11)] + ["many.txt-11-cap 11", "… more matches in this file",
+                                                                   "--", "more.txt:1:cap"]
+    assert (await grep({"pattern": "cap", "context": 1}, ctx)).splitlines() == expected
+
+
+async def test_grep_context_refusals(ctx):
+    for value in (-1, 21, True, False, 1.5, 2.0, "2", None):
+        with pytest.raises(ToolError, match="^context must be an integer from 0 to 20$"):
+            await grep({"pattern": "x", "context": value}, ctx)
+    for output in ("files", "count"):
+        with pytest.raises(ToolError, match="^context works only with output=content$"):
+            await grep({"pattern": "x", "context": 1, "output": output}, ctx)
+    assert await grep({"pattern": "needle", "context": 0, "output": "count"}, ctx) == "2 matching lines"
