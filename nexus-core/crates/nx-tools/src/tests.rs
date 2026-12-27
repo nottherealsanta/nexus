@@ -147,7 +147,11 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
             Ok(o) => ("ok", o.text),
             Err(e) => ("err", e.0),
         };
-        let normal = |s: &str| ids.replace_all(&duration.replace_all(s, "· 1.0s ·"), "${1}_1").into_owned();
+        // Bash 5 names the line in its own errors; the recording's bash 3.2 does not.
+        let normal = |s: &str| {
+            let s = s.replace("/bin/bash: line 1: ", "/bin/bash: ");
+            ids.replace_all(&duration.replace_all(&s, "· 1.0s ·"), "${1}_1").into_owned()
+        };
         let text = normal(&text.replace(&root, "W"));
         let wanted = case[kind].as_str().map(normal);
         // What the unreachable search server's message says about containers depends on the machine.

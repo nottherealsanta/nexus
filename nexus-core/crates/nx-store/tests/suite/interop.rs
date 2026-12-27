@@ -52,12 +52,20 @@ fn views(store: &Store, ids: &Value) -> Value {
     })
 }
 
-/// Python writes `1e-06` where Rust writes `1e-6`; int against float still differs.
+/// Python writes `1e-06` where Rust writes `1e-6`; int against float still differs. The last digit of a search
+/// rank depends on the platform's SQLite and maths library.
 fn canonical(value: &Value) -> Value {
     match value {
         Value::Number(n) if n.to_string().contains(['.', 'e', 'E']) => json!(n.as_f64().unwrap()),
         Value::Array(items) => items.iter().map(canonical).collect(),
-        Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), canonical(v))).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| match v.as_f64() {
+                    Some(rank) if k == "rank" && v.is_f64() => (k.clone(), json!(format!("{rank:.12e}"))),
+                    _ => (k.clone(), canonical(v)),
+                })
+                .collect(),
+        ),
         other => other.clone(),
     }
 }

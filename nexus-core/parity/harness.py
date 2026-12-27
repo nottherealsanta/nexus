@@ -21,7 +21,7 @@ import threading
 import time
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 from fake_provider import FakeProvider, Reply
@@ -237,10 +237,13 @@ class Ctx:
         self.streams.append(stream)
         return stream
 
-    def restart(self, *, crash: bool = False) -> None:
+    def restart(self, *, crash: bool = False, between: Callable[[], None] | None = None) -> None:
+        """`between` runs while no Core is up, so its changes to the home are never seen happening."""
         self.flush_events()
         self.core.stop(crash=crash)
         self.note("restart", {"crash": crash})
+        if between:
+            between()
         self.start()
 
     def flush_events(self) -> None:
@@ -415,23 +418,49 @@ def parse_blob(value: bytes) -> Any:
 UNTIMELY = ("session.attention", "log.retention")  # published by tasks on their own clock
 
 
+def republications(rows: list[dict[str, Any]]) -> set[int]:
+    """Both Cores announce an unfinished transcript again every 5 s until they stop, so how many of those a run has
+    depends on how long it lasts. They are the `recorder.state` events that say nothing new, seconds after the last."""
+    found: set[int] = set()
+    last: tuple[dict[str, Any], float] | None = None
+    for row in sorted((r for r in rows if r["type"] == "recorder.state"), key=lambda r: r["id"]):
+        data = json.loads(row["data"])
+        said = {k: v for k, v in data.items() if k not in ("revision", "lag_seconds", "reason")}
+        if last and data.get("reason") == "transcription" and said == last[0] and row["time"] - last[1] >= 4:
+            found.add(row["id"])
+        last = (said, row["time"])
+    return found
+
+
 def settle_attention(raw: dict[str, Any]) -> dict[str, Any]:
     """Core publishes `session.attention` and `log.retention` from tasks of their own, so where they land among other
     events, and how many times, differs between runs. Take those events out and close the gaps in the numbering; every
-    other event keeps its order and count. The last attention value each session was given is kept."""
+    other event keeps its order and count. The last attention value each session was given is kept. The recorder's
+    timed `republications` go the same way."""
     rows = raw["database"].get("tables", {}).get("event", [])
-    taken = sorted(r["id"] for r in rows if r["type"] in UNTIMELY)
+    repeats = republications(rows)
+    taken = sorted(r["id"] for r in rows if r["type"] in UNTIMELY or r["id"] in repeats)
+
+    def untimely(v: dict[str, Any]) -> bool:
+        holder = v.get("data") if "event" in v else v
+        return bool({v.get("type"), v.get("event")} & set(UNTIMELY)) or (
+            "recorder.state" in (v.get("type"), v.get("event")) and isinstance(holder, dict) and holder.get("id") in repeats)
+
     last: dict[str, Any] = {}
     for row in rows:
         if row["type"] == "session.attention":
             last[row["session_id"]] = row["data"]
 
+    # A cursor past the end was made up by a scenario: whether the retention timer had run by then must not move it.
+    end = max((r["id"] for r in rows), default=0)
+    attention = sorted(r["id"] for r in rows if r["type"] == "session.attention")
+
     def number(n: int) -> int:
-        return n - bisect.bisect_right(taken, n)
+        return n - bisect.bisect_right(taken if n <= end else attention, n)
 
     def walk(value: Any, key: str = "") -> Any:
         if isinstance(value, list):
-            events = [v for v in value if isinstance(v, dict) and {v.get("type"), v.get("event")} & set(UNTIMELY)]
+            events = [v for v in value if isinstance(v, dict) and untimely(v)]
             if not events:
                 return [walk(v, key) for v in value]
             # `seq` counts live events too, so it has its own gaps, per list. A restart starts it again: `gone` is the
