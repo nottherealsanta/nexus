@@ -110,9 +110,7 @@ pub(crate) fn message_columns(r: &Row<'_>) -> rusqlite::Result<MessageColumns> {
 
 pub(crate) fn stored_message(columns: MessageColumns) -> Result<StoredMessage> {
     let (id, session_id, seq, kind, parts, created, delivery, origin, notices) = columns;
-    let mut data = json!({"role": role(&kind)?.as_str()});
-    data["parts"] = parse(&parts)?;
-    let message = Message::from_json(&data)?;
+    let message = Message::from_stored_parts(role(&kind)?, parse(&parts)?)?;
     let notices = match notices.filter(|n| !n.is_empty()) {
         Some(n) => match parse(&n)? {
             Value::Array(items) => items,
@@ -632,6 +630,15 @@ impl Db {
 
     pub fn messages(&self, session_id: &str) -> Result<Vec<StoredMessage>> {
         self.stored_messages("select * from message where session_id = ? order by seq", [session_id])
+    }
+
+    /// Provider history needs neither row identity nor UI notices.
+    pub fn context_messages(&self, session_id: &str) -> Result<Vec<Message>> {
+        self.decode_rows("select role, parts from message where session_id = ? order by seq", [session_id], |row| {
+            let kind = role(&row.get::<_, String>(0)?)?;
+            let parts = row.get_ref(1)?.as_str().map_err(|e| Error::value(e.to_string()))?;
+            Ok(Message::from_stored_parts(kind, parse(parts)?)?)
+        })
     }
 
     /// The `limit` messages just before sequence `before` (the newest when `None`), oldest first, as

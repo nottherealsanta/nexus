@@ -1,6 +1,8 @@
 //! JSON encoding for messages and events (`codec.py`): storage and the HTTP API use it. Key order matches
 //! Python; parts and messages round-trip exactly.
 
+use std::borrow::Cow;
+
 use serde_json::{Map, Value, json};
 
 use crate::types::*;
@@ -64,7 +66,10 @@ impl Part {
     }
 
     pub fn from_json(data: &Value) -> Result<Part, CodecError> {
-        let mut f = Fields::new(data)?;
+        Self::from_fields(Fields::new(data)?)
+    }
+
+    fn from_fields(mut f: Fields<'_>) -> Result<Part, CodecError> {
         let kind = f.string("type")?;
         let part = match kind.as_str() {
             "text" => Part::Text(Text {
@@ -125,40 +130,43 @@ fn media_from_json(data: &Value) -> Result<Media, CodecError> {
 
 /// Strict field reading: a missing required or an unknown key is an error, as in Python.
 struct Fields<'a> {
-    map: &'a Map<String, Value>,
+    map: Cow<'a, Map<String, Value>>,
     used: usize,
 }
 
 impl<'a> Fields<'a> {
     fn new(data: &'a Value) -> Result<Self, CodecError> {
         let map = data.as_object().ok_or_else(|| CodecError("expected an object".into()))?;
-        Ok(Self { map, used: 0 })
+        Ok(Self { map: Cow::Borrowed(map), used: 0 })
     }
-    fn get(&mut self, key: &str) -> Option<&'a Value> {
-        let value = self.map.get(key);
+    fn get(&mut self, key: &str) -> Option<Value> {
+        let value = match &mut self.map {
+            Cow::Borrowed(map) => map.get(key).cloned(),
+            Cow::Owned(map) => map.get_mut(key).map(Value::take),
+        };
         self.used += usize::from(value.is_some());
         value
     }
     fn value(&mut self, key: &str) -> Option<Value> {
-        self.get(key).filter(|v| !v.is_null()).cloned()
+        self.get(key).filter(|v| !v.is_null())
     }
     fn string(&mut self, key: &str) -> Result<String, CodecError> {
-        self.get(key)
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .ok_or_else(|| CodecError(format!("{key} must be a string")))
+        match self.get(key) {
+            Some(Value::String(s)) => Ok(s),
+            _ => Err(CodecError(format!("{key} must be a string"))),
+        }
     }
     fn optional(&mut self, key: &str) -> Result<Option<String>, CodecError> {
         match self.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(Value::String(s)) => Ok(Some(s)),
             Some(_) => Err(CodecError(format!("{key} must be a string or null"))),
         }
     }
     fn boolean(&mut self, key: &str) -> Result<bool, CodecError> {
         match self.get(key) {
             None => Ok(false),
-            Some(Value::Bool(b)) => Ok(*b),
+            Some(Value::Bool(b)) => Ok(b),
             Some(_) => Err(CodecError(format!("{key} must be a boolean"))),
         }
     }
@@ -168,6 +176,17 @@ impl<'a> Fields<'a> {
 }
 
 impl Message {
+    /// Move the stored parts' strings and raw provider data into a message, with the same field checks as `from_json`.
+    pub fn from_stored_parts(role: Role, parts: Value) -> Result<Message, CodecError> {
+        let Value::Array(items) = parts else { return Err(CodecError("parts must be a list".into())) };
+        let mut parts = Vec::with_capacity(items.len());
+        for item in items {
+            let Value::Object(map) = item else { return Err(CodecError("expected an object".into())) };
+            parts.push(Part::from_fields(Fields { map: Cow::Owned(map), used: 0 })?);
+        }
+        Ok(Message { role, parts })
+    }
+
     /// `message_to_json`.
     pub fn to_json(&self) -> Value {
         json!({"role": self.role.as_str(), "parts": self.parts.iter().map(Part::to_json).collect::<Vec<_>>()})
@@ -187,6 +206,18 @@ impl Message {
 }
 
 impl Event {
+    /// Keep the wire envelope's key order without copying the entire request or response chunk.
+    pub fn into_json(mut self) -> Value {
+        let (key, payload) = match &mut self {
+            Event::WireRequest { body, .. } => ("body", body.take()),
+            Event::WireEvent { data, .. } => ("data", data.take()),
+            _ => return self.to_json(),
+        };
+        let mut value = self.to_json();
+        value[key] = payload;
+        value
+    }
+
     /// `{"type": "<snake_name>", ...fields}`.
     pub fn to_json(&self) -> Value {
         match self {
@@ -222,6 +253,9 @@ mod tests {
             let text = text.as_str().unwrap();
             let message = Message::from_json(&serde_json::from_str(text).unwrap()).unwrap();
             assert_eq!(dumps_string(&message.to_json()), text);
+            let mut row: Value = serde_json::from_str(text).unwrap();
+            let stored = Message::from_stored_parts(message.role, row["parts"].take()).unwrap();
+            assert_eq!(dumps_string(&stored.to_json()), text);
         }
         let messages: Vec<Message> = data["messages"]
             .as_array()
@@ -242,8 +276,9 @@ mod tests {
             Event::Usage(Usage { input_tokens: 1, cached_input_tokens: 2, output_tokens: 3, reasoning_tokens: 4 }),
             Event::Done { stop: Stop::ToolCalls, response_id: Some("x".into()), detail: None },
         ];
-        for (event, want) in events.iter().zip(data["events"].as_array().unwrap()) {
+        for (event, want) in events.into_iter().zip(data["events"].as_array().unwrap()) {
             assert_eq!(dumps_string(&event.to_json()), want.as_str().unwrap());
+            assert_eq!(dumps_string(&event.into_json()), want.as_str().unwrap());
         }
         assert!(Part::from_json(&json!({"type": "text", "text": "a", "extra": 1})).is_err());
     }

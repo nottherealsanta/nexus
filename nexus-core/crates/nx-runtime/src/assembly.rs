@@ -609,7 +609,7 @@ impl Runtime {
                     .into(),
             ));
         }
-        let history = self.read_db(|db| db.messages(&session.id))?.into_iter().map(|m| m.message).collect();
+        let history = self.read_db(|db| db.context_messages(&session.id))?;
         let effort = Runtime::resolve_effort(session, &snapshot, &reference).0;
         let worker = snapshot.get("worker").and_then(Value::as_object);
         let registry = nx_workers::registry::Registry::new(

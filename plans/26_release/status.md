@@ -92,6 +92,26 @@ Lists now encode one session at a time and decode one uncached snapshot at a tim
 and tool-definition fields. JSON scans long unescaped runs in blocks. The context result includes faster mock tool
 result formatting; it does not predict a live provider's speed. Rust tests 988 passed, parity 49/49, fmt and Clippy clean.
 
+### Provider request construction (third pass)
+
+Compared with `3c8c4d7c` on full `/context`, same measurement method, using `parity/harness.py` scratch homes,
+fake credentials and catalog. The production adapters built the requests offline; no inference or real network
+latency was measured. Each run used the same 19,880 messages except Messages, which used the first 12,000 in a
+scratch copy because the full fixture exceeds the adapter's 128 MB limit. Response lengths and the first 16 hex
+digits of SHA-256 matched the baseline in all cases.
+
+| Adapter (response size) | Sampled peak RSS | Wall time | Server CPU |
+| --- | --- | --- | --- |
+| Responses (146.6 MB) | 606 → 413 MiB | 1,011 → 992 ms | 220 → 190 ms |
+| Chat Completions (145.9 MB) | 599 → 406 MiB | 1,005 → 978 ms | 220 → 190 ms |
+| Messages (88.3 MB) | 417 → 283 MiB | 630 → 615 ms | 160 → 130 ms |
+| Mock (147.1 MB) | 621 → 430 MiB | 1,056 → 1,019 ms | 250 → 230 ms |
+
+Context reads just roles and parts, moves parsed values into messages, then releases each message as the adapter
+builds its wire representation. Messages checks its byte limit without serializing a throwaway request. Live event
+recording also moves the request payload through the codec and timing update; the above benchmark does not measure
+that path. Rust tests 989 passed, parity 49/49, fmt and Clippy clean.
+
 ## How to try it
 
 ```sh

@@ -391,6 +391,8 @@ fn history_only_grows() {
         for end in [1, 3, full.messages.len()] {
             let step = Request { messages: full.messages[..end].to_vec(), ..full.clone() };
             let Ok(mut body) = provider.body(&step) else { break };
+            let consumed = provider.body_owned(step).unwrap();
+            assert_eq!(consumed.to_string(), body.to_string(), "{} at step {end}", case["name"]);
             let key = if body.get("input").is_some() { "input" } else { "messages" };
             let mut history = body[key].take();
             strip_cache_marks(&mut history);

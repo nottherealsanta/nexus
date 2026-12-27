@@ -552,7 +552,7 @@ impl TurnRun {
             }
             _ => {}
         }
-        self.record(&event).await?;
+        self.record(event).await?;
         if let Some(data) = speed_event {
             let to = self.to(false);
             self.runtime.bus.publish("request_speed", data, to).map_err(host_error)?;
@@ -561,7 +561,7 @@ impl TurnRun {
     }
 
     /// Publish the event itself, folding stream parts into the live partial.
-    async fn record(&self, event: &LoopEvent) -> Result<(), LoopError> {
+    async fn record(&self, event: LoopEvent) -> Result<(), LoopError> {
         let mut data = event_json(event);
         let kind = data["type"].as_str().unwrap_or_default().to_owned();
         let note = {
@@ -577,8 +577,12 @@ impl TurnRun {
             p.active_request.clone().filter(|_| note)
         };
         if let Some(request) = note {
-            let wire = data.clone();
-            self.w(move |db| db.note_wire(&request, &wire)).await?;
+            data = self
+                .w(move |db| {
+                    db.note_wire(&request, &data)?;
+                    Ok(data)
+                })
+                .await?;
             if kind == "wire_event" {
                 lock(&self.progress).first_byte_recorded = true;
             }
@@ -620,14 +624,14 @@ fn speed_json(request: &str, tokens_per_sec: Option<f64>, estimated: bool) -> Va
 }
 
 /// `codec.to_json` of a loop event.
-pub(crate) fn event_json(event: &LoopEvent) -> Value {
-    let call_json = |call: &ToolCall| Part::ToolCall(call.clone()).to_json();
+fn event_json(event: LoopEvent) -> Value {
+    let call_json = |call: ToolCall| Part::ToolCall(call).to_json();
     match event {
-        LoopEvent::Provider(event) => event.to_json(),
+        LoopEvent::Provider(event) => event.into_json(),
         LoopEvent::StepStart { step } => json!({"type": "step_start", "step": step}),
         LoopEvent::ToolStart { call, args } => json!({"type": "tool_start", "call": call_json(call), "args": args}),
         LoopEvent::ToolEnd { call, result } => {
-            json!({"type": "tool_end", "call": call_json(call), "result": Part::ToolResult(result.clone()).to_json()})
+            json!({"type": "tool_end", "call": call_json(call), "result": Part::ToolResult(result).to_json()})
         }
         LoopEvent::MessageAdded { message, input_ids, notices } => json!({"type": "message_added",
             "message": message.to_json(), "input_ids": input_ids, "notices": notices}),

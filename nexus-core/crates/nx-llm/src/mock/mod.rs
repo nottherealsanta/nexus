@@ -4,6 +4,7 @@ mod dsl;
 mod manager_demo;
 mod scenarios;
 
+use std::borrow::Borrow;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
@@ -140,11 +141,11 @@ impl MockProvider {
         Self { scenario: scenario.into() }
     }
 
-    fn build_body(&self, request: &Request) -> Value {
-        let messages = request
-            .messages
-            .iter()
+    fn build_body(&self, request: &Request, history: impl IntoIterator<Item = impl Borrow<Message>>) -> Value {
+        let messages = history
+            .into_iter()
             .map(|m| {
+                let m = m.borrow();
                 let mut message = json!({"role": m.role.as_str()});
                 message["parts"] = Value::Array(m.parts.iter().map(|part| Value::String(part_repr(part))).collect());
                 message
@@ -203,7 +204,7 @@ impl MockProvider {
             method: "MOCK".into(),
             url: format!("mock://{}", scenario.name),
             headers: Map::new(),
-            body: self.build_body(&request),
+            body: self.build_body(&request, &request.messages),
         })
         .await;
         let mut headers = Map::new();
@@ -278,7 +279,12 @@ impl Provider for MockProvider {
     }
 
     fn body(&self, request: &Request) -> Result<Value, ProviderError> {
-        Ok(self.build_body(request))
+        Ok(self.build_body(request, &request.messages))
+    }
+
+    fn body_owned(&self, mut request: Request) -> Result<Value, ProviderError> {
+        let history = std::mem::take(&mut request.messages);
+        Ok(self.build_body(&request, history))
     }
 
     fn stream(&self, request: Request) -> EventStream {

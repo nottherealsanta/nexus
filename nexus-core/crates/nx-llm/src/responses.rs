@@ -8,6 +8,7 @@
 //! only as a raw item that carries `encrypted_content`. Without it the server has nothing to resume from,
 //! so the item is dropped.
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -49,9 +50,14 @@ pub struct ResponsesQuirks {
 }
 
 /// Translate the conversation into a Responses `input` item list, in order.
-pub fn input_items(messages: &[Message], origin: &str, quirks: &ResponsesQuirks) -> Vec<Value> {
+pub fn input_items(
+    messages: impl IntoIterator<Item = impl Borrow<Message>>,
+    origin: &str,
+    quirks: &ResponsesQuirks,
+) -> Vec<Value> {
     let mut items: Vec<Value> = Vec::new();
     for message in messages {
+        let message = message.borrow();
         let start = items.len();
         for part in &message.parts {
             let own =
@@ -92,16 +98,17 @@ pub fn input_items(messages: &[Message], origin: &str, quirks: &ResponsesQuirks)
                 },
                 Part::ToolResult(result) => {
                     // Text-only results stay a plain string; with images `output` is an ordered content array.
-                    let mut output = Value::from(result.output.as_str());
-                    if result.images().next().is_some() {
+                    let output = if result.images().next().is_some() {
                         let mut list = vec![json!({"type": "input_text", "text": result.output})];
                         list.extend(
                             result
                                 .images()
                                 .map(|m| json!({"type": "input_image", "image_url": wire_url(m.data_url.as_deref())})),
                         );
-                        output = list.into();
-                    }
+                        Value::Array(list)
+                    } else {
+                        Value::from(result.output.as_str())
+                    };
                     let mut item = json!({"type": "function_call_output", "call_id": result.call_id});
                     item["output"] = output;
                     items.push(item);
@@ -148,8 +155,11 @@ fn cache_id(request: &Request) -> Option<&str> {
 }
 
 pub fn build_body(request: &Request, origin: &str, quirks: &ResponsesQuirks) -> Value {
+    body_with_items(request, input_items(&request.messages, origin, quirks), quirks)
+}
+
+fn body_with_items(request: &Request, mut items: Vec<Value>, quirks: &ResponsesQuirks) -> Value {
     let cache_key = cache_id(request).filter(|_| quirks.prompt_cache_key);
-    let mut items = input_items(&request.messages, origin, quirks);
     let mut body = Map::new();
     body.insert("model".into(), request.model.as_str().into());
     if quirks.instructions_in_input {
@@ -347,7 +357,7 @@ impl ResponsesProvider {
             set_header(&mut headers, "copilot-vision-request", "true");
         }
         let provider = self.clone();
-        let body = blocking(move || build_body(&request, &provider.name, &provider.quirks)).await;
+        let body = blocking(move || provider.body_owned(request)).await?;
         for (key, value) in self.auth.headers().await? {
             set_header(&mut headers, &key, value);
         }
@@ -397,6 +407,11 @@ impl Provider for ResponsesProvider {
 
     fn body(&self, request: &Request) -> Result<Value, ProviderError> {
         Ok(build_body(request, &self.name, &self.quirks))
+    }
+
+    fn body_owned(&self, mut request: Request) -> Result<Value, ProviderError> {
+        let history = std::mem::take(&mut request.messages);
+        Ok(body_with_items(&request, input_items(history, &self.name, &self.quirks), &self.quirks))
     }
 
     fn stream(&self, request: Request) -> EventStream {

@@ -9,12 +9,13 @@
 //! arrived in (some hosts, such as Kimi- and DeepSeek-style thinking models, require it next to tool
 //! calls). Reasoning from another provider is dropped.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use nx_types::{
-    Event, EventStream, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall, Usage,
-    has_images,
+    Event, EventStream, Message, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text, ToolCall,
+    Usage, has_images,
 };
 use serde_json::{Map, Value, json};
 
@@ -36,12 +37,17 @@ pub struct ChatQuirks {
     pub vision_header: bool,
 }
 
-fn chat_messages(request: &Request, origin: &str) -> Vec<Value> {
+fn chat_messages(
+    instructions: &str,
+    history: impl IntoIterator<Item = impl Borrow<Message>>,
+    origin: &str,
+) -> Vec<Value> {
     let mut wire = Vec::new();
-    if !request.instructions.is_empty() {
-        wire.push(json!({"role": "system", "content": request.instructions}));
+    if !instructions.is_empty() {
+        wire.push(json!({"role": "system", "content": instructions}));
     }
-    for message in &request.messages {
+    for message in history {
+        let message = message.borrow();
         if message.role == Role::Tool {
             let results: Vec<_> = message
                 .parts
@@ -132,9 +138,13 @@ fn chat_messages(request: &Request, origin: &str) -> Vec<Value> {
 }
 
 pub fn build_body(request: &Request, origin: &str) -> Value {
+    body_with_messages(request, chat_messages(&request.instructions, &request.messages, origin))
+}
+
+fn body_with_messages(request: &Request, messages: Vec<Value>) -> Value {
     let mut body = json!({"model": request.model, "messages": null, "stream": true,
                           "stream_options": {"include_usage": true}});
-    body["messages"] = Value::Array(chat_messages(request, origin));
+    body["messages"] = Value::Array(messages);
     if !request.tools.is_empty() {
         let tools: Vec<Value> = request
             .tools
@@ -299,8 +309,8 @@ impl ChatProvider {
         if self.quirks.vision_header && has_images(&request.messages) {
             set_header(&mut headers, "copilot-vision-request", "true");
         }
-        let origin = name.clone();
-        let body = blocking(move || build_body(&request, &origin)).await;
+        let provider = self.clone();
+        let body = blocking(move || provider.body_owned(request)).await?;
         for (key, value) in self.auth.headers().await? {
             set_header(&mut headers, &key, value);
         }
@@ -359,6 +369,11 @@ impl Provider for ChatProvider {
 
     fn body(&self, request: &Request) -> Result<Value, ProviderError> {
         Ok(build_body(request, &self.name))
+    }
+
+    fn body_owned(&self, mut request: Request) -> Result<Value, ProviderError> {
+        let history = std::mem::take(&mut request.messages);
+        Ok(body_with_messages(&request, chat_messages(&request.instructions, history, &self.name)))
     }
 
     fn stream(&self, request: Request) -> EventStream {

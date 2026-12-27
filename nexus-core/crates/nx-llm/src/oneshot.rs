@@ -193,8 +193,10 @@ pub async fn ask(provider: &dyn Provider, request: Request) -> Result<Value, One
     if text.is_empty() {
         return Err(OneshotError::Empty);
     }
-    let body = provider.body(&request).map_err(OneshotError::Provider)?;
-    Ok(json!({"text": text, "usage": usage, "body": body}))
+    let body = provider.body_owned(request).map_err(OneshotError::Provider)?;
+    let mut result = json!({"text": text, "usage": usage});
+    result["body"] = body;
+    Ok(result)
 }
 
 pub fn clean_title(text: &str) -> String {

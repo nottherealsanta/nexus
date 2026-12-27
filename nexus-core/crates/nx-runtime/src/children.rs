@@ -527,8 +527,8 @@ impl Runtime {
         let live: crate::assembly::LiveMessages = Default::default();
         let built = self.agent(&session, &live)?;
         let agent = built.agent;
-        let history = self.read_db(|db| db.messages(session_id))?;
-        let messages = history.into_iter().map(|m| self.render_media_owned(m.message, &agent.model)).collect();
+        let history = self.read_db(|db| db.context_messages(session_id))?;
+        let messages = history.into_iter().map(|m| self.render_media_owned(m, &agent.model)).collect();
         let tools = agent.tools.values().map(|t| t.spec().clone()).collect();
         let request = nx_types::Request {
             model: agent.model.clone(),
@@ -540,7 +540,7 @@ impl Runtime {
             thread_id: agent.thread_id.clone(),
             direct: None,
         };
-        agent.provider.body(&request).map_err(CoreError::from)
+        agent.provider.body_owned(request).map_err(CoreError::from)
     }
 
     /// The model's context window from the current catalog; catalog failures are unknown windows.

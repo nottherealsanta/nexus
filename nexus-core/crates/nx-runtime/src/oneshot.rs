@@ -246,9 +246,11 @@ impl Runtime {
         let child = self.fork(&session, &question, Some(&question), None, true, 16).await?;
         let built = self.oneshot_agent(&child)?;
         let request = built.agent.request(&NoHost);
-        let body = built.agent.provider.body(&request).map_err(|e| CoreError::Upstream(e.message))?;
+        let body = built.agent.provider.body_owned(request).map_err(|e| CoreError::Upstream(e.message))?;
+        drop(built);
         let inherited_context =
             nx_base::json::py_dumps(&body, &nx_base::json::PyOptions::default().unicode().indented(2));
+        drop(body);
         let info = child.fork_info().unwrap_or(Value::Null);
         let inherited = info["inherited"].clone();
         self.bus
@@ -262,10 +264,9 @@ impl Runtime {
             &child.id,
             crate::prompt::Prompt { text: format!("{BTW_MARKER}{question}"), ..Default::default() },
         )?;
-        Ok(json!({
-            "session": child.id, "request_id": request_id, "inherited": inherited,
-            "inherited_context": inherited_context,
-        }))
+        let mut result = json!({"session": child.id, "request_id": request_id, "inherited": inherited});
+        result["inherited_context"] = Value::String(inherited_context);
+        Ok(result)
     }
 
     /// What a client reads while or after a `/btw` side question.

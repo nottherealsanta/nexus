@@ -16,6 +16,11 @@ pub trait Provider: Send + Sync {
     /// The JSON this provider would send.
     fn body(&self, request: &Request) -> Result<Value, ProviderError>;
 
+    /// As `body`, but providers can release history as they translate it to the wire format.
+    fn body_owned(&self, request: Request) -> Result<Value, ProviderError> {
+        self.body(&request)
+    }
+
     fn stream(&self, request: Request) -> EventStream;
 
     /// The request as a zero-output prompt-cache refresh and the retention to schedule it with; `None`

@@ -459,7 +459,7 @@ impl Runtime {
             };
             match event {
                 Event::WireRequest { .. } | Event::WireResponse { .. } | Event::WireEvent { .. } => {
-                    let mut data = event.to_json();
+                    let mut data = event.into_json();
                     data["cache_refresh"] = true.into();
                     let kind = data["type"].as_str().unwrap_or_default().to_owned();
                     if let Err(error) = self.bus.apersist(&kind, data, Publish::session(session_id)).await {

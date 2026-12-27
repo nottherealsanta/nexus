@@ -5,6 +5,19 @@ use serde_json::json;
 use crate::common::{env, text};
 
 #[test]
+fn context_keeps_message_order_and_rejects_invalid_parts() {
+    let env = env();
+    let db = env.store.db();
+    let history = [text(Role::User, "first"), text(Role::Assistant, "second")];
+    for message in &history {
+        db.append_message(&env.session, message, Some("test"), &[json!({"note":"notice"})]).unwrap();
+    }
+    assert_eq!(db.context_messages(&env.session).unwrap(), history);
+    env.sql(r#"update message set parts = '[{"type":"text","text":"a","extra":1}]'"#);
+    assert_eq!(db.context_messages(&env.session).unwrap_err().to_string(), "unknown field");
+}
+
+#[test]
 fn cursor_pages_match_full_history_without_overlaps() {
     let env = env();
     let db = env.store.db();

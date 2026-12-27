@@ -1,5 +1,6 @@
 //! Native Anthropic Messages with Nexus-owned context, tools and streaming (`llmhub/anthropic.py`).
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::sync::Arc;
@@ -7,8 +8,8 @@ use std::sync::Arc;
 use flate2::{Compression, GzBuilder};
 use nx_base::json::{PyOptions, py_dumps};
 use nx_types::{
-    DirectOptions, Event, EventStream, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop, Text,
-    TokenTaskBudget, ToolCall, ToolSpec, Usage,
+    DirectOptions, Event, EventStream, Message, Part, Phase, Provider, ProviderError, Reasoning, Request, Role, Stop,
+    Text, TokenTaskBudget, ToolCall, ToolSpec, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -209,7 +210,12 @@ impl Default for MessagesOptions {
     }
 }
 
-fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Result<Value, ProviderError> {
+fn base_body(
+    request: &Request,
+    history: impl AsRef<[Message]> + IntoIterator<Item = impl Borrow<Message>>,
+    origin: &str,
+    options: &MessagesOptions,
+) -> Result<Value, ProviderError> {
     let fail = |message: String| Err(ProviderError::new(message));
     let none = DirectOptions::default();
     let direct = request.direct.as_ref().unwrap_or(&none);
@@ -226,8 +232,8 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
         return fail("claude: max_tokens must be positive".into());
     }
     let cap = options.max_tokens.map_or(limit, |m| m.min(limit));
-    let images: usize = request
-        .messages
+    let images: usize = history
+        .as_ref()
         .iter()
         .flat_map(|m| &m.parts)
         .map(|p| match p {
@@ -241,7 +247,8 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
     }
     let dimension = if images > 20 { MANY_IMAGE_DIMENSION_LIMIT } else { IMAGE_DIMENSION_LIMIT };
     let mut messages: Vec<(&str, Vec<Value>)> = Vec::new();
-    for message in &request.messages {
+    for message in history {
+        let message = message.borrow();
         let mut content = Vec::new();
         for part in &message.parts {
             match part {
@@ -279,14 +286,15 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
                     content.push(block);
                 }
                 Part::ToolResult(result) => {
-                    let mut value = Value::from(result.output.as_str());
-                    if result.images().next().is_some() {
+                    let value = if result.images().next().is_some() {
                         let mut list = vec![json!({"type": "text", "text": result.output})];
                         for media in result.images() {
                             list.push(image_block(media.data_url.as_deref(), dimension)?);
                         }
-                        value = list.into();
-                    }
+                        Value::Array(list)
+                    } else {
+                        Value::from(result.output.as_str())
+                    };
                     let mut block = json!({"type": "tool_result", "tool_use_id": result.call_id,
                                            "content": null, "is_error": result.is_error});
                     block["content"] = value;
@@ -454,7 +462,11 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
 
 /// The body the adapter sends for `request`.
 pub fn build_body(request: &Request, origin: &str, options: &MessagesOptions) -> Result<Value, ProviderError> {
-    let mut body = base_body(request, origin, options)?;
+    let body = base_body(request, &request.messages, origin, options)?;
+    finish_body(request, body, options)
+}
+
+fn finish_body(request: &Request, mut body: Value, options: &MessagesOptions) -> Result<Value, ProviderError> {
     let (mut strict, mut optional, mut unions) = (0, 0, 0);
     if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut) {
         for (spec, tool) in request.tools.iter().zip(tools) {
@@ -479,7 +491,7 @@ pub fn build_body(request: &Request, origin: &str, options: &MessagesOptions) ->
             unions += cost.1;
         }
     }
-    if compact(&body).len() > REQUEST_BYTE_LIMIT {
+    if nx_base::json::py_compact_size(&body) > REQUEST_BYTE_LIMIT {
         return Err(ProviderError::new("claude: request exceeds 128 MB; no context was removed"));
     }
     if request.direct.as_ref().is_some_and(|d| d.prewarm) {
@@ -818,7 +830,7 @@ impl AnthropicProvider {
         let name = self.name.clone();
         let model = request.model.clone();
         let provider = self.clone();
-        let body = blocking(move || provider.body(&request)).await?;
+        let body = blocking(move || provider.body_owned(request)).await?;
         let streaming = body["stream"] == true;
         let accept = if streaming { "text/event-stream" } else { "application/json" };
         let mut headers: Headers = vec![
@@ -939,6 +951,12 @@ impl Provider for AnthropicProvider {
 
     fn body(&self, request: &Request) -> Result<Value, ProviderError> {
         build_body(request, &self.name, &self.options)
+    }
+
+    fn body_owned(&self, mut request: Request) -> Result<Value, ProviderError> {
+        let history = std::mem::take(&mut request.messages);
+        let body = base_body(&request, history, &self.name, &self.options)?;
+        finish_body(&request, body, &self.options)
     }
 
     fn stream(&self, request: Request) -> EventStream {

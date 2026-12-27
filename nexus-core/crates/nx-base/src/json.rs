@@ -54,21 +54,30 @@ pub fn dumps_owned(value: Value) -> Vec<u8> {
 /// How long `dumps` of a value without big integers is, with `measure` for the length of unescaped text (bytes or
 /// characters). Nothing is built.
 pub fn encoded_size(value: &Value, measure: fn(&str) -> usize) -> usize {
+    compact_size(value, measure, &Style::Orjson)
+}
+
+/// Byte length of `py_dumps` with compact separators and unescaped Unicode, including Python's float formatting.
+pub fn py_compact_size(value: &Value) -> usize {
+    compact_size(value, str::len, &Style::Python(PyOptions::compact().unicode()))
+}
+
+fn compact_size(value: &Value, measure: fn(&str) -> usize, style: &Style) -> usize {
     match value {
         Value::Null => 4,
         Value::Bool(b) => 5 - usize::from(*b),
         Value::Number(n) => {
             let mut out = String::new();
-            write_number(&mut out, n, &Style::Orjson);
+            write_number(&mut out, n, style);
             out.len()
         }
         Value::String(s) => string_size(s, measure),
         Value::Array(items) => {
-            2 + items.len().saturating_sub(1) + items.iter().map(|v| encoded_size(v, measure)).sum::<usize>()
+            2 + items.len().saturating_sub(1) + items.iter().map(|v| compact_size(v, measure, style)).sum::<usize>()
         }
         Value::Object(map) => {
             2 + map.len().saturating_sub(1)
-                + map.iter().map(|(k, v)| string_size(k, measure) + 1 + encoded_size(v, measure)).sum::<usize>()
+                + map.iter().map(|(k, v)| string_size(k, measure) + 1 + compact_size(v, measure, style)).sum::<usize>()
         }
     }
 }
@@ -439,6 +448,7 @@ mod tests {
             }
             assert_eq!(py_dumps(&value, &PyOptions::default()), want("default"), "default {input}");
             assert_eq!(py_dumps(&value, &PyOptions::compact().unicode()), want("compact"), "compact {input}");
+            assert_eq!(py_compact_size(&value), want("compact").len(), "compact size {input}");
             assert_eq!(py_dumps(&value, &PyOptions::default().sorted()), want("sorted"), "sorted {input}");
             assert_eq!(py_dumps(&value, &PyOptions::default().indented(2)), want("indent"), "indent {input}");
         }
