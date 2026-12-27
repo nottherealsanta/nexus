@@ -1,0 +1,6 @@
+def _nexus_page():
+    pages = [t['targetId'] for t in cdp('Target.getTargets')['targetInfos'] if t['type'] == 'page']
+    if not pages:
+        cdp('Target.createTarget', url='about:blank')
+_nexus_page()
+del _nexus_page

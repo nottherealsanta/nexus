@@ -1,0 +1,58 @@
+//! What the runtime needs from modules that are built on top of it (`nx-manager`, `nx-services`). The binary
+//! implements this; a section that needs another method adds it here.
+
+use async_trait::async_trait;
+
+#[async_trait]
+pub trait Service: Send + Sync {
+    fn start(&self);
+    async fn stop(&self);
+}
+
+#[async_trait]
+pub trait Services: Send + Sync {
+    /// Autoarchive, attention, automations and scheduled sends.
+    fn start(&self);
+    async fn stop(&self);
+    /// The Manager stops first, before any turn is interrupted.
+    async fn shutdown_manager(&self);
+    /// `manager.session_json`.
+    fn manager_session_json(&self, session: &nx_types::Session) -> Result<serde_json::Value, nx_types::CoreError>;
+    /// `manager.build_agent`: the frozen snapshot's provider, prompt and tools, the episode's messages and
+    /// `max_steps 10` as an [`nx_types::AgentSpec`]. `None` when no Manager is wired.
+    fn manager_agent(&self, _session: &nx_types::Session) -> Result<Option<nx_types::AgentSpec>, nx_types::CoreError> {
+        Ok(None)
+    }
+    /// `automations.session_tag`.
+    fn automation_tag(&self, session_id: &str) -> Result<Option<serde_json::Value>, nx_types::CoreError>;
+    /// `attention.peek`.
+    fn attention_peek(&self, session_id: &str) -> Option<serde_json::Value>;
+    /// `attention.held`: root sessions with an unseen result.
+    fn attention_held(&self) -> std::collections::HashSet<String>;
+    /// `attention.finished`: root sessions whose result is finished and unseen. `None` when attention has not
+    /// loaded, never "nothing unread".
+    fn attention_finished(&self) -> Option<Vec<String>> {
+        None
+    }
+    /// `attention.load`: rebuild derived attention from the durable rows at startup.
+    fn attention_load(&self) -> Result<(), nx_types::CoreError> {
+        Ok(())
+    }
+    /// `attention.seen`: the user has seen this root's results.
+    fn attention_seen(&self, _root_id: &str) {}
+    /// `automations.run_failed`: a turn of this session failed.
+    fn run_failed(&self, _session_id: &str, _error: &serde_json::Value) {}
+    /// `manager.after_turn`: a turn of this session completed.
+    fn after_turn(&self, _session_id: &str) {}
+    /// Wait until the Manager's speech pump has handled the events published so far: its `manager.state`,
+    /// `manager.speech` and `manager.preview` keep their place around a `message.added`.
+    async fn manager_catch_up(&self) {}
+    /// `automations.validate`: why a definition cannot work.
+    fn validate_automation(
+        &self,
+        scope: &str,
+        name: &serde_json::Value,
+        content: &serde_json::Value,
+        project_id: Option<&str>,
+    ) -> Result<(), String>;
+}

@@ -1,0 +1,5 @@
+def _nexus_tabs():
+    import json
+    print('NEXUS-TABS ' + json.dumps([[t['targetId'], t.get('title', ''), t.get('url', '')] for t in cdp('Target.getTargets')['targetInfos'] if t['type'] == 'page']))
+_nexus_tabs()
+del _nexus_tabs

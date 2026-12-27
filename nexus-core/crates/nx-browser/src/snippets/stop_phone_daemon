@@ -1,0 +1,8 @@
+def _nexus_stop_phone():
+    try:
+        restart_daemon(%r)
+    except Exception:
+        pass
+    print('stopped')
+_nexus_stop_phone()
+del _nexus_stop_phone

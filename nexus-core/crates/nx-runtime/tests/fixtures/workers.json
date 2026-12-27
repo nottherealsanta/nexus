@@ -1,0 +1,2630 @@
+[
+ {
+  "name": "text_finish",
+  "expected": {
+   "sessions": [
+    {
+     "role": "root",
+     "messages": [],
+     "turns": [],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "fork",
+       "automation",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session"
+      ],
+      "worker": null,
+      "tokens": "<root>"
+     }
+    },
+    {
+     "role": "child0",
+     "messages": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "finish this",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      },
+      {
+       "role": "assistant",
+       "parts": [
+        {
+         "type": "text",
+         "text": "answer",
+         "origin": "agy",
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      }
+     ],
+     "turns": [
+      [
+       "completed",
+       null
+      ]
+     ],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/text_finish",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true
+       }
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "finish this",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/text_finish",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/text_finish",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/text_finish",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/text_finish",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "step_start"
+      ],
+      [
+       "part_done"
+      ],
+      [
+       "done"
+      ],
+      [
+       "message.added",
+       "assistant",
+       [
+        {
+         "type": "text",
+         "text": "answer",
+         "origin": "agy",
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "completed",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/text_finish",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "turn_end"
+      ],
+      [
+       "turn.summary",
+       "completed",
+       null
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "agy/gemini-test",
+      "effort": null,
+      "permission": "allow",
+      "tools": [],
+      "worker": {
+       "provider": "agy",
+       "label": "ACP · Antigravity",
+       "transport": "acp-v1",
+       "status": "completed",
+       "error": null,
+       "usage": null,
+       "model": "agy/gemini-test",
+       "directory": "<WORK>/text_finish",
+       "permission_mode": "auto",
+       "effort": null,
+       "session_id": "acp-1",
+       "context_complete": false,
+       "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+       "not_applied": [
+        "Nexus permission rules",
+        "disabled tools",
+        "step limits"
+       ],
+       "settings": "CLI inherited",
+       "mcp": "CLI inherited",
+       "denied_actions": [],
+       "notes": [
+        "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+       ],
+       "has_policy_fingerprint": true,
+       "has_pid": true
+      },
+      "tokens": null
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "fail",
+  "expected": {
+   "sessions": [
+    {
+     "role": "root",
+     "messages": [],
+     "turns": [],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "fork",
+       "automation",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session"
+      ],
+      "worker": null,
+      "tokens": "<root>"
+     }
+    },
+    {
+     "role": "child0",
+     "messages": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "break",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      }
+     ],
+     "turns": [
+      [
+       "failed",
+       "provider"
+      ]
+     ],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/fail",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true
+       }
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "break",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/fail",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/fail",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/fail",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/fail",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "failed",
+        "error": "Antigravity ACP request failed: ACP session/prompt failed (-32603): the model crashed",
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/fail",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.error",
+       "provider",
+       "Antigravity ACP request failed: ACP session/prompt failed (-32603): the model crashed"
+      ],
+      [
+       "turn.summary",
+       "failed",
+       "provider"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "agy/gemini-test",
+      "effort": null,
+      "permission": "allow",
+      "tools": [],
+      "worker": {
+       "provider": "agy",
+       "label": "ACP · Antigravity",
+       "transport": "acp-v1",
+       "status": "failed",
+       "error": "Antigravity ACP request failed: ACP session/prompt failed (-32603): the model crashed",
+       "usage": null,
+       "model": "agy/gemini-test",
+       "directory": "<WORK>/fail",
+       "permission_mode": "auto",
+       "effort": null,
+       "session_id": "acp-1",
+       "context_complete": false,
+       "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+       "not_applied": [
+        "Nexus permission rules",
+        "disabled tools",
+        "step limits"
+       ],
+       "settings": "CLI inherited",
+       "mcp": "CLI inherited",
+       "denied_actions": [],
+       "notes": [
+        "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+       ],
+       "has_policy_fingerprint": true,
+       "has_pid": true
+      },
+      "tokens": null
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "needs_attention",
+  "expected": {
+   "sessions": [
+    {
+     "role": "root",
+     "messages": [],
+     "turns": [],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "fork",
+       "automation",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session"
+      ],
+      "worker": null,
+      "tokens": "<root>"
+     }
+    },
+    {
+     "role": "child0",
+     "messages": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "sign in",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      }
+     ],
+     "turns": [
+      [
+       "failed",
+       "provider"
+      ]
+     ],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/needs_attention",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true
+       }
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "sign in",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/needs_attention",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "needs_attention",
+        "error": "Antigravity ACP is not signed in. Run `agy acp --login` interactively, then retry.",
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/needs_attention",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.escalated",
+       "Antigravity ACP is not signed in. Run `agy acp --login` interactively, then retry.",
+       "The Antigravity ACP session needs attention; no ACP permission was bypassed."
+      ],
+      [
+       "session.error",
+       "provider",
+       "Antigravity ACP is not signed in. Run `agy acp --login` interactively, then retry."
+      ],
+      [
+       "turn.summary",
+       "failed",
+       "provider"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "agy/gemini-test",
+      "effort": null,
+      "permission": "allow",
+      "tools": [],
+      "worker": {
+       "provider": "agy",
+       "label": "ACP · Antigravity",
+       "transport": "acp-v1",
+       "status": "needs_attention",
+       "error": "Antigravity ACP is not signed in. Run `agy acp --login` interactively, then retry.",
+       "usage": null,
+       "model": "agy/gemini-test",
+       "directory": "<WORK>/needs_attention",
+       "permission_mode": "auto",
+       "effort": null,
+       "session_id": null,
+       "context_complete": false,
+       "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+       "not_applied": [
+        "Nexus permission rules",
+        "disabled tools",
+        "step limits"
+       ],
+       "settings": "CLI inherited",
+       "mcp": "CLI inherited",
+       "denied_actions": [],
+       "notes": [],
+       "has_policy_fingerprint": true,
+       "has_pid": true
+      },
+      "tokens": null
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "queued_followup",
+  "expected": {
+   "sessions": [
+    {
+     "role": "root",
+     "messages": [],
+     "turns": [],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "fork",
+       "automation",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session"
+      ],
+      "worker": null,
+      "tokens": "<root>"
+     }
+    },
+    {
+     "role": "child0",
+     "messages": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "first request",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      },
+      {
+       "role": "assistant",
+       "parts": [
+        {
+         "type": "text",
+         "text": "beforefirst",
+         "origin": "agy",
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      },
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "follow-up",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": "queued",
+       "origin": null
+      },
+      {
+       "role": "assistant",
+       "parts": [
+        {
+         "type": "text",
+         "text": "second",
+         "origin": "agy",
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      }
+     ],
+     "turns": [
+      [
+       "completed",
+       null
+      ],
+      [
+       "completed",
+       null
+      ]
+     ],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true
+       }
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "first request",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "permission.asked",
+       "Antigravity · run_command — Run the tests"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "step_start"
+      ],
+      [
+       "input.added",
+       "queue",
+       "pending"
+      ],
+      [
+       "permission.replied",
+       true,
+       "allowed"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "part_done"
+      ],
+      [
+       "usage"
+      ],
+      [
+       "done"
+      ],
+      [
+       "message.added",
+       "assistant",
+       [
+        {
+         "type": "text",
+         "text": "beforefirst",
+         "origin": "agy",
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "completed",
+        "error": null,
+        "usage": {
+         "input_tokens": 12,
+         "output_tokens": 4,
+         "reasoning_tokens": 0,
+         "cache_read_input_tokens": 0
+        },
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "turn_end"
+      ],
+      [
+       "turn.summary",
+       "completed",
+       null
+      ],
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": {
+         "input_tokens": 12,
+         "output_tokens": 4,
+         "reasoning_tokens": 0,
+         "cache_read_input_tokens": 0
+        },
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "input.delivered",
+       "queue",
+       "delivered"
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "follow-up",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": {
+         "input_tokens": 12,
+         "output_tokens": 4,
+         "reasoning_tokens": 0,
+         "cache_read_input_tokens": 0
+        },
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": {
+         "input_tokens": 12,
+         "output_tokens": 4,
+         "reasoning_tokens": 0,
+         "cache_read_input_tokens": 0
+        },
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": {
+         "input_tokens": 12,
+         "output_tokens": 4,
+         "reasoning_tokens": 0,
+         "cache_read_input_tokens": 0
+        },
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": {
+         "input_tokens": 12,
+         "output_tokens": 4,
+         "reasoning_tokens": 0,
+         "cache_read_input_tokens": 0
+        },
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see",
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "step_start"
+      ],
+      [
+       "part_done"
+      ],
+      [
+       "done"
+      ],
+      [
+       "message.added",
+       "assistant",
+       [
+        {
+         "type": "text",
+         "text": "second",
+         "origin": "agy",
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "completed",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/queued_followup",
+        "permission_mode": "default",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "turn_end"
+      ],
+      [
+       "turn.summary",
+       "completed",
+       null
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "agy/gemini-test",
+      "effort": null,
+      "permission": "ask",
+      "tools": [],
+      "worker": {
+       "provider": "agy",
+       "label": "ACP · Antigravity",
+       "transport": "acp-v1",
+       "status": "completed",
+       "error": null,
+       "usage": null,
+       "model": "agy/gemini-test",
+       "directory": "<WORK>/queued_followup",
+       "permission_mode": "default",
+       "effort": null,
+       "session_id": "acp-1",
+       "context_complete": false,
+       "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+       "not_applied": [
+        "Nexus permission rules",
+        "disabled tools",
+        "step limits"
+       ],
+       "settings": "CLI inherited",
+       "mcp": "CLI inherited",
+       "denied_actions": [],
+       "notes": [
+        "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+       ],
+       "has_policy_fingerprint": true,
+       "has_pid": true
+      },
+      "tokens": null
+     }
+    }
+   ],
+   "probes": {
+    "interrupt_prompt": {
+     "error": "External-worker turns cannot be interrupted and replaced; queue the message instead"
+    },
+    "interrupt_input": {
+     "error": "External-worker turns cannot be interrupted and replaced; queue the message instead"
+    },
+    "message_interrupt": {
+     "error": "external-worker sub agent <child0> cannot be interrupted mid-turn; use mode \"queue\" to send it as the next turn"
+    }
+   }
+  }
+ },
+ {
+  "name": "cancelled",
+  "expected": {
+   "sessions": [
+    {
+     "role": "root",
+     "messages": [],
+     "turns": [],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "fork",
+       "automation",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session"
+      ],
+      "worker": null,
+      "tokens": "<root>"
+     }
+    },
+    {
+     "role": "child0",
+     "messages": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "slow",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      }
+     ],
+     "turns": [
+      [
+       "interrupted",
+       "interrupted"
+      ]
+     ],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/cancelled",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true
+       }
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "slow",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/cancelled",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/cancelled",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/cancelled",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/cancelled",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.error",
+       "interrupted",
+       "interrupted by the user"
+      ],
+      [
+       "turn.summary",
+       "interrupted",
+       "interrupted"
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "build",
+      "model": "agy/gemini-test",
+      "effort": null,
+      "permission": "allow",
+      "tools": [],
+      "worker": {
+       "provider": "agy",
+       "label": "ACP · Antigravity",
+       "transport": "acp-v1",
+       "status": "running",
+       "error": null,
+       "usage": null,
+       "model": "agy/gemini-test",
+       "directory": "<WORK>/cancelled",
+       "permission_mode": "auto",
+       "effort": null,
+       "session_id": "acp-1",
+       "context_complete": false,
+       "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+       "not_applied": [
+        "Nexus permission rules",
+        "disabled tools",
+        "step limits"
+       ],
+       "settings": "CLI inherited",
+       "mcp": "CLI inherited",
+       "notes": [
+        "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+       ],
+       "has_policy_fingerprint": true,
+       "has_pid": true
+      },
+      "tokens": null
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "report_label",
+  "expected": {
+   "sessions": [
+    {
+     "role": "root",
+     "messages": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "go",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      },
+      {
+       "role": "assistant",
+       "parts": [
+        {
+         "type": "tool_call",
+         "id": "c1",
+         "name": "session",
+         "arguments": "{\"agent\": \"helper\", \"prompt\": \"work\", \"title\": \"Worker\", \"wait\": true}",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      },
+      {
+       "role": "tool",
+       "parts": [
+        {
+         "type": "tool_result",
+         "call_id": "c1",
+         "output": "Sub agent <child0> (agent helper) finished.\n\nanswer",
+         "is_error": false,
+         "media": [],
+         "raw": null,
+         "diff": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      },
+      {
+       "role": "assistant",
+       "parts": [
+        {
+         "type": "text",
+         "text": "parent done",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      }
+     ],
+     "turns": [
+      [
+       "completed",
+       null
+      ]
+     ],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "go",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "step_start"
+      ],
+      [
+       "part_done"
+      ],
+      [
+       "done"
+      ],
+      [
+       "message.added",
+       "assistant",
+       [
+        {
+         "type": "tool_call",
+         "id": "c1",
+         "name": "session",
+         "arguments": "{\"agent\": \"helper\", \"prompt\": \"work\", \"title\": \"Worker\", \"wait\": true}",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "tool_start"
+      ],
+      [
+       "tool_end"
+      ],
+      [
+       "message.added",
+       "tool",
+       [
+        {
+         "type": "tool_result",
+         "call_id": "c1",
+         "output": "Sub agent <child0> (agent helper) finished.\n\nanswer",
+         "is_error": false,
+         "media": [],
+         "raw": null,
+         "diff": null
+        }
+       ]
+      ],
+      [
+       "step_start"
+      ],
+      [
+       "part_done"
+      ],
+      [
+       "done"
+      ],
+      [
+       "message.added",
+       "assistant",
+       [
+        {
+         "type": "text",
+         "text": "parent done",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "turn_end"
+      ],
+      [
+       "turn.summary",
+       "completed",
+       null
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "orchestrate",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "automation",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session"
+      ],
+      "worker": null,
+      "tokens": "<root>"
+     }
+    },
+    {
+     "role": "child0",
+     "messages": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "type": "text",
+         "text": "work",
+         "origin": null,
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      },
+      {
+       "role": "assistant",
+       "parts": [
+        {
+         "type": "text",
+         "text": "answer",
+         "origin": "agy",
+         "raw": null
+        }
+       ],
+       "delivery": null,
+       "origin": null
+      }
+     ],
+     "turns": [
+      [
+       "completed",
+       null
+      ]
+     ],
+     "events": [
+      [
+       "session.status",
+       "busy"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/report_label",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true
+       }
+      ],
+      [
+       "message.added",
+       "user",
+       [
+        {
+         "type": "text",
+         "text": "work",
+         "origin": null,
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/report_label",
+        "permission_mode": "auto",
+        "effort": null,
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/report_label",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/report_label",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "running",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/report_label",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "wire_event"
+      ],
+      [
+       "step_start"
+      ],
+      [
+       "part_done"
+      ],
+      [
+       "done"
+      ],
+      [
+       "message.added",
+       "assistant",
+       [
+        {
+         "type": "text",
+         "text": "answer",
+         "origin": "agy",
+         "raw": null
+        }
+       ]
+      ],
+      [
+       "session.worker",
+       {
+        "provider": "agy",
+        "label": "ACP · Antigravity",
+        "transport": "acp-v1",
+        "status": "completed",
+        "error": null,
+        "usage": null,
+        "model": "agy/gemini-test",
+        "directory": "<WORK>/report_label",
+        "permission_mode": "auto",
+        "effort": null,
+        "session_id": "acp-1",
+        "context_complete": false,
+        "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+        "not_applied": [
+         "Nexus permission rules",
+         "disabled tools",
+         "step limits"
+        ],
+        "settings": "CLI inherited",
+        "mcp": "CLI inherited",
+        "denied_actions": [],
+        "notes": [
+         "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+        ],
+        "has_policy_fingerprint": true,
+        "has_pid": true
+       }
+      ],
+      [
+       "turn_end"
+      ],
+      [
+       "turn.summary",
+       "completed",
+       null
+      ],
+      [
+       "session.status",
+       "idle"
+      ]
+     ],
+     "view": {
+      "agent": "helper",
+      "model": "agy/gemini-test",
+      "effort": null,
+      "permission": "allow",
+      "tools": [],
+      "worker": {
+       "provider": "agy",
+       "label": "ACP · Antigravity",
+       "transport": "acp-v1",
+       "status": "completed",
+       "error": null,
+       "usage": null,
+       "model": "agy/gemini-test",
+       "directory": "<WORK>/report_label",
+       "permission_mode": "auto",
+       "effort": null,
+       "session_id": "acp-1",
+       "context_complete": false,
+       "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+       "not_applied": [
+        "Nexus permission rules",
+        "disabled tools",
+        "step limits"
+       ],
+       "settings": "CLI inherited",
+       "mcp": "CLI inherited",
+       "denied_actions": [],
+       "notes": [
+        "Antigravity ACP ran its own tools; the CLI adds context Nexus cannot see"
+       ],
+       "has_policy_fingerprint": true,
+       "has_pid": true
+      },
+      "tokens": null
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "refusals",
+  "expected": {
+   "sessions": [
+    {
+     "role": "root",
+     "messages": [],
+     "turns": [],
+     "events": [],
+     "view": {
+      "agent": "build",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "fork",
+       "automation",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session"
+      ],
+      "worker": null,
+      "tokens": "<root>"
+     }
+    },
+    {
+     "role": "child0",
+     "messages": [],
+     "turns": [],
+     "events": [],
+     "view": {
+      "agent": "build",
+      "model": "agy/gemini-test",
+      "effort": null,
+      "permission": "allow",
+      "tools": [],
+      "worker": {
+       "provider": "agy",
+       "label": "ACP · Antigravity",
+       "transport": "acp-v1",
+       "status": "not_started",
+       "usage": null,
+       "context_complete": false,
+       "disclosure": "The CLI runs its own tools, permissions, settings, MCP servers and plugins. Nexus tool restrictions, permission rules and step limits do not apply. The CLI adds context Nexus cannot see; this is not its full model context.",
+       "not_applied": [
+        "Nexus permission rules",
+        "disabled tools",
+        "step limits"
+       ],
+       "settings": "CLI inherited",
+       "mcp": "CLI inherited"
+      },
+      "tokens": null
+     }
+    },
+    {
+     "role": "child1",
+     "messages": [],
+     "turns": [],
+     "events": [],
+     "view": {
+      "agent": "build",
+      "model": "mock/parent",
+      "effort": null,
+      "permission": "allow",
+      "tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash",
+       "bash_output",
+       "bash_kill",
+       "edit",
+       "patch",
+       "write",
+       "web_search",
+       "web_fetch",
+       "firecrawl",
+       "ask",
+       "code",
+       "browser_exec",
+       "browser_screenshot",
+       "session",
+       "fork",
+       "change_session_directory",
+       "worktree",
+       "message_session",
+       "list_session",
+       "inspect_session",
+       "escalate"
+      ],
+      "worker": null,
+      "tokens": 0
+     }
+    }
+   ],
+   "probes": {
+    "remember_model_root": {
+     "error": "External-worker models are subagent-only; root sessions and the Manager keep the normal provider backend"
+    },
+    "create_root_external": {
+     "error": "External-worker models are subagent-only; root sessions and the Manager keep the normal provider backend"
+    },
+    "create_child_claude": {
+     "error": "PTY · Claude Code external workers are no longer available; existing history remains readable"
+    },
+    "update_root_external": {
+     "error": "Cannot switch between Nexus and external-worker context; start a new sub agent instead"
+    },
+    "update_worker_model": {
+     "error": "An external worker keeps its backend, model, agent, cwd and permission policy for resume; start a new sub agent to change them"
+    },
+    "update_worker_agent": {
+     "ok": true
+    },
+    "update_worker_directory": {
+     "error": "An external worker keeps its backend, model, agent, cwd and permission policy for resume; start a new sub agent to change them"
+    },
+    "update_worker_permission": {
+     "error": "An external worker keeps its backend, model, agent, cwd and permission policy for resume; start a new sub agent to change them"
+    },
+    "update_worker_effort": {
+     "error": "An external worker keeps its backend, model, agent, cwd and permission policy for resume; start a new sub agent to change them"
+    },
+    "update_worker_disabled": {
+     "ok": true
+    },
+    "update_normal_to_worker_agent": {
+     "error": "Cannot switch a Nexus session to an external-worker agent model; start a new sub agent"
+    },
+    "change_directory_worker": {
+     "error": "External workers cannot change directory; start a new sub agent in the target directory"
+    },
+    "oneshot_worker": {
+     "error": "External workers do not support one-shots; send a follow-up to the sub agent"
+    },
+    "btw_worker": {
+     "error": "/btw is unavailable on external workers: the CLI's full context cannot be forked"
+    },
+    "handoff_worker": {
+     "error": "External workers cannot hand off CLI-owned context; start a new sub agent instead"
+    },
+    "fork_worker": {
+     "error": "External workers cannot be forked: CLI context and tools cannot be made into a Nexus read-only fork"
+    },
+    "continue_worker": {
+     "error": "External workers cannot continue without a user message; send a follow-up instead"
+    },
+    "images_worker": {
+     "error": "External workers accept text-only assignments; images cannot be sent to this CLI transport"
+    },
+    "agent_root_external": {
+     "error": "External workers are only available to ordinary sub agent sessions, never roots or read-only forks"
+    },
+    "prompt_disabled": {
+     "error": "ACP · Antigravity is disabled; enable workers.antigravity = true in user Settings first"
+    }
+   }
+  }
+ }
+]

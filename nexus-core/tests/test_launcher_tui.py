@@ -37,7 +37,7 @@ def repo(tmp_path):
     _stub(bindir / "cargo", 'printf "CARGO %s\\n" "$*"')
     (tmp_path / "home").mkdir()
     env = {**os.environ, "HOME": str(tmp_path), "NEXUS10_HOME": str(tmp_path / "home"),
-           "PATH": f"{bindir}:{os.environ['PATH']}"}
+           "PATH": f"{bindir}:{os.environ['PATH']}", "NEXUS_CORE": "python"}
     env.pop("CARGO_TARGET_DIR", None)
     env.pop("NEXUS_LAUNCHER_CARGO", None)
     return root, source, env
@@ -59,6 +59,71 @@ def test_a_newer_source_goes_through_cargo(repo):
     assert _run(root, env, "--dark") == (
         "› Rebuilding the TUI (sources changed)...\n"
         "CARGO run --quiet --release -- --dark\n")
+
+
+def _rust_core(root: Path, env: dict) -> Path:
+    """A built Rust Core in the repo; its sidecar syncs are appended to `uv.log`. Returns its folder."""
+    env.pop("NEXUS_CORE")
+    core = root / "nexus-core"
+    _stub(core / "sidecar" / ".venv" / "bin" / "python", "true")
+    for name in ("crates", "nexus/builtin_agents", "nexus/inspector"):
+        (core / name).mkdir(parents=True)
+    for name in ("Cargo.toml", "Cargo.lock", "sidecar/uv.lock"):
+        (core / name).write_text("")
+    _stub(core / "target" / "release" / "nexus", "true")
+    _stub(root / "nexus-tui" / "target" / "release" / "nexus-tui", 'printf "%s\\n" "$NEXUS_TUI_CORE_CMD"')
+    uv = root / "uv-stub" / "uv"
+    _stub(uv, f'printf "%s\\n" "$*" >> "{root}/uv.log"; exit "${{UV_STATUS:-0}}"')
+    env["PATH"] = f"{uv.parent}:{env['PATH']}"
+    return core
+
+
+def _voice_home(root: Path, env: dict) -> None:
+    home = root / "voice-home"
+    home.mkdir()
+    (home / "voice.json").write_text("{}")
+    env["NEXUS10_HOME"] = str(home)
+
+
+def _syncs(root: Path) -> str:
+    log = root / "uv.log"
+    return log.read_text() if log.exists() else ""
+
+
+def test_the_tui_starts_the_rust_core_by_default(repo):
+    root, _, env = repo
+    _rust_core(root, env)
+    assert _run(root, env).strip().endswith("/nexus-core/target/release/nexus")
+    assert _syncs(root) == ""
+
+
+@pytest.mark.parametrize("status", ["0", "1"])
+def test_a_current_rust_core_gets_the_voice_runtime_its_home_uses(repo, status):
+    root, _, env = repo
+    _rust_core(root, env)
+    _voice_home(root, env)
+    # Without a network Core still starts, only without voice.
+    assert _run(root, {**env, "UV_STATUS": status}).strip().endswith("/nexus-core/target/release/nexus")
+    assert _syncs(root).strip().endswith("--extra voice")
+
+
+def test_an_installed_voice_runtime_is_not_synced_again(repo):
+    root, _, env = repo
+    core = _rust_core(root, env)
+    _voice_home(root, env)
+    (core / "sidecar/.venv/lib/python3.14/site-packages/onnxruntime").mkdir(parents=True)
+    _run(root, env)
+    assert _syncs(root) == ""
+
+
+def test_a_sync_for_a_home_without_voice_keeps_the_shared_runtime(repo):
+    root, _, env = repo
+    core = _rust_core(root, env)
+    (core / "sidecar/.venv/lib/python3.14/site-packages/onnxruntime").mkdir(parents=True)
+    newer = (core / "target/release/nexus").stat().st_mtime + 10
+    os.utime(core / "sidecar/uv.lock", (newer, newer))
+    _run(root, env)
+    assert _syncs(root).strip().endswith("--extra voice")
 
 
 def test_cargo_can_be_forced(repo):

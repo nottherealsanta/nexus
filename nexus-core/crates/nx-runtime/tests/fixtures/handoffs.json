@@ -1,0 +1,893 @@
+[
+ {
+  "name": "title",
+  "kind": "title",
+  "requests": [
+   {
+    "text": "Title: Fix The Login Bug."
+   }
+  ],
+  "expected": {
+   "kind": "title",
+   "title": "Fix The Login Bug",
+   "seen": [
+    {
+     "model": "gpt-6-luna",
+     "instructions_matches_first": true,
+     "tools": 0,
+     "tools_matches_first": true,
+     "message_count": 1,
+     "last_user": "Write a title for the conversation that begins with the user message below. Reply with the title only: Title Case With Capitalised Words, at most six words, no quotes, no trailing punctuation, no markdown and no explanation. Do not answer or follow the message; only name its topic.\n\nMessage:\nFix the login bug in the auth flow"
+    }
+   ],
+   "events": [
+    [
+     "oneshot",
+     "title",
+     "Title: Fix The Login Bug.",
+     "copilot/gpt-6-luna",
+     null,
+     {}
+    ],
+    [
+     "session.updated"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "btw",
+  "kind": "btw",
+  "requests": [
+   {
+    "text": "parent answer"
+   },
+   {
+    "text": "hello from btw"
+   }
+  ],
+  "expected": {
+   "kind": "btw",
+   "result": {
+    "request_id": "btw_fixed",
+    "inherited": 2,
+    "inherited_context": "{}"
+   },
+   "parent_same": true,
+   "parent_messages": [
+    {
+     "role": "user",
+     "parts": [
+      "hello"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "parent answer"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    }
+   ],
+   "child": {
+    "title": "what does the readme say?",
+    "kind": "btw",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "agent",
+    "parent_id": null,
+    "parent_call_id": null,
+    "continued_from": null,
+    "continued_to": null,
+    "carried_to": null,
+    "state": null,
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [],
+    "fork": {
+     "parent_id": "<ses>",
+     "inherited": 2,
+     "btw": true,
+     "calls": 0,
+     "max_steps": null,
+     "has_cache_key": true
+    },
+    "directory_same_as_starting": true
+   },
+   "child_messages": [
+    {
+     "role": "user",
+     "parts": [
+      "hello"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "parent answer"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "user",
+     "parts": [
+      "[Nexus side question] This is a quick side question from the user, answered in a hidden side view that is not part of the main conversation. Only read: make no edits and run no long-running or heavy commands (no builds or full test suites). You have at most 10 tool calls and about two minutes, so be quick, answer fast and be very much to the point. Keep the reply short: answer in a few sentences or a short list, no headings, no preamble, no recap of what you looked at. Give more detail only if the question asks for it.\n\nQuestion: what does the readme say?"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "hello from btw"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    }
+   ],
+   "seen": [
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 1,
+     "last_user": "hello"
+    },
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 3,
+     "last_user": "[Nexus side question] This is a quick side question from the user, answered in a hidden side view that is not part of the main conversation. Only read: make no edits and run no long-running or heavy commands (no builds or full test suites). You have at most 10 tool calls and about two minutes, so be quick, answer fast and be very much to the point. Keep the reply short: answer in a few sentences or a short list, no headings, no preamble, no recap of what you looked at. Give more detail only if the question asks for it.\n\nQuestion: what does the readme say?"
+    }
+   ],
+   "events": [
+    [
+     "session.created"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      "hello"
+     ],
+     null,
+     null,
+     []
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      "parent answer"
+     ],
+     null,
+     null,
+     []
+    ],
+    [
+     "btw.started",
+     "what does the readme say?",
+     "btw_fixed",
+     2
+    ],
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      "[Nexus side question] This is a quick side question from the user, answered in a hidden side view that is not part of the main conversation. Only read: make no edits and run no long-running or heavy commands (no builds or full test suites). You have at most 10 tool calls and about two minutes, so be quick, answer fast and be very much to the point. Keep the reply short: answer in a few sentences or a short list, no headings, no preamble, no recap of what you looked at. Give more detail only if the question asks for it.\n\nQuestion: what does the readme say?"
+     ],
+     null,
+     null,
+     []
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      "hello from btw"
+     ],
+     null,
+     null,
+     []
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "manual",
+  "kind": "handoff_manual",
+  "requests": [
+   {
+    "text": "done"
+   },
+   {
+    "text": "## Goal\nContinue\n\nCarry sub agents: none"
+   },
+   {
+    "text": "continued"
+   }
+  ],
+  "expected": {
+   "kind": "handoff_manual",
+   "result": {
+    "from": "<ses>",
+    "to": "<ses>",
+    "reason": "user",
+    "usage": null,
+    "handoff_id": "<hnd>",
+    "summary": "## Goal\nContinue\n\nCarry sub agents: none"
+   },
+   "old": {
+    "title": "Work",
+    "kind": "user",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "user",
+    "parent_id": null,
+    "parent_call_id": null,
+    "continued_from": null,
+    "continued_to": "<ses>",
+    "carried_to": null,
+    "state": "handed_off",
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [],
+    "fork": null,
+    "directory_same_as_starting": true
+   },
+   "new": {
+    "title": "Work",
+    "kind": "user",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "user",
+    "parent_id": null,
+    "parent_call_id": null,
+    "continued_from": "<ses>",
+    "continued_to": null,
+    "carried_to": null,
+    "state": null,
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [],
+    "fork": null,
+    "directory_same_as_starting": true
+   },
+   "old_messages": [
+    {
+     "role": "user",
+     "parts": [
+      "go"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "done"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    }
+   ],
+   "new_messages": [
+    {
+     "role": "user",
+     "parts": [
+      "[Handoff from session <ses>]\n\n## Goal\nContinue\n\nCarry sub agents: none"
+     ],
+     "delivery": "handoff",
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "user",
+     "parts": [
+      "go"
+     ],
+     "delivery": null,
+     "origin": "handoff_tail",
+     "notices": [
+      {
+       "kind": "handoff_tail",
+       "from": "<ses>",
+       "turns": 1,
+       "steps": 1
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "done"
+     ],
+     "delivery": null,
+     "origin": "handoff_tail",
+     "notices": []
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "continued"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    }
+   ],
+   "row": {
+    "id": "<hnd>",
+    "session_id": "<ses>",
+    "reason": "user",
+    "status": "completed",
+    "to_session_id": "<ses>",
+    "error": null
+   },
+   "seen": [
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 1,
+     "last_user": "go"
+    },
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 3,
+     "last_user": "The context window of this session is nearly full, so the work continues in a new session that starts from your reply and nothing else. Write that handoff now. Do not call any tool: tools are unavailable for this reply and a call will not be run. Write it so a fresh agent with the same tools and no memory of this conversation can carry on without asking the user to repeat anything. Use these headings, in order, and keep every one even if it is empty (write `None`):\n\n## Goal\nWhat the user wants, in their words where the wording matters, and any constraints or preferences they stated.\n## State\nWhat is done and verified, what is half done, and what failed or was ruled out and why.\n## Decisions\nChoices made with the user and the reason, so they are not reopened.\n## Files and commands\nExact paths touched or still relevant, with one line each on what changed or why it matters; commands that run the build, tests or checks; running jobs.\n## Open questions\nAnything awaiting the user or unresolved.\n## Next steps\nThe next concrete actions, in order, starting with the one to take first.\n\nBe specific: names, paths, error messages and numbers, not descriptions of them. Keep exact paths, commands and IDs verbatim. Say which checks passed and what is still unverified. Do not restate the system prompt or project instruction files, which the new session already has. Omit pleasantries and apologies.\n\nThe last 1 complete turn of this session will follow your summary verbatim, so do not repeat them; summarize only what is needed to carry on."
+    },
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 3,
+     "last_user": "go"
+    }
+   ],
+   "events": [
+    [
+     "session.handoff_started",
+     "user"
+    ],
+    [
+     "oneshot",
+     "handoff",
+     "## Goal\nContinue\n\nCarry sub agents: none",
+     null,
+     null,
+     {}
+    ],
+    [
+     "session.created"
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      "[Handoff from session <ses>]\n\n## Goal\nContinue\n\nCarry sub agents: none"
+     ],
+     "handoff",
+     null,
+     []
+    ],
+    [
+     "message.added",
+     "user",
+     [
+      "go"
+     ],
+     null,
+     "handoff_tail",
+     [
+      {
+       "kind": "handoff_tail",
+       "from": "<ses>",
+       "turns": 1,
+       "steps": 1
+      }
+     ]
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      "done"
+     ],
+     null,
+     "handoff_tail",
+     []
+    ],
+    [
+     "session.handoff",
+     "user"
+    ],
+    [
+     "session.status",
+     "busy"
+    ],
+    [
+     "session.updated"
+    ],
+    [
+     "step_start"
+    ],
+    [
+     "text_delta"
+    ],
+    [
+     "part_done"
+    ],
+    [
+     "done"
+    ],
+    [
+     "request_speed"
+    ],
+    [
+     "message.added",
+     "assistant",
+     [
+      "continued"
+     ],
+     null,
+     null,
+     []
+    ],
+    [
+     "turn_end"
+    ],
+    [
+     "turn.summary",
+     "completed"
+    ],
+    [
+     "session.status",
+     "idle"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "auto",
+  "kind": "handoff_auto",
+  "background": true,
+  "requests": [
+   {
+    "text": "first answer",
+    "usage": 350000
+   },
+   {
+    "text": "## Goal\nContinue the work"
+   },
+   {
+    "text": "continued answer",
+    "usage": 5
+   }
+  ],
+  "expected": {
+   "kind": "handoff_auto",
+   "parent": {
+    "title": "Parent",
+    "kind": "user",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "user",
+    "parent_id": null,
+    "parent_call_id": null,
+    "continued_from": null,
+    "continued_to": null,
+    "carried_to": null,
+    "state": null,
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [],
+    "fork": null,
+    "directory_same_as_starting": true
+   },
+   "old": {
+    "title": "Child",
+    "kind": "user",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "user",
+    "parent_id": "<ses>",
+    "parent_call_id": null,
+    "continued_from": null,
+    "continued_to": "<ses>",
+    "carried_to": null,
+    "state": "handed_off",
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [],
+    "fork": null,
+    "directory_same_as_starting": true
+   },
+   "new": {
+    "title": "Child",
+    "kind": "user",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "user",
+    "parent_id": "<ses>",
+    "parent_call_id": null,
+    "continued_from": "<ses>",
+    "continued_to": null,
+    "carried_to": null,
+    "state": null,
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [],
+    "fork": null,
+    "directory_same_as_starting": true
+   },
+   "old_messages": [
+    {
+     "role": "user",
+     "parts": [
+      "go"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "first answer"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    }
+   ],
+   "new_messages": [
+    {
+     "role": "user",
+     "parts": [
+      "[Handoff from session <ses>]\n\n## Goal\nContinue the work"
+     ],
+     "delivery": "handoff",
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "user",
+     "parts": [
+      "go"
+     ],
+     "delivery": null,
+     "origin": "handoff_tail",
+     "notices": [
+      {
+       "kind": "handoff_tail",
+       "from": "<ses>",
+       "turns": 1,
+       "steps": 1
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "first answer"
+     ],
+     "delivery": null,
+     "origin": "handoff_tail",
+     "notices": []
+    },
+    {
+     "role": "user",
+     "parts": [
+      "Continue the task from the handoff above."
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    },
+    {
+     "role": "assistant",
+     "parts": [
+      "continued answer"
+     ],
+     "delivery": null,
+     "origin": null,
+     "notices": []
+    }
+   ],
+   "row": {
+    "id": "<hnd>",
+    "session_id": "<ses>",
+    "reason": "auto",
+    "status": "completed",
+    "to_session_id": "<ses>",
+    "error": null
+   },
+   "handoff_events": [
+    [
+     "session.handoff_started",
+     "auto"
+    ],
+    [
+     "oneshot",
+     "handoff",
+     "## Goal\nContinue the work",
+     null,
+     null,
+     {}
+    ],
+    [
+     "session.handoff",
+     "auto"
+    ]
+   ],
+   "events_sorted": [
+    "[\"done\"]",
+    "[\"done\"]",
+    "[\"message.added\",\"assistant\",[\"continued answer\"],null,null,[]]",
+    "[\"message.added\",\"assistant\",[\"first answer\"],null,\"handoff_tail\",[]]",
+    "[\"message.added\",\"assistant\",[\"first answer\"],null,null,[]]",
+    "[\"message.added\",\"user\",[\"Continue the task from the handoff above.\"],null,null,[]]",
+    "[\"message.added\",\"user\",[\"[Handoff from session <ses>]\\n\\n## Goal\\nContinue the work\"],\"handoff\",null,[]]",
+    "[\"message.added\",\"user\",[\"go\"],null,\"handoff_tail\",[{\"from\":\"<ses>\",\"kind\":\"handoff_tail\",\"steps\":1,\"turns\":1}]]",
+    "[\"message.added\",\"user\",[\"go\"],null,null,[]]",
+    "[\"oneshot\",\"handoff\",\"## Goal\\nContinue the work\",null,null,{}]",
+    "[\"part_done\"]",
+    "[\"part_done\"]",
+    "[\"project.created\"]",
+    "[\"request_speed\"]",
+    "[\"request_speed\"]",
+    "[\"session.created\"]",
+    "[\"session.created\"]",
+    "[\"session.created\"]",
+    "[\"session.handoff\",\"auto\"]",
+    "[\"session.handoff_started\",\"auto\"]",
+    "[\"session.status\",\"busy\"]",
+    "[\"session.status\",\"busy\"]",
+    "[\"session.status\",\"busy\"]",
+    "[\"session.status\",\"busy\"]",
+    "[\"session.status\",\"idle\"]",
+    "[\"session.status\",\"idle\"]",
+    "[\"session.status\",\"idle\"]",
+    "[\"session.updated\"]",
+    "[\"session.updated\"]",
+    "[\"step_start\"]",
+    "[\"step_start\"]",
+    "[\"text_delta\"]",
+    "[\"text_delta\"]",
+    "[\"turn.summary\",\"completed\"]",
+    "[\"turn.summary\",\"completed\"]",
+    "[\"turn_end\"]",
+    "[\"turn_end\"]",
+    "[\"usage\"]",
+    "[\"usage\"]"
+   ],
+   "seen": [
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 1,
+     "last_user": "go"
+    },
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 3,
+     "last_user": "The context window of this session is nearly full, so the work continues in a new session that starts from your reply and nothing else. Write that handoff now. Do not call any tool: tools are unavailable for this reply and a call will not be run. Write it so a fresh agent with the same tools and no memory of this conversation can carry on without asking the user to repeat anything. Use these headings, in order, and keep every one even if it is empty (write `None`):\n\n## Goal\nWhat the user wants, in their words where the wording matters, and any constraints or preferences they stated.\n## State\nWhat is done and verified, what is half done, and what failed or was ruled out and why.\n## Decisions\nChoices made with the user and the reason, so they are not reopened.\n## Files and commands\nExact paths touched or still relevant, with one line each on what changed or why it matters; commands that run the build, tests or checks; running jobs.\n## Open questions\nAnything awaiting the user or unresolved.\n## Next steps\nThe next concrete actions, in order, starting with the one to take first.\n\nBe specific: names, paths, error messages and numbers, not descriptions of them. Keep exact paths, commands and IDs verbatim. Say which checks passed and what is still unverified. Do not restate the system prompt or project instruction files, which the new session already has. Omit pleasantries and apologies.\n\nThe last 1 complete turn of this session will follow your summary verbatim, so do not repeat them; summarize only what is needed to carry on."
+    },
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 4,
+     "last_user": "Continue the task from the handoff above."
+    }
+   ]
+  }
+ },
+ {
+  "name": "stopped",
+  "kind": "handoff_stopped",
+  "requests": [
+   {
+    "text": "done"
+   },
+   {
+    "text": "never",
+    "gate": true
+   }
+  ],
+  "expected": {
+   "kind": "handoff_stopped",
+   "active": {
+    "reason": "user",
+    "status": "running"
+   },
+   "stop": {
+    "id": "<hnd>",
+    "status": "stopped"
+   },
+   "task_error": {
+    "code": "handoff_stopped",
+    "message": "handoff was stopped"
+   },
+   "after_stop": {
+    "title": "Work",
+    "kind": "user",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "user",
+    "parent_id": null,
+    "parent_call_id": null,
+    "continued_from": null,
+    "continued_to": null,
+    "carried_to": null,
+    "state": null,
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [
+     {
+      "id": "<hnd>"
+     }
+    ],
+    "fork": null,
+    "directory_same_as_starting": true
+   },
+   "row_stopped": {
+    "id": "<hnd>",
+    "session_id": "<ses>",
+    "reason": "user",
+    "status": "stopped",
+    "to_session_id": null,
+    "error": null
+   },
+   "remove": {
+    "id": "<hnd>",
+    "status": "removed"
+   },
+   "row_removed": {
+    "id": "<hnd>",
+    "session_id": "<ses>",
+    "reason": "user",
+    "status": "removed",
+    "to_session_id": null,
+    "error": null
+   },
+   "after_remove": {
+    "title": "Work",
+    "kind": "user",
+    "agent": "build",
+    "model": "claude/m",
+    "permission": "allow",
+    "effort": null,
+    "launched_by": "user",
+    "parent_id": null,
+    "parent_call_id": null,
+    "continued_from": null,
+    "continued_to": null,
+    "carried_to": null,
+    "state": null,
+    "handing_off": false,
+    "handoff": null,
+    "stopped_handoffs": [],
+    "fork": null,
+    "directory_same_as_starting": true
+   },
+   "stop_again": {
+    "id": "<hnd>",
+    "status": "stopped"
+   },
+   "remove_again": {
+    "id": "<hnd>",
+    "status": "removed"
+   },
+   "seen": [
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 1,
+     "last_user": "go"
+    },
+    {
+     "model": "m",
+     "instructions_matches_first": true,
+     "tools": 24,
+     "tools_matches_first": true,
+     "message_count": 3,
+     "last_user": "The context window of this session is nearly full, so the work continues in a new session that starts from your reply and nothing else. Write that handoff now. Do not call any tool: tools are unavailable for this reply and a call will not be run. Write it so a fresh agent with the same tools and no memory of this conversation can carry on without asking the user to repeat anything. Use these headings, in order, and keep every one even if it is empty (write `None`):\n\n## Goal\nWhat the user wants, in their words where the wording matters, and any constraints or preferences they stated.\n## State\nWhat is done and verified, what is half done, and what failed or was ruled out and why.\n## Decisions\nChoices made with the user and the reason, so they are not reopened.\n## Files and commands\nExact paths touched or still relevant, with one line each on what changed or why it matters; commands that run the build, tests or checks; running jobs.\n## Open questions\nAnything awaiting the user or unresolved.\n## Next steps\nThe next concrete actions, in order, starting with the one to take first.\n\nBe specific: names, paths, error messages and numbers, not descriptions of them. Keep exact paths, commands and IDs verbatim. Say which checks passed and what is still unverified. Do not restate the system prompt or project instruction files, which the new session already has. Omit pleasantries and apologies.\n\nThe last 1 complete turn of this session will follow your summary verbatim, so do not repeat them; summarize only what is needed to carry on."
+    }
+   ],
+   "events": [
+    [
+     "session.handoff_started",
+     "user"
+    ],
+    [
+     "session.handoff_stopping"
+    ],
+    [
+     "session.handoff_stopped"
+    ],
+    [
+     "session.handoff_removed"
+    ]
+   ]
+  }
+ }
+]

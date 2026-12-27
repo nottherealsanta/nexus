@@ -1,0 +1,53 @@
+def _nexus_reset_emulation():
+    import json, time
+    target = %r
+    g = globals()
+    cdp = g.get('cdp')
+    current = None
+    try:
+        from browser_harness import helpers
+        current = helpers._send({'meta': 'current_tab'}).get('targetId')
+    except Exception:
+        try:
+            fn = g.get('current_tab')
+            current = (fn() or {}).get('targetId') if fn is not None else None
+        except Exception:
+            current = None
+    rec = getattr(cdp, '_nexus_emulation', None)
+    tracked = target in rec if isinstance(rec, dict) else False
+    sid = rec.pop(target, None) if isinstance(rec, dict) else None
+    before = None
+    try:
+        before = g['js']('window.innerWidth')
+    except Exception:
+        pass
+    cleared = []
+    def clear(session_id=None):
+        try:
+            cdp('Emulation.clearDeviceMetricsOverride', session_id=session_id)
+            cleared.append(session_id or 'current')
+        except Exception:
+            pass
+        for method, params in (('Emulation.setTouchEmulationEnabled', {'enabled': False}),
+                               ('Emulation.setEmulatedMedia', {'features': []}),
+                               ('Emulation.setSafeAreaInsetsOverride',
+                                {'insets': {'top': 0, 'left': 0, 'bottom': 0, 'right': 0}})):
+            try:
+                cdp(method, session_id=session_id, **params)
+            except Exception:
+                pass
+    if sid:
+        clear(sid)
+    if current == target:
+        clear(None)
+    time.sleep(0.2)
+    after = None
+    try:
+        after = g['js']('window.innerWidth')
+    except Exception:
+        pass
+    changed = tracked or (before is not None and after is not None and before != after)
+    print('NEXUS-EMULATION ' + json.dumps({'target': target, 'cleared': bool(cleared),
+                                                         'changed': bool(changed), 'sessions': cleared}))
+_nexus_reset_emulation()
+del _nexus_reset_emulation

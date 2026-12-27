@@ -1,0 +1,88 @@
+
+_prev_phone = globals().get('new_phone_tab')
+_phone_state = dict(getattr(_prev_phone, '_nexus_state', {}))
+
+def _nexus_route(name):
+    try:
+        from browser_use import harness_cloud
+        harness_cloud.route(name, globals())
+        return
+    except Exception:
+        pass
+    try:
+        from browser_harness import admin, helpers
+        admin.NAME = helpers.NAME = name
+        import os
+        os.environ['BU_NAME'] = name
+    except Exception:
+        pass
+
+def new_phone_tab(url='about:blank', device='iphone', width=None, height=None, scale=None):
+    '''Open url in the separate hidden phone browser and point the helpers at it.'''
+    cfg = new_phone_tab._nexus_config
+    if not cfg.get('url') or not cfg.get('daemon'):
+        raise RuntimeError('the hidden phone browser is not running; call new_phone_tab(...) again')
+    new_phone_tab._nexus_route(cfg['daemon'])
+    start = globals().get('ensure_daemon')
+    if start is None:
+        raise RuntimeError('this browser_exec cannot start a browser-harness daemon')
+    start(name=cfg['daemon'], env={'BU_NAME': cfg['daemon'], 'BU_CDP_URL': cfg['url'], 'BH_TAB_MARKER': '0'})
+    presets = {'iphone': (390, 844, 3.0), 'android': (412, 915, 2.625)}
+    if device in presets:
+        preset = presets[device]
+    elif width and height:
+        preset = (width, height, scale or 1.0)
+    else:
+        raise ValueError('device must be iphone or android, or give width and height')
+    w, h, s = int(width or preset[0]), int(height or preset[1]), float(scale or preset[2])
+    tid = new_tab('about:blank')
+    cdp('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=s, mobile=True,
+        screenWidth=w, screenHeight=h)
+    cdp('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
+    try:
+        cdp('Emulation.setSafeAreaInsetsOverride', insets={'top': 0, 'left': 0, 'bottom': 0, 'right': 0})
+    except Exception:
+        pass
+    if url and url != 'about:blank':
+        goto_url(url)
+    new_phone_tab._nexus_target = tid
+    new_phone_tab._nexus_state[cfg['session']] = 'phone'
+    print('phone tab ' + tid + ' (' + str(device) + ' ' + str(w) + 'x' + str(h) + ' @' + str(s) + ') in the hidden '
+          'browser; helpers now drive it')
+    return tid
+
+def use_phone():
+    '''Point the helpers at the session's hidden phone browser again.'''
+    cfg = new_phone_tab._nexus_config
+    if not cfg.get('daemon'):
+        raise RuntimeError('no hidden phone browser is open; call new_phone_tab(url) first')
+    new_phone_tab._nexus_route(cfg['daemon'])
+    new_phone_tab._nexus_state[cfg['session']] = 'phone'
+    return getattr(new_phone_tab, '_nexus_target', None)
+
+def use_desktop_browser():
+    '''Point the helpers back at the visible Nexus browser.'''
+    cfg = new_phone_tab._nexus_config
+    new_phone_tab._nexus_state[cfg['session']] = 'visible'
+    new_phone_tab._nexus_route(cfg['visible'])
+    return 'visible'
+
+def close_phone():
+    '''Close the hidden phone browser and point the helpers back at the visible Nexus browser.'''
+    cfg = new_phone_tab._nexus_config
+    new_phone_tab._nexus_state[cfg['session']] = 'visible'
+    new_phone_tab._nexus_target = None
+    if cfg.get('daemon'):
+        try:
+            restart_daemon(cfg['daemon'])
+        except Exception:
+            pass
+    new_phone_tab._nexus_route(cfg['visible'])
+    print('hidden phone browser closed; helpers drive the visible desktop browser again')
+    return True
+
+new_phone_tab._nexus_state = _phone_state
+new_phone_tab._nexus_config = getattr(_prev_phone, '_nexus_config', {})
+new_phone_tab._nexus_target = getattr(_prev_phone, '_nexus_target', None)
+new_phone_tab._nexus_route = _nexus_route
+del _prev_phone, _phone_state, _nexus_route

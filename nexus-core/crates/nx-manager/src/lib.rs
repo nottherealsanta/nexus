@@ -1,0 +1,21 @@
+//! The Manager.
+
+pub mod consent;
+pub mod context;
+pub mod definitions;
+pub mod digest;
+pub mod files;
+pub mod menu;
+pub mod prompt;
+pub mod redact;
+pub mod retrieval;
+pub mod service;
+pub mod stage;
+pub mod state;
+pub mod topics;
+pub mod turn;
+pub mod view;
+pub mod voice_context;
+
+pub mod tools;
+pub mod worker;

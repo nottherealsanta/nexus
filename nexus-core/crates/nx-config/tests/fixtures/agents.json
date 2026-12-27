@@ -1,0 +1,193 @@
+[
+{
+"text": "---\ndescription: d\n---\nBody\n",
+"agent": [
+"d",
+"Body",
+"all",
+null,
+null,
+null,
+[],
+null,
+[],
+null,
+null
+]
+},
+{
+"text": "---\ndescription: ' d '\nmode: subagent\ncolor: '#7aa2f7'\nmodel: a/b\neffort: high\n---\nBody\n",
+"agent": [
+"d",
+"Body",
+"subagent",
+"a/b",
+"high",
+null,
+[],
+null,
+[],
+"#7aa2f7",
+null
+]
+},
+{
+"text": "---\ndescription: d\ntools: [read, bash]\ncontrol: [session, fork]\ndelegates: [quick]\nsteps: 20\n---\nBody\n",
+"agent": [
+"d",
+"Body",
+"all",
+null,
+null,
+[
+"read",
+"bash"
+],
+[
+"session",
+"fork"
+],
+20,
+[],
+null,
+[
+"quick"
+]
+]
+},
+{
+"text": "---\ndescription: d\npermission: {\"bash(git push*)\": deny, web_fetch: ask}\n---\nBody\n",
+"agent": [
+"d",
+"Body",
+"all",
+null,
+null,
+null,
+[],
+null,
+[
+[
+"bash(git push*)",
+"deny"
+],
+[
+"web_fetch",
+"ask"
+]
+],
+null,
+null
+]
+},
+{
+"text": "---\ndescription: d\ntools:\n  - read\nsteps: 0x10\n---\nBody\n",
+"agent": [
+"d",
+"Body",
+"all",
+null,
+null,
+[
+"read"
+],
+[],
+16,
+[],
+null,
+null
+]
+},
+{
+"text": "---\ndescription: yes\n---\nBody\n",
+"error": "description is required"
+},
+{
+"text": "---\ndescription: d\nmode: nope\n---\nBody\n",
+"error": "mode must be one of: primary, subagent, all"
+},
+{
+"text": "---\ndescription: d\nsteps: 501\n---\nBody\n",
+"error": "steps must be an integer from 1 to 500"
+},
+{
+"text": "---\ndescription: d\nsteps: '3'\n---\nBody\n",
+"error": "steps must be an integer from 1 to 500"
+},
+{
+"text": "---\ndescription: d\ncolor: '#12345'\n---\nBody\n",
+"error": "color must be a colour name or #rrggbb"
+},
+{
+"text": "---\ndescription: d\nunknown: 1\nzz: 2\n---\nBody\n",
+"error": "unknown frontmatter keys: unknown, zz; allowed: color, control, delegates, description, effort, mode, model, permission, steps, tools"
+},
+{
+"text": "---\ndescription: d\ncontrol: [nope]\n---\nBody\n",
+"error": "unknown control tools: nope; available: session, fork, automation"
+},
+{
+"text": "---\ndescription: d\ncontrol: false\n---\nBody\n",
+"agent": [
+"d",
+"Body",
+"all",
+null,
+null,
+null,
+[],
+null,
+[],
+null,
+null
+]
+},
+{
+"text": "---\ndescription: d\npermission: {bash: allow}\n---\nBody\n",
+"error": "permission: 'bash': an agent's rules can only ask or deny; allow comes from the config file"
+},
+{
+"text": "---\ndescription: d\npermission: [bash]\n---\nBody\n",
+"error": "permission: expected a table of rule = action"
+},
+{
+"text": "---\ndescription: d\ntools: read\n---\nBody\n",
+"error": "tools must be a list of tool names"
+},
+{
+"text": "---\ndescription: d\nmodel: 3\n---\nBody\n",
+"error": "model must be a string"
+},
+{
+"text": "---\n- a\n---\nBody\n",
+"error": "frontmatter must be a mapping"
+},
+{
+"text": "---\n\n---\nBody\n",
+"error": "description is required"
+},
+{
+"text": "---\ndescription: >\n  folded\n  text\n---\nBody\n",
+"agent": [
+"folded text",
+"Body",
+"all",
+null,
+null,
+null,
+[],
+null,
+[],
+null,
+null
+]
+},
+{
+"text": "no front",
+"error": "missing frontmatter (--- ... ---)"
+},
+{
+"text": "---\ndescription: d\n---\n \n",
+"error": "the body (system prompt) is empty"
+}
+]

@@ -1,0 +1,44 @@
+[
+ {
+  "reason": "grep description names context",
+  "ledger": "grep returned only matching lines",
+  "old": "searching a single file shows all matches. Respects .gitignore; skips binary",
+  "new": "searching a single file shows all matches. Set `context` to also get the lines around each match, instead of a separate read of each place. Respects .gitignore; skips binary"
+ },
+ {
+  "reason": "bash description names grep context",
+  "ledger": "grep returned only matching lines",
+  "old": "search with `grep`/`glob`, not ",
+  "new": "search with `grep`/`glob` (`grep` with `context` also shows the lines around each match), not "
+ },
+ {
+  "reason": "grep context property, in a JSON object",
+  "ledger": "grep returned only matching lines",
+  "old": "\"max_matches\": {\"type\": \"integer\", \"description\": \"Default 100, at most 2000.\"}",
+  "new": "\"max_matches\": {\"type\": \"integer\", \"description\": \"Default 100, at most 2000.\"}, \"context\": {\"type\": \"integer\", \"description\": \"Lines to show before and after each match, 0 to 20. Default 0.\"}"
+ },
+ {
+  "reason": "grep context property, in compact JSON",
+  "ledger": "grep returned only matching lines",
+  "old": "\"max_matches\":{\"type\":\"integer\",\"description\":\"Default 100, at most 2000.\"}",
+  "new": "\"max_matches\":{\"type\":\"integer\",\"description\":\"Default 100, at most 2000.\"},\"context\":{\"type\":\"integer\",\"description\":\"Lines to show before and after each match, 0 to 20. Default 0.\"}"
+ },
+ {
+  "reason": "grep context property, in indented JSON (export)",
+  "ledger": "grep returned only matching lines",
+  "old": "\"max_matches\": {\n          \"type\": \"integer\",\n          \"description\": \"Default 100, at most 2000.\"\n        }",
+  "new": "\"max_matches\": {\n          \"type\": \"integer\",\n          \"description\": \"Default 100, at most 2000.\"\n        },\n        \"context\": {\n          \"type\": \"integer\",\n          \"description\": \"Lines to show before and after each match, 0 to 20. Default 0.\"\n        }"
+ },
+ {
+  "reason": "grep context property, in indented JSON one level deeper (fork handoff)",
+  "ledger": "grep returned only matching lines",
+  "old": "\"max_matches\": {\n            \"type\": \"integer\",\n            \"description\": \"Default 100, at most 2000.\"\n          }",
+  "new": "\"max_matches\": {\n            \"type\": \"integer\",\n            \"description\": \"Default 100, at most 2000.\"\n          },\n          \"context\": {\n            \"type\": \"integer\",\n            \"description\": \"Lines to show before and after each match, 0 to 20. Default 0.\"\n          }"
+ },
+ {
+  "reason": "grep context property, in the stored typed encoding",
+  "ledger": "grep returned only matching lines",
+  "old": "[\"max_matches\",[\"dict\",[[\"type\",[\"value\",\"integer\"]],[\"description\",[\"value\",\"Default 100, at most 2000.\"]]]]]",
+  "new": "[\"max_matches\",[\"dict\",[[\"type\",[\"value\",\"integer\"]],[\"description\",[\"value\",\"Default 100, at most 2000.\"]]]]],[\"context\",[\"dict\",[[\"type\",[\"value\",\"integer\"]],[\"description\",[\"value\",\"Lines to show before and after each match, 0 to 20. Default 0.\"]]]]]"
+ }
+]

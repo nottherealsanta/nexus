@@ -18,6 +18,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | [stream-events.md](stream-events.md) | Conversation types, provider stream events, loop events, JSON codec |
 | [timeline-copy.md](timeline-copy.md) | Turn and Markdown table clipboard formats in the desktop clients |
 | [tools.md](tools.md) | read, bash (background jobs too), edit, write, ask (questions), code and kernels; workspace controls (directory moves, worktrees); parameters, bounds, confinement, approval, read freshness |
+| [tool-output-efficiency.md](tool-output-efficiency.md) | Proposal: measured sources of tool output, narrower reads, build summaries, retrieval and validation |
 | [hooks.md](hooks.md) | Command hooks in `config.toml`: events, decisions, limits, what reaches the context |
 | [mcp.md](mcp.md) | MCP servers in `config.toml`, entry dialects, `mcp_tool_search` and `mcp_call`, fencing, lifecycle, API |
 | [voice.md](voice.md) | HF-cache model status, speech-to-text downloads and transcription, text-to-speech API and clients |

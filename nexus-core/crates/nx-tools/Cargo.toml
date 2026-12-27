@@ -1,0 +1,28 @@
+[package]
+name = "nx-tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nx-base.workspace = true
+nx-types.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
+tracing.workspace = true
+regex.workspace = true
+fancy-regex.workspace = true
+base64.workspace = true
+futures.workspace = true
+reqwest.workspace = true
+libc.workspace = true
+sha2.workspace = true
+image = { workspace = true, features = ["gif", "webp"] }
+htmlize.workspace = true
+encoding_rs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

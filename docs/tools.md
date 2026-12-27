@@ -1,5 +1,7 @@
 # Tools
 
+For the output-volume measurements and proposed changes, see [Tool output efficiency](tool-output-efficiency.md).
+
 `nexus/tools/` holds the twelve task tools (read, grep, glob, bash, edit,
 patch, write, web_search, web_fetch, firecrawl, ask, code) and the two companion tools for background bash. They act on the workspace, except `ask`, which asks the user a
 question and returns the answer as data. Changing Nexus itself (session,
@@ -696,7 +698,14 @@ moment ago is found) and a plain walk elsewhere. Symlinks are never followed or
 listed, `.git` is never entered, hidden (dot-prefixed) entries are skipped
 unless `include_hidden`, and the walk stops at 50,000 entries (announced).
 
-### `grep {pattern, path?, glob?, regex?, case_insensitive?, include_hidden?, max_matches?, output?}`
+### `grep {pattern, path?, glob?, regex?, case_insensitive?, include_hidden?, max_matches?, context?, output?}`
+
+In the Rust Core, `context` (0 to 20, default 0, only with `output="content"`) also returns that many lines around each match. Match
+lines keep their format; context lines use `-` (`path-line-text`, or `line-text` for one file), as ripgrep does.
+Overlapping or adjacent windows merge, and `--` separates non-adjacent groups and files. `max_matches` and the
+per-file cap count matches, not context lines; a match left out by a cap can appear as a context line. Context is
+read from each matched file after the search, with lines split on `\n`; a file that cannot be read, or no longer has
+that line, shows the match alone. It records no read observation.
 
 A single file as `path` prints `[file: path]` then `line:text`. `output="files"` lists unique matching paths,
 `"count"` counts matching rows, both within the match budget (additional matches are announced). In default content
@@ -885,12 +894,13 @@ Run a command with `/bin/bash -c` in the workspace.
 * The output starts with `[exit code N]`, or `[exit code N, no output]`, or
   `[killed after Ns timeout]`. A non-zero exit code is a normal result, not an
   error result. Output is decoded as UTF-8 with replacement and clipped at
-  **12,000 characters** (head and tail; bash's own cap, `BASH_OUTPUT_CHARS`; other tools keep 30,000).
+  **8,000 characters** in the Rust Core, 12,000 in the Python Core (head and tail; bash's own cap,
+  `BASH_OUTPUT_CHARS`; other tools keep 30,000).
   Test/build output is first reduced by `tools/output_filter.py`. When the shown text differs from the raw output
   (folded, filtered or clipped), the full raw output is stored as `outputs["bash:<call_id>"]` (and `outputs["bash:last"]`)
   in the session's own `code` kernel when the agent has `code` (kernel lock wait at most 2 s; otherwise skipped) and always
   in the `bash_output` archive. The result ends with one line:
-  `[clipped 41,200 → 12,000 chars; full output in code as outputs["bash:call_17"] (also bash_output job=… offset=0)]`,
+  `[clipped 41,200 → 8,000 chars; full output in code as outputs["bash:call_17"] (also bash_output job=… offset=0)]`,
   `[filtered …]` when the test filter produced the shown text, or `[… full output: bash_output(job_id=…, offset=0)]`
   without a kernel. When the archive kept only a prefix, the bash_output label adds
   `; retained prefix, N characters dropped`. Output captured inside a `code` cell is not stored in `outputs`
@@ -958,7 +968,11 @@ running job (the same kill as `bash_kill`; the finish notice reports `killed`). 
   is busy. The notice begins `→ Background Shell Done: <command>`, then a line
   with the job id, status, exit code and any dropped-character count, a
   4,000-character output tail (`[… earlier output omitted …]` when clipped) and
-  a `bash_output(job_id=…)` hint. It is model context like any notice; the TUI
+  a `bash_output(job_id=…)` hint. In the Rust Core, the leading part of that tail which `bash_output`
+  has already returned to the receiving session without a gap is left out
+  (`[… output before this was already returned by bash_output …]`; `[output already returned by bash_output]`
+  when that is the whole tail). `capture=True` reads, reads inside `code` and other sessions' reads do not count,
+  so a handoff continuation gets the full tail. It is model context like any notice; the TUI
   and NSH render it as a context notice, not a user-message card, and transcript
   export treats it as a notice. A job killed because its session or the daemon
   is going away is silent.

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Rewrite Core in Rust: one `nexus` binary with the same commands, API and database. It opens your sessions, settings and sign-ins unchanged. Python remains only in a small companion for the `code` tool, your own tools and the voice models. Lists and sessions open faster with several clients connected, and long sessions use less memory.
+- `nexus update` moves an installed 0.25 to the new Core. In a checkout, `NEXUS_CORE=python nexus restart` goes back to the Python Core on the same data.
+- Send less tool output to the model: Bash results are clipped at 8,000 characters (the full output stays retrievable), `grep` can show the lines around each match, and a finished job's notice leaves out output the agent already read.
+- Delete worktrees that contain submodules, and refuse when a submodule has commits that exist nowhere else.
+- Store a recording's transcription state only when it changes.
+- Add an Android tablet client, built with `nexus android`: the desktop layout, as a client of a Core on your own network. Not yet tried on a physical tablet (Rune).
+
 ## [0.25.0](https://github.com/nottherealsanta/nexus/compare/v0.24.0...v0.25.0) (2026-12-25)
 
 - Fix sub agents being launched twice when an agent started several in the same message as another tool call.

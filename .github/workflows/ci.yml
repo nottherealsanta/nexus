@@ -38,7 +38,7 @@ jobs:
               case "$f" in *.md|docs/*|artifacts/*) ;; *) docs_only=false ;; esac
               case "$f" in
                 CHANGELOG.md|.release-please-manifest.json) ;;
-                nexus-core/pyproject.toml|nexus-core/uv.lock)
+                nexus-core/pyproject.toml|nexus-core/uv.lock|nexus-core/Cargo.toml|nexus-core/Cargo.lock|nexus-core/sidecar/pyproject.toml|nexus-core/sidecar/uv.lock)
                   other=$(git diff -U0 "$BASE" "$HEAD" -- "$f" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' | grep -Ev '^[+-] *(version = |"version": )' || true)
                   [ -z "$other" ] || release_only=false ;;
                 *) release_only=false ;;
@@ -75,7 +75,27 @@ jobs:
       - uses: actions/checkout@v7
         with: {submodules: recursive}
       - run: python3 scripts/check_md_links.py
-  core:             # Python tests, macOS and Linux
+  core-rust:        # The Core: tests, lints and the parity scenarios recorded from the Python Core
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
+    env: {LIBOPUS_NO_PKG: "1", CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"}
+    defaults: {run: {working-directory: nexus-core}}
+    steps:
+      - uses: actions/checkout@v7
+        with: {submodules: recursive}
+      - uses: astral-sh/setup-uv@v10.2.0
+        with: {enable-cache: true, cache-dependency-glob: "nexus-core/**/uv.lock"}
+      - run: uv sync --locked && uv sync --locked --project sidecar
+      - run: cargo test --locked --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo build --locked -p nexus && uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"
+  core:             # The Python Core, until it is removed: macOS and Linux
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
@@ -154,7 +174,7 @@ jobs:
         working-directory: nexus-nsh
   ci-ok:            # the one required status check; its name never changes with the matrix
     if: always()
-    needs: [changes, lint, links, core, tui, mermaid, nsh]    # a skipped job is not a failure
+    needs: [changes, lint, links, core-rust, core, tui, mermaid, nsh]    # a skipped job is not a failure
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

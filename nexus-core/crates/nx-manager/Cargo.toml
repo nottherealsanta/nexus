@@ -1,0 +1,29 @@
+[package]
+name = "nx-manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nx-base.workspace = true
+nx-types.workspace = true
+nx-config.workspace = true
+nx-store.workspace = true
+nx-llm.workspace = true
+nx-files.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+regex.workspace = true
+caseless.workspace = true
+unicode-normalization.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+sha2.workspace = true
+rusqlite.workspace = true

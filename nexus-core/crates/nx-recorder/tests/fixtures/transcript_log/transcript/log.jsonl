@@ -1,0 +1,7 @@
+{"close_reason":"silence","end":1000,"final_revision":1,"generation":0,"k":"seg","segment_id":0,"start":0,"v":1,"window_end":1000,"window_start":0}
+{"attempt":1,"end":1000,"generation":0,"join":"none","k":"rev","raw_text":"word0","retranscription_token":null,"revision":1,"segment_id":0,"start":0,"status":"final","text":"word0","uncertain_join":false,"v":1,"window_start":0}
+{"close_reason":"silence","end":2000,"final_revision":1,"generation":0,"k":"seg","segment_id":1,"start":1000,"v":1,"window_end":2000,"window_start":1000}
+{"attempt":1,"end":2000,"generation":0,"join":"none","k":"rev","raw_text":"word1","retranscription_token":null,"revision":1,"segment_id":1,"start":1000,"status":"final","text":"word1","uncertain_join":false,"v":1,"window_start":1000}
+{"close_reason":"silence","end":3000,"final_revision":1,"generation":0,"k":"seg","segment_id":2,"start":2000,"v":1,"window_end":3000,"window_start":2000}
+{"attempt":1,"end":3000,"generation":0,"join":"none","k":"rev","raw_text":"word2","retranscription_token":null,"revision":1,"segment_id":2,"start":2000,"status":"final","text":"word2","uncertain_join":false,"v":1,"window_start":2000}
+{"end_sample":3000,"generation":0,"k":"end","reason":"stopped","v":1}

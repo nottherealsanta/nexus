@@ -1,0 +1,18 @@
+[package]
+name = "nx-base"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
+libc.workspace = true
+getrandom.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+ryu.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

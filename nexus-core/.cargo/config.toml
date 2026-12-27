@@ -1,0 +1,11 @@
+# Overrides the repository's shared build folder: this workspace keeps its own, so it never waits on or grows
+# ~/.cargo/build/nexus. Cargo reads this from the working directory, so run cargo inside nexus-core.
+[build]
+build-dir = "target/build"
+jobs = 6
+
+# Opus goes into the binary: a user's Linux may not have it. cmake builds it unless pkg-config finds a static one.
+[env]
+LIBOPUS_STATIC = "1"
+# The bundled Opus CMakeLists predates CMake 4, which refuses it without this floor.
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

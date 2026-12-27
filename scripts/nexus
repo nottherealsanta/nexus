@@ -42,6 +42,9 @@
 #
 # Anything not listed is passed to the Core CLI, so `nexus login codex`,
 # `nexus chat`, `nexus session list` and friends keep working.
+#
+# The Core is the Rust one (nexus-core/crates), built when its sources are newer than the binary. NEXUS_CORE=python
+# runs the Python Core it was ported from instead, on the same home and database (`nexus restart` switches a daemon).
 set -euo pipefail
 
 # Resolve the repository even when this file is installed as a symlink.
@@ -92,11 +95,77 @@ voice_initialised() {
 }
 if voice_initialised; then CORE_EXTRA=(--extra voice); fi
 
+case "${NEXUS_CORE:-rust}" in
+  rust|python) CORE_KIND="${NEXUS_CORE:-rust}" ;;
+  *) die "NEXUS_CORE must be rust or python, not $NEXUS_CORE" ;;
+esac
+CORE_BIN="$CORE/target/release/nexus"
+SIDECAR="$CORE/sidecar"
+
+# Current when no input of the build is newer than the binary; a check of milliseconds, as for the TUI below.
+core_fresh() {
+  [ -x "$CORE_BIN" ] || return 1
+  [ -z "$(find "$CORE/crates" "$CORE/Cargo.toml" "$CORE/Cargo.lock" "$CORE/nexus/builtin_agents" "$CORE/nexus/inspector" \
+    -newer "$CORE_BIN" -print -quit 2>/dev/null)" ]
+}
+
+# The parts of Core that stay Python: the `code` kernel, user tools and, once `nexus voice init` ran, the voice models.
+# All homes share this environment, so a sync for a home without voice (a scratch one) keeps voice when it is there.
+sidecar_has_voice() {
+  local found
+  for found in "$SIDECAR"/.venv/lib/python*/site-packages/onnxruntime; do
+    if [ -d "$found" ]; then return 0; fi
+  done
+  return 1
+}
+
+sidecar_sync() {
+  local extra=()
+  if [ -f "$HOME_DIR/voice.json" ] || sidecar_has_voice; then extra=(--extra voice); fi
+  uv sync --quiet --frozen --project "$SIDECAR" ${extra[@]+"${extra[@]}"}
+}
+
+# A binary built without the launcher leaves the environment as it was: add voice when this home uses it.
+ensure_sidecar_voice() {
+  [ -f "$HOME_DIR/voice.json" ] || return 0
+  if sidecar_has_voice; then return 0; fi
+  ensure_uv
+  printf '› Installing the voice runtime for the Rust Core...\n' >&2
+  sidecar_sync >&2 || printf 'nexus: the voice runtime could not be installed; Core runs without voice\n' >&2
+}
+
+build_core() {
+  ensure_cargo
+  (cd "$CORE" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_BUILD_DIR cargo build --release --quiet --locked -p nexus)
+  touch "$CORE_BIN" # current even when cargo had nothing to do
+  sidecar_sync
+}
+
+ensure_core() {
+  [ "$CORE_KIND" = rust ] || { ensure_uv; return 0; }
+  if core_fresh && [ -x "$SIDECAR/.venv/bin/python" ] && [ ! "$SIDECAR/uv.lock" -nt "$CORE_BIN" ]; then
+    ensure_sidecar_voice
+    return 0
+  fi
+  ensure_uv
+  printf '› Building Core (sources changed)...\n' >&2
+  build_core
+}
+
 core() {
-  (cd "$CORE" && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} nexus "$@")
+  if [ "$CORE_KIND" = rust ]; then
+    ensure_core
+    "$CORE_BIN" "$@"
+  else
+    (cd "$CORE" && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} nexus "$@")
+  fi
 }
 
 core_cmd() {
+  if [ "$CORE_KIND" = rust ]; then
+    printf '%s' "$CORE_BIN"
+    return
+  fi
   local extra=""
   if [ "${#CORE_EXTRA[@]}" -gt 0 ]; then extra="--extra voice "; fi
   printf 'uv run --project %s %snexus' "$CORE" "$extra"
@@ -143,7 +212,7 @@ tui_fresh() {
 
 tui() {
   ensure_home
-  ensure_uv
+  ensure_core
   local profile=(--release) bin="$TUI/target/release/nexus-tui"
   case "${1:-}" in
     --debug) profile=(); bin="$TUI/target/debug/nexus-tui"; shift ;;
@@ -170,8 +239,8 @@ build_all() {
   [ "$update" = 0 ] || update_components
   ensure_uv
   ensure_cargo
-  printf '› Core dependencies\n'
-  (cd "$CORE" && uv sync ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"})
+  printf '› Core\n'
+  if [ "$CORE_KIND" = rust ]; then build_core; else (cd "$CORE" && uv sync ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"}); fi
   printf '› TUI\n'
   if [ "$release" = 1 ]; then
     (cd "$TUI" && cargo build --release)
@@ -196,8 +265,8 @@ nsh_build() {
   ensure_cargo
   ensure_npm
   ensure_nsh
-  printf '› Core dependencies\n'
-  (cd "$CORE" && uv sync ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"})
+  printf '› Core\n'
+  if [ "$CORE_KIND" = rust ]; then build_core; else (cd "$CORE" && uv sync ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"}); fi
   printf '› TUI\n'
   if [ "$release" = 1 ]; then (cd "$TUI" && cargo build --release); else (cd "$TUI" && cargo build); fi
   printf '› NSH web app\n'
@@ -851,7 +920,7 @@ NODE
 
 restart() {
   ensure_home
-  ensure_uv
+  ensure_core # built before the running daemon stops
   core daemon stop >/dev/null 2>&1 || true
   core daemon start
 }
@@ -880,10 +949,24 @@ check_apps() {
   [ "$only" = 1 ] || { web=1; tui=1; }
   if [ "$build" = 1 ]; then
     (cd "$CORE" && uv sync -q ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"})
+    [ "$CORE_KIND" != rust ] || build_core
     [ "$web" = 0 ] || rune_build_web dist
     [ "$tui" = 0 ] || { ensure_cargo; (cd "$TUI" && cargo build); }
   fi
+  # An explicit NEXUS_CHECK_CORE wins, as does NEXUS_CORE=python.
+  if [ "$CORE_KIND" = rust ]; then export NEXUS_CHECK_CORE="${NEXUS_CHECK_CORE:-$CORE_BIN}"; else unset NEXUS_CHECK_CORE; fi
   exec node "$ROOT/scripts/check-apps/run.mjs" "$@"
+}
+
+### The Rust Core: its own tests and lints, then every parity scenario against answers recorded from the Python Core.
+core_tests() {
+  (cd "$CORE" && cargo test --workspace --quiet && cargo clippy --workspace --all-targets --quiet -- -D warnings)
+  printf '› Core parity scenarios\n'
+  # The answers were recorded without voice, which this checkout's sidecar has after `nexus voice init`.
+  local plain="$CORE/target/parity-sidecar"
+  UV_PROJECT_ENVIRONMENT="$plain" uv sync --quiet --frozen --project "$SIDECAR"
+  (cd "$CORE" && cargo build --quiet -p nexus &&
+    NEXUS_SIDECAR_PYTHON="$plain/bin/python" uv run python parity/run.py check --core "$CORE/target/debug/nexus serve")
 }
 
 check_all() {
@@ -892,6 +975,8 @@ check_all() {
   ensure_npm
   ensure_nsh
   printf '› Core tests\n'
+  core_tests
+  printf '› Python Core tests\n'
   (cd "$CORE" && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} pytest -q && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} ruff check nexus tests)
   printf '› TUI tests and lints\n'
   (cd "$TUI" && cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check)
@@ -937,6 +1022,8 @@ test_all() {
   ensure_uv
   ensure_cargo
   printf '› Core tests\n'
+  core_tests
+  printf '› Python Core tests\n'
   (cd "$CORE" && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} pytest -q)
   printf '› TUI tests\n'
   (cd "$TUI" && cargo test)
@@ -969,6 +1056,7 @@ fmt_all() {
 doctor() {
   printf 'repository  %s\n' "$ROOT"
   printf 'home        %s\n' "$HOME_DIR"
+  printf 'core        %s\n' "$CORE_KIND"
   printf 'uv          %s\n' "$(uv --version 2>/dev/null || echo missing)"
   printf 'cargo       %s\n' "$(cargo --version 2>/dev/null || echo missing)"
   printf 'node        %s\n' "$(node --version 2>/dev/null || echo missing)"

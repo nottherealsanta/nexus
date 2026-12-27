@@ -4,6 +4,12 @@
 shape ([stream-events.md](stream-events.md)). There is one module per wire dialect
 and a table that says which provider speaks which, with what quirks.
 
+In the Rust Core, `nx_types::Provider` has two ways to build the same JSON. Use `body(&request)` when the caller
+needs the request again, and `body_owned(request)` otherwise. The latter lets `nx-llm` adapters release each message
+as they translate history, including on the streaming path. Both must preserve key order and raw replay fields.
+The Messages adapter checks the 128 MB limit by counting compact UTF-8 bytes with Python's number formatting,
+without allocating a second serialized request.
+
 | Module | Role |
 | --- | --- |
 | `llmhub/__init__.py` | The `Provider` protocol: `name`, `body(Request)`, `stream(Request)` |

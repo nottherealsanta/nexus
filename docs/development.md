@@ -6,7 +6,8 @@
 plans/            remaining work; docs/porting-ledger.md records porting decisions
 AGENTS.md         instructions for agents; points to docs/
 docs/             this documentation (docs/components.md describes the composition)
-nexus-core/       Python (uv): everything that is not a UI (lives in Prime)
+nexus-core/       Core: everything that is not a UI (lives in Prime). crates/ is the Rust Core, sidecar/ the parts that stay
+                  Python, parity/ the comparison with the Python Core in nexus/, which stays until the Rust one is trusted
 nexus-tui/        Rust Ratatui client (submodule; its README has build, run and test steps)
 nexus-rune/       Rust client on Rune: web, macOS and iOS, plus the phone layout (submodule; plans/64)
 nexus-vt/         shared headless libghostty-vt terminal emulator (submodule; plans/66)
@@ -305,8 +306,8 @@ Then, from any directory:
 
 | Command | Does |
 | --- | --- |
-| `nexus` / `nexus tui` | Launch the TUI (starts Core with the repo's `uv run nexus`); runs the release binary (`--debug` for a debug build; debug redraws are about 10x slower). When no source of the build (the TUI crate, its path dependencies, the shared interface files) is newer than the binary it is exec'd directly, which skips `cargo run`'s ~300 ms check; otherwise cargo rebuilds first (`NEXUS_LAUNCHER_CARGO=1` always uses cargo). The TUI opens the directory you launched from as a project—selecting it when it is already registered—and shows its new-session screen (`NEXUS_TUI_LAUNCH_DIR`, set by the launcher) |
-| `nexus build` | Fetch every component and move its checkout to its latest `origin/main` (on `main`), then `uv sync`, release TUI build (`--debug` for a debug build), Rune web (wasm) build. A component with uncommitted changes to tracked files, or commits not on `origin/main`, is left as it is with a warning; moving past Prime's pin is reported so you can commit the bump. `--no-update` builds the checkouts as they are. It does not build the macOS app (`nexus macos` does, when stale) |
+| `nexus` / `nexus tui` | Launch the TUI (starts the repo's Core, built first when its sources are newer); runs the release binary (`--debug` for a debug build; debug redraws are about 10x slower). When no source of the build (the TUI crate, its path dependencies, the shared interface files) is newer than the binary it is exec'd directly, which skips `cargo run`'s ~300 ms check; otherwise cargo rebuilds first (`NEXUS_LAUNCHER_CARGO=1` always uses cargo). The TUI opens the directory you launched from as a project—selecting it when it is already registered—and shows its new-session screen (`NEXUS_TUI_LAUNCH_DIR`, set by the launcher) |
+| `nexus build` | Fetch every component and move its checkout to its latest `origin/main` (on `main`), then a release Core build with its Python sidecar, release TUI build (`--debug` for a debug build), Rune web (wasm) build. A component with uncommitted changes to tracked files, or commits not on `origin/main`, is left as it is with a warning; moving past Prime's pin is reported so you can commit the bump. `--no-update` builds the checkouts as they are. It does not build the macOS app (`nexus macos` does, when stale) |
 | `nexus web` | Repo launcher for the Rune client: build the wasm if needed, start Core, serve it on 4820 and open it (`--no-open`, `--port N`). The installed CLI still serves its packaged NSH bundle, described below. |
 | `nexus pwa` | Rune phone PWA: build the Rune bundle if stale, add the manifest/service worker/icons, start Core, serve it on 4830, configure `tailscale serve --bg --https=8443`, and print the `https://<node>.ts.net:8443` URL. `--no-tailscale` serves `http://127.0.0.1:4830` only. `nexus pwa stop` removes the Tailscale HTTPS configuration. See [Phone PWA](#phone-pwa-experimental) |
 | `nexus dev web` | Start Core, build Rune's development wasm and serve it on 4820. Rune watches the client crate, rebuilds on edits and reloads the entire browser page after a successful build; transient UI state may be lost. The first build can take a while; a build failure leaves the previous page running until another edit succeeds. Use `--no-open` or `--port N`; Ctrl-C stops the watcher and host, not Core. The separate `nexus-rune/dist-dev/` does not replace the release bundle. Changes outside the client crate (such as `interface/`) require restarting the watcher. |
@@ -327,7 +328,7 @@ Then, from any directory:
 | `nexus components [status\|link\|unlink]` | Component pins and dirty state; `link`/`unlink` build the shared crates from the local submodule checkouts ([components.md](components.md#nexus-components-status-link-and-unlink)) |
 | `nexus doctor` | Versions and paths, then Core's `nexus doctor` rows |
 | `nexus update` | Updates an installed Nexus. A release install runs the latest release's `install.sh`, pinned to that tag and verified against its `SHA256SUMS` (the installer then verifies every asset); a checkout install fast-forwards its upstream branch and runs the checkout's `./install.sh --source`. It refuses a dirty checkout (untracked files included), local commits, a detached HEAD, a missing upstream and an install it cannot classify, and never discards changes. A checkout is rebuilt even if already up to date, so an earlier pull or failed build can be installed. Either path restarts a running Core daemon and interrupts active turns. The installer uses `$PREFIX` (default `~/.local`); set it to the original prefix for a custom installation. `--check` and `--json` report only; `--yes` skips the confirmation for automation |
-| `./install.sh` | In a checkout, builds and installs the `nexus` uv tool (Claude's SDK built from source, so no bundled CLI), `nexus-tui` and the NSH bundle under `$PREFIX` (default `~/.local`), and downloads `firecrawl-local` from its own release (below); `--release [vX.Y.Z]` installs a GitHub release instead; `--uninstall` removes them and never touches `$NEXUS10_HOME`. Without a checkout (`curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh \| sh`) it installs the latest release: it downloads the Core wheel, the TUI binary for this platform and the web bundle if the release has one, checks each against the release's `SHA256SUMS`, then installs. Downloads retry (curl retries GitHub's `5xx`/timeout answers, then the script retries the whole file) because the release asset edge sometimes answers `504`; a released asset stays checksummed, so a retried download is either verified or refused. Either way, a Core daemon that is running is then restarted with the new `nexus` (a stopped one stays stopped), so it never keeps serving the old code. It is POSIX `sh`; Alpine/musl is refused. `NEXUS_RELEASE_BASE` points it at a mirror or a `file://` directory, which is how `scripts/test-install.sh` (run by `nexus test`, `nexus check` and CI, with a stub `curl` that answers `504` twice) exercises it offline. On Linux it warns when `libasound.so.2` is missing, since the TUI links it |
+| `./install.sh` | In a checkout, builds and installs `nexus` with its Python sidecar (`share/nexus/sidecar`, whose environment uv makes), `nexus-tui` and the NSH bundle under `$PREFIX` (default `~/.local`), and downloads `firecrawl-local` from its own release (below); `--release [vX.Y.Z]` installs a GitHub release instead; `--uninstall` removes them and never touches `$NEXUS10_HOME`. Without a checkout (`curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh \| sh`) it installs the latest release: it downloads the Core and TUI binaries for this platform, the sidecar and the web bundle if the release has one, checks each against the release's `SHA256SUMS`, then installs. Downloads retry (curl retries GitHub's `5xx`/timeout answers, then the script retries the whole file) because the release asset edge sometimes answers `504`; a released asset stays checksummed, so a retried download is either verified or refused. Either way, a Core daemon that is running is then restarted with the new `nexus` (a stopped one stays stopped), so it never keeps serving the old code. It is POSIX `sh`; Alpine/musl is refused. `NEXUS_RELEASE_BASE` points it at a mirror or a `file://` directory, which is how `scripts/test-install.sh` (run by `nexus test`, `nexus check` and CI, with a stub `curl` that answers `504` twice) exercises it offline. On Linux it warns when `libasound.so.2` is missing, since the TUI links it |
 | `nexus core <args>` | Core CLI explicitly |
 
 The installer runs uv quietly instead of listing every package, while retaining errors. Its completion message suggests
@@ -363,7 +364,7 @@ For a release with `nexus-web.tar.gz`, the installer puts the NSH web client and
 nexus web --open
 ```
 
-This starts Core if needed and serves http://127.0.0.1:4820 in the foreground; Ctrl-C stops the host, not Core. `--port N` changes the port; `--allow-host NAME` is repeatable. Node is sought on PATH and in common nvm, Volta, fnm and Homebrew locations. For a custom install prefix, set `PREFIX` when running the command; alternatively `NEXUS_WEB_DIR` names the bundle directory itself. A checkout's repo launcher retains its own build-and-open behavior; the installed Python command serves the installed bundle.
+This starts Core if needed and serves http://127.0.0.1:4820 in the foreground; Ctrl-C stops the host, not Core. `--port N` changes the port; `--allow-host NAME` is repeatable. Node is sought on PATH and in common nvm, Volta, fnm and Homebrew locations. For a custom install prefix, set `PREFIX` when running the command; alternatively `NEXUS_WEB_DIR` names the bundle directory itself. A checkout's repo launcher retains its own build-and-open behavior; the installed command serves the installed bundle.
 
 The release archive still packages NSH, so an installed `nexus web` serves that bundle; the repo launcher
 (`scripts/nexus`) now builds and serves Rune. Packaging a Rune wasm bundle in the installer is separate work.
@@ -502,6 +503,9 @@ terminal client. One line per case; a failure exits nonzero. Screenshots and log
 with the screen's text beside each failed web case. It is not part of `nexus check`; a run takes about two minutes
 after the build. The code is in `scripts/check-apps/`.
 
+The Core is the Rust one, with its model scripted by `scripts/check-apps/rust_core.py`; `NEXUS_CORE=python` checks the Python
+Core and `NEXUS_CHECK_CORE` names another binary. `NEXUS_CHECK_APPS_ROOT` takes the built apps from another checkout.
+
 `--web`, `--phone` and `--tui` pick surfaces, `--browser chromium|webkit` overrides the engine, `--no-build` uses the
 last builds and `--keep` keeps the scratch folder. It uses `nexus-nsh`'s Playwright (`npm ci` there). The Rune web app
 needs WebAssembly JSPI, which that Playwright's WebKit (26.0) lacks, so the phone cases need a newer one:
@@ -570,7 +574,33 @@ are held by another daemon, for example
 differ. The Cores it starts keep their homes under `ROOT` and are stopped on exit. The node harness in `nexus-tui/tools/webterm`
 (xterm.js, mouse and hover shots) remains for what keys cannot reach.
 
-## Commands
+## The Rust Core
+
+`nexus-core/crates/` is Core ([its README](../nexus-core/crates/README.md) has the map and the rules for porting). What
+stays Python runs in processes of its own from `nexus-core/sidecar/`: the `code` kernel, user tools and the voice models.
+
+```sh
+cd nexus-core
+cargo test --workspace                                  # about two minutes from nothing, seconds after a change
+cargo clippy --workspace --all-targets -- -D warnings
+uv sync --project sidecar                               # the sidecar's environment; add --extra voice for voice (see below)
+cargo build -p nexus
+uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"   # 49 scenarios recorded from the Python Core
+uv run python parity/bench.py --db ~/.nexus/nexus.db --core python --core "$PWD/target/release/nexus serve"
+```
+
+The launcher syncs the sidecar too. After `nexus voice init` it adds the voice extra, also when the binary is already current,
+and it never removes an installed one: every home shares this environment. A plain `uv sync` does remove it.
+
+The launcher builds `target/release/nexus` when a source is newer. `NEXUS_CORE=python nexus restart` goes back to the Python
+Core on the same home and database, and `nexus restart` returns. `parity/bench.py` works on a copy of the database: it
+times both Cores and lists where their answers differ, by path and never by value. A build folder grows with every rebuild;
+`rm -rf nexus-core/target` when it does.
+
+In development only (`NEXUS10_DEV=1`): `NEXUS_DEV_PROVIDER_BASE` sends every provider's requests to one URL, and while the
+file `NEXUS_DEV_DISK_LOW` names exists, the disk reads as low.
+
+## Commands of the Python Core
 
 Run uv from `nexus-core/`. Use uv only: `uv add <pkg>`, never `pip install`.
 Python is pinned in `.python-version` (>= 3.13).
@@ -655,23 +685,21 @@ reason, briefly, in the present tense; say "not verified" where it is not. A
 new module gets a mention in the doc for its area and in the layout above. Index
 new pages in [README.md](README.md).
 
-## Benchmarks (`nexus bench`)
+## Benchmarks
 
-`nexus bench fixture --out PATH --scale small|large` writes a synthetic `nexus.db` through the real `Store` (real
-schema, triggers and indexes; nothing is read from any real database), a manifest `PATH.json` and a project tree
-`PATH.projects/` (project-0 holds the file tree for `@` search). It needs a scratch `$NEXUS10_HOME`. `small` takes
-about a second (7 MB); `large` takes about two minutes and makes a 1.1 GB DB (4,800 sessions, a 5,000-turn session,
-large tool outputs, 60,000 files), so check free disk first. Its finished turns are stored as a live daemon leaves
-them: every message is linked to its `message.added` event and every turn's recovery marker is `done`.
+`nexus-core/parity/bench.py` drives a Core over HTTP on a copy of any database (see [The Rust Core](#the-rust-core)). A large
+synthetic one comes from the Python Core: `uv run python -m nexus.bench.fixture --help`. `nexus bench` pointed at the
+Python Core's own event loop and is gone from the Rust command. `nexus perf` shows a running Core's figures
+([api.md](api.md#performance)).
 
-`nexus bench run [--scale small|large | --fixture PATH] [--seconds N] [--no-maintenance] [--json]` runs the real app
-in-process on a copy of the fixture under a scratch `$NEXUS10_HOME` and `$HOME`, with the `mock` provider enabled for
-the bench process only and the usage poll disabled. An idle phase (polls only) is followed by a load phase: streaming
-`mock/stress` turns, TUI-style session opens, lists, `/context` on the big session, `/api/bash` and `/api/kernel`
-polls, and `@` search. It prints client-side p50/p95/max per route (queueing behind a blocked loop included),
-event-loop lateness from a 10 ms probe, Perf stalls and Core-side handler times. `--no-maintenance` turns retention
-off for stable baselines. Code: `nexus/bench/`; tests: `tests/test_bench.py` (small scale only). Baselines live in
-archived evidence.
+For long-history changes, measure full `/api/session/{id}/context` and unpaged `/api/session/{id}/message` separately
+on fresh scratch Cores. Compare both the response bytes and peak process memory. The browsing benchmark uses paged
+`/message` requests; it does not measure unpaged history or a deep `before` seek.
+
+For session lists, measure `GET /api/session?archived=include` twice on each fresh Core. The first request fills the
+list snapshot cache, skipping prompt and tool-definition fields during decoding. The second uses cached snapshots.
+Both encode sessions individually into one response buffer; a big integer requires re-encoding the whole list with
+Python-compatible formatting. Compare response hashes as well as latency, server CPU and sampled peak RSS.
 
 ## Offline database compaction
 

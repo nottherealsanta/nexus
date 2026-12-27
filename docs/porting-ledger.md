@@ -436,3 +436,27 @@ A client-specific UI difference between the TUI and NSH also needs a row, statin
 | A full disk failed every running turn with a storage error and no warning | Core watches free space: a banner below 10 GB, no new turns below 2 GB, and a turn stopped by it ends as `disk_full` and can be continued. Rune and the TUI show the banner and, on request, the largest build folders (mouse only in the TUI); the phone shows the banner only (2026-12-25) | User request |
 | Whether an agent ran its tests was only visible by reading its commands | Core records the tests, linters, type checks and builds that really ran, their result and whether the code changed since, on turn summaries and `GET …/checks`; `passed` only when exit 0 can mean nothing else, and never added to the model's context. Rune and the TUI list them in the reply's footer and Turn details, failures first, with `no checks ran` and `code changed since`; not on the phone (2026-12-25) | User request |
 | No Android client | Rune builds an Android tablet APK (`nexus android`): a client only, with the desktop layout, connecting to Core over plain HTTP inside the tailnet. It does not focus the composer by itself (that opens the on-screen keyboard); no dictation, audio or recording yet; not verified on a physical tablet (2026-12-27) | User request: tablet-optimized, desktop look |
+
+## The Rust Core (0.26)
+
+The Python Core is the specification: 37 scenarios, compared byte for byte, and its tests define the behavior
+([plan 26](../plans/26_release/README.md)). These are the differences that are meant or accepted.
+
+| Python Core | Rust Core | Why |
+| --- | --- | --- |
+| One Python package, installed as the uv tool `nexus10` | The binary `nexus` and a small Python sidecar in `share/nexus/sidecar` for the `code` kernel, user tools and voice models; installing removes the uv tool. `share/nexus/install` records how it was installed, for `nexus update` | The user asked for Core in Rust; those parts need Python |
+| `code` is a hash of the Python sources | `code` is a hash of the binary | The binary is the code |
+| The `code` kernel ran inside Core | It runs in the sidecar. If that process dies, its kernels are gone and the model is told not to replay calls | A crash in it no longer takes Core with it |
+| A failed Manager turn shows `Type: message` | It shows the message | A Python class name says nothing to the user |
+| `nexus bench` drove its own server in process | `parity/bench.py` drives any Core over HTTP and compares two | It measured Python's event loop |
+| `nexus perf`: stacks of a stuck event loop, routes by handler name | No stacks; routes by path pattern | Rust has no such loop; a pattern can be looked up in the API |
+| GPT-Live audio could use STUN and TURN | Host candidates only (the outbound interface and loopback) | No second WebRTC library; **not tried** on a network that blocks direct connections |
+| Provider requests carried `connection: keep-alive` and httpx's header order | The same headers and body without it, in reqwest's order | Equal in HTTP |
+| Turn and backchannel models loaded inside Core, waits without a limit | Sidecar workers with limits: 60 s to start, 120 s for a request | A stuck worker ends |
+| The built-in agents' files are in the installed package | They are in the binary; without a checkout, copies are written to `~/.nexus/cache/builtin_agents` to open and read | One file to install |
+| grep without ripgrep used Python's `re` | It uses Rust's `regex` | Same engine family as ripgrep |
+| A finished job's notice always repeated the output tail | The Rust Core leaves out what `bash_output` already returned to that session | Notices repeated about 338k characters in a week |
+| grep returned only matching lines | In the Rust Core an optional `context` (0 to 20) also returns the lines around each match | One call instead of a shell search plus file reads |
+| Foreground bash results were clipped at 12,000 characters | The Rust Core clips at 8,000; the full output stays retrievable | User decision 2026-12-27; about 2,570 results a week hit the old limit |
+| Each reconcile (5 s) published a finished recording's transcription state again | The Rust Core publishes `recorder.state` for transcription only when the state or progress changes | Two old recordings stored 844 identical durable events in 35 minutes |
+| `worktree` could not delete a worktree with submodules (Git refuses) | The Rust Core deletes it when it is clean, unused and no commit exists only in its submodule repositories; otherwise it refuses and says which submodule | Agents fell back to plain Git, which skips Nexus's in-use check |

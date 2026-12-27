@@ -1,0 +1,9 @@
+def _nexus_actions():
+    import json
+    fn = globals().get('current_tab')
+    actions = list(getattr(fn, '_nexus_actions', []))
+    if actions:
+        fn._nexus_actions.clear()
+    print('NEXUS-ACTIVITY ' + json.dumps(actions))
+_nexus_actions()
+del _nexus_actions

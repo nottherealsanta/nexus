@@ -1,0 +1,9 @@
+def _nexus_close():
+    for t in {ids!r}:
+        try:
+            cdp('Target.closeTarget', targetId=t)
+        except Exception:
+            pass
+    print('closed')
+_nexus_close()
+del _nexus_close

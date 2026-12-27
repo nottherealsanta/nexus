@@ -1,0 +1,42 @@
+[package]
+name = "nx-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nx-base.workspace = true
+nx-types.workspace = true
+nx-config.workspace = true
+nx-store.workspace = true
+nx-llm.workspace = true
+nx-tools.workspace = true
+nx-files.workspace = true
+nx-mcp.workspace = true
+nx-lsp.workspace = true
+nx-browser.workspace = true
+nx-workers.workspace = true
+nx-recorder.workspace = true
+nx-voice.workspace = true
+nx-manager.workspace = true
+nx-services.workspace = true
+nx-runtime.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
+tracing.workspace = true
+axum.workspace = true
+bytes.workspace = true
+futures.workspace = true
+base64.workspace = true
+flate2.workspace = true
+sha2.workspace = true
+libc.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+tempfile.workspace = true

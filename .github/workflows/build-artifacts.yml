@@ -44,16 +44,37 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: nexus-web, path: nexus-web.tar.gz, if-no-files-found: error}
   core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with: {ref: "${{ inputs.ref }}", submodules: recursive}
-      - uses: astral-sh/setup-uv@v10.2.0
-      - run: uv build
+      # Opus goes into the binary (nexus-core/.cargo/config.toml): cmake builds it, whatever the runner has installed.
+      - run: cargo build --release --locked -p nexus
         working-directory: nexus-core
+        env: {LIBOPUS_NO_PKG: "1", CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"}
+      - name: Smoke test, the binary starts
+        run: nexus-core/target/release/nexus --version
+      - name: Name the binary for its platform
+        run: |
+          os=$(uname -s | tr A-Z a-z); arch=$(uname -m)
+          cp nexus-core/target/release/nexus "nexus-core-$os-$arch"
+          echo "ASSET=nexus-core-$os-$arch" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
-        with: {name: nexus-core, path: "nexus-core/dist/*", if-no-files-found: error}
+        with: {name: "core-${{ matrix.runner }}", path: "${{ env.ASSET }}", if-no-files-found: error}
+  sidecar:           # The parts of Core that stay Python: source only, `uv` builds its environment on the user's machine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ inputs.ref }}"}
+      - run: tar -C nexus-core/sidecar --exclude __pycache__ --exclude .venv -czf nexus-sidecar.tar.gz nexus_sidecar pyproject.toml uv.lock README.md
+      - uses: actions/upload-artifact@v4
+        with: {name: nexus-sidecar, path: nexus-sidecar.tar.gz, if-no-files-found: error}
   tui:
     strategy:
       fail-fast: false

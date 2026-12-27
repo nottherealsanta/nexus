@@ -1,0 +1,1592 @@
+[
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/inspector"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/info"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/restart"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/debug/perf"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "PATCH"
+  ],
+  "path": "/api/config"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/question"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/bash"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/bash/{id}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/kernel"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/kernel/{id}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/provider"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/provider/{id}/login"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "PATCH",
+   "POST"
+  ],
+  "path": "/api/provider/{id}/account"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/usage"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/usage"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/model"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/model/last"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/snapshot"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/attention"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/attention/seen"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/agent"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/agent/{name}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/agent/{name}/customize"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/agent/{name}/reset"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/extension"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/voice"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/voice/transcribe"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/voice/stt/prepare"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/voice/stt/download"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/voice/tts/download"
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/voice/{target}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/voice/speak"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/voice/speak/stop"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/presence"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/push/vapid"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "POST"
+  ],
+  "path": "/api/push/subscriptions"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/push/test"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/search/service"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/browser"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/browser"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/image"
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/session/{id}/browser/user"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/install"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/clear"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/show"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/hide"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/browser/viewer"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/client"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/ext/comment"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/ext/transcribe"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/browser/ext/state"
+ },
+ {
+  "methods": [
+   "WS"
+  ],
+  "path": "/api/browser/ext/connect"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/browser/tabs"
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/browser/tabs/{id}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/front"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/input"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/comment"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/inspect"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/hit-test/point"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/hit-test/rect"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/selection"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/browser/tabs/{id}/animations"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/browser/tabs/{id}/screenshot"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/search/service/start"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/services"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/services/{id}/start"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/lsp"
+ },
+ {
+  "methods": [
+   "PATCH"
+  ],
+  "path": "/api/lsp/{language}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/lsp/{language}/stop"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/mcp"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/mcp"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/mcp/{name}/login"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/project/{id}/mcp/{name}/login"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/mcp"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/mcp/{name}/resources"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/mcp/{name}/resource"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/mcp/{name}/prompts"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/mcp/{name}/prompt"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/mcp/{name}/resources"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/mcp/{name}/resource"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/mcp/{name}/prompts"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/mcp/{name}/prompt"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/mcp/{name}"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "PATCH",
+   "PUT"
+  ],
+  "path": "/api/mcp/{name}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/mcp/{name}/restart"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/automation"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "PUT"
+  ],
+  "path": "/api/automation/{id}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/automation/{id}/pause"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/automation/{id}/resume"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/automation/{id}/run"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/scheduled-sends"
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/scheduled-sends/{id}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/scheduled-sends/{id}/send-now"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/skill"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/skill/preview"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/skill/install"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/skill/{name}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/skill/{name}/reveal"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/project"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/pick"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "PATCH"
+  ],
+  "path": "/api/project/{id}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/move"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/remove"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/worktrees"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/worktree/review"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/worktree/integrate"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/diff"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/file"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/live"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/log"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/commit"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/commit/diff"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/blame"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/stash"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/git/output"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/git/action"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/mcp"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/mcp/{name}/restart"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/mcp/{name}"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "PATCH",
+   "PUT"
+  ],
+  "path": "/api/project/{id}/mcp/{name}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/project/{id}/files"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/watch"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "PUT"
+  ],
+  "path": "/api/project/{id}/file"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/file/raw"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/file/open"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/project/{id}/files/exists"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/files/search"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/files/grep"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/project/{id}/prompts"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/search"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/artifact/{id}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/session"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/draft/context"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/draft/agent"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "PATCH"
+  ],
+  "path": "/api/session/{id}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/fork"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/model"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/switch-cost"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/agent"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/workspace-tools"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/archive"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/unarchive"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/directory"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/session/{id}/worktrees"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/git"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/git/diff"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/prompt"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/shell"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/input"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/input/next"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "PATCH"
+  ],
+  "path": "/api/session/{id}/input/{iid}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/input/{iid}/move"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/continue"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/interrupt"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/seen"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/message"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/event"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/session/{id}/diagnostics"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/turn"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/checks"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/open"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/inspect"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/inspect/head"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/inspect/record"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/children"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/tree"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/context"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/subagent-usage"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/session/{id}/btw"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/handoff"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/handoff/{hid}/stop"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/handoff/{hid}/remove"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/snapshot"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/export"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/permission"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/artifact"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/grant"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/permission/{pid}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/question"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/session/{id}/question/{qid}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/client/view"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/manager"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/manager/episode"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/manager/context"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/manager/audit"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "PUT"
+  ],
+  "path": "/api/manager/soul"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "PUT"
+  ],
+  "path": "/api/manager/memory"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/consent"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/manager/session"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/live/stop"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/start"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/wake"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/stop"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/live/start"
+ },
+ {
+  "methods": [
+   "WS"
+  ],
+  "path": "/api/manager/live/audio"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/say"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/cancel"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/activity"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/card/dismiss"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/card/choose"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/manager/navigate/result"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/event"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/fs/stat"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/fs/list"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "PUT"
+  ],
+  "path": "/api/fs/file"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/fs/raw"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/fs/open"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/fs/mutate"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/recent-files"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/recent-files"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/terminal"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "PATCH"
+  ],
+  "path": "/api/terminal/{id}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/terminal/{id}/attach"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/terminal/{id}/stream"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/terminal/{id}/{action}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/recordings"
+ },
+ {
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "PATCH"
+  ],
+  "path": "/api/recordings/{id}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/recordings/{id}/peaks"
+ },
+ {
+  "methods": [
+   "PUT"
+  ],
+  "path": "/api/recordings/{id}/chunks/{seq}"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/recordings/{id}/heartbeat"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/recordings/{id}/rebind"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/recordings/{id}/stop"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/recordings/{id}/recover"
+ },
+ {
+  "methods": [
+   "PUT"
+  ],
+  "path": "/api/recordings/{id}/recover/chunks/{seq}"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/recordings/{id}/audio.wav"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/recordings/{id}/transcript"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/recordings/{id}/transcript.txt"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/recordings/{id}/transcript.json"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/recordings/{id}/transcript/retry"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/wake/listener"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/wake/listener/heartbeat"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/wake/listener/release"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/wake"
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/wake/acknowledge"
+ },
+ {
+  "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/voice/playback"
+ }
+]

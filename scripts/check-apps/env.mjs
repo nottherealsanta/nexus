@@ -8,6 +8,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+// Another checkout whose built apps are used (a worktree without the client submodules).
+export const APPS = process.env.NEXUS_CHECK_APPS_ROOT ? path.resolve(process.env.NEXUS_CHECK_APPS_ROOT) : ROOT;
+// The Rust Core to run instead of Python's.
+const RUST_CORE = process.env.NEXUS_CHECK_CORE ? path.resolve(process.env.NEXUS_CHECK_CORE) : null;
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const RESERVED = new Set([4820, 4831, 4832, 4877, 8444]);
 
@@ -67,11 +71,11 @@ export async function startEnv({ keep = false, logs }) {
 
   const corePort = await freePort();
   const webPort = await freePort();
-  launch("core", path.join(ROOT, "nexus-core/.venv/bin/python"), [path.join(ROOT, "scripts/check-apps/core.py")],
-    { cwd: path.join(ROOT, "nexus-core"), env: { ...env, NEXUS_PORT: String(corePort) } });
+  launch("core", path.join(ROOT, "nexus-core/.venv/bin/python"), [path.join(ROOT, "scripts/check-apps", RUST_CORE ? "rust_core.py" : "core.py")],
+    { cwd: path.join(ROOT, "nexus-core"), env: { ...env, NEXUS_PORT: String(corePort), ...(RUST_CORE && { NEXUS_CHECK_CORE: RUST_CORE }) } });
   launch("serve", process.execPath,
-    [path.join(ROOT, "nexus-nsh/scripts/serve.mjs"), "--port", String(webPort), "--static", path.join(ROOT, "nexus-rune/dist")],
-    { cwd: path.join(ROOT, "nexus-nsh"), env: { ...env, NEXUS_NSH_NO_START: "1" } });
+    [path.join(APPS, "nexus-nsh/scripts/serve.mjs"), "--port", String(webPort), "--static", path.join(APPS, "nexus-rune/dist")],
+    { cwd: path.join(APPS, "nexus-nsh"), env: { ...env, NEXUS_NSH_NO_START: "1" } });
 
   let info;
   const api = async (method, route, body) => {

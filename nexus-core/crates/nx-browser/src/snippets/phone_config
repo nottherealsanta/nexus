@@ -1,0 +1,8 @@
+new_phone_tab._nexus_config = %r
+try:
+    if new_phone_tab._nexus_state.get(%r) == 'phone' and new_phone_tab._nexus_config.get('daemon'):
+        new_phone_tab._nexus_route(new_phone_tab._nexus_config['daemon'])
+    else:
+        new_phone_tab._nexus_route(new_phone_tab._nexus_config['visible'])
+except Exception:
+    pass

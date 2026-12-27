@@ -1,0 +1,52 @@
+def _nexus_pointer():
+    g = globals()
+    js = g.get('js')
+    if js is None:
+        return
+    def note(tab, kind, x, y):
+        fn = g.get('current_tab')
+        if tab is None or fn is None:
+            return
+        actions = getattr(fn, '_nexus_actions', None)
+        if actions is None:
+            actions = []
+            setattr(fn, '_nexus_actions', actions)
+        actions.append({'target': tab, 'action': kind, 'x': x, 'y': y})
+    def wrap(name, kind):
+        fn = g.get(name)
+        if fn is None or getattr(fn, '_nexus', False):
+            return
+        def act(*a, **k):
+            try:
+                import json
+                d = {'k': kind}
+                if kind in ('click', 'scroll'):
+                    d['x'] = float(a[0] if a else k['x'])
+                    d['y'] = float(a[1] if len(a) > 1 else k['y'])
+                elif kind == 'fill':
+                    sel = a[0] if a else k.get('selector')
+                    d['sel'] = sel[:300] if isinstance(sel, str) else None
+                elif kind == 'key':
+                    key = a[0] if a else k.get('key')
+                    d['key'] = str(key)[:20]
+                try:
+                    from browser_harness import helpers
+                    meta = helpers._send({'meta': 'current_tab'}) or {}
+                except Exception:
+                    cur = g.get('current_tab')
+                    meta = (cur() or {}) if cur is not None else {}
+                note(meta.get('targetId'), kind, d.get('x'), d.get('y'))
+                js("window.dispatchEvent(new CustomEvent('nexus-agent',{cancelable:true,detail:" + json.dumps(json.dumps(d)) + "}))")
+            except Exception:
+                pass
+            return fn(*a, **k)
+        act._nexus = True
+        act.__name__ = getattr(fn, '__name__', name)
+        act.__doc__ = getattr(fn, '__doc__', None)
+        act.__wrapped__ = fn
+        g[name] = act
+    for name, kind in (('click_at_xy', 'click'), ('scroll', 'scroll'), ('type_text', 'type'), ('press_key', 'key'),
+                       ('fill_input', 'fill'), ('dispatch_key', 'fill'), ('upload_file', 'fill')):
+        wrap(name, kind)
+_nexus_pointer()
+del _nexus_pointer

@@ -1,7 +1,7 @@
 name: release
 # Releases are driven by release-please: every push to main updates one "release PR";
 # merging it tags vX.Y.Z and creates the GitHub release. This workflow then builds the
-# TUI binaries, the NSH web bundle and the Core wheel/sdist and attaches them with
+# Core and TUI binaries, Core's Python sidecar and the NSH web bundle and attaches them with
 # SHA256SUMS and install.sh. Nothing ships until that PR is merged. Nothing is
 # published to PyPI.
 on:
@@ -64,7 +64,7 @@ jobs:
         with: {ref: "${{ env.TAG }}", submodules: recursive}
       - name: Tag matches the Core version
         run: |
-          v=$(python3 -c 'import tomllib;print(tomllib.load(open("nexus-core/pyproject.toml","rb"))["project"]["version"])')
+          v=$(python3 -c 'import tomllib;print(tomllib.load(open("nexus-core/Cargo.toml","rb"))["workspace"]["package"]["version"])')
           [ "v$v" = "$TAG" ] || { echo "tag $TAG != nexus-core $v"; exit 1; }
       - uses: actions/download-artifact@v4
         with: {path: dist, merge-multiple: true}
