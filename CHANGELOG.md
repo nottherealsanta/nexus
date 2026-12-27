@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.26.0](https://github.com/nottherealsanta/nexus/compare/v0.25.0...v0.26.0) (2026-12-27)
 
 - Rewrite Core in Rust: one `nexus` binary with the same commands, API and database. It opens your sessions, settings and sign-ins unchanged. Python remains only in a small companion for the `code` tool, your own tools and the voice models. Lists and sessions open faster with several clients connected, and long sessions use less memory.
 - `nexus update` moves an installed 0.25 to the new Core. In a checkout, `NEXUS_CORE=python nexus restart` goes back to the Python Core on the same data.
@@ -8,6 +8,15 @@
 - Delete worktrees that contain submodules, and refuse when a submodule has commits that exist nowhere else.
 - Store a recording's transcription state only when it changes.
 - Add an Android tablet client, built with `nexus android`: the desktop layout, as a client of a Core on your own network. Not yet tried on a physical tablet (Rune).
+
+### Not verified
+
+These were not checked before the release:
+
+- Codex with images, interrupts, sub agents or models other than GPT-6.1 Terra, and a new sign-in with any provider.
+- Speaking aloud, a live microphone and Manager voice calls on the new Core.
+- Days of continuous running, and database clean-up on a database of several GB.
+- The complete test suite on x86-64 Linux; it passed on arm64 Linux and macOS.
 
 ## [0.25.0](https://github.com/nottherealsanta/nexus/compare/v0.24.0...v0.25.0) (2026-12-25)
 
