@@ -3,6 +3,7 @@ mod common;
 mod differential;
 mod eventlog;
 mod export;
+mod history;
 mod interop;
 mod payloads;
 mod retention;

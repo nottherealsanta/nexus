@@ -528,7 +528,7 @@ impl Runtime {
         let built = self.agent(&session, &live)?;
         let agent = built.agent;
         let history = self.read_db(|db| db.messages(session_id))?;
-        let messages = history.into_iter().map(|m| self.render_media(&m.message, &agent.model)).collect();
+        let messages = history.into_iter().map(|m| self.render_media_owned(m.message, &agent.model)).collect();
         let tools = agent.tools.values().map(|t| t.spec().clone()).collect();
         let request = nx_types::Request {
             model: agent.model.clone(),

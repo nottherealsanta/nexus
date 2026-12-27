@@ -301,9 +301,11 @@ impl Db {
         let mut children: HashMap<String, Vec<String>> = HashMap::new();
         let mut continued = HashMap::new();
         let rows: Vec<(String, Option<String>, Option<String>)> =
-            self.rows("select id, parent_id, continued_from from session order by created, rowid", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?;
+            self.rows(
+                "select id, parent_id, continued_from from session where parent_id is not null or continued_from is not null order by created, rowid",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
         for (id, parent, from) in rows {
             if let Some(parent) = parent {
                 children.entry(parent).or_default().push(id.clone());

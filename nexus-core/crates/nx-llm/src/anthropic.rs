@@ -274,7 +274,9 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
                     if !arguments.is_object() {
                         return fail("claude: tool input must be an object".into());
                     }
-                    content.push(json!({"type": "tool_use", "id": c.id, "name": c.name, "input": arguments}));
+                    let mut block = json!({"type": "tool_use", "id": c.id, "name": c.name});
+                    block["input"] = arguments;
+                    content.push(block);
                 }
                 Part::ToolResult(result) => {
                     let mut value = Value::from(result.output.as_str());
@@ -285,8 +287,10 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
                         }
                         value = list.into();
                     }
-                    content.push(json!({"type": "tool_result", "tool_use_id": result.call_id,
-                                        "content": value, "is_error": result.is_error}));
+                    let mut block = json!({"type": "tool_result", "tool_use_id": result.call_id,
+                                           "content": null, "is_error": result.is_error});
+                    block["content"] = value;
+                    content.push(block);
                 }
             }
         }
@@ -299,9 +303,16 @@ fn base_body(request: &Request, origin: &str, options: &MessagesOptions) -> Resu
             _ => messages.push((role, content)),
         }
     }
-    let messages: Vec<Value> =
-        messages.into_iter().map(|(role, content)| json!({"role": role, "content": content})).collect();
-    let mut body = json!({"model": request.model, "messages": messages, "max_tokens": cap, "stream": true});
+    let messages = messages
+        .into_iter()
+        .map(|(role, content)| {
+            let mut message = json!({"role": role});
+            message["content"] = Value::Array(content);
+            message
+        })
+        .collect();
+    let mut body = json!({"model": request.model, "messages": null, "max_tokens": cap, "stream": true});
+    body["messages"] = Value::Array(messages);
     let text_block = |text: &str| json!({"type": "text", "text": text});
     let mut system = Vec::new();
     let mut anchor: Option<isize> = Some(-1);

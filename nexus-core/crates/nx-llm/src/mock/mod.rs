@@ -135,13 +135,19 @@ impl MockProvider {
     }
 
     fn build_body(&self, request: &Request) -> Value {
-        let messages: Vec<Value> = request
+        let messages = request
             .messages
             .iter()
-            .map(|m| json!({"role": m.role.as_str(), "parts": m.parts.iter().map(part_repr).collect::<Vec<_>>()}))
+            .map(|m| {
+                let mut message = json!({"role": m.role.as_str()});
+                message["parts"] = Value::Array(m.parts.iter().map(|part| Value::String(part_repr(part))).collect());
+                message
+            })
             .collect();
-        json!({"model": format!("mock/{}", self.scenario), "instructions": request.instructions,
-               "messages": messages, "tools": request.tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()})
+        let mut body = json!({"model": format!("mock/{}", self.scenario), "instructions": request.instructions,
+                             "messages": null, "tools": request.tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()});
+        body["messages"] = Value::Array(messages);
+        body
     }
 
     async fn run(self, request: Request, sink: Sink) -> Result<(), ProviderError> {

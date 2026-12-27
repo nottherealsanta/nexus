@@ -91,7 +91,7 @@ fn role(name: &str) -> Result<Role> {
     }
 }
 
-/// The columns of a `message` row, decoded outside rusqlite so that bad JSON is an ordinary error.
+/// The columns of a `message` row.
 type MessageColumns = (String, String, i64, String, String, f64, Option<String>, Option<String>, Option<String>);
 
 pub(crate) fn message_columns(r: &Row<'_>) -> rusqlite::Result<MessageColumns> {
@@ -110,9 +110,14 @@ pub(crate) fn message_columns(r: &Row<'_>) -> rusqlite::Result<MessageColumns> {
 
 pub(crate) fn stored_message(columns: MessageColumns) -> Result<StoredMessage> {
     let (id, session_id, seq, kind, parts, created, delivery, origin, notices) = columns;
-    let message = Message::from_json(&json!({"role": role(&kind)?.as_str(), "parts": parse(&parts)?}))?;
+    let mut data = json!({"role": role(&kind)?.as_str()});
+    data["parts"] = parse(&parts)?;
+    let message = Message::from_json(&data)?;
     let notices = match notices.filter(|n| !n.is_empty()) {
-        Some(n) => parse(&n)?.as_array().cloned().unwrap_or_default(),
+        Some(n) => match parse(&n)? {
+            Value::Array(items) => items,
+            _ => Vec::new(),
+        },
         None => Vec::new(),
     };
     Ok(StoredMessage { id, session_id, seq, message, created, delivery, origin, notices })
@@ -121,8 +126,8 @@ pub(crate) fn stored_message(columns: MessageColumns) -> Result<StoredMessage> {
 /// A message row as the API shows it.
 pub(crate) fn message_json(columns: MessageColumns) -> Result<Value> {
     let (id, session_id, seq, role, parts, created, delivery, origin, notices) = columns;
-    let mut out = json!({"id": id, "session_id": session_id, "seq": seq, "created": created, "role": role,
-                         "parts": parse(&parts)?});
+    let mut out = json!({"id": id, "session_id": session_id, "seq": seq, "created": created, "role": role});
+    out["parts"] = parse(&parts)?;
     for (key, value) in [("delivery", delivery), ("origin", origin)] {
         if let Some(value) = value.filter(|v| !v.is_empty()) {
             out[key] = value.into();
@@ -622,7 +627,7 @@ impl Db {
     }
 
     pub(crate) fn stored_messages(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<StoredMessage>> {
-        self.rows(sql, params, message_columns)?.into_iter().map(stored_message).collect()
+        self.decode_rows(sql, params, |row| stored_message(message_columns(row)?))
     }
 
     pub fn messages(&self, session_id: &str) -> Result<Vec<StoredMessage>> {
@@ -632,11 +637,19 @@ impl Db {
     /// The `limit` messages just before sequence `before` (the newest when `None`), oldest first, as
     /// `{"messages", "more", "oldest_seq"}`.
     pub fn messages_page(&self, session_id: &str, before: Option<i64>, limit: usize) -> Result<Value> {
-        let mut rows = self.rows(
-            "select * from message where session_id = ?1 and (?2 is null or seq < ?2) order by seq desc limit ?3",
-            (session_id, before, limit as i64 + 1),
-            message_columns,
-        )?;
+        let fetch = limit as i64 + 1;
+        let mut rows = match before {
+            Some(seq) => self.rows(
+                "select * from message where session_id = ? and seq < ? order by seq desc limit ?",
+                (session_id, seq, fetch),
+                message_columns,
+            )?,
+            None => self.rows(
+                "select * from message where session_id = ? order by seq desc limit ?",
+                (session_id, fetch),
+                message_columns,
+            )?,
+        };
         let more = rows.len() > limit;
         rows.truncate(limit);
         rows.reverse();

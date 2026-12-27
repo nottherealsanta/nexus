@@ -59,6 +59,22 @@ measured without building it. `MIMALLOC_PURGE_DELAY=0` lowers the peaks further 
 Lists keep snapshots without the prompts and tool definitions they never read, and the binary uses `mimalloc`: macOS's
 allocator held 1.2 GB with 150 MB in use.
 
+Long history now decodes one row at a time. Unpaged `/message` writes each row into the response buffer instead of
+building an array of decoded rows, preserving the whole-response JSON fallback for big integers. Context rendering
+moves stored message parts and provider builders move their completed arrays into the body without changing key order.
+Older message pages seek on `(session_id, seq)`; session links omit rows that carry neither kind of link.
+
+On the same synthetic database, three runs per release build on fresh scratch Cores, with compression disabled and
+19,880 messages in the test session (median wall time and median of sampled peak RSS; not physical footprint):
+
+| Request | Peak RSS before → after | Wall time before → after | Server CPU before → after |
+| --- | --- | --- | --- |
+| Unpaged `/message` (149 MB) | 405 → 223 MiB | 1,074 → 983 ms | 300 → 190 ms |
+| `/context` with a mock provider (147 MB) | 764 → 691 MiB | 1,322 → 1,289 ms | 530 → 510 ms |
+
+Both response bodies matched byte for byte. A deep message cursor went from 0.44 to 0.14 ms in the SQL microbenchmark;
+the session-links query went from 1.86 to 0.42 ms. These are not end-to-end speedups for either route.
+
 ## How to try it
 
 ```sh

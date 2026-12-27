@@ -1599,38 +1599,35 @@ impl Runtime {
     /// The message as a provider should see it: each stored image carries its bytes. A model without image
     /// input, or an artifact whose bytes are gone, gets the text with a line saying the image was not sent.
     pub fn render_media(&self, message: &Message, model: &str) -> Message {
+        self.render_media_owned(message.clone(), model)
+    }
+
+    pub(crate) fn render_media_owned(&self, mut message: Message, model: &str) -> Message {
         let sendable = self.state().vision.get(model).copied().unwrap_or(true);
         let load = |artifact: &str, mime: &str| -> Option<String> {
             let record = self.store.db().artifact(artifact).ok()??;
             let mime = if mime.is_empty() { record.get("mime")?.as_str()? } else { mime };
             self.data_url(record.get("sha")?.as_str()?, mime)
         };
-        let parts = message
-            .parts
-            .iter()
-            .map(|part| match part {
+        for part in &mut message.parts {
+            match part {
                 Part::Image(image) if message.role == Role::User && image.data_url.is_none() => {
                     let url = image.artifact.as_deref().and_then(|a| load(a, image.mime.as_deref().unwrap_or("")));
-                    match url {
-                        Some(url) => {
-                            let mut image = image.clone();
-                            image.data_url = Some(url);
-                            Part::Image(image)
-                        }
-                        None => text_part(format!("[image {} not sent: its bytes are no longer stored]", image.name)),
+                    if let Some(url) = url {
+                        image.data_url = Some(url);
+                    } else {
+                        *part = text_part(format!("[image {} not sent: its bytes are no longer stored]", image.name));
                     }
                 }
                 Part::ToolResult(result) if message.role == Role::Tool && !result.media.is_empty() => {
-                    let mut result = result.clone();
                     let total = result.media.len();
-                    result.media = std::mem::take(&mut result.media)
-                        .into_iter()
-                        .filter_map(|mut item| {
-                            let url = sendable.then(|| load(&item.artifact, &item.mime)).flatten()?;
-                            item.data_url = Some(url);
-                            Some(item)
-                        })
-                        .collect();
+                    result.media.retain_mut(|item| {
+                        let Some(url) = sendable.then(|| load(&item.artifact, &item.mime)).flatten() else {
+                            return false;
+                        };
+                        item.data_url = Some(url);
+                        true
+                    });
                     let missed = total - result.media.len();
                     if missed > 0 {
                         let why =
@@ -1638,12 +1635,11 @@ impl Runtime {
                         let plural = if missed == 1 { "" } else { "s" };
                         result.output.push_str(&format!("\n[{missed} image{plural} not sent: {why}]"));
                     }
-                    Part::ToolResult(result)
                 }
-                part => part.clone(),
-            })
-            .collect();
-        Message { role: message.role, parts }
+                _ => {}
+            }
+        }
+        message
     }
 
     /// An artifact as a data URL, kept because every request repeats the history's images.

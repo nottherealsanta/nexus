@@ -102,7 +102,9 @@ pub fn input_items(messages: &[Message], origin: &str, quirks: &ResponsesQuirks)
                         );
                         output = list.into();
                     }
-                    items.push(json!({"type": "function_call_output", "call_id": result.call_id, "output": output}));
+                    let mut item = json!({"type": "function_call_output", "call_id": result.call_id});
+                    item["output"] = output;
+                    items.push(item);
                 }
             }
         }

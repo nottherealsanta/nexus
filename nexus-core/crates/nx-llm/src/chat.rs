@@ -67,7 +67,9 @@ fn chat_messages(request: &Request, origin: &str) -> Vec<Value> {
                 }
             }
             if !content.is_empty() {
-                wire.push(json!({"role": "user", "content": content}));
+                let mut entry = json!({"role": "user"});
+                entry["content"] = Value::Array(content);
+                wire.push(entry);
             }
             continue;
         }
@@ -95,7 +97,9 @@ fn chat_messages(request: &Request, origin: &str) -> Vec<Value> {
             } else {
                 text.into()
             };
-            wire.push(json!({"role": "user", "content": content}));
+            let mut entry = json!({"role": "user"});
+            entry["content"] = content;
+            wire.push(entry);
             continue;
         }
         let mut entry = Map::new();
@@ -128,8 +132,9 @@ fn chat_messages(request: &Request, origin: &str) -> Vec<Value> {
 }
 
 pub fn build_body(request: &Request, origin: &str) -> Value {
-    let mut body = json!({"model": request.model, "messages": chat_messages(request, origin), "stream": true,
+    let mut body = json!({"model": request.model, "messages": null, "stream": true,
                           "stream_options": {"include_usage": true}});
+    body["messages"] = Value::Array(chat_messages(request, origin));
     if !request.tools.is_empty() {
         let tools: Vec<Value> = request
             .tools

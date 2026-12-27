@@ -179,7 +179,7 @@ impl CoreApi for Runtime {
     }
 
     fn render_media(&self, message: Message, model: &str) -> CoreResult<Message> {
-        Ok(Runtime::render_media(self, &message, model))
+        Ok(self.render_media_owned(message, model))
     }
 
     async fn stop_cache_warmer(&self, session_id: &str) {

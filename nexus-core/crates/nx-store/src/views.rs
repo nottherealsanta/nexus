@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use nx_base::json::{append_orjson, dumps_owned};
 use rusqlite::params_from_iter;
 use serde_json::{Map, Value, json};
 
@@ -195,10 +196,32 @@ impl Db {
 
     /// Every message of a session as the API shows it.
     pub fn messages_json(&self, session_id: &str) -> Result<Vec<Value>> {
-        self.rows("select * from message where session_id = ? order by seq", [session_id], message_columns)?
-            .into_iter()
-            .map(message_json)
-            .collect()
+        self.decode_rows("select * from message where session_id = ? order by seq", [session_id], |row| {
+            message_json(message_columns(row)?)
+        })
+    }
+
+    /// Encode full history without materializing an array of decoded messages.
+    pub fn messages_json_body(&self, session_id: &str) -> Result<Vec<u8>> {
+        self.read_transaction(|| {
+            let mut statement = self.conn.prepare_cached("select * from message where session_id = ? order by seq")?;
+            let mut rows = statement.query([session_id])?;
+            let mut out = String::from("[");
+            while let Some(row) = rows.next()? {
+                let value = message_json(message_columns(row)?)?;
+                if out.len() > 1 {
+                    out.push(',');
+                }
+                if !append_orjson(&mut out, &value) {
+                    // A big integer switches the *whole* response to Python's float formatting.
+                    drop(out);
+                    drop(rows);
+                    return Ok(dumps_owned(Value::Array(self.messages_json(session_id)?)));
+                }
+            }
+            out.push(']');
+            Ok(out.into_bytes())
+        })
     }
 
     /// Summaries for turn rows, in their order, with three queries for all of them.

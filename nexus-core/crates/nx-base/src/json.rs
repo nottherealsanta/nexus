@@ -84,13 +84,18 @@ pub fn string_size(text: &str, measure: fn(&str) -> usize) -> usize {
 }
 
 pub fn dumps_string(value: &Value) -> String {
+    let mut out = String::new();
+    if append_orjson(&mut out, value) { out } else { py_dumps(value, &PyOptions::compact()) }
+}
+
+/// Append compact JSON if orjson can represent the value; otherwise leave `out` untouched.
+pub fn append_orjson(out: &mut String, value: &Value) -> bool {
     // orjson refuses integers beyond 64 bits, and Core then encodes the whole value with the stdlib.
     if has_big_int(value) {
-        return py_dumps(value, &PyOptions::compact());
+        return false;
     }
-    let mut out = String::new();
-    write_value(&mut out, value, &Style::Orjson, 0);
-    out
+    write_value(out, value, &Style::Orjson, 0);
+    true
 }
 
 /// Arguments of Python's `json.dumps`. `Default` is Python's default.

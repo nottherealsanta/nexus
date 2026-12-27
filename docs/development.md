@@ -675,6 +675,10 @@ synthetic one comes from the Python Core: `uv run python -m nexus.bench.fixture 
 Python Core's own event loop and is gone from the Rust command. `nexus perf` shows a running Core's figures
 ([api.md](api.md#performance)).
 
+For long-history changes, measure full `/api/session/{id}/context` and unpaged `/api/session/{id}/message` separately
+on fresh scratch Cores. Compare both the response bytes and peak process memory. The browsing benchmark uses paged
+`/message` requests; it does not measure unpaged history or a deep `before` seek.
+
 ## Offline database compaction
 
 `nexus db compact` is a read-only dry run. `nexus db compact --apply` requires the

@@ -499,11 +499,9 @@ pub fn messages(app: Arc<App>, ctx: Ctx) -> Reply {
                 .map_err(CoreError::from)?;
             return ok(&page);
         }
-        let found = app.runtime.session(&sid)?;
-        let _ = found;
-        let sid2 = sid.clone();
-        let rows = app.runtime.store.r(move |db| db.messages_json(&sid2)).await.map_err(CoreError::from)?;
-        Ok(HttpResponse::json_owned(200, Value::Array(rows)))
+        app.runtime.session(&sid)?;
+        let body = app.runtime.store.r(move |db| db.messages_json_body(&sid)).await.map_err(CoreError::from)?;
+        Ok(HttpResponse::response(200, body, Some("application/json"), Vec::new()))
     })
 }
 
