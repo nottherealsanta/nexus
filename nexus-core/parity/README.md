@@ -12,6 +12,31 @@ uv run python parity/run.py home /tmp/some-home                 # leave a popula
 uv run python parity/routes.py                                  # server routes and the scenarios that reached them
 ```
 
+## Accepted differences (`accepted/`)
+
+Where the Rust Core differs from the Python Core on purpose, `golden/` stays as recorded and `accepted/` declares the
+difference in two parts:
+
+- `texts.json`, edited by hand: an ordered list of `{reason, ledger, old, new}` text substitutions, such as a reworded
+  tool description. `check` reads the golden file back into its JSON value, replaces every `old` with `new` (also in
+  JSON held inside a string) and renders it again. Write `old` long enough to match only the intended place. A
+  structured value needs one entry per spelling (spaced JSON, compact JSON, the stored typed encoding).
+- `<name>.diff`, written by `accept`: the exact unified diff from that substituted text to the Rust output, for what
+  the texts do not explain, such as a request's length and token estimate.
+
+```sh
+uv run python parity/run.py accept --core "path/to/nexus serve"   # write or remove accepted/*.diff only; or name scenarios
+```
+
+`check` with a Rust Core passes a scenario whose output equals the substituted golden text (`ok <name>`), or whose diff
+from it equals the accepted file byte for byte (`ok <name> (accepted difference)`). An accepted file whose difference no
+longer occurs fails as stale, and so does a substitution never used in a run of all scenarios.
+`check --core python` ignores `accepted/` and compares with the golden file alone, and `accept` refuses `python`.
+
+Every accepted difference must trace to a row in [docs/porting-ledger.md](../../docs/porting-ledger.md) (`ledger`
+quotes the start of its row). Read the diffs before committing them: `accept` is never used to silence an unexplained
+difference. After a new golden recording or another deliberate change, accept again.
+
 No request leaves the machine: the fake server is also the Core's HTTP(S) proxy and lists refused URLs under
 `escaped`. A scenario's directory is always `/tmp/nxp-<uid>/<name>` (the Core hashes paths), locked against concurrent runs.
 
