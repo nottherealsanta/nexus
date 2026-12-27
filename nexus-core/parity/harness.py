@@ -528,8 +528,8 @@ class Normalizer:
         for old, new in self.literal:
             text = text.replace(old, new)
         for old, new in self.ports.items():
-            # Not the decimals of a timestamp that happen to equal a port.
-            text = re.sub(rf"(?<![0-9a-f])(?<!\d\.){old}(?![0-9a-f])", new, text)
+            # Not the decimals of a timestamp, or a stored header's body length, that happen to equal a port.
+            text = re.sub(rf'(?<![0-9a-f])(?<!\d\.)(?<!content-length":"){old}(?![0-9a-f])', new, text)
 
         def replace(match: re.Match) -> str:
             kind, value = match.lastgroup or "", match.group()
@@ -556,6 +556,8 @@ class Normalizer:
             return {self.text(k): "<measured>" if k in ("output_tps", "tokens_per_sec", "lease_expires_in", "last_used", "seconds")
                     else self.value(v, k) for k, v in value.items()}
         if isinstance(value, list):
+            if len(value) == 2 and value[0] == "content-length":
+                return value  # a header of a provider request: a length can equal a port too
             return [self.value(v, key) for v in value]
         if isinstance(value, str):
             # JSON kept as a string (database columns, provider bodies) keeps its bytes; only the matches change.
