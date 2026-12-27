@@ -1,6 +1,6 @@
 # 0.26 Rust Core: status
 
-**2026-12-27: re-verified on the branch, with live calls to Claude and Copilot. Not merged.** Codex has not been tried.
+**2026-12-27: re-verified on the branch, with live calls to Claude, Copilot and Codex. Not merged.**
 
 ## What is proven
 
@@ -132,6 +132,29 @@ NEXUS_CORE=python scripts/nexus restart     # back to the Python Core: same home
 
 `nexus voice init` was run for the Python Core. The launcher installs the same runtime into the sidecar when it syncs.
 
+## The first real trial (2026-12-27)
+
+About 35 minutes on the user's home, all Claude: 7 turns in two sessions, no failed or retried request, cache reads held, two
+interrupts continued cleanly, database intact, 272 MB (peak 354). It found faults that no test had, all fixed on the branch:
+
+- **Speech-to-text could never work with the Cohere model.** One digit of a pinned SHA-256 was mistyped in the port, so the
+  downloaded model counted as invalid. The other 24 pinned hashes and revisions equal Python's. A test now checks the
+  pinned values against any model that is on the machine.
+- **The voice runtime was missing.** The launcher skipped the sidecar when the binary was current, and a sync for a scratch
+  home removed voice from the environment all homes share.
+- **Every log line was dropped.** About 190 warnings and errors had no subscriber; they now reach `daemon.log`.
+- **Each readiness check read and hashed the whole model** (565 MB); the port had left out Python's memory of verified files.
+- **Unchanged transcription states were stored every 5 seconds.** Now only changes are.
+- **`worktree` could not delete a worktree with submodules**, as in Python. Now it can, when nothing would be lost.
+
+Checked with a scratch Core, the real models and copies of the user's two recordings, then on the user's own Core after a
+restart: both recordings return to `complete` with one event each, and a synthesized sentence is transcribed word for word.
+998 Rust tests and 49 of 49 parity scenarios pass.
+
+On that build the user then ran Codex (GPT-6.1 Terra, medium): 4 turns in two sessions, 21 requests, none failed or retried,
+with cache reads, tools, a directory change and LSP. The sign-in file was rewritten as the first request started, so the token
+refresh most likely works too. Speed is within the range Python had with this model.
+
 ## What re-testing found (2026-12-26 and 27)
 
 Fixed, all in Rust only:
@@ -167,7 +190,8 @@ The Linux differences are explained; none was a fault in the Core:
 
 ## Not verified
 
-- Codex: everything, sign-in and token refresh included. A device sign-in that nobody approves times out cleanly.
+- Codex: a new sign-in, images, interrupts, sub agents and its other models. A device sign-in that nobody approves times out
+  cleanly.
 - OpenCode and OpenDesign turns: both accounts refused for billing. Real rate limits. Sign-in with any provider.
 - Real voice: text-to-speech, microphone, GPT-Live, the cascade server. A network that blocks direct WebRTC connections.
 - The browser through the extension; a real external worker (Antigravity, Claude Code).
