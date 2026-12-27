@@ -700,7 +700,7 @@ unless `include_hidden`, and the walk stops at 50,000 entries (announced).
 
 ### `grep {pattern, path?, glob?, regex?, case_insensitive?, include_hidden?, max_matches?, context?, output?}`
 
-`context` (0 to 20, default 0, only with `output="content"`) also returns that many lines around each match. Match
+In the Rust Core, `context` (0 to 20, default 0, only with `output="content"`) also returns that many lines around each match. Match
 lines keep their format; context lines use `-` (`path-line-text`, or `line-text` for one file), as ripgrep does.
 Overlapping or adjacent windows merge, and `--` separates non-adjacent groups and files. `max_matches` and the
 per-file cap count matches, not context lines; a match left out by a cap can appear as a context line. Context is
@@ -967,7 +967,7 @@ running job (the same kill as `bash_kill`; the finish notice reports `killed`). 
   is busy. The notice begins `→ Background Shell Done: <command>`, then a line
   with the job id, status, exit code and any dropped-character count, a
   4,000-character output tail (`[… earlier output omitted …]` when clipped) and
-  a `bash_output(job_id=…)` hint. The leading part of that tail which `bash_output`
+  a `bash_output(job_id=…)` hint. In the Rust Core, the leading part of that tail which `bash_output`
   has already returned to the receiving session without a gap is left out
   (`[… output before this was already returned by bash_output …]`; `[output already returned by bash_output]`
   when that is the whole tail). `capture=True` reads, reads inside `code` and other sessions' reads do not count,

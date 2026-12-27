@@ -1,4 +1,9 @@
-"""Fixtures from the real Python. Run: `cd nexus-core && uv run python crates/nx-tools/tests/fixtures/generate.py`."""
+"""Fixtures from the real Python. Run: `cd nexus-core && uv run python crates/nx-tools/tests/fixtures/generate.py`.
+
+The Rust Core differs on purpose; keep these when regenerating (`src/specs.json`, `specs.jsonl`, and `args.jsonl`
+from `args.py`): grep's `context` property and the description sentence about it, `context` in grep's accepted keys,
+and "(`grep` with `context` also shows the lines around each match)" in the bash description.
+"""
 import asyncio
 import json
 import random

@@ -454,5 +454,5 @@ The Python Core is the specification: 37 scenarios, compared byte for byte, and 
 | Turn and backchannel models loaded inside Core, waits without a limit | Sidecar workers with limits: 60 s to start, 120 s for a request | A stuck worker ends |
 | The built-in agents' files are in the installed package | They are in the binary; without a checkout, copies are written to `~/.nexus/cache/builtin_agents` to open and read | One file to install |
 | grep without ripgrep used Python's `re` | It uses Rust's `regex` | Same engine family as ripgrep |
-| A finished job's notice always repeated the output tail | Both Cores leave out what `bash_output` already returned to that session | Notices repeated about 338k characters in a week |
-| grep returned only matching lines | An optional `context` (0 to 20) also returns the lines around each match | One call instead of a shell search plus file reads |
+| A finished job's notice always repeated the output tail | The Rust Core leaves out what `bash_output` already returned to that session | Notices repeated about 338k characters in a week |
+| grep returned only matching lines | In the Rust Core an optional `context` (0 to 20) also returns the lines around each match | One call instead of a shell search plus file reads |

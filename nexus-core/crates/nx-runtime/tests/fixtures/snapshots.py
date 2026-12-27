@@ -1,6 +1,10 @@
 """Snapshots frozen by the real Python Runtime, for `src/snapshot_parity.rs`.
 
 From `nexus-core`: `uv run python crates/nx-runtime/tests/fixtures/snapshots.py`
+
+The Rust Core differs on purpose; keep these in `snapshots.json` when regenerating: grep's `context` property and the
+description sentence about it, and "(`grep` with `context` also shows the lines around each match)" in the bash
+description.
 """
 
 import json
