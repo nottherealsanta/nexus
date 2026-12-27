@@ -1225,6 +1225,15 @@ impl RecorderService {
         self.sweep_locked(&mut st, self.monotonic_now())?;
         let current = self.store.get(recording_id)?.document();
         let mut record = self.record_for(&mut st, recording_id, &current)?;
+        // The scheduler reports on every reconcile; an unchanged report must not become a durable event.
+        if record.pending_event.is_none()
+            && record.transcription_state == state
+            && record.transcription_progress == bounded
+        {
+            let public = self.public(&mut record, &current);
+            st.records.insert(recording_id.to_owned(), record);
+            return Ok(public);
+        }
         record.transcription_state = state.to_owned();
         record.transcription_progress = bounded;
         self.publish_state_locked(&mut st, &mut record, &current, true, Some("transcription"))?;

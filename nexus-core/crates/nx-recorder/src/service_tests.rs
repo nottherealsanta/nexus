@@ -526,6 +526,69 @@ fn withdraw_guard_is_bounded_and_fails_closed() {
     assert_eq!(err.code, CREATE_GUARD_FULL);
 }
 
+fn transcription_events(bus: &FakeBus) -> Vec<Value> {
+    let events = bus.events.lock().unwrap();
+    events.iter().filter(|(_, d, _)| d["reason"] == "transcription").map(|(_, d, _)| d.clone()).collect()
+}
+
+fn stopped(f: &Fixture) -> String {
+    let created = f.create("k");
+    let id = created["id"].as_str().unwrap().to_owned();
+    f.service.stop(&id, created["lease_token"].as_str().unwrap(), None, None, None).unwrap();
+    id
+}
+
+#[test]
+fn unchanged_transcription_progress_is_published_once() {
+    let f = fixture();
+    let id = stopped(&f);
+    let progress = json!({"reason": "dependency_missing"});
+    let report = |state: &str, progress: &Value| {
+        f.advance(5.0);
+        f.service.set_transcription_progress(&id, state, Some(progress)).unwrap()
+    };
+    let first = report("unavailable", &progress);
+    let sidecar = f.root.join(&id).join("lease.json");
+    std::fs::remove_file(&sidecar).unwrap();
+    let second = report("unavailable", &progress);
+    assert_eq!(second["revision"], first["revision"]);
+    assert!(!sidecar.exists(), "an unchanged report writes nothing");
+    assert_eq!(transcription_events(&f.bus).len(), 1);
+
+    report("unavailable", &json!({"reason": "other"}));
+    report("preparing", &json!({"reason": "other"}));
+    assert_eq!(transcription_events(&f.bus).len(), 3);
+
+    // A restarted service does not hold the progress, so its first report publishes again.
+    let bus = Arc::new(FakeBus::default());
+    let restarted = RecorderService::with_clocks(
+        Arc::new(RecorderStore::new(&f.root)),
+        Some(bus.clone()),
+        Some(f.streams.clone()),
+        None,
+        Arc::new(|| 1_700_000_000.0),
+        Some(Arc::new(|| 100.0)),
+    );
+    for _ in 0..2 {
+        restarted.set_transcription_progress(&id, "preparing", Some(&json!({"reason": "other"}))).unwrap();
+    }
+    assert_eq!(transcription_events(&bus).len(), 1);
+}
+
+#[test]
+fn undelivered_transcription_event_is_retried_by_an_identical_report() {
+    let f = fixture();
+    let id = stopped(&f);
+    f.bus.fail.store(true, Ordering::SeqCst);
+    f.service.set_transcription_progress(&id, "preparing", None).unwrap();
+    assert!(transcription_events(&f.bus).is_empty());
+    f.bus.fail.store(false, Ordering::SeqCst);
+    f.service.set_transcription_progress(&id, "preparing", None).unwrap();
+    let events = transcription_events(&f.bus);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["transcription_state"], "preparing");
+}
+
 #[test]
 fn transcription_progress_and_public_state_shape() {
     let f = fixture();
