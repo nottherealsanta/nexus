@@ -18,7 +18,10 @@
 | Manager safety | All 14 red-team, 26 authority and 4 consent cases, without a change to the ported code |
 | Going back and forth | Four switches between the two Cores on one home: each reads what the other wrote, all answers equal, the database intact |
 | Installer | Its test passes; a real install took over from a running Python daemon on the same home |
-| Linux | On arm64 Debian 13: serves turns, stops and restarts cleanly; 973 of 976 tests and 46 of 49 scenarios (below). x86-64 only type-checks |
+| An aged database (71 MiB, 428 sessions; `parity/upkeep.py`) | Both Cores delete, compact, archive and keep the same rows, with default and tight limits. 8 SIGKILLs during upkeep: intact each time, same final state |
+| 60 minutes under load (mock provider) | 6,199 turns, 1,550 sessions created, 1,538 deleted, no errors; open files and threads flat, memory 77 to 85 MiB from minute 13 on (a 3-hour run beside Python is under way) |
+| Release path, arm64 Mac, run locally | Release archives; a fresh install without a checkout; the public 0.25.0 updates itself to 0.26.0 and keeps its session; a build marked 0.24.0 updates itself to the public 0.25.0 |
+| Linux | arm64 Debian 13: 976 of 976 tests; 48 of 49 scenarios in each full run, the 49th on its own (below). x86-64 under Rosetta: builds, starts and stops, 9 of 9 scenarios tried |
 
 ## Speed, on that database (`parity/bench.py`, 60 sessions, release build)
 
@@ -77,6 +80,11 @@ Fixed, all in Rust only:
 - Manager cards, tool events and messages could overtake the preview before them.
 - An automation's first message could come before `automation.fired`.
 
+- `nexus update` could not check for updates: GitHub refuses a request without a `User-Agent`, and `reqwest` sends none where
+  `httpx` always does. Every client that leaves the machine now sends what Python sends.
+- The live voice call setup followed redirects, which could have passed the sign-in headers on.
+- The Core did not build under CMake 4, which GitHub's macOS runners ship (`nexus-core/.cargo/config.toml`).
+
 The other intermittent failures were faults in tests, scenarios or the harness; each was traced to its cause.
 
 Open, not caused by the port:
@@ -85,11 +93,15 @@ Open, not caused by the port:
 - `web_search` says "no matching results" when the search engines refused the request. Both Cores.
 - `nexus check` needs numpy for the Python voice tests and installs it only for a home where voice is set up.
 
-Linux differences that repeat every time:
+- A remote `search_url` or duplex voice server gets no `User-Agent`, unlike from Python. Rust only.
 
-- Three tests assume macOS's Git, bash wording and last float digit of a search score.
-- `hooks`, `events_resume` and `recording_recovery` differ from a Linux recording of Python by one event or cursor.
-  Rust gives the macOS answer. Timing is the likely cause, not proven.
+The Linux differences are explained; none was a fault in the Core:
+
+- Three tests assumed macOS's Git, bash wording and last float digit of a search score. Fixed.
+- `hooks`, `events_resume` and `recording_recovery` depended on how long a Core runs: Python takes 2.65 s to stop, Rust
+  0.02 s, and timers fire meanwhile. Fixed in the scenarios and the harness. Parity no longer counts the recorder's
+  repeated announcements of an unfinished transcript.
+- `fork_handoff` failed because the recording's random port equalled a `content-length`. The harness no longer masks that.
 
 ## Not verified
 
@@ -97,8 +109,10 @@ Linux differences that repeat every time:
 - OpenCode and OpenDesign turns: both accounts refused for billing. Real rate limits. Sign-in with any provider.
 - Real voice: models, microphone, GPT-Live, the cascade server. A network that blocks direct WebRTC connections.
 - The browser through the extension; a real external worker (Antigravity, Claude Code).
-- The phone layout in WebKit; a real iPhone; x86-64 Linux at run time; the release workflow.
-- A long run: days of uptime, database maintenance over time.
+- The phone layout in WebKit; a real iPhone; x86-64 Linux on real hardware, and its full test run.
+- On GitHub: the Linux and Intel builds, the runner images, the release PR and the upload of the files.
+- A real MCP server, push service or voice model download since they got a `User-Agent`.
+- Days of uptime; upkeep on a database of several GB, or with the disk nearly full; SIGKILL during `nexus db compact`.
 
 ## Left
 
