@@ -16,6 +16,7 @@
 #   nexus macos [flags]       run the Rune client in a macOS window
 #   nexus rune web|macos|pwa  alias for the Rune client commands above
 #   nexus ios [flags]         build/run the Rune iOS app (`--target sim|device|both`, `--core ADDR`)
+#   nexus android [--install] build the Rune tablet APK (arm64); `--install` adds it to the adb device
 #   nexus nsh web|macos|pwa|ios
 #                             the frozen NSH client, for reference (also `nexus nsh dev web` and `nexus nsh build`)
 #   nexus restart             restart the Core daemon
@@ -459,8 +460,40 @@ rune() {
         *) rune_pwa "$@" ;;
       esac ;;
     ios)   shift; ios "$@" ;;
-    *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos | nexus rune pwa [--no-tailscale] [--port N] | nexus rune ios [--target sim|device|both]" ;;
+    android) shift; android "$@" ;;
+    *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos | nexus rune pwa [--no-tailscale] [--port N] | nexus rune ios [--target sim|device|both] | nexus rune android [--install]" ;;
   esac
+}
+
+### The Rune client as an Android tablet APK (desktop layout): Rune's own `rune android build` packages
+### nexus-rune/android. Needs a JDK, kotlinc and an Android SDK with an NDK (docs/development.md).
+android() {
+  local install=0 sdk ndk java tc cli out
+  case "${1:-}" in
+    --install) install=1 ;;
+    '') ;;
+    *) die "usage: nexus android [--install]" ;;
+  esac
+  [ -n "$RUNE_REV" ] || die "android: no Rune revision in $RUNE/Cargo.toml"
+  command -v rustup >/dev/null 2>&1 || die "android: rustup is needed (Rune pins its toolchain)"
+  command -v kotlinc >/dev/null 2>&1 || die "android: kotlinc is needed (brew install kotlin)"
+  sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+  [ -d "$sdk/platforms" ] || die "android: no Android SDK at $sdk (set ANDROID_HOME)"
+  ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* 2>/dev/null | sort -V | tail -n 1)}"
+  [ -d "$ndk" ] || die "android: no Android NDK under $sdk/ndk"
+  java="${JAVA_HOME:-/opt/homebrew/opt/openjdk}"
+  [ -x "$java/bin/javac" ] || die "android: no JDK at $java (brew install openjdk, or set JAVA_HOME)"
+  tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
+  rune_cargo --version >/dev/null
+  rustup target add --toolchain "$tc" aarch64-linux-android >/dev/null
+  cli="$HOME/.cache/nexus/rune-cli/$RUNE_REV"
+  [ -x "$cli/bin/rune" ] || rune_cargo install --quiet --git https://github.com/anomalyco/rune --rev "$RUNE_REV" rune-cli --root "$cli"
+  out="$RUNE/target/android"
+  (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$java/bin:$PATH" \
+    JAVA_HOME="$java" ANDROID_HOME="$sdk" ANDROID_NDK_HOME="$ndk" RUSTUP_TOOLCHAIN="$tc" \
+    "$cli/bin/rune" android build --release --abi arm64-v8a \
+      --android-manifest android/AndroidManifest.xml --res android/res -o "$out")
+  [ "$install" = 0 ] || "$sdk/platform-tools/adb" install -r "$out/nexus-rune-arm64-v8a.apk"
 }
 
 ### The Rune client as a native iOS app (plans/64 step 8b): Rune's scripts/ios-app bundles the same UI.
@@ -1142,7 +1175,7 @@ nsh() {
 }
 
 case "${1:-}" in
-  ""|tui|t|once|build|b|web|w|pwa|nsh|macos|rune|ios|dev|check|test|fmt) ensure_components ;;
+  ""|tui|t|once|build|b|web|w|pwa|nsh|macos|rune|ios|android|dev|check|test|fmt) ensure_components ;;
 esac
 
 case "${1:-}" in
@@ -1162,7 +1195,7 @@ case "${1:-}" in
   macos)               shift; rune_macos "$@" ;;
   rune)                shift; rune "$@" ;;
   ios)                 shift; ios "$@" ;;
-
+  android)             shift; android "$@" ;;
   dev)                 shift; case "${1:-}" in
     web) shift; rune_dev_web "$@" ;;
     macos) shift; rune_dev_macos "$@" ;;

@@ -19,7 +19,9 @@ the TUI and Rune on desktop and web only. The peer rule above applies between th
 and Rune desktop/web (NSH is frozen, kept building as the reference). Mobile leaving something out needs no ledger row, but adding
 anything to mobile beyond this list needs the user's approval. Approved (2026-11-09): mobile
 gets all slash commands (for example `/btw`). Approved (2026-11-12): long-press Send offers Queue / Interrupt and send;
-the iPad runs the desktop/web client, not this one (no iPad app). Approved (2026-11-23): the phone
+the iPad runs the desktop/web client, not this one (no iPad app). Approved (2026-12-27): an
+Android **tablet** APK with the desktop layout; it is not part of this cut-down mobile scope. Open: dictation and
+audio, `https://`, and a check on a physical tablet. Approved (2026-11-23): the phone
 shows tool groups as summary rows, which replaces the earlier "no tool groups" rule. Approved (2026-11-24, the neutral
 iOS redesign, plans/05 5.5): a Needs-you row in Sessions shows the asked command with Open and Allow once; the
 Sessions tab carries a waiting count; another session waiting shows as a pill in the conversation; the approval's
