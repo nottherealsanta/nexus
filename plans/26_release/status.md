@@ -87,7 +87,7 @@ Fixed, all in Rust only:
 
 The other intermittent failures were faults in tests, scenarios or the harness; each was traced to its cause.
 
-Open, not caused by the port:
+Open; only the last one comes from the port:
 
 - An unknown model with an effort set answers "unsupported effort", not "model not found". Both Cores.
 - `web_search` says "no matching results" when the search engines refused the request. Both Cores.
