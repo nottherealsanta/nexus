@@ -7,7 +7,9 @@ incl. mid-turn step-boundary stop (540ab918, 4358bced), W5.1 `scripts/token-usag
 per-file cap (18ced38c); W6.2 measured, not pursued; W4.4/W4.5 child-handoff scenario + `continued ×N` chain card
 (pins 66c2df57); W6.1 tail handoff Core (11b5bef1) and client divider + carried sub agents listed via
 `carried_to` in session JSON (fab29eca, pins 2cb90837); W5.2 mock and W5.3 small real trials (c783137d, results in
-§8). Next: re-measure with `scripts/token-usage-report` on a week after the 2026-12-19 Core restart (≥ 2026-12-27). A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart it after pulling.
+§8). The 2026-12-20 → 27 tool-result measurements and proposed follow-ups are in
+[Tool output efficiency](../docs/tool-output-efficiency.md). Next: compare matched tasks, starting with shell file reads.
+A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart it after pulling.
 This file replaces
 `70-subagents-across-handoff.md` (its handoff work is §7 here, now with model-chosen carry-over) and takes over the
 token items from [09 §9.5](09-backlog.md) and item 9 of [74](complete/74-tool-usage-improvements.md). Trials of a

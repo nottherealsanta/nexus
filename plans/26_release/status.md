@@ -112,6 +112,8 @@ builds its wire representation. Messages checks its byte limit without serializi
 recording also moves the request payload through the codec and timing update; the above benchmark does not measure
 that path. Rust tests 989 passed, parity 49/49, fmt and Clippy clean.
 
+Separate follow-up, not a release gate: [reduce tool output at the source](../../docs/tool-output-efficiency.md).
+
 ## How to try it
 
 ```sh

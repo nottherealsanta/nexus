@@ -1,5 +1,7 @@
 # Tools
 
+For the output-volume measurements and proposed changes, see [Tool output efficiency](tool-output-efficiency.md).
+
 `nexus/tools/` holds the twelve task tools (read, grep, glob, bash, edit,
 patch, write, web_search, web_fetch, firecrawl, ask, code) and the two companion tools for background bash. They act on the workspace, except `ask`, which asks the user a
 question and returns the answer as data. Changing Nexus itself (session,
