@@ -318,6 +318,10 @@ pub struct State {
     pub turn: Option<TurnState>,
     /// Pending approval/question id -> (fingerprint, utterance index).
     pub presented: HashMap<String, (String, i64)>,
+    /// Risky calls waiting for the user's later yes; tied to the current episode.
+    pub confirmations: crate::risk::Confirmations,
+    pub confirmation_order: Vec<String>,
+    pub confirmation_episode: Option<String>,
     baseline: Option<HashMap<String, (String, String)>>,
     pending_baseline: Option<BTreeMap<String, (String, String)>>,
     baseline_episode: Option<String>,
@@ -1911,6 +1915,9 @@ impl ManagerService {
             let mut state = lock_state(self);
             state.baseline = None;
             state.pending_baseline = None;
+            state.confirmations = Default::default();
+            state.confirmation_order.clear();
+            state.confirmation_episode = None;
         }
         let json = self.session_summary(&session);
         let _ = self.events.publish("session.created", json.clone(), Publish::session(session.id.clone()));

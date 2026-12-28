@@ -529,6 +529,23 @@
   }
  },
  {
+  "name": "run_confirmed",
+  "description": "Run the exact risky action that was stopped for confirmation, once, after the user has clearly agreed in a later turn. Pass the id from that confirmation request.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "The confirmation id from the risky action request"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "open_session",
   "description": "Open the best matching existing session by topic.",
   "parameters": {

@@ -200,6 +200,16 @@ impl CoreApi for Runtime {
 
     // Approvals, questions and notifications.
 
+    async fn approval_reason(
+        &self,
+        session_id: &str,
+        call: &ToolCall,
+        args: &Value,
+        builtin_lsp: bool,
+    ) -> CoreResult<Option<String>> {
+        Runtime::approval_reason(self, session_id, call, args, builtin_lsp).map_err(|error| CoreError::Tool(error.0))
+    }
+
     async fn approve(&self, session_id: &str, call: &ToolCall, args: &Value, builtin_lsp: bool) -> CoreResult<bool> {
         Runtime::approve(self, session_id, call, args, builtin_lsp).await.map_err(|error| CoreError::Tool(error.0))
     }

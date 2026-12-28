@@ -19,8 +19,8 @@ long.
   needs `TurnState.authority`, leaves an audit row with the heard words and marks the turn `acted`. File and shell
   calls do not count toward the 8-acts-per-turn or 12-acts-per-minute caps. Calls nested inside `code` take the same
   authority, audit and gate path.
-- One choke point `gate(tool, args)` already wraps each new workspace call, nested `code` call, `browser_exec`
-  and `mcp_call`. It currently allows; risk assessment and confirmed execution are the next step.
+- One choke point `gate(tool, args)` wraps each new workspace call, nested `code` call, `browser_exec` and
+  `mcp_call`. It combines `risk::assess` with the runtime's approval decision before running anything.
 - The Manager's step limit is the ordinary default, 500.
 - A background job finishing is pull-only: its notice is stored in the episode for the next user turn, with no
   wake turn and no speech.
@@ -34,8 +34,32 @@ long.
   equality checks were dropped (`tests/it/essentials.rs`, `prompt_redact.py`); redaction equality stays. The
   porting ledger records the divergence.
 
-## Risk gate and confirmation (next)
+## Risk gate, spoken confirmation and permission prompts (landed on `manager/tools`, not yet on `main`)
 
-The next commit merges `manager/risk`, connects `risk::assess` in `gate(tool, args)`, and adds `run_confirmed`
-with the stored-call confirmation rules and tests in the risk assignment. This plan is not merged to `main`
-before the risk check is connected.
+- The risk gate (`risk::assess`) checks shell, write, patch and MCP/browser calls before execution. Risk
+  assessment is a pattern check, not a sandbox: it parses shell quotes, compound commands, wrappers and
+  substitutions, but cannot evaluate variables, aliases, scripts or arbitrary programs, and cannot see inside
+  script files. `mcp_call` is also risky when the tool declares `destructiveHint: true`.
+- A risky call never runs and never opens a permission prompt: the exact call is stored in `Confirmations`, and
+  the tool error says what it would do, the risk kind and reason, the confirmation id, and "Ask the user one
+  short question naming this action, then end your turn. If they agree, call run_confirmed with this id." The
+  refusal is audited with the heard words and risk kind.
+- `run_confirmed{id}` runs the stored call verbatim once only when `TurnState.authority` is true, a later user
+  utterance has arrived (`Confirmations.take` with the utterance counter; stale after three), and that
+  utterance's own `TurnState.heard` has a clear yes and no negation (the `decide_approval` rule; never
+  `voice_hint` or a transcript). No or unclear words leave it pending until stale. Multiple open confirmations:
+  a bare yes runs only the newest and only when it alone was asked that turn, otherwise "which one?". A confirmed
+  run uses the same execution path including background `bash`, marks the turn `acted`, and audits with the heard
+  words and risk kind. Confirmations are cleared when the episode ends or is archived.
+- A Manager session never opens `permission.asked` or `question.asked`: any approval outcome that would ask (a
+  config `ask` rule, an automation action, or a write into an automations folder) becomes the same spoken
+  confirmation with a plain reason, while a deny rule still denies and the user's own browser stays allowed
+  without asking. `ask` stays out of the catalog; the prompt says to ask in the spoken reply, one short question,
+  then stop. This covers nested calls inside `code`, background `bash` and `mcp_call`. Sessions the Manager starts
+  keep their ordinary permission behavior.
+- Acceptance (`nx-server/tests/manager_tools.rs`): config `bash: ask` publishes no `permission.asked`, returns
+  the confirmation error and runs after a spoken yes; the same for background bash, nested code and a write into
+  an automations folder; a deny rule still denies; `run_confirmed` refuses same-turn, no, voice-hint-only, wake,
+  stale and changed calls, enforces "which one?" for bare yes with multiple open confirmations, runs nested and
+  stored calls verbatim once, and clears on a new episode.
+- This plan is not merged to `main` until the orchestrator reviews and merges `manager/tools`.

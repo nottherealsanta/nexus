@@ -723,6 +723,7 @@ async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletio
         "start_recording",
         "open_project",
         "open_session",
+        "run_confirmed",
         "remember",
         "forget",
         "read_soul",

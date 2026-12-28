@@ -21,6 +21,8 @@ pub enum RiskKind {
     Money,
     Publish,
     Security,
+    /// A permission rule or unconditional built-in check would ask the user.
+    Permission,
 }
 
 /// A risky action with a short, speakable reason.

@@ -162,6 +162,17 @@ pub trait CoreApi: Send + Sync {
     fn mutation_lifetime(&self) -> f64;
 
     // Approvals, questions and notifications.
+    /// Whether a call would need an approval prompt, without publishing one or waiting: `None` is allowed,
+    /// `Some(reason)` would ask, and an error is a denial or refusal.
+    async fn approval_reason(
+        &self,
+        _session_id: &str,
+        _call: &ToolCall,
+        _args: &Value,
+        _builtin_lsp: bool,
+    ) -> CoreResult<Option<String>> {
+        Ok(None)
+    }
     async fn approve(&self, session_id: &str, call: &ToolCall, args: &Value, builtin_lsp: bool) -> CoreResult<bool>;
     fn approvals(&self) -> Vec<Approval>;
     fn reply(&self, session_id: &str, approval_id: &str, allow: bool, options: ReplyOptions) -> CoreResult<()>;

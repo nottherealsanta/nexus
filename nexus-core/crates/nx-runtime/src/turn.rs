@@ -1298,7 +1298,11 @@ impl TurnRun {
             if let Some(watcher) = watcher.as_ref() {
                 tolerate(id, "routing the report", runtime.route_report(sid, watcher));
             }
-            tolerate(id, "prompting with the notices", runtime.prompt_notice(sid, &text, metadata));
+            if session.as_ref().is_some_and(|s| s.kind == "manager") {
+                tolerate(id, "appending the notices", runtime.notify_session(sid, &text, metadata, false));
+            } else {
+                tolerate(id, "prompting with the notices", runtime.prompt_notice(sid, &text, metadata));
+            }
         } else {
             let busy = session
                 .as_ref()
