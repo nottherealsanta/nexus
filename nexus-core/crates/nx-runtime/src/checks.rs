@@ -1336,8 +1336,9 @@ impl Checks {
             )
         });
         let (done, waiting) = watch::channel(());
-        self.starting.lock().insert(session.id.clone(), waiting);
+        self.starting.lock().insert(session.id.clone(), waiting.clone());
         let (checks, directory, turn_id) = (self.clone(), PathBuf::from(&session.directory), turn_id.to_owned());
+        let session_id = session.id.clone();
         tokio::spawn(async move {
             if let Some(tree) = tree_of(directory).await {
                 checks
@@ -1345,6 +1346,13 @@ impl Checks {
                         db.execute("update check_turn set before = ? where turn_id = ?", params![tree.full, turn_id])
                     })
                     .await;
+            }
+            // As `checks.py`: forget this turn's entry, unless a newer turn has replaced it.
+            {
+                let mut starting = checks.starting.lock();
+                if starting.get(&session_id).is_some_and(|current| current.same_channel(&waiting)) {
+                    starting.remove(&session_id);
+                }
             }
             drop(done);
         });
@@ -1705,6 +1713,22 @@ mod tests {
         others.sort();
         json!({"checks": checks, "odd": found.odd, "missing": found.missing_directory, "negated": found.negated,
                "others": others})
+    }
+
+    #[tokio::test]
+    async fn a_finished_first_fingerprint_is_forgotten() {
+        let runtime = crate::test_support::new_runtime();
+        let work = tempfile::tempdir().unwrap();
+        let session = {
+            let db = runtime.store.db();
+            let project = db.project_for_path(&work.path().to_string_lossy(), None, false).unwrap().0;
+            db.create_session(&project, nx_store::NewSession::new("t", "build")).unwrap()
+        };
+        let checks = runtime.checks();
+        checks.turn_started(&session, "trn_first", true);
+        checks.turn_started(&session, "trn_second", true);
+        checks.ready(&session.id).await;
+        assert!(checks.starting.lock().is_empty());
     }
 
     /// Written by `tests/fixtures/generate.py` from `checks.py`.

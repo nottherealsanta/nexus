@@ -437,7 +437,7 @@ def soak(args: argparse.Namespace, fake: FakeProvider) -> int:
            "NEXUS10_WIRE_FAILURE_RETENTION_SECONDS": "60", "NEXUS10_KEEP_TURNS": "3",
            "NEXUS10_TURN_RETENTION_DAYS": "0.002", "NEXUS10_MUTATION_RETENTION_DAYS": "0.002",
            "NEXUS10_RETENTION_ANNOUNCE_SECONDS": "60", "NEXUS10_RECLAIM_THRESHOLD_BYTES": "65536"}
-    rig = Rig(args.work / "soak", args.db, f"{args.rust} serve", env, fake,
+    rig = Rig(args.work / "soak", args.db, "python" if args.python else f"{args.rust} serve", env, fake,
               config="\n[sessions]\nauto_archive_idle_seconds = 120\n")
     core = rig.core
     core.start()
@@ -514,6 +514,7 @@ def main() -> int:
     parser.add_argument("--kills", type=int, default=8)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--minutes", type=int, default=60)
+    parser.add_argument("--python", action="store_true", help="soak the Python Core instead")
     args = parser.parse_args()
     args.db = args.db.resolve()
     args.work = args.work.resolve()
