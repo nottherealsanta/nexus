@@ -40,7 +40,8 @@ use crate::worker::Worker;
 
 pub const MAX_UTTERANCE_CHARS: usize = 4000;
 pub const LIVE_CONSENT_REF: &str = "codex/gpt-live";
-pub const MAX_STEPS: usize = 10;
+/// The ordinary session default step limit (`nx-runtime`'s `agent_loop::MAX_STEPS`).
+pub const MAX_STEPS: usize = 500;
 pub const MAX_PROGRESS_CHARS: usize = 240;
 pub const MAX_PROGRESS_UPDATES: u32 = 4;
 pub const PROGRESS_MIN_INTERVAL: f64 = 3.0;
@@ -196,6 +197,23 @@ impl std::error::Error for VoiceError {}
 pub trait ExternalTools: Send + Sync {
     async fn web_search(&self, args: Value) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
     async fn web_fetch(&self, args: Value) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
+    /// Run one of the ordinary workspace tools (`read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`,
+    /// `edit`, `patch`, `write`, `skill`) with the runtime's own handler.
+    async fn workspace(
+        &self,
+        session_id: &str,
+        tool: &str,
+        args: Value,
+        ctx: nx_types::ToolContext,
+    ) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
+    /// Run the ordinary `code` tool with the given nested tools.
+    async fn code(
+        &self,
+        session_id: &str,
+        args: Value,
+        ctx: nx_types::ToolContext,
+        tools: Vec<Arc<dyn nx_types::Tool>>,
+    ) -> Result<nx_types::ToolOutput, nx_types::ToolError>;
     async fn browser(
         &self,
         session_id: &str,
@@ -1615,7 +1633,7 @@ impl ManagerService {
                 let (weak, tools, name) = (weak.clone(), tools.clone(), name.clone());
                 Box::pin(async move {
                     let svc = weak.upgrade().ok_or_else(|| nx_types::ToolError::new("the Manager is shutting down"))?;
-                    tools.call_output(&svc, &name, args, ctx.call_id.as_deref()).await
+                    tools.call_output_ctx(&svc, &name, args, ctx).await
                 })
                     as std::pin::Pin<
                         Box<dyn std::future::Future<Output = Result<nx_types::ToolOutput, nx_types::ToolError>> + Send>,
@@ -1672,7 +1690,9 @@ impl ManagerService {
     }
 
     fn snapshot(&self, reference: &str) -> Result<Value, StoreError> {
-        let definitions = crate::tools::definitions();
+        let found = nx_tools::skills::discover(None);
+        let skill_items = nx_tools::skills::records(&found, &[]);
+        let definitions = crate::tools::definitions_for(&skill_items);
         let names: Vec<String> = self.runtime.mcp().names(false);
         let mcp = if names.is_empty() {
             json!({"servers": [], "unavailable": {}, "off": [], "scopes": {}, "listing": ""})
@@ -1718,13 +1738,14 @@ impl ManagerService {
             .iter()
             .filter_map(|d| d.get("name").and_then(Value::as_str).map(|n| (n.to_owned(), d.clone())))
             .collect();
-        let home = nx_base::paths::home().unwrap_or_default();
+        let home = nx_base::paths::user_home();
         Ok(json!({
             "version": 1, "origin": "manager", "created": nx_base::time::now(), "kind": "manager",
             "agent": {"name": "manager", "model": reference, "effort": self.settings().effort, "steps": MAX_STEPS,
                       "source": "builtin", "path": null, "fingerprint": "builtin"},
             "tools": tool_names, "tool_definitions": tool_definitions, "mcp": mcp,
-            "system_prompt": PROMPT, "directory": home.join("manager"),
+            "skills": {"items": skill_items, "off": {}},
+            "system_prompt": PROMPT, "directory": home,
         }))
     }
 
@@ -1748,7 +1769,7 @@ impl ManagerService {
         new.effort = Some(self.settings().effort).filter(|e| !e.is_empty());
         new.kind = "manager".into();
         new.snapshot = Some(snapshot);
-        new.directory = Some(project.path.clone());
+        new.directory = Some(nx_base::paths::user_home().to_string_lossy().into_owned());
         new.continued_from = continued_from.map(str::to_owned);
         let session = self.store.db().create_session(&project, new)?;
         self.store.db().set_preference(EPISODE_PREF, Some(&session.id))?;

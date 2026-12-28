@@ -656,7 +656,7 @@ async fn clipping_is_announced_in_read_results() {
 }
 
 #[tokio::test]
-async fn the_manager_has_no_tool_for_files_shell_settings_or_deletion() {
+async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletion_tools() {
     let defs = definitions();
     let names: HashSet<String> = defs.iter().filter_map(|d| d["name"].as_str().map(str::to_owned)).collect();
     let expected: HashSet<String> = [
@@ -690,14 +690,29 @@ async fn the_manager_has_no_tool_for_files_shell_settings_or_deletion() {
         "edit_soul",
         "browser_exec",
         "browser_screenshot",
+        "read",
+        "grep",
+        "glob",
+        "bash",
+        "bash_output",
+        "bash_kill",
+        "edit",
+        "patch",
+        "write",
+        "code",
+        "skill",
     ]
     .into_iter()
     .map(str::to_owned)
     .collect();
     assert_eq!(names, expected);
+    let ordinary = ["read", "grep", "glob", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "code", "skill"];
     for definition in &defs {
         let name = definition["name"].as_str().unwrap();
-        if name != "browser_exec" && name != "browser_screenshot" {
+        if name != "browser_exec"
+            && name != "browser_screenshot"
+            && !ordinary.contains(&name)
+        {
             assert_eq!(definition["parameters"]["additionalProperties"], json!(false), "{name}");
         }
     }

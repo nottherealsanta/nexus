@@ -380,6 +380,15 @@ impl Runtime {
         wake: bool,
     ) -> nx_types::CoreResult<()> {
         let Some(session) = self.store.db().session(session_id)? else { return Ok(()) };
+        // The Manager is pull-only: a background job's result is context for the next user turn, never a new
+        // turn or speech on its own.
+        if session.kind == "manager" {
+            let message = Message { role: Role::User, parts: vec![text_part(text)] };
+            let metadata: Vec<Value> = notices.into_iter().map(Value::Object).collect();
+            let stored = self.store.db().append_message(session_id, &message, None, &metadata)?;
+            self.publish_message(session_id, &stored)?;
+            return Ok(());
+        }
         if session.archived != 0 || (!wake && !self.has_turn(session_id)) {
             let message = Message { role: Role::User, parts: vec![text_part(text)] };
             let metadata: Vec<Value> = notices.into_iter().map(Value::Object).collect();

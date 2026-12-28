@@ -6,13 +6,15 @@
 //! replies `origin = "manager"`. Approval and question decisions name a pending id, that id was shown earlier, a
 //! user utterance came after, the request is unchanged, the user's own words affirm it, and only one is decided
 //! per turn. The model never sees a session id: sessions are handles, or a `row` on the card the user is looking
-//! at. There is deliberately no tool for files, shell, settings, models, permissions, deletion or merging.
+//! at. Workspace tools are the ordinary session tools behind one gate; there is deliberately no tool for settings,
+//! models, permissions, deletion or merging.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nx_base::compat::{is_py_space, py_repr, py_strip};
-use nx_types::{Session, StoredMessage, ToolCall, ToolError, ToolOutput, ToolSpec};
+use nx_types::{Session, StoredMessage, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolSpec};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -27,7 +29,7 @@ use crate::stage as cards;
 use crate::state::ATTENTION_STATES;
 use crate::view::View;
 
-pub use crate::definitions::definitions;
+pub use crate::definitions::{definitions, definitions_for};
 
 pub const PANELS: [&str; 3] = ["files", "file", "diff"];
 pub const READ_WHAT: [&str; 5] = ["last_answer", "last_user", "recent", "question", "changes"];
@@ -250,14 +252,254 @@ impl ManagerTools {
         args: Value,
         call_id: Option<&str>,
     ) -> Result<ToolOutput, ToolError> {
+        let mut ctx = ToolContext::new(
+            svc.current_episode()
+                .map(|episode| PathBuf::from(episode.directory))
+                .unwrap_or_else(nx_base::paths::user_home),
+        );
+        ctx.call_id = call_id.map(str::to_owned);
+        self.call_output_ctx(svc, name, args, ctx).await
+    }
+
+    /// Run one tool with the caller's tool context (workspace, file lock, media and nested tool execution).
+    pub async fn call_output_ctx(
+        &self,
+        svc: &ManagerService,
+        name: &str,
+        args: Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
         svc.pump_caught_up().await;
         match name {
             "web_search" => self.web(svc, name, args).await,
             "web_fetch" => self.web(svc, name, args).await,
-            "browser_exec" | "browser_screenshot" => self.browser_output(svc, name, &args, call_id).await,
+            "browser_exec" | "browser_screenshot" => {
+                self.browser_output(svc, name, &args, ctx.call_id.as_deref()).await
+            }
             "mcp_tool_search" => self.mcp_tool_search_output(svc, &args).await,
             "mcp_call" => self.mcp_call_output(svc, &args).await,
+            "read" | "grep" | "glob" | "bash" | "bash_output" | "bash_kill" | "edit" | "patch" | "write"
+            | "skill" => self.workspace_output(svc, name, args, ctx).await,
+            "code" => self.code_output(svc, args, ctx).await,
             _ => self.call_text(svc, name, args).await.map(ToolOutput::from),
+        }
+    }
+
+    // GATE: the one choke point every new workspace tool, nested code call, browser_exec and mcp_call passes
+    // before running. It currently allows everything; the risk module connects here (with run_confirmed).
+    async fn gate(&self, _svc: &ManagerService, _tool: &str, _args: &Value) -> Result<(), ToolError> {
+        Ok(())
+    }
+
+    fn mutating_workspace(name: &str) -> bool {
+        matches!(name, "bash" | "bash_kill" | "edit" | "patch" | "write" | "code")
+    }
+
+    fn audit_target(tool: &str, args: &Value) -> Option<String> {
+        let text = |key: &str| args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty());
+        let raw = match tool {
+            "bash" => text("command"),
+            "bash_output" | "bash_kill" => text("job_id"),
+            "read" | "edit" | "write" => text("path"),
+            "grep" | "glob" => text("pattern"),
+            "skill" => text("name"),
+            _ => None,
+        }?;
+        Some(raw.chars().take(240).collect())
+    }
+
+    fn audit_if_turn(
+        svc: &ManagerService,
+        tool: &str,
+        target: Option<&str>,
+        ok: bool,
+        result: &str,
+    ) -> Result<(), ToolError> {
+        if lock_state(svc).turn.is_some() { Self::audit(svc, tool, target, ok, result) } else { Ok(()) }
+    }
+
+    fn expand_path_field(args: &mut Value, key: &str) {
+        let Some(raw) = args.get(key).and_then(Value::as_str).map(str::to_owned) else { return };
+        if raw.starts_with('~') {
+            let expanded = nx_base::paths::expand_user(&raw).to_string_lossy().into_owned();
+            if let Some(map) = args.as_object_mut() {
+                map.insert(key.into(), Value::String(expanded));
+            }
+        }
+    }
+
+    fn absolutize_path_field(args: &mut Value, key: &str, base: &Path) {
+        let Some(raw) = args.get(key).and_then(Value::as_str).map(str::to_owned) else { return };
+        if raw.is_empty() {
+            return;
+        }
+        let expanded = nx_base::paths::expand_user(&raw);
+        let absolute = if expanded.is_absolute() { expanded } else { base.join(expanded) };
+        if let Some(map) = args.as_object_mut() {
+            map.insert(key.into(), Value::String(absolute.to_string_lossy().into_owned()));
+        }
+    }
+
+    fn rewrite_patch_paths(text: &str, base: &Path) -> String {
+        let expand = |raw: &str| {
+            let expanded = nx_base::paths::expand_user(raw);
+            let absolute = if expanded.is_absolute() { expanded } else { base.join(expanded) };
+            absolute.to_string_lossy().into_owned()
+        };
+        text.split('\n')
+            .map(|line| {
+                for prefix in ["*** Add File: ", "*** Delete File: ", "*** Update File: ", "*** Move to: "] {
+                    if let Some(rest) = line.strip_prefix(prefix) {
+                        return format!("{prefix}{}", expand(rest));
+                    }
+                }
+                line.to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn prepare_workspace_args(name: &str, mut args: Value, mut ctx: ToolContext) -> (Value, ToolContext) {
+        let base = ctx.workspace.clone();
+        match name {
+            "read" | "grep" | "glob" => Self::expand_path_field(&mut args, "path"),
+            "edit" | "write" => {
+                Self::absolutize_path_field(&mut args, "path", &base);
+                ctx.workspace = PathBuf::from("/");
+            }
+            "patch" => {
+                if let Some(text) = args.get("patch").and_then(Value::as_str).map(str::to_owned) {
+                    let rewritten = Self::rewrite_patch_paths(&text, &base);
+                    if let Some(map) = args.as_object_mut() {
+                        map.insert("patch".into(), Value::String(rewritten));
+                    }
+                }
+                ctx.workspace = PathBuf::from("/");
+            }
+            _ => {}
+        }
+        (args, ctx)
+    }
+
+    async fn workspace_output(
+        &self,
+        svc: &ManagerService,
+        name: &str,
+        args: Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        self.gate(svc, name, &args).await?;
+        let target = Self::audit_target(name, &args);
+        if Self::mutating_workspace(name)
+            && let Err(error) = Self::need_authority(svc, &name.replace('_', " "))
+        {
+            Self::audit_if_turn(svc, name, target.as_deref(), false, &error.0)?;
+            return Err(error);
+        }
+        let Some(tools) = svc.external_tools() else {
+            let message =
+                format!("{name} needs the runtime's own workspace tools, which this Manager service was not given");
+            Self::audit_if_turn(svc, name, target.as_deref(), false, &message)?;
+            return Err(ToolError::new(message));
+        };
+        let Some(episode_id) = self.episode_id(svc) else {
+            let message = "there is no Manager episode for this call";
+            Self::audit_if_turn(svc, name, target.as_deref(), false, message)?;
+            return Err(ToolError::new(message));
+        };
+        let (call_args, call_ctx) = Self::prepare_workspace_args(name, args, ctx);
+        if Self::mutating_workspace(name)
+            && let Some(turn) = lock_state(svc).turn.as_mut()
+        {
+            turn.acted = true;
+        }
+        let outcome = tools.workspace(&episode_id, name, call_args, call_ctx).await;
+        match outcome {
+            Ok(output) => {
+                Self::audit_if_turn(svc, name, target.as_deref(), true, &output.text)?;
+                Ok(output)
+            }
+            Err(error) => {
+                Self::audit_if_turn(svc, name, target.as_deref(), false, &error.0)?;
+                Err(error)
+            }
+        }
+    }
+
+    fn code_inner_tools(&self, svc: &Arc<ManagerService>) -> Vec<Arc<dyn Tool>> {
+        const INNER: [&str; 12] = [
+            "read", "grep", "glob", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "skill",
+            "web_search", "web_fetch",
+        ];
+        let defs = definitions();
+        let mut out = Vec::with_capacity(INNER.len());
+        for name in INNER {
+            let Some(definition) = defs.iter().find(|d| d.get("name").and_then(Value::as_str) == Some(name)) else {
+                continue;
+            };
+            let Some(spec) = definition.get("name").and_then(Value::as_str).map(|name| ToolSpec {
+                name: name.to_owned(),
+                description: definition.get("description").and_then(Value::as_str).unwrap_or("").to_owned(),
+                parameters: definition.get("parameters").cloned().unwrap_or_else(|| json!({})),
+            }) else {
+                continue;
+            };
+            let weak = Arc::downgrade(svc);
+            let tool_name = name.to_owned();
+            let run = Box::new(move |args: Value, ctx: ToolContext| {
+                let weak = weak.clone();
+                let tool_name = tool_name.clone();
+                Box::pin(async move {
+                    let svc = weak.upgrade().ok_or_else(|| ToolError::new("the Manager is shutting down"))?;
+                    svc.tools.call_output_ctx(&svc, &tool_name, args, ctx).await
+                })
+                    as std::pin::Pin<
+                        Box<dyn std::future::Future<Output = Result<ToolOutput, ToolError>> + Send>,
+                    >
+            });
+            out.push(Arc::new(nx_types::FnTool { spec, run }) as Arc<dyn Tool>);
+        }
+        out
+    }
+
+    async fn code_output(
+        &self,
+        svc: &ManagerService,
+        args: Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        self.gate(svc, "code", &args).await?;
+        if let Err(error) = Self::need_authority(svc, "code") {
+            Self::audit_if_turn(svc, "code", None, false, &error.0)?;
+            return Err(error);
+        }
+        let Some(tools) = svc.external_tools() else {
+            let message = "code needs the runtime's own workspace tools, which this Manager service was not given";
+            Self::audit_if_turn(svc, "code", None, false, message)?;
+            return Err(ToolError::new(message));
+        };
+        let Some(svc_arc) = svc.self_arc() else {
+            return Err(ToolError::new("the Manager is shutting down"));
+        };
+        let Some(episode_id) = self.episode_id(svc) else {
+            let message = "there is no Manager episode for this call";
+            Self::audit_if_turn(svc, "code", None, false, message)?;
+            return Err(ToolError::new(message));
+        };
+        let inner = self.code_inner_tools(&svc_arc);
+        if let Some(turn) = lock_state(svc).turn.as_mut() {
+            turn.acted = true;
+        }
+        let outcome = tools.code(&episode_id, args, ctx, inner).await;
+        match outcome {
+            Ok(output) => {
+                Self::audit_if_turn(svc, "code", None, true, &output.text)?;
+                Ok(output)
+            }
+            Err(error) => {
+                Self::audit_if_turn(svc, "code", None, false, &error.0)?;
+                Err(error)
+            }
         }
     }
 
@@ -1477,8 +1719,34 @@ impl ManagerTools {
     pub async fn open_project(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let args = args.clone();
         self.act(svc, "open_project", "open_project", &args, false, async {
+            if let Some(raw) = args.get("path").and_then(Value::as_str).map(py_strip).filter(|p| !p.is_empty()) {
+                let expanded = nx_base::paths::expand_user(raw);
+                let path = if expanded.is_absolute() {
+                    expanded
+                } else {
+                    nx_base::paths::user_home().join(expanded)
+                };
+                let project = svc
+                    .runtime
+                    .open_project(&path.to_string_lossy(), None, true)
+                    .map_err(|e| ToolError::new(e.message().to_owned()))?;
+                let call = lock_state(svc).call.clone().filter(|c| c.active);
+                let has_screen = call.is_some_and(|c| svc.holder_view.has_stream(&c.stream_id));
+                if !has_screen {
+                    return Ok(format!(
+                        "Registered project {} at {}. The screen did not move because no client screen is holding \
+                         the call.",
+                        project.name, project.path
+                    ));
+                }
+                let navigated = self.navigate(svc, &json!({"project": project.id})).await?;
+                return Ok(format!(
+                    "Registered project {} at {}. {navigated}",
+                    project.name, project.path
+                ));
+            }
             let name = args.get("name").and_then(Value::as_str).map(py_strip).filter(|n| !n.is_empty());
-            let Some(name) = name else { return Err(ToolError::new("name must be a non-empty project name")) };
+            let Some(name) = name else { return Err(ToolError::new("name or path must be given")) };
             let project = match svc.retriever.resolve_project(Some(name)) {
                 Ok(Some(project)) => project,
                 Ok(None) => return Err(ToolError::new("No project matches that name.")),
@@ -2015,6 +2283,7 @@ impl ManagerTools {
     }
 
     pub async fn mcp_call_output(&self, svc: &ManagerService, args: &Value) -> Result<ToolOutput, ToolError> {
+        self.gate(svc, "mcp_call", args).await?;
         let turn = Self::turn(svc)?;
         let target = args.get("tool").and_then(Value::as_str).unwrap_or("");
         let label = Some(target.to_owned()).filter(|t| !t.is_empty());
@@ -2086,6 +2355,7 @@ impl ManagerTools {
         args: &Value,
         call_id: Option<&str>,
     ) -> Result<ToolOutput, ToolError> {
+        self.gate(svc, tool, args).await?;
         let Some(episode_id) = self.episode_id(svc) else {
             return Err(ToolError::new("there is no Manager episode for this call"));
         };

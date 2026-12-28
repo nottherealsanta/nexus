@@ -415,7 +415,7 @@ async fn build_agent_uses_the_frozen_prompt_and_tool_prefix() {
     h.service.set_provider_lookup(Arc::new(FixedLookup { provider: provider.clone(), model: "m".into(), error: None }));
     let spec = h.service.build_agent(&session).unwrap();
     assert_eq!(spec.instructions, nx_manager::prompt::PROMPT);
-    assert_eq!(spec.max_steps, 10);
+    assert_eq!(spec.max_steps, 500);
     assert_eq!(spec.model_ref, "mock/manager_demo");
     assert_eq!(spec.model, "m");
     assert_eq!(spec.conversation_id, session.id);

@@ -651,6 +651,53 @@ impl Runtime {
         Ok(agent)
     }
 
+    /// Run one ordinary workspace tool for a Manager episode with the runtime's own handler.
+    pub async fn manager_workspace_tool(
+        &self,
+        session_id: &str,
+        tool: &str,
+        args: Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let session = self.session(session_id).map_err(|e| ToolError::new(e.message().to_owned()))?;
+        let root = self.root(&session).map_err(|e| ToolError::new(e.message().to_owned()))?;
+        let settings: Arc<dyn nx_tools::Settings> = Arc::new(ConfigSettings);
+        let spec = |name: &str| nx_tools::spec(name).ok_or_else(|| ToolError::new(format!("unknown tool {name}")));
+        match tool {
+            "bash" => self
+                .bash_tool(spec("bash")?, &session, &root.id, settings, true, true)
+                .run(args, ctx)
+                .await,
+            "bash_output" => self.bash_output_tool(spec("bash_output")?, &session, &root.id).run(args, ctx).await,
+            "bash_kill" => self.bash_kill_tool(spec("bash_kill")?, &root.id).run(args, ctx).await,
+            "read" | "grep" | "glob" | "edit" | "patch" | "write" => {
+                let mut handler = nx_tools::default_tools(settings)
+                    .into_iter()
+                    .find(|t| t.spec().name == tool)
+                    .ok_or_else(|| ToolError::new(format!("unknown tool {tool}")))?;
+                if matches!(tool, "edit" | "write" | "patch") {
+                    handler = self.notify_lsp_tool(tool, handler);
+                }
+                handler.run(args, ctx).await
+            }
+            "skill" => self.load_skill(session_id, &args).map(ToolOutput::from),
+            other => Err(ToolError::new(format!("unknown workspace tool {other}"))),
+        }
+    }
+
+    /// The ordinary `code` tool bound to a Manager episode and the Manager's nested tool wrappers.
+    pub fn manager_code_tool(&self, session_id: &str, spec: ToolSpec, tools: Vec<Arc<dyn Tool>>) -> Arc<dyn Tool> {
+        Arc::new(CodeTool {
+            spec,
+            runtime: self.weak(),
+            session_id: session_id.to_owned(),
+            isolated: false,
+            tools,
+            kernel_tools: Vec::new(),
+            builtin_lsp: false,
+        })
+    }
+
     fn save_media(&self, session_id: &str) -> nx_types::SaveMedia {
         let (runtime, session_id) = (self.shared(), session_id.to_owned());
         Arc::new(move |data: &[u8], mime: &str, name: &str| {

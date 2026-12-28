@@ -1,13 +1,11 @@
 use serde_json::Value;
 
 #[test]
-fn prompt_definitions_and_redaction_equal_python() {
+fn redaction_equals_python() {
     if crate::skip() {
         return;
     }
     let expected = crate::python("prompt_redact.py", &[]);
-    assert_eq!(nx_manager::prompt::PROMPT, expected["prompt"].as_str().unwrap());
-    assert_eq!(serde_json::to_value(nx_manager::tools::definitions()).unwrap(), expected["definitions"]);
     let corpus: Vec<&str> = expected["corpus"].as_array().unwrap().iter().map(|s| s.as_str().unwrap()).collect();
     let redacted = expected["redacted"].as_array().unwrap();
     for (i, text) in corpus.iter().enumerate() {

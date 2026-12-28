@@ -2092,6 +2092,7 @@ dependencies = [
  "nx-files",
  "nx-llm",
  "nx-store",
+ "nx-tools",
  "nx-types",
  "regex",
  "rusqlite",

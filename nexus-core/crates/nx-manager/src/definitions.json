@@ -512,17 +512,19 @@
  },
  {
   "name": "open_project",
-  "description": "Open a project by name.",
+  "description": "Open a project by name, or register a folder by path and open it.",
   "parameters": {
    "type": "object",
    "properties": {
     "name": {
      "type": "string"
+    },
+    "path": {
+     "type": "string",
+     "description": "Folder to register as a project and open"
     }
    },
-   "required": [
-    "name"
-   ],
+   "required": [],
    "additionalProperties": false
   }
  },
