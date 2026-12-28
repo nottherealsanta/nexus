@@ -535,7 +535,8 @@ impl BrowserProcess {
         set(&mut env, "BU_NAME", &self.daemon_name());
         if checking && self.name == CHROME {
             let (_, url) = self.machine.user_browser_endpoint().await.map_err(BrowserError::ChromeUnreachable)?;
-            set(&mut env, "BU_CDP_URL", &url);
+            // The user's browser gives a WebSocket address; BU_CDP_URL is for an HTTP one and times out on ws://.
+            set(&mut env, "BU_CDP_WS", &url);
             self.state().user_settings = Some(user_settings(&self.machine.settings()));
         }
         if checking && self.name == NEXUS {
