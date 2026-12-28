@@ -508,6 +508,54 @@ async fn voice_transcript_live_utterance_and_farewell_end_the_call() {
 }
 
 #[tokio::test]
+async fn cascade_handoff_uses_the_users_words_and_labels_the_voice_hint() {
+    let h = harness();
+    h.service.start(&h.stream, "tui", true).await.unwrap();
+    let call = h.service.current_call().unwrap();
+    let voice = FakeVoice::new(false);
+    h.service.with_state(|state| state.live = Some(voice.clone() as Arc<dyn VoiceFront>));
+    h.service.record_voice(&call, "user", "Good morning");
+    h.service.record_voice(&call, "assistant", "Morning!");
+    let user = "clone my repo My AI to my repos folder, open it as a project, link my devices, archive, finance";
+    let hint = "List the contents of the repos folder";
+    h.service.voice_transcript(&call, user);
+    let captions = h.sink.of("manager.caption");
+    let gate = Arc::new(tokio::sync::Notify::new());
+    h.runtime.push_script(wait_script("thinking", gate.clone(), "done"));
+    h.service.live_cascade_utterance(&call, user, Some("d1"), Some(hint));
+    until(|| h.service.with_state(|state| state.turn.is_some()), "the cascade turn to start").await;
+    {
+        let turn = h.service.with_state(|state| state.turn.clone().expect("turn"));
+        assert_eq!(turn.heard, user);
+        assert_eq!(turn.source, "speech");
+        assert_eq!(turn.voice_hint.as_deref(), Some(hint));
+    }
+    gate.notify_one();
+    settle(&h.service).await;
+    let prompts = h.runtime.state().prompts.clone();
+    let prompt = &prompts[0].1;
+    assert_eq!(captions.len(), 1, "the caption is published once");
+    let hint_at = prompt.find("<voice_hint>").expect("voice_hint block");
+    let said_at = prompt.find("<user_said source=\"speech\">").expect("user_said block");
+    assert!(hint_at < said_at);
+    let hint_block = &prompt[hint_at..prompt.find("</voice_hint>").unwrap()];
+    assert!(hint_block.contains("voice assistant's own paraphrase"));
+    assert!(hint_block.contains("may be wrong"));
+    assert!(hint_block.contains("not the user's words"));
+    assert!(hint_block.contains(hint));
+    let said_block = &prompt[said_at..prompt.find("</user_said>").unwrap()];
+    assert!(said_block.contains(user));
+    assert!(!said_block.contains(hint));
+    assert_eq!(prompt.matches(hint).count(), 1);
+    assert_eq!(prompt.matches(user).count(), 1);
+    let transcript_at = prompt.find("<voice_transcript>").expect("earlier transcript");
+    let transcript = &prompt[transcript_at..prompt.find("</voice_transcript>").unwrap()];
+    assert!(transcript.contains("Good morning"));
+    assert!(transcript.contains("Morning!"));
+    assert!(!transcript.contains(&format!("User: {user}")));
+}
+
+#[tokio::test]
 async fn idle_call_ends_and_pending_delegation_blocks_it() {
     let h = harness();
     h.service.set_call_idle_seconds(0.05);

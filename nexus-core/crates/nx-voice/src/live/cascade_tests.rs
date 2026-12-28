@@ -340,7 +340,7 @@ struct FakeHost {
 #[derive(Default)]
 struct HostData {
     transcripts: Vec<String>,
-    utterances: Vec<(String, String)>,
+    utterances: Vec<(String, String, String)>,
     activity: Vec<String>,
     recorded: Vec<(String, String)>,
     listening: Vec<bool>,
@@ -359,7 +359,7 @@ impl FakeHost {
     fn transcripts(&self) -> Vec<String> {
         lock_mutex(&self.data).transcripts.clone()
     }
-    fn utterances(&self) -> Vec<(String, String)> {
+    fn utterances(&self) -> Vec<(String, String, String)> {
         lock_mutex(&self.data).utterances.clone()
     }
     fn activity(&self) -> Vec<String> {
@@ -374,8 +374,8 @@ impl CascadeHost for FakeHost {
     fn call_id(&self) -> &str {
         &self.call_id
     }
-    async fn dispatch(&self, delegation_id: &str, request: &str) -> Result<(), String> {
-        lock_mutex(&self.data).utterances.push((delegation_id.to_owned(), request.to_owned()));
+    async fn dispatch(&self, delegation_id: &str, verbatim: &str, hint: &str) -> Result<(), String> {
+        lock_mutex(&self.data).utterances.push((delegation_id.to_owned(), verbatim.to_owned(), hint.to_owned()));
         Ok(())
     }
     async fn record(&self, kind: &str, text: &str) -> Result<(), String> {
@@ -644,7 +644,12 @@ async fn speech_caption_reply_clauses_to_24k_pcm() {
 #[tokio::test]
 async fn delegated_ack_plays_clip_and_calls_host() {
     let setup = make_voice(
-        vec![vec![ReplyItem::Delegated(Delegated { id: "d1".into(), text: "check the weather".into(), ack: true })]],
+        vec![vec![ReplyItem::Delegated(Delegated {
+            id: "d1".into(),
+            text: "check the weather".into(),
+            verbatim: "what is the weather".into(),
+            ack: true,
+        })]],
         false,
         None,
         "what is the weather",
@@ -656,7 +661,8 @@ async fn delegated_ack_plays_clip_and_calls_host() {
     .await;
     send_speech_sync(&setup.socket, 2);
     until(Duration::from_secs(3), "host delegation", || {
-        setup.host.utterances() == vec![("d1".to_owned(), "check the weather".to_owned())]
+        setup.host.utterances()
+            == vec![("d1".to_owned(), "what is the weather".to_owned(), "check the weather".to_owned())]
     })
     .await;
     until(Duration::from_secs(2), "cached ack clip", || !setup.socket.sent_bytes().is_empty()).await;
@@ -675,9 +681,81 @@ async fn delegated_ack_plays_clip_and_calls_host() {
 }
 
 #[tokio::test]
+async fn a_delegation_without_user_words_does_not_reach_the_host() {
+    let setup = make_voice(
+        vec![vec![ReplyItem::Delegated(Delegated {
+            id: "d1".into(),
+            text: "do something".into(),
+            verbatim: String::new(),
+            ack: true,
+        })]],
+        false,
+        None,
+        "hello there",
+        0.001,
+        json!({}),
+        None,
+        None,
+    )
+    .await;
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(3), "failed result", || {
+        setup.brain.added() == vec![("d1".to_owned(), crate::live::cascade_brain::FAILED_DELEGATION_TEXT.to_owned())]
+    })
+    .await;
+    assert!(setup.host.utterances().is_empty());
+    shutdown(setup).await;
+}
+
+#[tokio::test]
+async fn two_pending_delegations_keep_their_own_words_and_hints() {
+    let setup = make_voice(
+        vec![vec![
+            ReplyItem::Delegated(Delegated {
+                id: "d1".into(),
+                text: "first hint".into(),
+                verbatim: "first words".into(),
+                ack: false,
+            }),
+            ReplyItem::Delegated(Delegated {
+                id: "d2".into(),
+                text: "second hint".into(),
+                verbatim: "second words".into(),
+                ack: false,
+            }),
+        ]],
+        false,
+        None,
+        "both requests",
+        0.001,
+        json!({}),
+        None,
+        None,
+    )
+    .await;
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(3), "both delegations", || setup.host.utterances().len() == 2).await;
+    let mut got = setup.host.utterances();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("d1".to_owned(), "first words".to_owned(), "first hint".to_owned()),
+            ("d2".to_owned(), "second words".to_owned(), "second hint".to_owned()),
+        ]
+    );
+    shutdown(setup).await;
+}
+
+#[tokio::test]
 async fn manager_completion_adds_result_and_announces_when_quiet() {
     let setup = make_voice(
-        vec![vec![ReplyItem::Delegated(Delegated { id: "d1".into(), text: "check the weather".into(), ack: true })]],
+        vec![vec![ReplyItem::Delegated(Delegated {
+            id: "d1".into(),
+            text: "check the weather".into(),
+            verbatim: "what is the weather".into(),
+            ack: true,
+        })]],
         false,
         None,
         "what is the weather",
@@ -942,11 +1020,13 @@ async fn delegated_handoff_held_then_sent_once_with_joined_text() {
             vec![ReplyItem::Delegated(Delegated {
                 id: "d_old".into(),
                 text: "partial weather question".into(),
+                verbatim: "Can you tell me what's the".into(),
                 ack: true,
             })],
             vec![ReplyItem::Delegated(Delegated {
                 id: "d1".into(),
                 text: "What is the weather in Bangalore?".into(),
+                verbatim: "Can you tell me what's the weather in Bangalore?".into(),
                 ack: true,
             })],
         ],
@@ -976,10 +1056,17 @@ async fn delegated_handoff_held_then_sent_once_with_joined_text() {
     assert!(setup.host.utterances().is_empty());
     assert!(setup.voice.lock().captions.is_empty());
     until(Duration::from_secs(4), "held handoff released", || !setup.host.utterances().is_empty()).await;
-    assert_eq!(setup.host.utterances(), vec![("d1".to_owned(), "What is the weather in Bangalore?".to_owned())]);
+    assert_eq!(
+        setup.host.utterances(),
+        vec![(
+            "d1".to_owned(),
+            "Can you tell me what's the weather in Bangalore?".to_owned(),
+            "What is the weather in Bangalore?".to_owned(),
+        )]
+    );
     assert_eq!(setup.voice.lock().captions, vec![joined.to_owned()]);
     assert_eq!(setup.host.transcripts(), vec![joined.to_owned()]);
-    assert!(setup.host.utterances().iter().all(|(id, _)| id != "d_old"));
+    assert!(setup.host.utterances().iter().all(|(id, _, _)| id != "d_old"));
     until(Duration::from_secs(3), "turn timing", || setup.voice.lock().turn_timings.len() == 1).await;
     for _ in 0..20 {
         tokio::task::yield_now().await;
@@ -993,7 +1080,12 @@ async fn recorder_writes_cascade_events() {
     let mut setup = make_recording_voice(
         vec![vec![
             ReplyItem::Clause(Clause { text: "Sure.".into() }),
-            ReplyItem::Delegated(Delegated { id: "d7".into(), text: "do the thing".into(), ack: false }),
+            ReplyItem::Delegated(Delegated {
+                id: "d7".into(),
+                text: "do the thing".into(),
+                verbatim: "please do the thing".into(),
+                ack: false,
+            }),
         ]],
         None,
         "please do the thing",
@@ -1044,6 +1136,9 @@ async fn recorder_writes_cascade_events() {
     }
     let caption = events.iter().find(|event| event["event"] == "user.caption").unwrap();
     assert_eq!(caption["text"], "please do the thing");
+    let request = events.iter().find(|event| event["event"] == "delegation.request").unwrap();
+    assert_eq!(request["user_text"], "please do the thing");
+    assert_eq!(request["hint"], "do the thing");
     let timing = events.iter().find(|event| event["event"] == "turn.timing").unwrap();
     assert!(timing["t_turn_end"].as_f64().unwrap() <= timing["t_stt_done"].as_f64().unwrap());
     assert!(timing["t_stt_done"].as_f64().unwrap() <= timing["t_first_token"].as_f64().unwrap());
@@ -1150,7 +1245,12 @@ async fn echo_during_pending_delegation_leaves_it_intact_and_records_event() {
     let mut setup = make_recording_voice(
         vec![vec![
             ReplyItem::Clause(Clause { text: clause.into() }),
-            ReplyItem::Delegated(Delegated { id: "d1".into(), text: "do the thing".into(), ack: true }),
+            ReplyItem::Delegated(Delegated {
+                id: "d1".into(),
+                text: "do the thing".into(),
+                verbatim: "please do the thing".into(),
+                ack: true,
+            }),
         ]],
         Some(vec!["please do the thing", echo_text]),
         "",
@@ -1258,10 +1358,7 @@ async fn short_yeah_during_playing_statement_is_still_ignored_as_backchannel() {
     })
     .await;
     send_speech_sync(&setup.socket, 2);
-    until(Duration::from_secs(3), "backchannel ignored", || {
-        setup.voice.stats().get("backchannel.turn") >= 1
-    })
-    .await;
+    until(Duration::from_secs(3), "backchannel ignored", || setup.voice.stats().get("backchannel.turn") >= 1).await;
     for _ in 0..20 {
         tokio::task::yield_now().await;
     }
