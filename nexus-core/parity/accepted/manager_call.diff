@@ -1,0 +1,35 @@
+--- golden+texts
++++ rust
+@@ -64,0 +65,14 @@
++    },
++    "fallback": {
++     "model": "codex/gpt-6-luna",
++     "usable": false,
++     "reason": "privacy notice for codex is not accepted",
++     "consent": {
++      "provider": "codex",
++      "version": 1,
++      "required": true,
++      "accepted_at": null,
++      "notice": "The Manager can read any of your sessions, so their text (titles, messages, answers, questions, and the commands sessions ask to run) is sent to ChatGPT (Codex), which runs it. What i
++    ⏎ t says aloud is generated from that text. Secrets in session text are masked before they reach the model or the speaker, but the masking is a pattern match, not a guarantee. With a ChatGPT sign-
++    ⏎ in this goes to OpenAI."
++     }
+@@ -173,0 +188,14 @@
++    },
++    "fallback": {
++     "model": "codex/gpt-6-luna",
++     "usable": false,
++     "reason": "privacy notice for codex is not accepted",
++     "consent": {
++      "provider": "codex",
++      "version": 1,
++      "required": true,
++      "accepted_at": null,
++      "notice": "The Manager can read any of your sessions, so their text (titles, messages, answers, questions, and the commands sessions ask to run) is sent to ChatGPT (Codex), which runs it. What i
++    ⏎ t says aloud is generated from that text. Secrets in session text are masked before they reach the model or the speaker, but the masking is a pattern match, not a guarantee. With a ChatGPT sign-
++    ⏎ in this goes to OpenAI."
++     }
+@@ -9911 +9939 @@
+-    ⏎ \", \"directory\": \"<TMP>/home/manager\"}",
++    ⏎ \", \"directory\": \"<TMP>/home/manager\", \"model_fallbacks\": {\"primary\": \"openai/gpt-6-test\", \"models\": [], \"skipped\": [\"codex/gpt-6-luna\"]}}",

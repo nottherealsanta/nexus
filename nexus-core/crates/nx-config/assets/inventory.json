@@ -112,9 +112,10 @@
    },
    "cascade_context_tokens": 16384,
    "live_warm": false,
-   "record_calls": false,
-   "model": "copilot/gpt-6-luna",
-   "effort": "medium",
+  "record_calls": false,
+  "model": "copilot/gpt-6-luna",
+  "fallback_model": "codex/gpt-6-luna",
+  "effort": "medium",
    "idle_episode_minutes": 30,
    "max_episode_tokens": 24000,
    "proactive": "attention",
@@ -424,7 +425,11 @@
   },
   "manager.model": {
    "type": "string",
-   "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"
+   "description": "provider/model the Manager runs first; manager.fallback_model runs when it fails before a reply"
+  },
+  "manager.fallback_model": {
+   "type": "string",
+   "description": "provider/model the Manager continues on when manager.model fails before a reply; empty string disables the fallback"
   },
   "manager.effort": {
    "type": "string",

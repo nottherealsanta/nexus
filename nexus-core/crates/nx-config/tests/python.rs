@@ -84,6 +84,25 @@ fn a_stale_revision_conflicts_and_the_file_stays_private() {
 }
 
 #[test]
+fn manager_fallback_model_validates_like_the_manager_model_and_allows_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ConfigFile::new(dir.path().join("config.toml"));
+    let read = config.read().unwrap();
+    assert_eq!(read["values"]["manager"]["fallback_model"], json!("codex/gpt-6-luna"));
+    let revision = read["revision"].as_str().unwrap().to_owned();
+    config.patch(&revision, json!({"manager.fallback_model": ""}).as_object().unwrap(), &[]).unwrap();
+    let revision = config.read().unwrap()["revision"].as_str().unwrap().to_owned();
+    config.patch(&revision, json!({"manager.fallback_model": "openai/gpt-6-luna"}).as_object().unwrap(), &[]).unwrap();
+    for bad in ["openai", "openai/", " claude/x", "claude-code/x"] {
+        let revision = config.read().unwrap()["revision"].as_str().unwrap().to_owned();
+        assert!(
+            config.patch(&revision, json!({"manager.fallback_model": bad}).as_object().unwrap(), &[]).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn permission_decisions_match_python() {
     let data = fixture("permissions.json");
     let workspace = Path::new(data["workspace"].as_str().unwrap());

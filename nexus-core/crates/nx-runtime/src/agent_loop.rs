@@ -913,6 +913,11 @@ impl Agent {
             };
             // A network failure never switches models: the connection is the problem, not the model.
             if received || self.fallback_models.is_empty() || is_network(&error) {
+                let mut error = error;
+                if let Some(primary) = self.fallback_from.as_deref().filter(|primary| *primary != self.model_ref) {
+                    error.message =
+                        format!("{primary} failed; fallback {} also failed: {}", self.model_ref, error.message);
+                }
                 return Err(LoopError::Provider(error));
             }
             let (reference, provider, model) = self.fallback_models.remove(0);
