@@ -283,6 +283,59 @@ fn norm_request(text: &str) -> String {
 fn norm_ws(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+fn is_end_phrase(text: &str) -> bool {
+    const PHRASES: [&str; 12] = [
+        "bye",
+        "bye bye",
+        "goodbye",
+        "good bye",
+        "good night",
+        "goodnight",
+        "see you",
+        "thats all",
+        "thats all for now",
+        "that is all",
+        "that is all for now",
+        "end the call",
+    ];
+    const TAILS: [&str; 2] = ["end call", "hang up"];
+    const FILLERS: [&str; 2] = ["all right", "thank you"];
+    const FILLER_WORDS: [&str; 9] = ["okay", "ok", "alright", "thanks", "thank", "you", "yes", "yeah", "well"];
+    let normalized = text.to_lowercase().replace('\u{2019}', "'").replace('\'', "");
+    let mut words: Vec<String> = normalized
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect();
+    while !words.is_empty() {
+        let joined = words.join(" ");
+        if PHRASES.contains(&joined.as_str()) || TAILS.contains(&joined.as_str()) {
+            return true;
+        }
+        let mut stripped = false;
+        for prefix in FILLERS {
+            let head: Vec<&str> = prefix.split(' ').collect();
+            if words.len() >= head.len() && head.iter().zip(&words).all(|(a, b)| a == b) {
+                words = words[head.len()..].to_vec();
+                stripped = true;
+                break;
+            }
+        }
+        if stripped {
+            continue;
+        }
+        if FILLER_WORDS.contains(&words[0].as_str()) {
+            words = words[1..].to_vec();
+        } else {
+            return false;
+        }
+    }
+    false
+}
 fn result_content(request: &str, text: &str) -> String {
     format!("[Result for \"{request}\"]: {text}")
 }
@@ -424,6 +477,7 @@ struct Snapshot {
     last_reply: Vec<u64>,
     announce: Option<Item>,
     results_added: Vec<(String, String)>,
+    result_question: bool,
 }
 
 #[derive(Default)]
@@ -448,6 +502,7 @@ struct State {
     inline: Vec<Item>,
     deferred: Vec<String>,
     snapshot: Option<Box<Snapshot>>,
+    result_question: bool,
     stats: BrainStats,
 }
 
@@ -750,6 +805,8 @@ impl CascadeBrain {
             }
             if text.is_empty() {
                 s.requeue(item);
+            } else {
+                s.result_question = item.text.trim_end().ends_with('?');
             }
             return;
         }
@@ -766,6 +823,8 @@ impl CascadeBrain {
             for item in inline.into_iter().rev() {
                 s.requeue(item);
             }
+        } else if let Some(last) = inline.last() {
+            s.result_question = last.text.trim_end().ends_with('?');
         }
     }
 
@@ -788,6 +847,7 @@ impl CascadeBrain {
                 last_reply,
                 announce,
                 results_added,
+                result_question,
             } = *snapshot;
             s.messages = messages;
             s.pending = pending;
@@ -800,6 +860,7 @@ impl CascadeBrain {
             s.last = last;
             s.last_reply = last_reply;
             s.announce = announce;
+            s.result_question = result_question;
             s.in_reply = false;
             s.stream_active = false;
             results_added
@@ -1306,6 +1367,7 @@ pub struct Reply {
     brain: CascadeBrain,
     user_text: Option<String>,
     verbatim_taken: bool,
+    question_result: bool,
     started: bool,
     finished: bool,
     emitted: bool,
@@ -1321,6 +1383,7 @@ impl Reply {
             brain,
             user_text,
             verbatim_taken: false,
+            question_result: false,
             started: false,
             finished: false,
             emitted: false,
@@ -1366,6 +1429,7 @@ impl Reply {
         let mut s = brain.state();
         match &self.user_text {
             Some(user_text) => {
+                let question_result = s.result_question;
                 s.snapshot = Some(Box::new(Snapshot {
                     messages: s.messages.clone(),
                     pending: s.pending.clone(),
@@ -1379,7 +1443,10 @@ impl Reply {
                     last_reply: s.last_reply.clone(),
                     announce: s.announce.clone(),
                     results_added: Vec::new(),
+                    result_question: question_result,
                 }));
+                s.result_question = false;
+                self.question_result = question_result;
                 // Inline results of the previous turn that were never confirmed as spoken go back.
                 for item in std::mem::take(&mut s.inline) {
                     s.requeue(item);
@@ -1468,11 +1535,21 @@ impl Reply {
         let brain = self.brain.clone();
         let now = brain.now();
         let mut s = brain.state();
-        let Some(first) = outcome.calls.first() else {
-            s.settle(key, &outcome.text);
-            return false;
-        };
-        if let Some(duplicate) = s.duplicate(first, now) {
+        let mut requests = outcome.calls;
+        let forced = requests.is_empty()
+            && self.question_result
+            && self.user_text.as_deref().map(str::trim).is_some_and(|text| !text.is_empty() && !is_end_phrase(text));
+        if requests.is_empty() {
+            if !forced {
+                s.settle(key, &outcome.text);
+                return false;
+            }
+            requests.push(String::new());
+        }
+        let first = requests[0].clone();
+        if !self.question_result
+            && let Some(duplicate) = s.duplicate(&first, now)
+        {
             if outcome.text.is_empty() {
                 s.discard(key);
             } else {
@@ -1493,8 +1570,8 @@ impl Reply {
         let mut made = Vec::new();
         let mut tool_results = Vec::new();
         let mut failed = false;
-        let joined = outcome.calls.join("\n");
-        for (index, request) in outcome.calls.into_iter().enumerate() {
+        let joined = requests.join("\n");
+        for (index, request) in requests.into_iter().enumerate() {
             s.delegate_seq += 1;
             let id = format!("d{}", s.delegate_seq);
             let text = if index == 0 { joined.clone() } else { request };

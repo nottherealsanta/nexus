@@ -92,7 +92,7 @@ endpoints include them. Manager episodes are archived by the ordinary idle sweep
 episode. `POST /api/session/{id}/prompt` sends typed text to the selected unarchived Manager session, even without
 an audio call.
 
-The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn.
+The Manager uses `manager.model` (default `copilot/gpt-6-luna`), `manager.fallback_model` (default `codex/gpt-6-luna`, `""` for none) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn, including in an open episode. The fallback is skipped when it equals the primary, when its provider is not signed in or the catalog does not list the model, or when the Manager's privacy notice for that provider is not accepted; a missing fallback consent never blocks a call or a turn. Each turn tries the primary first and continues on the fallback only when the primary fails before any response; the existing `model_fallback` event records the switch, the fallback lasts that turn only, and if the fallback fails too the error names both models. The episode's snapshot `model_fallbacks` record is refreshed with the settings without changing the frozen prompt or tool catalog.
 
 New Manager episodes run with the user's home folder as their working directory; absolute and `~` paths work in
 every tool. Home `AGENTS.md` is not auto-loaded (the Manager reads a project's `AGENTS.md` explicitly with
@@ -182,7 +182,9 @@ flowchart LR
   tells the voice to delegate at once for any request to do, make, create, clone, open, change or check something,
   never to just say "Sure", to treat "delegate this", "pass it on" and "ask the manager" as the latest unfinished
   request, and to put the full request in `text` without dropping steps, swapping names or narrowing it. A 100 ms
-  ticker announces pending results when the user and the voice are quiet.
+  ticker announces pending results when the user and the voice are quiet. A Manager result ending in a question is
+  asked back exactly, and a reply without a delegate call on the next user turn is handed to the Manager with an
+  empty hint anyway (end phrases such as "bye" excepted).
   If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded
   before TTS and not stored; the same turn is re-requested with `tool_choice: "required"`.
 - **Barge-in** is full duplex: 250 ms of VAD speech onset (not Smart Turn end-of-turn) while the voice is speaking
@@ -247,8 +249,10 @@ A turn: `say` queues the utterance and returns `202 {turn_id}`. The worker runs 
 3. **Speak.** The model's streamed text becomes `manager.speech`, one sentence at a time (`seq` 0, 1, ... within
    the turn). A completed message without deltas is split the same way.
 4. **Fail visibly.** A model that cannot run fails the turn: `manager.state.error = {code, message, fix}` and a
-   `manager.caption` with `role: "manager"`. There is **no fallback model** (`[manager] model` is the only model;
-   the episode's model is re-synced to the config at each turn). The error stays until a turn succeeds.
+   `manager.caption` with `role: "manager"`. After the primary fails before a response, `manager.fallback_model`
+   runs the same turn when usable (and preflight failures use it too); if both fail the message names both models.
+   The episode's model is re-synced to the config and its snapshot `model_fallbacks` refreshed at each turn, without
+   changing the frozen prompt or tools. The error stays until a turn succeeds.
 
 `POST /api/manager/cancel` is barge-in: it mutes the turn's remaining speech and drops queued utterances, and
 interrupts the turn only if no tool has changed a session yet (`TurnState.acted`); otherwise the turn keeps going
@@ -468,9 +472,11 @@ prompt and tool catalog, never changed mid-episode.
 
 The Manager reads any session, so session text reaches the provider that runs it. `consent.py` stores an
 acknowledgement per account with a notice version; only active accounts can accept consent, and the notice always
-names the provider. `GET /api/manager` carries it (`consent`), `POST
-/api/manager/consent` records or revokes it, and `start` and `say` are refused with `409 consent_required` until
-it is given (the offline `mock` provider is exempt). `redact.py` masks secret-shaped text (API keys, tokens, bearer
+names the provider. `GET /api/manager` carries it (`consent` for `manager.model` and `fallback.consent` for the
+fallback), `POST /api/manager/consent` records or revokes it for the Manager's model, its fallback provider, or
+`codex` (GPT-Live), and `start` and `say` are refused with `409 consent_required` until the model's own notice is
+given (the offline `mock` provider is exempt). Missing consent for the fallback only skips the fallback; it never
+blocks a call or a turn. `redact.py` masks secret-shaped text (API keys, tokens, bearer
 values, private keys, `password = ...` and quoted JSON-style credential keys) in session text before the model sees it, in every `manager.speech`
 sentence, and in `POST /api/voice/speak` text. It is a pattern pass, not a guarantee, and the notice says so.
 

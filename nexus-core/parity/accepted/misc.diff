@@ -415,7 +415,6 @@
 -    ⏎   if asked.\\n- After you start or message a session, say which one you reached, using its name from the tool result.\\n
 +    ⏎ - Do not change settings, models or permissions, merge, or sign in to anything. You cannot; say so if asked.\\n
 +    ⏎ - After you start or message a session, say which one you reached, using its name from the tool result.\\n
-@@ -2861,2 +2985 @@
--    ⏎   tool result says it did. \\\"Go back\\\" is navigate with back.\\n- If the user's screen is not reported, say you cannot see it rather than guessing.\\n
+@@ -2862 +2986 @@
 -    ⏎ \", \"directory\": \"<TMP>/home/manager\"}",
-+    ⏎   tool result says it did. \\\"Go back\\\" is navigate with back.\\n- If the user's screen is not reported, say you cannot see it rather than guessing.\\n\", \"directory\": \"<TMP>/user\"}",
++    ⏎ \", \"directory\": \"<TMP>/user\", \"model_fallbacks\": {\"primary\": \"copilot/gpt-6-luna\", \"models\": [], \"skipped\": [\"codex/gpt-6-luna\"]}}",

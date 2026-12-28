@@ -285,6 +285,11 @@ fn valid(section: &str, key: &str, value: &Value) -> bool {
         ("manager", "model") => text.is_some_and(|t| {
             model_ref(t) && split_ref(t).is_some_and(|(p, m)| !py_strip(m).is_empty() && !WORKER_PROVIDERS.contains(&p))
         }),
+        ("manager", "fallback_model") => text.is_some_and(|t| {
+            t.is_empty()
+                || (model_ref(t)
+                    && split_ref(t).is_some_and(|(p, m)| !py_strip(m).is_empty() && !WORKER_PROVIDERS.contains(&p)))
+        }),
         ("manager", "idle_episode_minutes") => int_in(value, 1, 1440),
         ("manager", "max_episode_tokens") => int_in(value, 2000, 200_000),
         ("manager", "proactive_interval_seconds") => int_in(value, 1, 600),

@@ -39,6 +39,9 @@ pub(crate) struct Built {
 /// `provider_for`, replaceable for scripted tests.
 pub type Providers = Arc<dyn Fn(&str) -> Option<(Arc<dyn Provider>, String)> + Send + Sync>;
 
+/// A fallback model reference, its provider and the bare model id.
+pub(crate) type FallbackModel = (String, Arc<dyn Provider>, String);
+
 /// The `[web]` and Cargo settings the built-in tools read.
 pub(crate) struct ConfigSettings;
 
@@ -218,23 +221,7 @@ impl Runtime {
             ));
         }
         let (provider, model) = self.provider_for(&reference)?;
-        let fallbacks = &snapshot["model_fallbacks"];
-        let sequence: Vec<&str> = std::iter::once(&fallbacks["primary"])
-            .chain(fallbacks["models"].as_array().into_iter().flatten())
-            .map(|v| v.as_str().unwrap_or_default())
-            .collect();
-        let mut fallback_models = Vec::new();
-        if let Some(at) = sequence.iter().position(|r| *r == reference) {
-            for item in &sequence[at + 1..] {
-                let account = item.split('/').next().unwrap_or_default();
-                let removed = nx_llm::accounts::is_removed(account).map_err(|e| CoreError::Upstream(e.to_string()))?;
-                if item.is_empty() || *item == reference || removed {
-                    continue;
-                }
-                let (provider, model) = self.provider_for(item)?;
-                fallback_models.push(((*item).to_owned(), provider, model));
-            }
-        }
+        let fallback_models = self.fallback_models_for(&snapshot, &reference)?;
         let names = effective_tool_names(&snapshot, session, None);
         let definitions = &snapshot["tool_definitions"];
         let missing: Vec<&str> =
@@ -597,6 +584,28 @@ impl Runtime {
             agent.hooks = Some(Arc::new(HookRunner::new(hooks, workspace, Some(session.id.clone()))));
         }
         Ok(Built { agent, builtin_lsp })
+    }
+
+    /// Fallback models after `reference` from a snapshot's `model_fallbacks`, with removed accounts skipped.
+    pub(crate) fn fallback_models_for(&self, snapshot: &Value, reference: &str) -> CoreResult<Vec<FallbackModel>> {
+        let fallbacks = &snapshot["model_fallbacks"];
+        let sequence: Vec<&str> = std::iter::once(&fallbacks["primary"])
+            .chain(fallbacks["models"].as_array().into_iter().flatten())
+            .map(|v| v.as_str().unwrap_or_default())
+            .collect();
+        let mut fallback_models = Vec::new();
+        if let Some(at) = sequence.iter().position(|r| *r == reference) {
+            for item in &sequence[at + 1..] {
+                let account = item.split('/').next().unwrap_or_default();
+                let removed = nx_llm::accounts::is_removed(account).map_err(|e| CoreError::Upstream(e.to_string()))?;
+                if item.is_empty() || *item == reference || removed {
+                    continue;
+                }
+                let (provider, model) = self.provider_for(item)?;
+                fallback_models.push(((*item).to_owned(), provider, model));
+            }
+        }
+        Ok(fallback_models)
     }
 
     /// The `nx-workers` external agent for an ordinary sub agent session (`runtime.py` 4060-4090).
