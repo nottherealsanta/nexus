@@ -277,7 +277,8 @@ panel (`nexus-rune/src/scm.rs`):
 - Conflict rows open the file and offer Accept current (`ours`), Accept incoming (`theirs`) and Mark resolved
   (`working`, surfacing `markers_left`). During rebase, cherry-pick, revert or bisect a banner names the operation
   and says to finish it in a terminal; refused mutations are disabled.
-- Branch/sync controls live in the pane footer and the composer's location line: branch or short detached sha opens
+- Branch/sync controls live in the pane footer. The composer's location line has the branch alone, in the path's
+  type, for the session's own checkout. The branch or short detached sha opens
   the picker (Switch, Create branch…, Create from…, Checkout remote branch, worktrees); sync shows `↓N ↑M` and runs
   `sync`; no upstream offers **Publish** through the push proposal; a spinner shows while running and a failure
   shows a short error with **Show output**.
