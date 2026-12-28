@@ -1,0 +1,5 @@
+--- golden+texts
++++ rust
+@@ -2862 +2862 @@
+-    ⏎ \", \"directory\": \"<TMP>/home/manager\"}",
++    ⏎ \", \"directory\": \"<TMP>/home/manager\", \"model_fallbacks\": {\"primary\": \"copilot/gpt-6-luna\", \"models\": [], \"skipped\": [\"codex/gpt-6-luna\"]}}",

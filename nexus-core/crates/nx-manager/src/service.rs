@@ -215,6 +215,7 @@ pub struct ManagerSettings {
     pub enabled: bool,
     pub mode: String,
     pub model: String,
+    pub fallback_model: String,
     pub effort: String,
     pub duplex_url: String,
     pub cascade_url: String,
@@ -522,6 +523,9 @@ impl ManagerService {
             enabled: get("enabled").and_then(Value::as_bool).unwrap_or(false),
             mode: text("mode", "duplex"),
             model: text("model", "mock/manager_demo"),
+            fallback_model: get("fallback_model").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| {
+                config::DEFAULTS["manager"]["fallback_model"].as_str().unwrap_or("codex/gpt-6-luna").to_owned()
+            }),
             effort: get("effort").and_then(Value::as_str).unwrap_or("").to_owned(),
             duplex_url: text("duplex_url", "ws://127.0.0.1:8765"),
             cascade_url: text("cascade_url", config::CASCADE_URL_DEFAULT),
@@ -625,6 +629,7 @@ impl ManagerService {
             (working, state.call.clone().filter(|c| c.active), state.live.as_ref().map(|l| l.info()))
         };
         let consent = self.consent.status(&settings.model).unwrap_or(Value::Null);
+        let fallback = self.fallback_status(&settings.model);
         let live_consent = if settings.mode == "live" {
             self.consent.status(LIVE_CONSENT_REF).unwrap_or(Value::Null)
         } else {
@@ -648,6 +653,7 @@ impl ManagerService {
             "mode": settings.mode,
             "model": settings.model,
             "consent": consent,
+            "fallback": fallback,
             "working": working,
             "live_consent": live_consent,
             "call": call_value,
@@ -1783,13 +1789,17 @@ impl ManagerService {
             .filter_map(|d| d.get("name").and_then(Value::as_str).map(|n| (n.to_owned(), d.clone())))
             .collect();
         let home = nx_base::paths::home().unwrap_or_default();
-        Ok(json!({
+        let mut snapshot = json!({
             "version": 1, "origin": "manager", "created": nx_base::time::now(), "kind": "manager",
             "agent": {"name": "manager", "model": reference, "effort": self.settings().effort, "steps": MAX_STEPS,
                       "source": "builtin", "path": null, "fingerprint": "builtin"},
             "tools": tool_names, "tool_definitions": tool_definitions, "mcp": mcp,
             "system_prompt": PROMPT, "directory": home.join("manager"),
-        }))
+        });
+        if let Some(record) = self.fallback_snapshot_record(reference) {
+            snapshot["model_fallbacks"] = record;
+        }
+        Ok(snapshot)
     }
 
     /// Bring the enabled global MCP servers online before freezing a new episode, as ordinary sessions do. A failing
@@ -1839,16 +1849,19 @@ impl ManagerService {
         }
         match episode {
             Some(episode) if episode.archived == 0 => {
-                if episode.model != settings.model || episode.effort.as_deref().unwrap_or("") != settings.effort {
-                    let update = nx_store::SessionUpdate {
-                        model: Some(settings.model.clone()),
-                        effort: Some(settings.effort.clone()),
-                        ..Default::default()
+                let updated =
+                    if episode.model != settings.model || episode.effort.as_deref().unwrap_or("") != settings.effort {
+                        let update = nx_store::SessionUpdate {
+                            model: Some(settings.model.clone()),
+                            effort: Some(settings.effort.clone()),
+                            ..Default::default()
+                        };
+                        self.store.db().update_session(&episode.id, update)?.unwrap_or(episode)
+                    } else {
+                        episode
                     };
-                    let updated = self.store.db().update_session(&episode.id, update)?;
-                    return Ok((updated.unwrap_or(episode), false, None));
-                }
-                Ok((episode, false, None))
+                self.refresh_fallbacks(&updated.id, &settings.model)?;
+                Ok((updated, false, None))
             }
             episode => {
                 let (recap, continued_from) = match &episode {
@@ -1901,22 +1914,39 @@ impl ManagerService {
         if let Some(narrator) = narrator {
             return narrator(material).await;
         }
-        let (provider, model) = self.provider_for(&self.settings().model)?;
-        let request = nx_types::Request {
-            model,
-            instructions: ctx::NARRATIVE_INSTRUCTION.to_owned(),
-            messages: vec![nx_types::Message::new(
-                nx_types::Role::User,
-                vec![nx_types::Part::Text(nx_types::Text::new(material))],
-            )],
-            tools: Vec::new(),
-            reasoning_effort: None,
-            conversation_id: Some("manager-recap".into()),
-            thread_id: None,
-            direct: None,
-        };
-        let answer = nx_llm::oneshot::ask(provider.as_ref(), request).await.map_err(|e| e.to_string())?;
-        Ok(answer.get("text").and_then(Value::as_str).unwrap_or("").to_owned())
+        let primary = self.settings().model;
+        let mut references = vec![primary.clone()];
+        if let Some(fallback) = self.usable_fallback(&primary) {
+            references.push(fallback);
+        }
+        let mut last = String::new();
+        for reference in references {
+            let (provider, model) = match self.provider_for(&reference) {
+                Ok(found) => found,
+                Err(error) => {
+                    last = error;
+                    continue;
+                }
+            };
+            let request = nx_types::Request {
+                model,
+                instructions: ctx::NARRATIVE_INSTRUCTION.to_owned(),
+                messages: vec![nx_types::Message::new(
+                    nx_types::Role::User,
+                    vec![nx_types::Part::Text(nx_types::Text::new(material.clone()))],
+                )],
+                tools: Vec::new(),
+                reasoning_effort: None,
+                conversation_id: Some("manager-recap".into()),
+                thread_id: None,
+                direct: None,
+            };
+            match nx_llm::oneshot::ask(provider.as_ref(), request).await {
+                Ok(answer) => return Ok(answer.get("text").and_then(Value::as_str).unwrap_or("").to_owned()),
+                Err(error) => last = error.to_string(),
+            }
+        }
+        Err(last)
     }
 
     fn pending_refs(&self) -> BTreeMap<String, (String, String)> {
