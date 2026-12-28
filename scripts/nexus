@@ -136,7 +136,10 @@ ensure_sidecar_voice() {
 
 build_core() {
   ensure_cargo
-  (cd "$CORE" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_BUILD_DIR cargo build --release --quiet --locked -p nexus)
+  # --target-dir outranks a target directory set in the environment or in ~/.cargo/config.toml.
+  (cd "$CORE" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_BUILD_DIR -u CARGO_BUILD_TARGET \
+    cargo build --release --quiet --locked --target-dir "$CORE/target" -p nexus)
+  [ -x "$CORE_BIN" ] || die "cargo built Core but not at $CORE_BIN; check for build.target in ~/.cargo/config.toml"
   touch "$CORE_BIN" # current even when cargo had nothing to do
   sidecar_sync
 }
