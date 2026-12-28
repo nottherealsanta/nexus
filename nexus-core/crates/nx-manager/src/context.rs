@@ -47,7 +47,7 @@ fn chars_tail(text: &str, count: usize) -> String {
 pub fn neutralize(text: &str) -> String {
     static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)</?(?:session_data|user_said|voice_hint|nexus_state|user_view|manager_recap|manager_memory)(?-u:\b)[^>]*>",
+            r"(?i)</?(?:session_data|user_said|voice_hint|nexus_state|user_view|manager_recap|manager_memory|soul)(?-u:\b)[^>]*>",
         )
         .ok()
     });
@@ -280,6 +280,8 @@ pub fn view_line(view: Option<&Value>, names: &HashMap<String, String>) -> Strin
     format!("The user is now looking at {}.", parts.join(", "))
 }
 
+pub const EMPTY_MEMORY_TEXT: &str = "Nothing is saved about the user yet. When the user tells you something lasting or asks you to remember something, use remember.";
+
 pub struct TurnInput<'a> {
     pub utterance: &'a str,
     pub source: &'a str,
@@ -288,6 +290,8 @@ pub struct TurnInput<'a> {
     pub view: Option<&'a str>,
     pub recap: Option<&'a str>,
     pub memory: Option<&'a str>,
+    pub memory_missing: bool,
+    pub soul: Option<&'a str>,
     pub dismissed: Option<&'a str>,
     pub voice_transcript: Option<&'a str>,
     pub voice_hint: Option<&'a str>,
@@ -297,8 +301,12 @@ pub struct TurnInput<'a> {
 /// The one user message of a turn: context blocks first, the user's words last.
 pub fn turn_input(input: &TurnInput<'_>) -> String {
     let mut blocks = Vec::new();
-    if let Some(memory) = input.memory.filter(|m| !m.is_empty()) {
-        blocks.push(format!("<manager_memory>\n{}\n</manager_memory>", neutralize(memory)));
+    if input.memory_missing || input.memory.is_some_and(|m| !m.is_empty()) {
+        let body = input.memory.filter(|m| !m.is_empty()).map_or_else(|| EMPTY_MEMORY_TEXT.to_owned(), neutralize);
+        blocks.push(format!("<manager_memory>\n{body}\n</manager_memory>"));
+    }
+    if let Some(soul) = input.soul.filter(|s| !s.is_empty()) {
+        blocks.push(format!("<soul>\n{}\n</soul>", neutralize(soul)));
     }
     if let Some(transcript) = input.voice_transcript.filter(|t| !t.is_empty()) {
         blocks.push(transcript.to_owned());
@@ -574,8 +582,20 @@ fn clip_chars(text: &str, limit: usize) -> (String, bool) {
     (format!("{}…", chars_slice(text, 0, limit - 1).trim_end_matches(is_py_space)), true)
 }
 
+pub struct DebugFiles<'a> {
+    pub memory: &'a str,
+    pub memory_missing: bool,
+    pub soul: &'a str,
+    pub voice_instructions: Option<&'a str>,
+}
+
 /// The Manager's current context as a bounded, read-only text document.
-pub fn debug_document(store: &Store, episode: Option<&Session>, episodes: &[Session]) -> nx_store::Result<Value> {
+pub fn debug_document(
+    store: &Store,
+    episode: Option<&Session>,
+    episodes: &[Session],
+    files: &DebugFiles<'_>,
+) -> nx_store::Result<Value> {
     static RECAP: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?s)<manager_recap>\n?(.*?)\n?</manager_recap>").ok());
     static STATE: LazyLock<Option<Regex>> =
@@ -587,6 +607,29 @@ pub fn debug_document(store: &Store, episode: Option<&Session>, episodes: &[Sess
         "This is the Manager's hidden context: what it is given and what it did. It is a debug view, not a timeline or a chat (docs/manager.md).".into(),
         String::new(),
     ];
+    doc.extend(heading("Voice assistant"));
+    match files.voice_instructions.filter(|text| !text.is_empty()) {
+        Some(text) => doc.push(text.to_owned()),
+        None => doc.push("No voice call has started with instructions yet.".to_owned()),
+    }
+    doc.push(String::new());
+
+    doc.extend(heading("Manager memory and soul"));
+    doc.push("Memory block (<manager_memory>):".to_owned());
+    if files.memory_missing || files.memory.is_empty() {
+        doc.push(format!("<manager_memory>\n{EMPTY_MEMORY_TEXT}\n</manager_memory>"));
+    } else {
+        doc.push(format!("<manager_memory>\n{}\n</manager_memory>", files.memory));
+    }
+    doc.push(String::new());
+    doc.push("Soul block (<soul>):".to_owned());
+    if files.soul.is_empty() {
+        doc.push("(the soul file is empty)".to_owned());
+    } else {
+        doc.push(format!("<soul>\n{}\n</soul>", files.soul));
+    }
+    doc.push(String::new());
+
     let current = episode.or_else(|| episodes.first());
     let Some(current) = current else {
         doc.extend(heading("Episodes"));

@@ -451,6 +451,7 @@ async fn a_cascade_call_hands_a_request_to_the_manager_and_back() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_managers_files_are_written_against_a_revision() {
+    let _guard = settings_lock().lock().await;
     let env = env();
     for (file, applies) in [("memory", "next_episode"), ("soul", "next_voice_call")] {
         let path = format!("/api/manager/{file}");
@@ -469,6 +470,143 @@ async fn the_managers_files_are_written_against_a_revision() {
         assert!(status == 400 && long["error"].as_str().unwrap().contains("8000"), "{long}");
         assert_eq!(json_body(&get(&env.app, &path).await.1)["text"], "Calm.");
     }
+}
+
+static CAPTURED_WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct CaptureFields(String);
+
+impl tracing::field::Visit for CaptureFields {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        use std::fmt::Write;
+        if field.name() == "message" {
+            let _ = write!(self.0, "{value:?}");
+        } else {
+            let _ = write!(self.0, " {}={value:?}", field.name());
+        }
+    }
+}
+
+struct CaptureWarnings;
+
+impl tracing::Subscriber for CaptureWarnings {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.is_event() && matches!(*metadata.level(), tracing::Level::WARN | tracing::Level::ERROR)
+    }
+
+    fn max_level_hint(&self) -> Option<tracing::level_filters::LevelFilter> {
+        Some(tracing::level_filters::LevelFilter::WARN)
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        let mut fields = CaptureFields(String::new());
+        event.record(&mut fields);
+        CAPTURED_WARNINGS.lock().unwrap().push(fields.0);
+    }
+}
+
+fn capture_warnings() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        let _ = tracing::subscriber::set_global_default(CaptureWarnings);
+    });
+}
+
+fn restore_file(path: &std::path::Path, previous: Option<Vec<u8>>) {
+    match previous {
+        Some(bytes) => {
+            let _ = std::fs::write(path, bytes);
+        }
+        None => {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_context_view_shows_voice_instructions_with_soul_and_memory() {
+    let _guard = settings_lock().lock().await;
+    let manager = home().join("manager");
+    std::fs::create_dir_all(&manager).unwrap();
+    let soul_path = manager.join("soul.md");
+    let memory_path = manager.join("memory.md");
+    let old_soul = std::fs::read(&soul_path).ok();
+    let old_memory = std::fs::read(&memory_path).ok();
+    std::fs::write(&soul_path, "Warm helper.").unwrap();
+    std::fs::write(&memory_path, "User likes tea.").unwrap();
+
+    let wires = Arc::new(Wires::default());
+    let live = Live::start("live", json!({}), |_| {
+        let (peer, transport) = (wires.clone(), wires.clone());
+        Some(Seams {
+            peer: Arc::new(move || Ok(Box::new(FakePeer(peer.clone())))),
+            transport: Arc::new(move || Box::new(FakeTransport(transport.clone()))),
+            ..no_seams()
+        })
+    })
+    .await;
+    let (status, opened) = live.open().await;
+    assert_eq!(status, 200, "{opened}");
+    let body = json_body(&get(&live.env.app, "/api/manager/context").await.1);
+    let doc = body["document"].as_str().unwrap();
+    assert!(doc.contains("Voice assistant"), "{doc}");
+    assert!(doc.contains("You are the voice of the Manager in Nexus"), "{doc}");
+    assert!(doc.contains("<soul>\nWarm helper.\n</soul>"), "{doc}");
+    assert!(doc.contains("<user_memory>\nUser likes tea.\n</user_memory>"), "{doc}");
+    assert!(doc.contains("Manager memory and soul"), "{doc}");
+    assert!(doc.contains("Memory block (<manager_memory>):"), "{doc}");
+    assert!(doc.contains("<manager_memory>\nUser likes tea.\n</manager_memory>"), "{doc}");
+    assert!(doc.contains("Soul block (<soul>):"), "{doc}");
+    assert!(doc.contains("<soul>\nWarm helper.\n</soul>"), "{doc}");
+    live.end().await;
+    restore_file(&soul_path, old_soul);
+    restore_file(&memory_path, old_memory);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_soul_file_warns_and_the_call_still_starts() {
+    let _guard = settings_lock().lock().await;
+    capture_warnings();
+    let manager = home().join("manager");
+    std::fs::create_dir_all(&manager).unwrap();
+    let soul_path = manager.join("soul.md");
+    let old_soul = std::fs::read(&soul_path).ok();
+    let _ = std::fs::remove_file(&soul_path);
+    std::fs::create_dir_all(&soul_path).unwrap();
+    CAPTURED_WARNINGS.lock().unwrap().clear();
+
+    let wires = Arc::new(Wires::default());
+    let live = Live::start("live", json!({}), |_| {
+        let (peer, transport) = (wires.clone(), wires.clone());
+        Some(Seams {
+            peer: Arc::new(move || Ok(Box::new(FakePeer(peer.clone())))),
+            transport: Arc::new(move || Box::new(FakeTransport(transport.clone()))),
+            ..no_seams()
+        })
+    })
+    .await;
+    let (status, opened) = live.open().await;
+    assert_eq!(status, 200, "{opened}");
+    let warnings = CAPTURED_WARNINGS.lock().unwrap().clone();
+    assert!(
+        warnings.iter().any(|line| line.contains("soul.md") && line.contains("could not read the Manager soul file")),
+        "{warnings:?}"
+    );
+    let body = json_body(&get(&live.env.app, "/api/manager/context").await.1);
+    let doc = body["document"].as_str().unwrap();
+    assert!(doc.contains("Voice assistant"), "{doc}");
+    live.end().await;
+    std::fs::remove_dir(&soul_path).unwrap();
+    restore_file(&soul_path, old_soul);
 }
 
 async fn within<F: std::future::Future>(future: F) -> F::Output {

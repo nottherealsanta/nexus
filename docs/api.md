@@ -352,7 +352,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/question` | | pending questions for that session (empty list when none) |
 | POST | `/api/session/{id}/question/{qid}` | `{answers: [{question_id, selected?, text?}, …]}` | 204; 400 invalid answer, 404 unknown question or session, 409 already resolved |
 | POST | `/api/client/view` | `{stream_id, client_id, project?, session?, panel?}` | the stored ephemeral view; 400 invalid id, 404 unknown project or session, 409 `stream_closed` or `client_mismatch` ([Client views](#client-views-ephemeral)) |
-| GET/PUT | `/api/manager/soul` | GET `{text}`; PUT `{text}` | the voice assistant's soul (personality), injected into voice calls only, never into the Manager's own context; PUT replaces the full `soul.md` |
+| GET/PUT | `/api/manager/soul` | GET `{text}`; PUT `{text}` | the assistant's soul (personality), injected into voice calls and into the Manager's user-side `<soul>` block (tone only, never the frozen prompt or its rules); PUT replaces the full `soul.md` |
 | GET/PUT | `/api/manager/memory` | GET `{text}`; PUT `{text}` | the shared user memory `memory.md`; PUT replaces the full file |
 | GET | `/api/manager` | | `{enabled, mode, model, fallback: {model, usable, reason, consent}, working, consent, live_consent, call: {call_id, holder, phase, error, card, last_card, live} or null}`: restores the Manager call after a reconnect; `fallback` reports the configured fallback and whether it can run now (`reason` empty when usable; `consent` null when no fallback is configured); `call.live` is voice diagnostics or `null`; `call.last_card` is the most recently dismissed card for the modal to reopen (or `null`); `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking ([The Manager](#the-manager)) |
 | GET/POST | `/api/manager/session` | none | GET current Manager session metadata or null; POST ensures/reuses it without audio or model work. Session JSON has `kind: "manager"`, `model`, and `effort` (possibly null for older sessions). Episodes appear in lists and snapshots; `POST /api/session/{id}/prompt` sends a text-only `send` turn to that specific unarchived Manager session, even without a voice call |
@@ -369,7 +369,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/manager/card/choose` | `{card_id, option}` | 202 `{turn_id}`; validates the current `choices` card and option (stale card: 409 `card_stale`; invalid option: 400), clears the card and queues the user's typed utterance `The user picked "<label>" for "<prompt>".` |
 | POST | `/api/manager/navigate/result` | `{stream_id, request_id, ok, reason?}` | 204; an unknown or late request id is ignored |
 | GET | `/api/manager/episode` | | the Manager's own past conversations, newest first, `[{id, created, updated, continued_from, model}]`; open one with the session routes or the inspector |
-| GET | `/api/manager/context` | | `{title, document, episode, episodes, clipped}`: the Manager's context as bounded, read-only text (episodes, recap, state snapshots and deltas, recent log) for the header's debug modal ([manager.md](manager.md#the-context-modal-debugging)) |
+| GET | `/api/manager/context` | | `{title, document, episode, episodes, clipped}`: the Manager's context as bounded, read-only text (the voice assistant's exact instructions for the current or last call, the Manager's own `<soul>` and `<manager_memory>` blocks, episodes, recap, state snapshots and deltas, recent log) for the header's debug modal ([manager.md](manager.md#the-context-modal-debugging)) |
 | GET | `/api/manager/audit` | `?limit=&tool=` | what the Manager did on the user's words, newest first: `[{id, time, episode_id, turn_id, tool, target, heard, ok, result}]` |
 | GET | `/api/event` | `?session=` (that session and its descendants), `?cursor=<generation>:<id>` (or `Last-Event-ID`) | server-sent events (below) |
 | GET | `/api/info` (handshake) | | `api_version` is `{major, minor}`. A client sends nothing past `/api/info` when the major differs; a newer minor only adds fields, so older clients keep working and say what they lack |
@@ -1768,9 +1768,10 @@ accepted by `stop`, `say`, `cancel`, `activity`, `card/dismiss` and `navigate/re
 call ends when the holder's event stream closes. `409 manager_disabled` when `[manager] enabled` is false.
 
 `GET /api/manager/context` is the palette's read-only formatted debug view. It needs no call or holder and returns the same text
-for both clients: `document` has the episodes (current and earlier), the recap the current episode started
-with, each turn's `<nexus_state>` block (snapshot or delta, with the user view when sent), and the recent log of
-messages, reasoning summaries, tool calls and results. It is bounded and says what it cut: the last 40 log entries
+for both clients: `document` has the exact voice assistant instructions text of the current or last call (soul and
+memory included), the Manager's own `<soul>` and `<manager_memory>` blocks, the episodes (current and earlier), the
+recap the current episode started with, each turn's `<nexus_state>` block (snapshot or delta, with the user view
+when sent), and the recent log of messages, reasoning summaries, tool calls and results. It is bounded and says what it cut: the last 40 log entries
 and last 12 state blocks are shown, entries are cut at 1200 characters, and `clipped` carries
 `{entries, log, states}`. The full raw log stays in the inspector. This is not a Manager timeline or chat view.
 

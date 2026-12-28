@@ -165,6 +165,8 @@ fn the_voice_hint_is_labelled_untrusted_and_omitted_when_redundant() {
         view: None,
         recap: None,
         memory: None,
+        memory_missing: false,
+        soul: None,
         dismissed: None,
         voice_transcript: None,
         voice_hint: hint,

@@ -5,7 +5,7 @@
 //! never published as Manager speech.
 
 use super::media::{AudioCallback, Peer, PeerCallbacks, StateCallback};
-use super::prompt::{INSTRUCTIONS, RECONNECT_NOTICE, with_context, with_status};
+use super::prompt::{INSTRUCTIONS, RECONNECT_NOTICE, context_fields, with_context, with_status};
 use super::protocol::{LiveError, LiveEvent, LiveSession, outbound, resolve_voice};
 use super::recorder::{Recorder, recording_enabled};
 use super::transport::{
@@ -48,6 +48,8 @@ pub trait LiveHost: Send + Sync {
     fn call_info(&self) -> CallInfo;
     fn settings(&self) -> Value;
     async fn voice_context(&self) -> Result<VoiceContext, String>;
+    /// The exact instructions this call started with, for the Manager context view.
+    async fn voice_instructions(&self, _instructions: &str) {}
     /// A receiver of changed status digests, or `None` when live updates are unavailable.
     async fn status_updates(&self) -> Option<tokio::sync::mpsc::Receiver<String>>;
     fn redact(&self, text: &str) -> String;
@@ -223,9 +225,20 @@ impl LiveVoice {
             }
         })?;
         self.install_peer_callbacks(&mut *peer);
-        let context = self.host.voice_context().await.unwrap_or_default();
+        let context = match self.host.voice_context().await {
+            Ok(context) => context,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "could not load manager/memory.md or manager/soul.md for the voice assistant; starting with neither"
+                );
+                VoiceContext::default()
+            }
+        };
         let base = if context.digest.is_empty() { INSTRUCTIONS.to_owned() } else { with_status(&context.digest) };
         let instructions = with_context(&base, &context.memory, &context.soul);
+        self.host.voice_instructions(&instructions).await;
+        self.record_event("voice.context", context_fields(&context.memory, &context.soul)).await;
         let prepared = self.prepared_offer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         let offer = match prepared {
             Some(value) => value,

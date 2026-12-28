@@ -345,6 +345,9 @@ struct HostData {
     recorded: Vec<(String, String)>,
     listening: Vec<bool>,
     speaking: Vec<bool>,
+    memory: String,
+    soul: String,
+    instructions: Vec<String>,
 }
 impl FakeHost {
     fn new(settings: Value) -> Self {
@@ -365,6 +368,14 @@ impl FakeHost {
     fn activity(&self) -> Vec<String> {
         lock_mutex(&self.data).activity.clone()
     }
+    fn set_context(&self, memory: &str, soul: &str) {
+        let mut data = lock_mutex(&self.data);
+        data.memory = memory.to_owned();
+        data.soul = soul.to_owned();
+    }
+    fn instructions(&self) -> Vec<String> {
+        lock_mutex(&self.data).instructions.clone()
+    }
 }
 #[async_trait]
 impl CascadeHost for FakeHost {
@@ -377,6 +388,13 @@ impl CascadeHost for FakeHost {
     async fn dispatch(&self, delegation_id: &str, verbatim: &str, hint: &str) -> Result<(), String> {
         lock_mutex(&self.data).utterances.push((delegation_id.to_owned(), verbatim.to_owned(), hint.to_owned()));
         Ok(())
+    }
+    async fn voice_context(&self) -> Result<(String, String), String> {
+        let data = lock_mutex(&self.data);
+        Ok((data.memory.clone(), data.soul.clone()))
+    }
+    async fn voice_instructions(&self, instructions: &str) {
+        lock_mutex(&self.data).instructions.push(instructions.to_owned());
     }
     async fn record(&self, kind: &str, text: &str) -> Result<(), String> {
         lock_mutex(&self.data).recorded.push((kind.to_owned(), text.to_owned()));
@@ -1073,6 +1091,53 @@ async fn delegated_handoff_held_then_sent_once_with_joined_text() {
     }
     assert_eq!(setup.host.utterances().len(), 1);
     shutdown(setup).await;
+}
+
+#[tokio::test]
+async fn recording_records_one_voice_context_event_with_counts_and_hashes() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let host = FakeHost::new(json!({"record_calls": true}));
+    host.set_context("Likes tea.", "Warm soul.");
+    let detector = FakeDetector::new();
+    let speech = FakeSpeech::new("hello", None);
+    let brain = FakeBrain::new(Vec::new(), false);
+    let options = CascadeOptions {
+        pace_s: 0.001,
+        recorder_root: Some(temp.path().join("recordings")),
+        brain: Some(Box::new(brain)),
+        ..CascadeOptions::default()
+    };
+    let voice = CascadeVoice::with_options(
+        Arc::new(host.clone()),
+        Arc::new(speech),
+        Box::new(detector),
+        options,
+    )
+    .await
+    .unwrap();
+    voice.open().await.unwrap();
+    voice.close("done").await;
+    let root = temp.path().join("recordings");
+    let dirs: Vec<_> = std::fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).collect();
+    assert_eq!(dirs.len(), 1);
+    let text = std::fs::read_to_string(dirs[0].join("events.jsonl")).unwrap();
+    let events: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    let contexts: Vec<&Value> = events.iter().filter(|event| event["event"] == "voice.context").collect();
+    assert_eq!(contexts.len(), 1, "{events:?}");
+    let context = contexts[0];
+    assert_eq!(context["soul_chars"], json!("Warm soul.".chars().count()), "{context}");
+    assert_eq!(context["memory_chars"], json!("Likes tea.".chars().count()), "{context}");
+    assert_eq!(
+        context["soul_sha256"],
+        json!(crate::live::prompt::sha256_hex(b"Warm soul.")),
+        "{context}"
+    );
+    assert_eq!(
+        context["memory_sha256"],
+        json!(crate::live::prompt::sha256_hex(b"Likes tea.")),
+        "{context}"
+    );
+    assert!(host.instructions().is_empty());
 }
 
 #[tokio::test]

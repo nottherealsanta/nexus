@@ -325,6 +325,10 @@ pub struct State {
     baseline: Option<HashMap<String, (String, String)>>,
     pending_baseline: Option<BTreeMap<String, (String, String)>>,
     baseline_episode: Option<String>,
+    pub(crate) context_episode: Option<String>,
+    pub(crate) context_memory_revision: Option<String>,
+    pub(crate) context_memory_missing: bool,
+    pub(crate) context_soul_revision: Option<String>,
     pub(crate) told_view: Option<(Option<String>, Option<String>, Option<String>)>,
     pub(crate) told_view_set: bool,
     pub(crate) queue: VecDeque<Utterance>,
@@ -352,6 +356,7 @@ pub struct ManagerService {
     pub limiter: Arc<Mutex<RateLimiter>>,
     pub tools: Arc<ManagerTools>,
     pub narrator: Mutex<Option<Narrator>>,
+    pub voice_instructions: Mutex<Option<String>>,
     pub live_factory: Mutex<Option<LiveFactory>>,
     pub farewell_grace: Mutex<f64>,
     pub farewell_timeout: Mutex<f64>,
@@ -509,6 +514,7 @@ impl ManagerService {
                 limiter,
                 tools: Arc::new(ManagerTools::new()),
                 narrator: Mutex::new(None),
+                voice_instructions: Mutex::new(None),
                 live_factory: Mutex::new(None),
                 farewell_grace: Mutex::new(FAREWELL_GRACE),
                 farewell_timeout: Mutex::new(FAREWELL_TIMEOUT),
@@ -1361,10 +1367,46 @@ impl ManagerService {
     }
     pub fn voice_context(&self) -> Value {
         let home = nx_base::paths::home().unwrap_or_default();
-        json!({
-            "memory": memory_mod::read_memory(&memory_mod::memory_path(&home)),
-            "soul": soul_mod::read_soul(&soul_mod::soul_path(&home), true),
-        })
+        let memory_path = memory_mod::memory_path(&home);
+        let memory = match memory_mod::read_memory_checked(&memory_path) {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!(path = %memory_path.display(), %error, "could not read the Manager memory file for the voice assistant");
+                String::new()
+            }
+        };
+        let soul_path = soul_mod::soul_path(&home);
+        let soul = match soul_mod::read_soul_checked(&soul_path, true) {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for the voice assistant");
+                soul_mod::default_soul()
+            }
+        };
+        json!({ "memory": memory, "soul": soul })
+    }
+
+    pub fn set_voice_instructions(&self, text: &str) {
+        *crate::retrieval::lock(&self.voice_instructions) = Some(text.to_owned());
+    }
+
+    pub fn voice_instructions(&self) -> Option<String> {
+        crate::retrieval::lock(&self.voice_instructions).clone()
+    }
+
+    /// The Manager's own `remember`/`forget` changes memory for the current episode without re-sending it.
+    pub(crate) fn note_own_memory_change(&self, episode_id: &str, previous_revision: &str) {
+        let home = nx_base::paths::home().unwrap_or_default();
+        let path = memory_mod::memory_path(&home);
+        let revision = memory_mod::memory_revision(&path);
+        let missing = !path.exists();
+        let mut state = lock_state(self);
+        if state.context_episode.as_deref() == Some(episode_id)
+            && state.context_memory_revision.as_deref() == Some(previous_revision)
+        {
+            state.context_memory_revision = Some(revision);
+            state.context_memory_missing = missing;
+        }
     }
 
     pub fn activity(&self, stream_id: &str, listening: bool, speaking: bool) -> Result<(), Forbidden> {
@@ -1539,7 +1581,25 @@ impl ManagerService {
     pub fn context_view(&self) -> Value {
         let current = self.current_episode();
         let episodes = self.episodes();
-        ctx::debug_document(&self.store, current.as_ref(), &episodes).unwrap_or(Value::Null)
+        let home = nx_base::paths::home().unwrap_or_default();
+        let memory_path = memory_mod::memory_path(&home);
+        let memory = memory_mod::read_memory_checked(&memory_path).unwrap_or_else(|error| {
+            tracing::warn!(path = %memory_path.display(), %error, "could not read the Manager memory file for the context view");
+            String::new()
+        });
+        let soul_path = soul_mod::soul_path(&home);
+        let soul = soul_mod::read_soul_checked(&soul_path, true).unwrap_or_else(|error| {
+            tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for the context view");
+            soul_mod::default_soul()
+        });
+        let instructions = self.voice_instructions();
+        let files = ctx::DebugFiles {
+            memory: &memory,
+            memory_missing: !memory_path.exists(),
+            soul: &soul,
+            voice_instructions: instructions.as_deref(),
+        };
+        ctx::debug_document(&self.store, current.as_ref(), &episodes, &files).unwrap_or(Value::Null)
     }
 
     /// Live facts for each session; roots roll their whole tree up, as the clients' rail counts do.
@@ -2111,8 +2171,50 @@ impl ManagerService {
             .any(|m| m.message.role == nx_types::Role::User);
         let first_turn = first || !has_user;
         let home = nx_base::paths::home().unwrap_or_default();
-        let memory =
-            first_turn.then(|| memory_mod::read_memory(&memory_mod::memory_path(&home))).filter(|m| !m.is_empty());
+        let memory_path = memory_mod::memory_path(&home);
+        let memory_missing = !memory_path.exists();
+        let memory_text = match memory_mod::read_memory_checked(&memory_path) {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!(path = %memory_path.display(), %error, "could not read the Manager memory file for an episode turn");
+                String::new()
+            }
+        };
+        let memory_revision = memory_mod::memory_revision(&memory_path);
+        let soul_path = soul_mod::soul_path(&home);
+        let soul_text = match soul_mod::read_soul_checked(&soul_path, true) {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for an episode turn");
+                soul_mod::default_soul()
+            }
+        };
+        let soul_revision = soul_mod::soul_revision(&soul_path, Some(&soul_text));
+        let (send_memory, send_soul) = {
+            let mut state = lock_state(self);
+            if first_turn || state.context_episode.as_deref() != Some(episode.id.as_str()) {
+                state.context_episode = Some(episode.id.clone());
+                state.context_memory_revision = Some(memory_revision);
+                state.context_memory_missing = memory_missing;
+                state.context_soul_revision = Some(soul_revision);
+                (true, true)
+            } else {
+                let memory_changed = state.context_memory_revision.as_deref() != Some(memory_revision.as_str())
+                    || state.context_memory_missing != memory_missing;
+                let soul_changed = state.context_soul_revision.as_deref() != Some(soul_revision.as_str());
+                if memory_changed {
+                    state.context_memory_revision = Some(memory_revision);
+                    state.context_memory_missing = memory_missing;
+                }
+                if soul_changed {
+                    state.context_soul_revision = Some(soul_revision);
+                }
+                (memory_changed, soul_changed)
+            }
+        };
+        let memory = (send_memory && !memory_text.is_empty()).then_some(memory_text.as_str());
+        let memory_missing_block = send_memory && (memory_missing || memory_text.is_empty());
+        let soul = (send_soul && !soul_text.is_empty()).then_some(soul_text.as_str());
         let rows = self.world(None, true);
         let pending = self.pending_refs();
         let mut snapshot: Option<String> = None;
@@ -2160,7 +2262,9 @@ impl ManagerService {
             delta: delta.as_deref(),
             view: view.as_deref(),
             recap: recap.as_deref(),
-            memory: memory.as_deref(),
+            memory,
+            memory_missing: memory_missing_block,
+            soul,
             dismissed: dismissed.as_deref(),
             voice_transcript: voice_block.as_deref(),
             voice_hint: initial.voice_hint.as_deref(),
