@@ -44,8 +44,16 @@ describe Rune (and NSH where it is frozen).
   prefill hook; if the summary call fails, the old chunk-drop fallback applies. The summary lives only for that call.
 - **Transcript handoff.** Every delegation sends the Manager the voice transcript since the last handoff (including
   non-delegated exchanges) as a `<voice_transcript>` block before the delegated request in the Manager's user
-  utterance (last 4000 characters, clipped is stated). At call end any transcript not yet handed over is carried
-  into the Manager's next utterance without starting a turn.
+  utterance (last 4000 characters, clipped is stated). The user turn being handed over is not repeated in that block;
+  earlier un-handed-over exchanges stay there. At call end any transcript not yet handed over is carried into the
+  Manager's next utterance without starting a turn.
+- **Cascade verbatim and hint.** In Cascade mode the delegation's utterance, caption, `TurnState.heard`, end-phrase
+  check and audit use the user's committed verbatim words. The voice LLM's `delegate.text` accompanies them only as a
+  `<voice_hint>` block before `<user_said>`, labelled as the voice assistant's own paraphrase that may be wrong, is not
+  the user's words and never grants authority; it is omitted when empty or equal to the verbatim words, and tag-like
+  text is neutralised. A delegate call with no un-handed-over user words is not sent to the Manager; the voice is given
+  a failed result telling it to ask the user to repeat the request, as GPT-Live does for a delegation with no user
+  speech. GPT-Live and Duplex handoffs are unchanged.
 
 What is built in Core: the typed Manager (M2), the pipeline-voice server side (M3: `manager.speech` per sentence,
 `POST /api/voice/speak` with text, barge-in, activity), the section 9 authority guards and the privacy notice (M4).
@@ -157,9 +165,13 @@ flowchart LR
   published only for the committed (joined) text, and the Manager hand-off waits for the merge window to close (or
   reply audio to start). Once audio has started, later speech is the ordinary barge-in path.
 - **Reply.** Each LLM clause is synthesised by Phonon (while the previous clause plays), resampled to 24 kHz and sent
-  paced at playback speed. A `delegate` call plays a cached ack clip (when the LLM said nothing) and hands the user's
-  request to the unchanged Manager with `svc.live_utterance`; the Manager's sentences are collected and, when its turn
-  ends, passed to `brain.add_result`. A 100 ms ticker announces pending results when the user and the voice are quiet.
+  paced at playback speed. A `delegate` call plays a cached ack clip (when the LLM said nothing) and hands the
+  committed user's verbatim words plus the voice LLM's `delegate.text` as a labelled `<voice_hint>` to the unchanged
+  Manager; the Manager's sentences are collected and, when its turn ends, passed to `brain.add_result`. The prompt
+  tells the voice to delegate at once for any request to do, make, create, clone, open, change or check something,
+  never to just say "Sure", to treat "delegate this", "pass it on" and "ask the manager" as the latest unfinished
+  request, and to put the full request in `text` without dropping steps, swapping names or narrowing it. A 100 ms
+  ticker announces pending results when the user and the voice are quiet.
   If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded
   before TTS and not stored; the same turn is re-requested with `tool_choice: "required"`.
 - **Barge-in** is full duplex: 250 ms of VAD speech onset (not Smart Turn end-of-turn) while the voice is speaking

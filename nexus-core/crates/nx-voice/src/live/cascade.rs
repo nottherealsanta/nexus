@@ -7,7 +7,7 @@
 //! The host owns session authorization and maps delegation completions back via `add_result`.
 
 use crate::live::backchannel::{BACKCHANNEL_MAX_OVERLAP_S, BackchannelDecision, is_backchannel_text};
-use crate::live::cascade_brain::{CascadeBrain, Clause, Delegated, LlmConfig, ReplyItem};
+use crate::live::cascade_brain::{CascadeBrain, Clause, Delegated, FAILED_DELEGATION_TEXT, LlmConfig, ReplyItem};
 use crate::live::cascade_prompt::SYSTEM_PROMPT;
 use crate::live::duplex::StreamResampler;
 use crate::live::prompt::with_context;
@@ -76,7 +76,7 @@ impl From<crate::live::cascade_brain::CascadeError> for CascadeVoiceError {
 pub trait CascadeHost: Send + Sync {
     fn settings(&self) -> Value;
     fn call_id(&self) -> &str;
-    async fn dispatch(&self, delegation_id: &str, request: &str) -> Result<(), String>;
+    async fn dispatch(&self, delegation_id: &str, verbatim: &str, hint: &str) -> Result<(), String>;
     async fn voice_context(&self) -> Result<(String, String), String> {
         Ok((String::new(), String::new()))
     }
@@ -2029,6 +2029,11 @@ impl CascadeVoice {
     }
 
     async fn handle_delegated(&self, item: Delegated, timing: Option<&Arc<Mutex<Timing>>>, turn: Option<&Arc<Turn>>) {
+        let verbatim = if turn.is_some() { item.verbatim.trim().to_owned() } else { String::new() };
+        if verbatim.is_empty() {
+            self.inner.brain.add_result(&item.id, FAILED_DELEGATION_TEXT);
+            return;
+        }
         {
             let mut st = self.lock();
             st.stats.inc("delegate");
@@ -2043,27 +2048,28 @@ impl CascadeVoice {
             self.play_ack(timing).await;
         }
         let Some(turn) = turn else {
-            self.handoff(&item).await;
+            self.handoff(&item, &verbatim).await;
             return;
         };
         let committed = lock_mutex(&turn.state).committed;
         if committed {
-            self.handoff(&item).await;
+            self.handoff(&item, &verbatim).await;
             return;
         }
         let voice = self.clone();
         let item = item.clone();
         let turn_clone = turn.clone();
+        let verbatim = verbatim.clone();
         let task = self.spawn_wait(async move {
             turn_clone.committed_event.wait().await;
             if !voice.is_ending() {
-                voice.handoff(&item).await;
+                voice.handoff(&item, &verbatim).await;
             }
         });
         lock_mutex(&turn.state).handoff_tasks.push(task);
     }
 
-    async fn handoff(&self, item: &Delegated) {
+    async fn handoff(&self, item: &Delegated, verbatim: &str) {
         if self.is_ending() {
             return;
         }
@@ -2073,7 +2079,7 @@ impl CascadeVoice {
                 .await;
         }
         self.record_voice("delegation", &item.text).await;
-        if let Err(error) = self.inner.host.dispatch(&item.id, &item.text).await {
+        if let Err(error) = self.inner.host.dispatch(&item.id, verbatim, &item.text).await {
             tracing::debug!(%error, "cascade delegation dispatch failed");
         }
     }

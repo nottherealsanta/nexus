@@ -40,6 +40,7 @@ pub struct TurnState {
     /// Tier 1 action Core runs itself.
     pub local: Option<crate::menu::Binding>,
     pub voice_transcript: Option<String>,
+    pub voice_hint: Option<String>,
 }
 
 impl TurnState {
