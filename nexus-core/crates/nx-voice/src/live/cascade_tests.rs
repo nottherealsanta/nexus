@@ -251,6 +251,9 @@ impl FakeBrain {
     fn retract_calls(&self) -> u32 {
         lock_mutex(&self.state).retract_calls
     }
+    fn prefills(&self) -> Vec<String> {
+        lock_mutex(&self.state).prefills.clone()
+    }
     fn open_gate(&self) {
         self.first_gate.set();
     }
@@ -1157,5 +1160,205 @@ async fn vad_speech_and_tts_audio_reset_the_idle_clock() {
     assert!(setup.host.activity().iter().all(|call| call == "call_test"));
     until(Duration::from_secs(2), "reply audio", || !setup.voice.lock().replies.is_empty()).await;
     assert!(setup.host.activity().iter().filter(|call| *call == "call_test").count() >= 2);
+    shutdown(setup).await;
+}
+
+#[tokio::test]
+async fn echo_turn_during_playback_is_dropped_before_caption_reply_and_transcript() {
+    let clause = "I'll check what's in your repos folder and see how things are set up there.";
+    let setup = make_voice(
+        vec![
+            vec![ReplyItem::Clause(Clause { text: clause.into() })],
+            vec![ReplyItem::Clause(Clause { text: "should never be spoken".into() })],
+        ],
+        false,
+        Some(vec!["what time is it", "folder and see how things are set up there."]),
+        "",
+        0.001,
+        json!({}),
+        None,
+        None,
+    )
+    .await;
+    setup.speech.set_duration(clause, 5.0);
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(2), "reply started", || !setup.brain.reply_texts().is_empty()).await;
+    until(Duration::from_secs(2), "reply audio sent", || !setup.voice.lock().echo.is_empty()).await;
+    for _ in 0..3 {
+        setup.socket.feed_audio(loud_frame());
+    }
+    setup.socket.feed_audio(quiet_frame());
+    until(Duration::from_secs(3), "echo dropped", || setup.voice.stats().get("echo.dropped") >= 1).await;
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(setup.brain.reply_texts(), vec!["what time is it".to_owned()]);
+    assert!(setup.brain.prefills().is_empty());
+    assert_eq!(setup.voice.lock().captions, vec!["what time is it".to_owned()]);
+    assert_eq!(setup.host.transcripts(), vec!["what time is it".to_owned()]);
+    assert!(setup.host.utterances().is_empty());
+    assert_eq!(setup.brain.retract_calls(), 0);
+    shutdown(setup).await;
+}
+
+#[tokio::test]
+async fn echo_prefix_stripped_keeps_real_words_as_user_turn() {
+    let clause = "I'll check what's in your repos folder and see how things are set up there.";
+    let setup = make_voice(
+        vec![
+            vec![ReplyItem::Clause(Clause { text: clause.into() })],
+            vec![ReplyItem::Clause(Clause { text: "Opening it now.".into() })],
+        ],
+        false,
+        Some(vec!["what time is it", "folder and see how things are set up there, can you open it?"]),
+        "",
+        0.001,
+        json!({}),
+        None,
+        None,
+    )
+    .await;
+    setup.speech.set_duration(clause, 5.0);
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(2), "reply started", || !setup.brain.reply_texts().is_empty()).await;
+    until(Duration::from_secs(2), "reply audio sent", || !setup.voice.lock().echo.is_empty()).await;
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(3), "reply to remainder", || setup.brain.reply_texts().len() == 2).await;
+    assert_eq!(setup.brain.reply_texts()[1], "can you open it?");
+    until(Duration::from_secs(3), "remainder caption", || {
+        setup.voice.lock().captions == vec!["what time is it".to_owned(), "can you open it?".to_owned()]
+    })
+    .await;
+    assert_eq!(setup.host.transcripts(), vec!["what time is it".to_owned(), "can you open it?".to_owned()]);
+    assert_eq!(setup.voice.stats().get("echo.stripped"), 1);
+    assert_eq!(setup.voice.stats().get("echo.dropped"), 0);
+    shutdown(setup).await;
+}
+
+#[tokio::test]
+async fn echo_during_pending_delegation_leaves_it_intact_and_records_event() {
+    let clause = "I'll check what's in your repos folder and see how things are set up there.";
+    let echo_text = "folder and see how things are set up there.";
+    let mut setup = make_recording_voice(
+        vec![vec![
+            ReplyItem::Clause(Clause { text: clause.into() }),
+            ReplyItem::Delegated(Delegated { id: "d1".into(), text: "do the thing".into(), ack: true }),
+        ]],
+        Some(vec!["please do the thing", echo_text]),
+        "",
+    )
+    .await;
+    setup.speech.set_duration(clause, 5.0);
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(3), "delegation pending", || {
+        setup.voice.pending_delegations() == 1 && setup.host.utterances().len() == 1
+    })
+    .await;
+    until(Duration::from_secs(2), "reply playback entry", || !setup.voice.lock().echo.is_empty()).await;
+    setup.voice.speak("It is sunny.", Some("d1"));
+    assert_eq!(setup.voice.pending_delegations(), 1);
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(3), "echo dropped", || setup.voice.stats().get("echo.dropped") >= 1).await;
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(setup.voice.pending_delegations(), 1);
+    assert!(setup.brain.added().is_empty());
+    assert_eq!(setup.brain.reply_texts(), vec!["please do the thing".to_owned()]);
+    assert_eq!(setup.host.utterances().len(), 1);
+    assert_eq!(setup.voice.lock().captions, vec!["please do the thing".to_owned()]);
+    assert_eq!(setup.host.transcripts(), vec!["please do the thing".to_owned()]);
+    setup.voice.turn_done(Some("d1"), true, None);
+    until(Duration::from_secs(2), "pending result delivered", || setup.brain.added().len() == 1).await;
+    assert_eq!(setup.brain.added(), vec![("d1".to_owned(), "It is sunny.".to_owned())]);
+    setup.socket.disconnect();
+    if let Some(task) = setup.attached.take() {
+        let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
+    }
+    setup.voice.close("done").await;
+    let root = setup._temp.as_ref().unwrap().path().join("recordings");
+    let dirs: Vec<_> = std::fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path()).collect();
+    assert_eq!(dirs.len(), 1);
+    let text = std::fs::read_to_string(dirs[0].join("events.jsonl")).unwrap();
+    let events: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    let captions: Vec<_> = events.iter().filter(|event| event["event"] == "user.caption").collect();
+    assert_eq!(captions.len(), 1);
+    let echo = events.iter().find(|event| event["event"] == "echo.dropped").expect("echo.dropped event");
+    assert_eq!(echo["text"], echo_text);
+    assert!(echo["matched_text"].as_str().unwrap().contains("folder and see how things are set up there"));
+    assert!(echo["delay"].as_f64().is_some());
+}
+
+#[tokio::test]
+async fn short_yes_answer_during_playing_question_is_captioned_and_answered() {
+    let question = "Delete the old file?";
+    let setup = make_voice(
+        vec![
+            vec![ReplyItem::Clause(Clause { text: question.into() })],
+            vec![ReplyItem::Clause(Clause { text: "Deleted.".into() })],
+        ],
+        false,
+        Some(vec!["can you delete it", "yes"]),
+        "",
+        0.01,
+        json!({}),
+        None,
+        None,
+    )
+    .await;
+    setup.speech.set_duration(question, 2.0);
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(2), "question playing", || {
+        setup.voice.bot_speaking() && setup.voice.lock().echo.last_clause_asks_question(setup.voice.now())
+    })
+    .await;
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(3), "answer reply", || setup.brain.reply_texts().len() == 2).await;
+    assert_eq!(setup.brain.reply_texts()[1], "yes");
+    until(Duration::from_secs(3), "yes caption", || {
+        setup.voice.lock().captions == vec!["can you delete it".to_owned(), "yes".to_owned()]
+    })
+    .await;
+    assert_eq!(setup.host.transcripts(), vec!["can you delete it".to_owned(), "yes".to_owned()]);
+    assert_eq!(setup.voice.stats().get("backchannel.turn"), 0);
+    shutdown(setup).await;
+}
+
+#[tokio::test]
+async fn short_yeah_during_playing_statement_is_still_ignored_as_backchannel() {
+    let statement = "I'll check what's in your repos folder.";
+    let setup = make_voice(
+        vec![
+            vec![ReplyItem::Clause(Clause { text: statement.into() })],
+            vec![ReplyItem::Clause(Clause { text: "should not be spoken".into() })],
+        ],
+        false,
+        Some(vec!["what time is it", "yeah"]),
+        "",
+        0.01,
+        json!({}),
+        None,
+        None,
+    )
+    .await;
+    setup.speech.set_duration(statement, 2.0);
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(2), "statement playing", || {
+        setup.voice.bot_speaking()
+            && !setup.voice.lock().echo.is_empty()
+            && !setup.voice.lock().echo.last_clause_asks_question(setup.voice.now())
+    })
+    .await;
+    send_speech_sync(&setup.socket, 2);
+    until(Duration::from_secs(3), "backchannel ignored", || {
+        setup.voice.stats().get("backchannel.turn") >= 1
+    })
+    .await;
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(setup.brain.reply_texts(), vec!["what time is it".to_owned()]);
+    assert_eq!(setup.voice.lock().captions, vec!["what time is it".to_owned()]);
+    assert_eq!(setup.host.transcripts(), vec!["what time is it".to_owned()]);
     shutdown(setup).await;
 }

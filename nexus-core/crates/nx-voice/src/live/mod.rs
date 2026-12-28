@@ -5,6 +5,7 @@ pub mod cascade;
 pub mod cascade_brain;
 pub mod cascade_prompt;
 pub mod duplex;
+pub mod echo;
 pub mod media;
 pub mod models;
 pub mod ordered;

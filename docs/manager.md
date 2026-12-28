@@ -181,6 +181,16 @@ flowchart LR
   decides whether the overlap is a backchannel ("mm-hm", "yeah", "okay", "right"); if so Core sends `resume`
   and does not stop, and a short word-list check on turn-end STT ignores backchannels as turns too. Sustained
   overlap beyond 1.2 s falls back to barge-in.
+- **Echo guard.** Core keeps a short history of assistant audio actually sent to the client (reply clauses, ack
+  clips with their phrase text, and interrupted clips) with playback start and estimated end (paced send plus
+  client buffering). A turn whose speech started during playback or within 1.5 s after it ended is matched against
+  that text (case, punctuation and contractions normalised; ~0.85 word similarity; contiguous runs across adjacent
+  clauses). Three or more fully matched words drop the turn before caption, brain/handoff history, reply or
+  delegation, leaving pending Manager results intact; a turn starting with 4+ matched words followed by real words
+  keeps only the rest; 1-2 word turns are never dropped. Interim STT prefill is skipped for echoes, and a dropped
+  echo writes an `echo.dropped` recording event (`text`, `matched_text`, `delay`) plus one INFO log line.
+  Short word-list answers (`yes`, `okay`, `right`) are not treated as backchannels at turn end while the latest
+  played reply clause ends in `?`.
 - **Client-side echo/ducking (Rune).** VPIO already cancels the assistant's echo, so the client never gates the
   mic out: every real frame streams to Core. On local speech onset (energy+duration gate tuned on the VPIO
   residual: 0.03/0.018 RMS, 3 frames) during playback Rune ducks playback to 25% volume immediately; Core's
