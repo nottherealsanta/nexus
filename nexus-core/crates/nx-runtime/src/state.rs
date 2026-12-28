@@ -36,6 +36,8 @@ pub struct State {
     pub inboxes: HashMap<String, Vec<InboxItem>>,
     /// Child id -> parent id, for children started with `wait: false`.
     pub notify: indexmap::IndexMap<String, String>,
+    /// Sessions whose user interrupt keeps their sub agents running, for the duration of `interrupt`.
+    pub kept_interrupts: HashSet<String>,
     /// Parent id -> resumed children whose report is still pending.
     pub resume_waiting: HashMap<String, HashSet<String>>,
     /// Parent handing off -> child ids whose delivery waits.

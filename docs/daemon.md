@@ -731,14 +731,23 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
 - **Users.** A user can start a child too: `POST /api/session {parent}`.
 - **Interrupt and delete.** Interrupting a session interrupts its whole subtree's
   turns and clears their pending report routes, so an interrupted parent is not
-  woken by them (nor by a restart). The session itself is
+  woken by them (nor by a restart), except that a user interrupt of an
+  `orchestrate` session stops only its own turn: its sub agents keep running,
+  keep their pending waits, questions and report routes, and still report to it
+  (a `wait: true` child gets a report route when the interrupted call unwinds,
+  and a child finishing later wakes the idle orchestrator like any background
+  child). The session itself is
   cancelled first, then its descendants. A parent waiting on a `session` call
   therefore stops inside that call: it takes in no queued steer and sends no
   further request, so its timeline reads tool result → `interrupted`, and a steer
   queued before the interrupt stays queued for the next turn. The dangling call's
-  result names the child, says it was interrupted too, and carries the same
+  result names the child, says either that it was interrupted too or, on an
+  orchestrate interrupt, that it was not stopped and is still working and its
+  result will arrive as a sub agent report, and carries the same
   `message_session` hint. Interrupting only the child gives the waiting parent the
   child's interrupted report, and the parent's turn carries on. Deleting cascades.
+  Shutdown, deletion, handoff not-carried and other non-user interrupts always
+  stop the whole tree, orchestrate included.
   Each descendant that was running gets a persisted `resume_marker`: `/continue`
   on the interrupted session resumes the deepest ones first (no user message),
   restores their report routes so each result reaches its parent as a sub agent
@@ -789,7 +798,8 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   `outcome: "cancelled"`. A late answer gets 409 (404 once the session is
   deleted) and cannot resume the work.
   Each request resolves once ([tools.md](tools.md#ask)).
-- **Interrupt.** Cancels the turn task, then its descendants'. A tool call left
+- **Interrupt.** Cancels the turn task, then its descendants' (only the session
+  itself for a user interrupt of `orchestrate`). A tool call left
   without a result gets an error result, so the conversation stays valid: "while
   this tool was running; its result is unknown" when it started, "while this call
   was waiting for approval; it did not run" when the approval was still pending,

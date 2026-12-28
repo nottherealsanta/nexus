@@ -28,6 +28,26 @@ use crate::{InboxItem, Runtime, TurnHandle};
 
 const EPHEMERAL: [&str; 5] = ["text_delta", "reasoning_delta", "tool_call_started", "tool_args_delta", "request_speed"];
 
+/// The built-in orchestrator whose sub agents keep running when the user interrupts it.
+const ORCHESTRATE_AGENT: &str = "orchestrate";
+
+/// A user interrupt keeps descendants only for the orchestrator; every other interrupt stops the whole tree.
+fn keeps_descendants(agent: &str, reason: Option<&str>) -> bool {
+    reason.is_none() && agent == ORCHESTRATE_AGENT
+}
+
+/// Marks a session whose kept interrupt is in progress, removing the mark on every exit path.
+struct KeptInterrupt<'a> {
+    runtime: &'a Runtime,
+    session_id: String,
+}
+
+impl Drop for KeptInterrupt<'_> {
+    fn drop(&mut self) {
+        self.runtime.state().kept_interrupts.remove(&self.session_id);
+    }
+}
+
 pub(crate) fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
@@ -1533,8 +1553,11 @@ impl Runtime {
                 && matches!(call.name.as_str(), "session" | "fork")
                 && let Some(child) = self.child_for_call(session_id, &call.id)?
             {
+                let kept = failure.is_none() && self.state().kept_interrupts.contains(session_id);
                 let outcome = if failure.is_some() {
                     "the sub agent was not stopped and may still be working"
+                } else if kept {
+                    "the sub agent was not stopped and is still working. Its result will arrive as a sub agent report"
                 } else {
                     "the sub agent was interrupted too and may have changed the workspace. On continue this \
                      session resumes it and its result will arrive as a sub agent report"
@@ -1582,10 +1605,24 @@ impl Runtime {
         Ok(())
     }
 
-    /// Stop the session's turn and those of every descendant.
+    /// Stop the session's turn and those of every descendant, except that a user interrupt of the
+    /// orchestrator stops only its own turn and leaves its sub agents running.
     pub async fn interrupt(&self, session_id: &str, reason: Option<&str>) -> Result<bool, CoreError> {
         let descendants = self.store.db().descendants(session_id)?;
-        if reason.is_none() {
+        let agent = self.store.db().session(session_id)?.map(|session| session.agent).unwrap_or_default();
+        let keep = keeps_descendants(&agent, reason);
+        let tree: HashSet<String> = if keep {
+            HashSet::from([session_id.to_owned()])
+        } else {
+            std::iter::once(session_id.to_owned()).chain(descendants.iter().map(|c| c.id.clone())).collect()
+        };
+        let _mark = if keep {
+            self.state().kept_interrupts.insert(session_id.to_owned());
+            Some(KeptInterrupt { runtime: self, session_id: session_id.to_owned() })
+        } else {
+            None
+        };
+        if !keep && reason.is_none() {
             for child in &descendants {
                 if !self.has_turn(&child.id) {
                     continue;
@@ -1611,18 +1648,20 @@ impl Runtime {
         }
         // Closing a pending question before cancelling its turn publishes one cancellation outcome, so a
         // reply racing with the interrupt cannot also resolve it.
-        let tree: HashSet<String> =
-            std::iter::once(session_id.to_owned()).chain(descendants.iter().map(|c| c.id.clone())).collect();
         self.close_questions(Some(&tree), reason.unwrap_or("the turn was interrupted"));
-        for child in &descendants {
-            self.state().notify.shift_remove(&child.id); // an interrupted parent is not woken by its children
-            self.store.db().set_report_pending(&child.id, None)?;
+        if !keep {
+            for child in &descendants {
+                self.state().notify.shift_remove(&child.id); // an interrupted parent is not woken by its children
+                self.store.db().set_report_pending(&child.id, None)?;
+            }
         }
         // The session stops first. Cancelling a waiting child first would hand the parent the child's
         // "interrupted" report as an ordinary result.
         let mut stopped = self.stop_turn(session_id).await;
-        for child in &descendants {
-            stopped = self.stop_turn(&child.id).await || stopped;
+        if !keep {
+            for child in &descendants {
+                stopped = self.stop_turn(&child.id).await || stopped;
+            }
         }
         for target in &tree {
             self.stop_cache_warmer(target).await;
