@@ -276,6 +276,8 @@ mod features_parity;
 #[cfg(test)]
 mod handoff_parity;
 #[cfg(test)]
+mod orchestrate_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod turn_parity;

@@ -224,6 +224,7 @@ fn comma(number: i64) -> String {
 struct WaitGuard {
     runtime: Weak<Runtime>,
     child: String,
+    parent: String,
     armed: bool,
 }
 
@@ -240,8 +241,16 @@ impl Drop for WaitGuard {
         }
         let Some(runtime) = self.runtime.upgrade() else { return };
         let child = self.child.clone();
+        let parent = self.parent.clone();
+        let keep = runtime.state().kept_interrupts.contains(&parent);
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
         handle.spawn(async move {
+            if keep {
+                if let Err(error) = runtime.route_kept_wait_report(&child, &parent).await {
+                    tracing::error!("routing kept sub agent {child}'s report failed: {error}");
+                }
+                return;
+            }
             let target =
                 runtime.continuation_head(&child).ok().flatten().map(|s| s.id).unwrap_or_else(|| child.clone());
             let _ = runtime.interrupt(&target, None).await;
@@ -716,7 +725,8 @@ impl Runtime {
             }
             let mut current = child.clone();
             let mut seen = HashSet::new();
-            let mut guard = WaitGuard { runtime: self.weak(), child: child.id.clone(), armed: true };
+            let mut guard =
+                WaitGuard { runtime: self.weak(), child: child.id.clone(), parent: parent.id.clone(), armed: true };
             loop {
                 let handle = self.state().turns.get(&current.id).cloned();
                 if let Some(handle) = handle {
@@ -1245,6 +1255,24 @@ impl Runtime {
         )?;
         let metadata = meta.as_object().cloned().into_iter().collect();
         self.notify_session(parent_id, &notice, metadata, true)
+    }
+
+    /// A kept interrupt released a `wait: true` call: route its child's report to the parent, and deliver
+    /// now if it already finished in the gap. `deliver` takes the route once under `report_lock`.
+    pub(crate) async fn route_kept_wait_report(&self, child_id: &str, parent_id: &str) -> Result<(), CoreError> {
+        let head = {
+            // A handoff moves the route under this lock, so it sees this one or its new session is the head here.
+            let _lock = self.report_lock.lock().await;
+            let Some(head) = self.continuation_head(child_id)? else { return Ok(()) };
+            self.route_report(&head.id, parent_id)?;
+            head
+        };
+        // A handoff creates the new session before starting its turn; until then the old one is still working.
+        let working = |id: &str| self.has_turn(id) || self.state().handoffs.contains(id);
+        if !head.continued_from.as_deref().is_some_and(working) && !working(&head.id) {
+            self.deliver(&head.id).await?;
+        }
+        Ok(())
     }
 
     /// A `wait: false` child finished: hand its report to the parent.
