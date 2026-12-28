@@ -266,3 +266,18 @@ an upstream virtualization/tree-dump observation for integration checks.
   candidate range if `e03219` or later is ever reconsidered.
 - Release/wasm/iOS-sim builds were verified before the shared cache clear; only the debug rebuild was
   repeated for B2 snapshots/roundtrip. No real `~/.nexus` or Core was touched.
+
+## Result 2026-12-28 — `50232000` landed
+
+Rune is at `50232000741a3e5abf84b04da3a04eb86c23abbd`, upstream `dev` head that day and 869 commits after
+`2dbc911bc0` (nexus-rune `f16d8b0`). The stable-`SlotId` assertion that ruled out `e03219e4bd` no longer fails any test.
+
+- `cargo test --locked --no-fail-fast`: 1721 passed, 0 failed, 11 ignored. Raise the shell's open file limit first
+  (`ulimit -n 8192`); at 256 `headless_smoke` fails in bulk. wasm32, iOS simulator and release builds pass.
+- Snapshots: most changed files differ by 5–25 pixels at icon edges.
+- **Open: the hovered Mermaid edge label.** In a scaled diagram, its text is painted to the right of the base label:
+  about 16 pt, down from 100 pt at `2dbc911bc0`. The pixel check that shows it is nexus-rune commit `8beca18`; it was
+  taken out because it fails on both revisions.
+- **Open: two flaky tests, on both revisions:** `draft_breakdown_omits_session_and_usage` and
+  `a_suspended_later_anchor_survives_an_earlier_row_growing_above_it`.
+- Not tested: a physical iPhone or Android device, and real IME input.

@@ -713,7 +713,8 @@ async fn an_unreachable_user_browser_endpoint_and_a_changed_setting() {
     assert!(matches!(error, BrowserError::ChromeUnreachable(_)), "{error}");
     *locked(&env.machine.chrome) = Ok(("Google Chrome".into(), "ws://127.0.0.1:9/x".into()));
     env.user("s", "print(1)").await.unwrap();
-    assert_eq!(env.connection(0).env("BU_CDP_URL"), Some("ws://127.0.0.1:9/x"));
+    assert_eq!(env.connection(0).env("BU_CDP_WS"), Some("ws://127.0.0.1:9/x"));
+    assert_eq!(env.connection(0).env("BU_CDP_URL"), None);
     locked(&env.machine.settings).user_browser = "Brave".into();
     let (_, notice) = env.user("s", "print(1)").await.unwrap();
     assert_eq!(notice.as_deref(), Some(RESTART_NOTICE));
