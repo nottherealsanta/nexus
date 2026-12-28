@@ -171,7 +171,9 @@ flowchart LR
   tells the voice to delegate at once for any request to do, make, create, clone, open, change or check something,
   never to just say "Sure", to treat "delegate this", "pass it on" and "ask the manager" as the latest unfinished
   request, and to put the full request in `text` without dropping steps, swapping names or narrowing it. A 100 ms
-  ticker announces pending results when the user and the voice are quiet.
+  ticker announces pending results when the user and the voice are quiet. A Manager result ending in a question is
+  asked back exactly, and a reply without a delegate call on the next user turn is handed to the Manager with an
+  empty hint anyway (end phrases such as "bye" excepted).
   If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded
   before TTS and not stored; the same turn is re-requested with `tool_choice: "required"`.
 - **Barge-in** is full duplex: 250 ms of VAD speech onset (not Smart Turn end-of-turn) while the voice is speaking

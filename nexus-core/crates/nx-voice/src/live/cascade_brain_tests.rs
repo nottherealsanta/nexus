@@ -697,6 +697,79 @@ async fn a_delegate_call_with_no_user_words_at_all_gets_a_failed_result() {
 }
 
 #[tokio::test]
+async fn answers_to_a_question_result_are_delegated_even_when_model_only_says_sure() {
+    for answer in ["yes", "no"] {
+        let s = setup(vec![tool_sse("push nexus to GitHub", &[], "call_1", true), content_sse(&["Sure."])]).await;
+        let mut first = s.brain.reply("push nexus to GitHub");
+        assert_eq!(
+            collect(&mut first).await,
+            vec![delegated_item("d1", "push nexus to GitHub", "push nexus to GitHub", true)]
+        );
+        s.brain.add_result("d1", "Shall I push nexus to GitHub?");
+        let mut answer_reply = s.brain.reply(answer);
+        assert_eq!(collect(&mut answer_reply).await, vec![clause("Sure."), delegated_item("d2", "", answer, false)]);
+        assert_eq!(
+            s.delegated(),
+            vec![("d1".to_owned(), "push nexus to GitHub".to_owned()), ("d2".to_owned(), String::new())]
+        );
+        assert_eq!(s.brain.pending(), vec!["d2".to_owned()]);
+    }
+}
+
+#[tokio::test]
+async fn a_second_yes_to_a_second_question_is_dispatched() {
+    let s = setup(vec![
+        tool_sse("push nexus to GitHub", &[], "call_1", true),
+        tool_sse("yes", &[], "call_2", true),
+        tool_sse("yes", &[], "call_3", true),
+    ])
+    .await;
+    let mut first = s.brain.reply("push nexus to GitHub");
+    assert_eq!(
+        collect(&mut first).await,
+        vec![delegated_item("d1", "push nexus to GitHub", "push nexus to GitHub", true)]
+    );
+    s.brain.add_result("d1", "Shall I push nexus to GitHub?");
+    let mut first_yes = s.brain.reply("yes");
+    assert_eq!(collect(&mut first_yes).await, vec![delegated_item("d2", "yes", "yes", true)]);
+    s.brain.add_result("d2", "Shall I push the tag too?");
+    let mut second_yes = s.brain.reply("yes");
+    assert_eq!(collect(&mut second_yes).await, vec![delegated_item("d3", "yes", "yes", true)]);
+    assert_eq!(
+        s.delegated(),
+        vec![
+            ("d1".to_owned(), "push nexus to GitHub".to_owned()),
+            ("d2".to_owned(), "yes".to_owned()),
+            ("d3".to_owned(), "yes".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_result_without_a_question_leaves_small_talk_undelegated() {
+    let s = setup(vec![tool_sse("push nexus to GitHub", &[], "call_1", true), content_sse(&["You're welcome."])]).await;
+    let mut first = s.brain.reply("push nexus to GitHub");
+    collect(&mut first).await;
+    s.brain.add_result("d1", "Pushed nexus to GitHub.");
+    let mut small = s.brain.reply("hello there");
+    assert_eq!(collect(&mut small).await, vec![clause("You're welcome.")]);
+    assert_eq!(s.delegated(), vec![("d1".to_owned(), "push nexus to GitHub".to_owned())]);
+    assert!(s.brain.pending().is_empty());
+}
+
+#[tokio::test]
+async fn an_end_phrase_after_a_question_result_is_not_delegated() {
+    let s = setup(vec![tool_sse("push nexus to GitHub", &[], "call_1", true), content_sse(&["Bye."])]).await;
+    let mut first = s.brain.reply("push nexus to GitHub");
+    collect(&mut first).await;
+    s.brain.add_result("d1", "Shall I push nexus to GitHub?");
+    let mut bye = s.brain.reply("bye");
+    assert_eq!(collect(&mut bye).await, vec![clause("Bye.")]);
+    assert_eq!(s.delegated(), vec![("d1".to_owned(), "push nexus to GitHub".to_owned())]);
+    assert!(s.brain.pending().is_empty());
+}
+
+#[tokio::test]
 async fn add_result_inserts_message_immediately_and_pending_clears() {
     let s = setup(vec![tool_sse("weather in Bangalore", &[], "call_1", true)]).await;
     let mut reply = s.brain.reply("weather");
