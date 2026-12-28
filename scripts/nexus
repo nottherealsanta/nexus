@@ -136,10 +136,20 @@ ensure_sidecar_voice() {
 
 build_core() {
   ensure_cargo
-  # --target-dir outranks a target directory set in the environment or in ~/.cargo/config.toml.
-  (cd "$CORE" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_BUILD_DIR -u CARGO_BUILD_TARGET \
-    cargo build --release --quiet --locked --target-dir "$CORE/target" -p nexus)
-  [ -x "$CORE_BIN" ] || die "cargo built Core but not at $CORE_BIN; check for build.target in ~/.cargo/config.toml"
+  local messages built
+  # --target-dir outranks a target directory set in the environment or in ~/.cargo/config.toml. A `build.target` there
+  # still adds a folder for the platform, so ask cargo where the binary went and put a copy in the usual place.
+  messages="$(cd "$CORE" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_BUILD_DIR -u CARGO_BUILD_TARGET \
+    cargo build --release --quiet --locked --target-dir "$CORE/target" -p nexus \
+    --message-format=json-render-diagnostics)" || die "cargo could not build Core"
+  built="$(printf '%s\n' "$messages" | sed -n 's/.*"executable":"\([^"]*\/nexus\)".*/\1/p' | tail -n 1)"
+  [ -n "$built" ] || die "cargo finished but reported no Core binary ($(command -v cargo), $(cargo --version 2>&1))"
+  [ -x "$built" ] || die "cargo reported the Core binary at $built, but it is not there; was it removed after the build (security software)?"
+  if [ "$built" != "$CORE_BIN" ] && ! [ "$built" -ef "$CORE_BIN" ]; then
+    mkdir -p "$(dirname "$CORE_BIN")"
+    cp "$built" "$CORE_BIN.new"
+    mv -f "$CORE_BIN.new" "$CORE_BIN" # a new file: macOS can kill a signed binary that was overwritten
+  fi
   touch "$CORE_BIN" # current even when cargo had nothing to do
   sidecar_sync
 }
