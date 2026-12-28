@@ -56,6 +56,10 @@ phone as one line above the message box, in the desktop's words. Before, the tex
 Approved (2026-12-25, plan 25/24): the phone shows provider usage, read-only, as a **Usage** page under Settings with the
 desktop's numbers and a Refresh button. Also approved that day with plan 25/25 ("Do 1-6"): the disk space banner, and failed
 and finished sessions in Needs you.
+Approved (2026-12-27, plan 95): the phone's look is **Ledger**, dense and close to the desktop, with fixed title bars; and
+unsent text is kept in the phone browser's storage, per Core and at most 256 KB, so a reload or update does not lose it. It is
+removed when sent, when its session is deleted, or when Core rejects the phone. Web only; the iOS app does not store it. The
+failure line also shows warnings and other notices that are not good news.
 
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 
