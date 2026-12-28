@@ -9,6 +9,7 @@ pub mod menu;
 pub mod prompt;
 pub mod redact;
 pub mod retrieval;
+pub mod risk;
 pub mod service;
 pub mod stage;
 pub mod state;
