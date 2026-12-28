@@ -452,7 +452,7 @@ fn confirmations_rules() {
     assert_eq!(pending.tool, "bash");
     assert_eq!(pending.args, args);
     assert_eq!(pending.risk, risk);
-    assert_eq!(pending.utterance, 10);
+    assert_eq!(pending.utterance, 12);
     assert!(confirmations.get("missing").is_none());
 
     let other_id = confirmations.request(
@@ -464,24 +464,36 @@ fn confirmations_rules() {
     assert_ne!(id, other_id);
     assert_ne!(confirmations.request("write", &args, risk.clone(), 10), id);
 
-    assert!(confirmations.take(&id, 10).is_err());
-    assert!(confirmations.take(&id, 9).is_err());
-    assert!(confirmations.take(&id, 14).is_err());
-    assert!(confirmations.get(&id).is_some());
-    assert!(confirmations.take("missing", 11).is_err());
-
-    let taken = confirmations.take(&id, 11).unwrap();
-    assert_eq!(taken.tool, "bash");
-    assert_eq!(taken.utterance, 10);
-    assert!(confirmations.get(&id).is_none());
     assert!(confirmations.take(&id, 12).is_err());
+    assert!(confirmations.take(&id, 11).is_err());
+    assert!(confirmations.take(&id, 16).is_err());
+    assert!(confirmations.get(&id).is_some());
+    assert!(confirmations.take("missing", 13).is_err());
+
+    let taken = confirmations.take(&id, 13).unwrap();
+    assert_eq!(taken.tool, "bash");
+    assert_eq!(taken.utterance, 12);
+    assert!(confirmations.get(&id).is_none());
+    assert!(confirmations.take(&id, 14).is_err());
 
     assert!(confirmations.take(&other_id, 10).is_err());
     assert!(confirmations.take(&other_id, 12).is_ok());
 
     let three_id = confirmations.request("bash", &json!({"command": "rm -rf /other"}), risk.clone(), 20);
     assert!(confirmations.take(&three_id, 23).is_ok());
-    let stale_id = confirmations.request("bash", &json!({"command": "rm -rf /stale"}), risk, 30);
+    let stale_id = confirmations.request("bash", &json!({"command": "rm -rf /stale"}), risk.clone(), 30);
     assert!(confirmations.take(&stale_id, 34).is_err());
     assert!(confirmations.take(&stale_id, 32).is_ok());
+
+    let refreshed = confirmations.request("bash", &json!({"command": "rm -rf /refreshed"}), risk.clone(), 40);
+    assert_eq!(confirmations.request("bash", &json!({"command": "rm -rf /refreshed"}), risk.clone(), 45), refreshed);
+    assert_eq!(confirmations.get(&refreshed).unwrap().utterance, 45);
+    assert!(confirmations.take(&refreshed, 45).is_err());
+    assert!(confirmations.take(&refreshed, 46).is_ok());
+
+    let dismissed = confirmations.request("bash", &json!({"command": "rm -rf /dismissed"}), risk.clone(), 50);
+    let kept = confirmations.request("bash", &json!({"command": "rm -rf /kept"}), risk, 49);
+    assert_eq!(confirmations.discard_asked_at(50), vec![dismissed.clone()]);
+    assert!(confirmations.get(&dismissed).is_none());
+    assert!(confirmations.get(&kept).is_some());
 }

@@ -79,9 +79,11 @@ impl Confirmations {
         Self::default()
     }
 
-    /// Register a risky call and return its short id. An identical pending call returns the same id.
+    /// Register a risky call and return its short id. An identical pending call returns the same id and refreshes
+    /// its utterance, so it is not stale and needs a yes after the new question.
     pub fn request(&mut self, tool: &str, args: &Value, risk: Risk, utterance: u64) -> String {
-        if let Some((id, _)) = self.pending.iter().find(|(_, p)| p.tool == tool && p.args == *args) {
+        if let Some((id, pending)) = self.pending.iter_mut().find(|(_, p)| p.tool == tool && p.args == *args) {
+            pending.utterance = utterance;
             return id.clone();
         }
         let base = short_id(tool, args);
@@ -97,6 +99,18 @@ impl Confirmations {
 
     pub fn get(&self, id: &str) -> Option<&Pending> {
         self.pending.iter().find(|(key, _)| key == id).map(|(_, pending)| pending)
+    }
+
+    /// Drop pending confirmations asked at `utterance`, returning their ids.
+    pub fn discard_asked_at(&mut self, utterance: u64) -> Vec<String> {
+        let removed: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|(_, pending)| pending.utterance == utterance)
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.pending.retain(|(_, pending)| pending.utterance != utterance);
+        removed
     }
 
     /// Consume a pending confirmation. It needs at least one later utterance and is stale after three.

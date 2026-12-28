@@ -67,7 +67,10 @@ describe Rune (and NSH where it is frozen).
   the user's words and never grants authority; it is omitted when empty or equal to the verbatim words, and tag-like
   text is neutralised. A delegate call with no un-handed-over user words is not sent to the Manager; the voice is given
   a failed result telling it to ask the user to repeat the request, as GPT-Live does for a delegation with no user
-  speech. GPT-Live and Duplex handoffs are unchanged.
+  speech. A delegation counts as a repeat only when the user's verbatim words, normalised, are exactly the same as a
+  delegation that is still pending; its tool result is the already-delegated note and nothing is dispatched. Any other
+  request, including the same words after the result arrived, is dispatched again. GPT-Live and Duplex handoffs are
+  unchanged.
 
 What is built in Core: the typed Manager (M2), the pipeline-voice server side (M3: `manager.speech` per sentence,
 `POST /api/voice/speak` with text, barge-in, activity), the section 9 authority guards and the privacy notice (M4).
@@ -191,7 +194,8 @@ flowchart LR
   tells the voice to delegate at once for any request to do, make, create, clone, open, change or check something,
   never to just say "Sure", to treat "delegate this", "pass it on" and "ask the manager" as the latest unfinished
   request, to delegate requests to remember or forget something, and to put the full request in `text` without
-  dropping steps, swapping names or narrowing it. A 100 ms ticker announces pending results when the user and the
+  dropping steps, swapping names or narrowing it; the prompt also forbids saying it is doing or has done something
+  unless it called `delegate` for it in that turn. A 100 ms ticker announces pending results when the user and the
   voice are quiet. A Manager result ending in a question is asked back exactly, and a reply without a delegate call
   on the next user turn is handed to the Manager with an empty hint anyway (end phrases such as "bye" excepted).
   If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded
@@ -385,8 +389,9 @@ refused.
 
 The Manager's `open_project` and `open_session` reuse the navigation handshake. `open_project` also accepts a
 `path` (or `~` path) instead of a registered `name`: it registers that folder through `Runtime::open_project` and
-then navigates as usual. With no client screen holding the call, registration still succeeds and the result says
-the screen did not move. `open_website` emits a live `open_url` event after validating the public URL, and
+then navigates as usual. Once registered it always succeeds: if no client screen holds the call or navigation is
+refused or times out, the result says "Registered project X at P. The screen did not move: <reason>."
+`open_website` emits a live `open_url` event after validating the public URL, and
 `start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its
 recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their
 frozen tool catalog; the new tools are declared when a Manager session is created.
@@ -433,13 +438,17 @@ error saying the action has not run, what it would do, its risk kind and reason,
 the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this
 id." The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
 once, never changed arguments, and only when `TurnState.authority` is true, a later user utterance has arrived
-since the request (`Confirmations.take` with the utterance counter; stale after three), and that utterance's own
-`TurnState.heard` has a clear yes and no negation under `decide_approval`'s rule, never `voice_hint` or a
-transcript. No or unclear words leave the call pending until stale. When several confirmations are open, a bare
-yes runs only the newest and only when it alone was asked that turn; otherwise the error says "which one?". A
-confirmed run uses the same execution path as the original call, including background `bash` and nested calls,
-marks the turn `acted`, and audits the confirmed run with the heard words and risk kind. Confirmations are cleared
-when the episode ends or is archived.
+since the request, and that utterance's own `TurnState.heard` has a clear yes and no negation under
+`decide_approval`'s rule, never `voice_hint` or a transcript. The utterance counter counts typed or speech user
+utterances (wakes excluded) and never restarts while Core runs, so a confirmation asked in one call can be answered
+in the next; `Confirmations.take` is stale after three later utterances. Asking again for an identical call returns
+the same id but refreshes its stored utterance, so it is not stale and needs a yes after the new question; a yes in
+the same utterance as that second request is refused. A clear no in the turn right after the question removes the
+pending confirmations asked in the previous turn, so a later unrelated yes cannot run them. No or unclear words
+leave the call pending until stale. When several confirmations are open, a bare yes runs only the newest and only
+when it alone was asked that turn; otherwise the error says "which one?". A confirmed run uses the same execution
+path as the original call, including background `bash` and nested calls, marks the turn `acted`, and audits the
+confirmed run with the heard words and risk kind. Confirmations are cleared when the episode ends or is archived.
 
 A background `bash` job that finishes while the user is away does not start a Manager turn or make it speak. Its
 completed notice is stored as a user-side message in the episode, available as context on the next user turn; the

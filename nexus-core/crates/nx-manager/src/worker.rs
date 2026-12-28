@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::service::{Call, Forbidden, ManagerService, Utterance, VoiceFront, lock_state};
-use crate::turn::TurnState;
+use crate::turn::{TurnState, USER_SOURCES};
 
 pub(crate) struct Worker {
     pub(crate) wake: Arc<Notify>,
@@ -114,9 +114,25 @@ impl ManagerService {
         let delegation_id = utterance.delegation_id.clone();
         {
             let mut state = lock_state(self);
-            let Some(current) = state.call.as_mut().filter(|c| c.active && c.call_id == call.call_id) else { return };
-            current.turns += 1;
-            let mut turn = TurnState::new(utterance.turn_id, utterance.source, utterance.text, current.turns);
+            let turns = {
+                let Some(current) = state.call.as_mut().filter(|c| c.active && c.call_id == call.call_id) else {
+                    return;
+                };
+                current.turns += 1;
+                current.turns
+            };
+            let from_user = USER_SOURCES.contains(&utterance.source.as_str());
+            if from_user {
+                state.user_utterances += 1;
+                if crate::tools::ManagerTools::clear_no(&utterance.text) {
+                    let previous = state.user_utterances.saturating_sub(1);
+                    let removed = state.confirmations.discard_asked_at(previous);
+                    state.confirmation_order.retain(|key| !removed.contains(key));
+                }
+            }
+            let utterance_number = state.user_utterances;
+            let mut turn = TurnState::new(utterance.turn_id, utterance.source, utterance.text, turns);
+            turn.utterance = utterance_number;
             turn.delegation_id = utterance.delegation_id;
             turn.episode_id = utterance.episode_id;
             turn.voice_transcript = utterance.voice_transcript;

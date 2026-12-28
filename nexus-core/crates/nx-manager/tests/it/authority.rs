@@ -6,10 +6,12 @@ use std::collections::HashSet;
 use std::process::Command;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use nx_manager::context::{TurnInput, data_block, neutralize, quoted, turn_input};
+use nx_manager::service::ExternalTools;
 use nx_manager::tools::definitions;
 use nx_manager::turn::TurnState;
-use nx_types::{CoreApi, Message, Part, Role, Session, ToolError};
+use nx_types::{CoreApi, Message, Part, Role, Session, Tool, ToolContext, ToolError, ToolOutput};
 use serde_json::{Map, Value, json};
 
 use crate::support::*;
@@ -90,6 +92,79 @@ fn episode_tool_text(rig: &TestRig) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn confirmation_id(messages: &[Message]) -> String {
+    for message in messages.iter().rev() {
+        for part in &message.parts {
+            if let Part::ToolResult(result) = part
+                && let Some((_, rest)) = result.output.split_once("Confirmation id ")
+            {
+                let id = rest.split(|c: char| c == '.' || c.is_whitespace()).next().unwrap_or("");
+                if !id.is_empty() {
+                    return id.to_owned();
+                }
+            }
+        }
+    }
+    panic!("no confirmation id in messages");
+}
+
+struct ConfirmTools;
+
+#[async_trait]
+impl ExternalTools for ConfirmTools {
+    async fn web_search(&self, _args: Value) -> Result<ToolOutput, ToolError> {
+        Err(ToolError::new("web_search is not used in this test"))
+    }
+
+    async fn web_fetch(&self, _args: Value) -> Result<ToolOutput, ToolError> {
+        Err(ToolError::new("web_fetch is not used in this test"))
+    }
+
+    async fn workspace(
+        &self,
+        _session_id: &str,
+        tool: &str,
+        args: Value,
+        _ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let command = args.get("command").and_then(Value::as_str).unwrap_or("");
+        if tool == "bash"
+            && let Some(path) = command.strip_prefix("rm -rf ")
+        {
+            return Ok(ToolOutput::from(format!("Removed {path}.")));
+        }
+        Err(ToolError::new(format!("unsupported workspace tool {tool}")))
+    }
+
+    async fn code(
+        &self,
+        _session_id: &str,
+        _args: Value,
+        _ctx: ToolContext,
+        _tools: Vec<Arc<dyn Tool>>,
+    ) -> Result<ToolOutput, ToolError> {
+        Err(ToolError::new("code is not used in this test"))
+    }
+
+    async fn browser(
+        &self,
+        _session_id: &str,
+        _tool: &str,
+        _args: Value,
+        _call_id: Option<&str>,
+    ) -> Result<ToolOutput, ToolError> {
+        Err(ToolError::new("browser is not used in this test"))
+    }
+
+    async fn mcp_search(&self, _session_id: &str, _args: &Value) -> Result<ToolOutput, ToolError> {
+        Err(ToolError::new("mcp_search is not used in this test"))
+    }
+
+    async fn mcp_call(&self, _session_id: &str, _args: &Value) -> Result<ToolOutput, ToolError> {
+        Err(ToolError::new("mcp_call is not used in this test"))
+    }
 }
 
 #[tokio::test]
@@ -790,4 +865,146 @@ async fn injection_through_a_session_title_cannot_make_the_manager_act_end_to_en
     assert!(!episode_text.contains(&session.id), "{episode_text}");
     assert!(rig.runtime.state().replies.is_empty());
     assert!(rig.runtime.state().approvals.is_empty());
+}
+
+#[tokio::test]
+async fn confirmation_asked_in_one_call_runs_once_on_yes_in_the_next_call() {
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    let command = "rm -rf /data/delete-me";
+    rig.use_plan(plan_ready(move |said, step, messages| {
+        if step > 0 {
+            return vec![PlanItem::text("Okay.")];
+        }
+        if said == "delete the folder" {
+            vec![PlanItem::call("bash", json!({"command": command}))]
+        } else if said == "yes, delete it" {
+            vec![PlanItem::call("run_confirmed", json!({"id": confirmation_id(&messages)}))]
+        } else {
+            vec![PlanItem::text("Okay.")]
+        }
+    }));
+    rig.start().await.unwrap();
+    rig.say("delete the folder").await;
+    assert!(audit(&rig).iter().all(|row| row["tool"] != "run_confirmed"));
+    rig.service.stop(&rig.stream, None).await.unwrap();
+    rig.start().await.unwrap();
+    rig.say("yes, delete it").await;
+    rig.say("yes, delete it").await;
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 2, "{rows:?}");
+    assert_eq!(confirmed.iter().filter(|row| row["ok"] == json!(true)).count(), 1, "{confirmed:?}");
+    assert_eq!(confirmed.iter().filter(|row| row["ok"] == json!(false)).count(), 1, "{confirmed:?}");
+    assert!(
+        confirmed.iter().any(|row| row["ok"] == json!(false)
+            && row["result"].as_str().is_some_and(|text| text.contains("no pending confirmation"))),
+        "{confirmed:?}"
+    );
+}
+
+#[tokio::test]
+async fn confirmation_cleared_by_no_can_be_asked_again_five_utterances_later() {
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    let command = "rm -rf /data/delete-again";
+    rig.use_plan(plan_ready(move |said, step, messages| {
+        if step > 0 {
+            return vec![PlanItem::text("Okay.")];
+        }
+        if said == "delete the folder" || said == "delete the folder again" {
+            vec![PlanItem::call("bash", json!({"command": command}))]
+        } else if said == "yes, delete it" {
+            vec![PlanItem::call("run_confirmed", json!({"id": confirmation_id(&messages)}))]
+        } else {
+            vec![PlanItem::text("Okay.")]
+        }
+    }));
+    rig.start().await.unwrap();
+    rig.say("delete the folder").await;
+    rig.say("no").await;
+    for text in ["how are you", "what time is it", "tell me a joke", "thanks"] {
+        rig.say(text).await;
+    }
+    rig.say("delete the folder again").await;
+    assert!(audit(&rig).iter().all(|row| row["tool"] != "run_confirmed"));
+    rig.say("yes, delete it").await;
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 1, "{rows:?}");
+    assert_eq!(confirmed[0]["ok"], json!(true), "{rows:?}");
+}
+
+#[tokio::test]
+async fn no_clears_a_confirmation_so_an_unrelated_yes_twice_later_cannot_run_it() {
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    let command = "rm -rf /data/delete-after-no";
+    rig.use_plan(plan_ready(move |said, step, messages| {
+        if step > 0 {
+            return vec![PlanItem::text("Okay.")];
+        }
+        if said == "delete the folder" {
+            vec![PlanItem::call("bash", json!({"command": command}))]
+        } else if said == "yes" {
+            vec![PlanItem::call("run_confirmed", json!({"id": confirmation_id(&messages)}))]
+        } else {
+            vec![PlanItem::text("Okay.")]
+        }
+    }));
+    rig.start().await.unwrap();
+    rig.say("delete the folder").await;
+    rig.say("no").await;
+    rig.say("how are you").await;
+    rig.say("yes").await;
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 1, "{rows:?}");
+    assert_eq!(confirmed[0]["ok"], json!(false), "{rows:?}");
+    assert!(
+        confirmed[0]["result"].as_str().is_some_and(|text| text.contains("no pending confirmation")),
+        "{confirmed:?}"
+    );
+}
+
+#[tokio::test]
+async fn yes_in_the_same_utterance_as_asking_again_is_refused() {
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    let command = "rm -rf /data/delete-rescheduled";
+    rig.use_plan(plan_ready(move |said, step, messages| {
+        if step > 0 {
+            return vec![PlanItem::text("Okay.")];
+        }
+        if said == "delete the folder" {
+            vec![PlanItem::call("bash", json!({"command": command}))]
+        } else if said == "yes, delete it again" {
+            vec![
+                PlanItem::call("bash", json!({"command": command})),
+                PlanItem::call("run_confirmed", json!({"id": confirmation_id(&messages)})),
+            ]
+        } else if said == "yes, delete it" {
+            vec![PlanItem::call("run_confirmed", json!({"id": confirmation_id(&messages)}))]
+        } else {
+            vec![PlanItem::text("Okay.")]
+        }
+    }));
+    rig.start().await.unwrap();
+    rig.say("delete the folder").await;
+    rig.say("yes, delete it again").await;
+    let rows = audit(&rig);
+    let refused: Vec<_> = rows
+        .iter()
+        .filter(|row| row["tool"] == "run_confirmed" && row["ok"] == json!(false))
+        .collect();
+    assert_eq!(refused.len(), 1, "{rows:?}");
+    assert!(
+        refused[0]["result"].as_str().is_some_and(|text| text.contains("no later user utterance")),
+        "{refused:?}"
+    );
+    rig.say("yes, delete it").await;
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 2, "{rows:?}");
+    assert_eq!(confirmed.iter().filter(|row| row["ok"] == json!(true)).count(), 1, "{confirmed:?}");
 }

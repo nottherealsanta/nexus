@@ -316,6 +316,8 @@ impl ProviderLookup for HubProviderLookup {
 pub struct State {
     pub call: Option<Call>,
     pub turn: Option<TurnState>,
+    /// User utterances (typed or speech; wakes excluded) since Core started.
+    pub user_utterances: u64,
     /// Pending approval/question id -> (fingerprint, utterance index).
     pub presented: HashMap<String, (String, i64)>,
     /// Risky calls waiting for the user's later yes; tied to the current episode.

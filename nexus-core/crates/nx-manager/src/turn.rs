@@ -23,6 +23,8 @@ pub struct TurnState {
     pub heard: String,
     /// Utterance counter within the call; an approval must have been shown at a lower index.
     pub index: i64,
+    /// User utterance counter (typed or speech; wakes excluded) that never restarts while Core runs.
+    pub utterance: u64,
     pub episode_id: Option<String>,
     pub runtime_turn_id: Option<String>,
     /// A tool has changed a session: the turn can no longer be cancelled safely.

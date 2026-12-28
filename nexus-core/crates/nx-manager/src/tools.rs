@@ -329,7 +329,7 @@ impl ManagerTools {
             });
         }
         let Some(risk) = found else { return Ok(()) };
-        let utterance = lock_state(svc).turn.as_ref().map_or(0, |turn| turn.index.max(0) as u64);
+        let utterance = lock_state(svc).turn.as_ref().map_or(0, |turn| turn.utterance);
         let id = {
             let mut state = lock_state(svc);
             Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
@@ -430,6 +430,13 @@ impl ManagerTools {
             || (heard.contains("do") && heard.contains("it"));
         let negative = heard.iter().any(|w| NEGATIVE.contains(&w.as_str()));
         says_yes && !negative
+    }
+
+    /// A clear no under the same rule, without a clear yes.
+    pub(crate) fn clear_no(heard: &str) -> bool {
+        let words: HashSet<String> = tokens(Some(heard)).into_iter().collect();
+        let negative = words.iter().any(|w| NEGATIVE.contains(&w.as_str()));
+        negative && !Self::clear_yes(heard)
     }
 
     fn bare_yes(heard: &str) -> bool {
@@ -1895,16 +1902,24 @@ impl ManagerTools {
                 let has_screen = call.is_some_and(|c| svc.holder_view.has_stream(&c.stream_id));
                 if !has_screen {
                     return Ok(format!(
-                        "Registered project {} at {}. The screen did not move because no client screen is holding \
-                         the call.",
+                        "Registered project {} at {}. The screen did not move: no client screen is holding the call.",
                         project.name, project.path
                     ));
                 }
-                let navigated = self.navigate(svc, &json!({"project": project.id})).await?;
-                return Ok(format!(
-                    "Registered project {} at {}. {navigated}",
-                    project.name, project.path
-                ));
+                match self.navigate(svc, &json!({"project": project.id})).await {
+                    Ok(navigated) => {
+                        return Ok(format!("Registered project {} at {}. {navigated}", project.name, project.path));
+                    }
+                    Err(error) => {
+                        let reason = error.0.strip_prefix("I could not move the screen: ").unwrap_or(&error.0);
+                        return Ok(format!(
+                            "Registered project {} at {}. The screen did not move: {}.",
+                            project.name,
+                            project.path,
+                            reason.trim_end_matches('.')
+                        ));
+                    }
+                }
             }
             let name = args.get("name").and_then(Value::as_str).map(py_strip).filter(|n| !n.is_empty());
             let Some(name) = name else { return Err(ToolError::new("name or path must be given")) };
@@ -2624,7 +2639,7 @@ impl ManagerTools {
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
             return Err(ToolError::new(message));
         }
-        if turn.index < 0 || (turn.index as u64) <= pending.utterance {
+        if turn.utterance <= pending.utterance {
             let message = "no later user utterance has happened since that confirmation was asked. Ask the user and end your turn";
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
             return Err(ToolError::new(message));
@@ -2663,7 +2678,7 @@ impl ManagerTools {
         }
         let taken = {
             let mut state = lock_state(svc);
-            state.confirmations.take(id, turn.index.max(0) as u64).inspect(|_| {
+            state.confirmations.take(id, turn.utterance).inspect(|_| {
                 state.confirmation_order.retain(|key| key != id);
             })
         };

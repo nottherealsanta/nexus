@@ -19,8 +19,6 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 pub const RESULT_TEXT_LIMIT: usize = 2000;
-pub const DEDUPE_WINDOW_S: f64 = 120.0;
-pub const DEDUPE_RATIO: f64 = 0.8;
 pub const INLINE_RESULT_DELAY_S: f64 = 4.0;
 pub const MAX_ANNOUNCE_ATTEMPTS: u8 = 2;
 pub const ANNOUNCE_SPEECH_THRESHOLD: f32 = 0.5;
@@ -340,63 +338,6 @@ fn result_content(request: &str, text: &str) -> String {
     format!("[Result for \"{request}\"]: {text}")
 }
 
-/// Python's `difflib.SequenceMatcher(None, a, b).ratio()`, including its popular-character heuristic.
-pub(crate) fn similarity(a: &str, b: &str) -> f64 {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if a.is_empty() && b.is_empty() {
-        return 1.0;
-    }
-    let mut index: HashMap<char, Vec<usize>> = HashMap::new();
-    for (j, c) in b.iter().enumerate() {
-        index.entry(*c).or_default().push(j);
-    }
-    if b.len() >= 200 {
-        let popular = b.len() / 100 + 1;
-        index.retain(|_, at| at.len() <= popular);
-    }
-    let mut matches = 0;
-    let mut ranges = vec![(0, a.len(), 0, b.len())];
-    while let Some((alo, ahi, blo, bhi)) = ranges.pop() {
-        let (mut besti, mut bestj, mut size) = (alo, blo, 0);
-        let mut lengths: HashMap<usize, usize> = HashMap::new();
-        for (i, c) in a.iter().enumerate().take(ahi).skip(alo) {
-            let mut next = HashMap::new();
-            for &j in index.get(c).map(Vec::as_slice).unwrap_or_default() {
-                if j < blo {
-                    continue;
-                }
-                if j >= bhi {
-                    break;
-                }
-                let k = j.checked_sub(1).and_then(|p| lengths.get(&p)).copied().unwrap_or(0) + 1;
-                next.insert(j, k);
-                if k > size {
-                    (besti, bestj, size) = (i + 1 - k, j + 1 - k, k);
-                }
-            }
-            lengths = next;
-        }
-        while besti > alo && bestj > blo && a[besti - 1] == b[bestj - 1] {
-            (besti, bestj, size) = (besti - 1, bestj - 1, size + 1);
-        }
-        while besti + size < ahi && bestj + size < bhi && a[besti + size] == b[bestj + size] {
-            size += 1;
-        }
-        if size == 0 {
-            continue;
-        }
-        matches += size;
-        if alo < besti && blo < bestj {
-            ranges.push((alo, besti, blo, bestj));
-        }
-        if besti + size < ahi && bestj + size < bhi {
-            ranges.push((besti + size, ahi, bestj + size, bhi));
-        }
-    }
-    2.0 * matches as f64 / (a.len() + b.len()) as f64
-}
-
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 pub fn system_clock() -> Clock {
     static START: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -446,8 +387,6 @@ struct Record {
     id: String,
     text: String,
     norm: String,
-    created: f64,
-    result: Option<String>,
 }
 #[derive(Clone)]
 struct Item {
@@ -467,7 +406,6 @@ enum Prefill {
 struct Snapshot {
     messages: Vec<Msg>,
     pending: Vec<Record>,
-    recent: Vec<Record>,
     queue: VecDeque<Item>,
     delegate_seq: u64,
     inline: Vec<Item>,
@@ -485,7 +423,6 @@ struct State {
     messages: Vec<Msg>,
     next_key: u64,
     pending: Vec<Record>,
-    recent: Vec<Record>,
     queue: VecDeque<Item>,
     delegate_seq: u64,
     attempts: HashMap<String, u8>,
@@ -578,17 +515,6 @@ impl State {
             self.push(json!({"role": "user", "content": content}));
             self.dirty = true;
         }
-    }
-    fn duplicate(&mut self, text: &str, now: f64) -> Option<Record> {
-        self.recent.retain(|r| now - r.created <= DEDUPE_WINDOW_S);
-        let norm = norm_request(text);
-        if norm.is_empty() {
-            return None;
-        }
-        self.recent
-            .iter()
-            .find(|r| !r.norm.is_empty() && (r.norm == norm || similarity(&norm, &r.norm) >= DEDUPE_RATIO))
-            .cloned()
     }
     fn estimate_tokens(&self) -> usize {
         let mut chars = 0;
@@ -753,15 +679,11 @@ impl CascadeBrain {
         let prefill = {
             let mut s = self.state();
             let Some(at) = s.pending.iter().position(|r| r.id == delegation_id) else { return };
-            let mut record = s.pending.remove(at);
+            let record = s.pending.remove(at);
             if let Some(snapshot) = s.snapshot.as_mut() {
                 snapshot.results_added.push((delegation_id.to_owned(), text.to_owned()));
             }
             let body: String = text.chars().take(RESULT_TEXT_LIMIT).collect();
-            record.result = Some(body.clone());
-            if let Some(recent) = s.recent.iter_mut().find(|r| r.id == record.id) {
-                recent.result = Some(body.clone());
-            }
             let content = result_content(&record.text, &body);
             let safe = !s.in_reply || s.messages.last().is_some_and(|m| m.text("role") == "tool");
             let mut prefill = false;
@@ -837,7 +759,6 @@ impl CascadeBrain {
             let Snapshot {
                 messages,
                 pending,
-                recent,
                 queue,
                 delegate_seq,
                 inline,
@@ -851,7 +772,6 @@ impl CascadeBrain {
             } = *snapshot;
             s.messages = messages;
             s.pending = pending;
-            s.recent = recent;
             s.queue = queue;
             s.delegate_seq = delegate_seq;
             s.inline = inline;
@@ -1433,7 +1353,6 @@ impl Reply {
                 s.snapshot = Some(Box::new(Snapshot {
                     messages: s.messages.clone(),
                     pending: s.pending.clone(),
-                    recent: s.recent.clone(),
                     queue: s.queue.clone(),
                     delegate_seq: s.delegate_seq,
                     inline: s.inline.clone(),
@@ -1533,7 +1452,6 @@ impl Reply {
     /// Apply a finished turn; true when a second model round is needed.
     fn after_turn(&mut self, key: u64, outcome: Outcome) -> bool {
         let brain = self.brain.clone();
-        let now = brain.now();
         let mut s = brain.state();
         let mut requests = outcome.calls;
         let forced = requests.is_empty()
@@ -1546,26 +1464,16 @@ impl Reply {
             }
             requests.push(String::new());
         }
-        let first = requests[0].clone();
-        if !self.question_result
-            && let Some(duplicate) = s.duplicate(&first, now)
-        {
-            if outcome.text.is_empty() {
-                s.discard(key);
-            } else {
-                s.settle(key, &outcome.text);
-            }
-            // Duplicate of a still pending delegation: no new delegation or acknowledgement.
-            let Some(result) = duplicate.result else { return false };
-            s.push(json!({"role": "user", "content": format!(
-                "[Result for \"{first}\"]: {result} (already retrieved moments ago; answer the user directly from this result and do not call the helper again.)")}));
-            return true;
-        }
         let pending_verbatim = if self.verbatim_taken {
             None
         } else {
             self.user_text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
         };
+        let repeat_pending = pending_verbatim
+            .as_deref()
+            .map(norm_request)
+            .filter(|norm| !norm.is_empty())
+            .is_some_and(|norm| s.pending.iter().any(|record| record.norm == norm));
         let mut calls = Vec::new();
         let mut made = Vec::new();
         let mut tool_results = Vec::new();
@@ -1577,7 +1485,9 @@ impl Reply {
             let text = if index == 0 { joined.clone() } else { request };
             calls.push(json!({"id": id, "type": "function", "function": {"name": "delegate",
                 "arguments": py_dumps(&json!({"text": text}), &PyOptions::default())}}));
-            let content = if pending_verbatim.is_some() && index == 0 {
+            let content = if repeat_pending {
+                ALREADY_DELEGATED_NOTE
+            } else if pending_verbatim.is_some() && index == 0 {
                 STARTED_NOTE
             } else if pending_verbatim.is_some() || self.verbatim_taken {
                 ALREADY_DELEGATED_NOTE
@@ -1586,7 +1496,7 @@ impl Reply {
                 FAILED_DELEGATION_NOTE
             };
             tool_results.push((id.clone(), content));
-            if index == 0 && pending_verbatim.is_some() {
+            if index == 0 && pending_verbatim.is_some() && !repeat_pending {
                 self.verbatim_taken = true;
                 let verbatim = self.user_text.as_deref().unwrap_or("").trim().to_owned();
                 made.push((id, joined.clone(), verbatim));
@@ -1600,16 +1510,13 @@ impl Reply {
         for (id, content) in tool_results {
             s.push(json!({"role": "tool", "tool_call_id": id, "content": content}));
         }
-        for (id, request, _) in &made {
+        for (id, request, verbatim) in &made {
             let record = Record {
                 id: id.clone(),
                 text: request.clone(),
-                norm: norm_request(request),
-                created: now,
-                result: None,
+                norm: norm_request(verbatim),
             };
             s.pending.push(record.clone());
-            s.recent.push(record);
         }
         drop(s);
         let delegate = brain.inner.delegate.lock().unwrap_or_else(PoisonError::into_inner).clone();
