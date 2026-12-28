@@ -660,22 +660,38 @@ async fn two_pending_delegations_keep_their_own_verbatim_words() {
 }
 
 #[tokio::test]
-async fn a_delegate_call_with_no_new_user_words_gets_a_failed_result() {
-    let s = setup(vec![two_tool_sse("first hint", "second hint"), content_sse(&["Please repeat that."])]).await;
+async fn two_delegate_calls_in_one_reply_make_one_delegation_with_both_hints() {
+    let s = setup(vec![two_tool_sse("hint one", "hint two")]).await;
     let mut reply = s.brain.reply("clone my repo My AI to my repos folder");
     assert_eq!(
         collect(&mut reply).await,
-        vec![
-            delegated_item("d1", "first hint", "clone my repo My AI to my repos folder", true),
-            clause("Please repeat that."),
-        ]
+        vec![delegated_item("d1", "hint one\nhint two", "clone my repo My AI to my repos folder", true)]
     );
-    assert_eq!(s.delegated(), vec![("d1".to_owned(), "first hint".to_owned())]);
+    assert_eq!(s.delegated(), vec![("d1".to_owned(), "hint one\nhint two".to_owned())]);
     assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
+    assert_eq!(s.server.requests().len(), 1, "merged calls do not add another spoken turn");
     let msgs = s.brain.messages();
-    let failed = msgs.iter().find(|msg| msg["tool_call_id"] == "d2").expect("failed tool result");
-    assert_eq!(failed["role"], "tool");
-    assert_eq!(failed["content"], FAILED_DELEGATION_NOTE);
+    let merged = msgs.iter().find(|msg| msg["tool_call_id"] == "d2").expect("merged call result");
+    assert_eq!(merged["role"], "tool");
+    assert_eq!(merged["content"], ALREADY_DELEGATED_NOTE);
+    let text = String::from_utf8(dumps(&Value::Array(msgs))).unwrap();
+    assert!(!text.contains("Ask the user"));
+    assert!(!text.contains("Nothing was heard"));
+}
+
+#[tokio::test]
+async fn a_delegate_call_with_no_user_words_at_all_gets_a_failed_result() {
+    let s = setup(vec![two_tool_sse("first hint", "second hint"), content_sse(&["Please repeat that."])]).await;
+    let mut reply = s.brain.reply("");
+    assert_eq!(collect(&mut reply).await, vec![clause("Please repeat that.")]);
+    assert!(s.delegated().is_empty());
+    assert!(s.brain.pending().is_empty());
+    let msgs = s.brain.messages();
+    for id in ["d1", "d2"] {
+        let failed = msgs.iter().find(|msg| msg["tool_call_id"] == id).expect("failed tool result");
+        assert_eq!(failed["role"], "tool");
+        assert_eq!(failed["content"], FAILED_DELEGATION_NOTE);
+    }
     assert!(FAILED_DELEGATION_TEXT.contains("Ask the user to repeat it."));
     assert_eq!(msgs.last().unwrap()["content"], "Please repeat that.");
 }

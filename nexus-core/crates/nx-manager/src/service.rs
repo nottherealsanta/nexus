@@ -1069,36 +1069,7 @@ impl ManagerService {
                 turn_id
             }
         };
-        if is_end_phrase(text) {
-            self.begin_farewell_end(call);
-            return;
-        }
-        let tier1 = lock_state(self).live.as_ref().is_some_and(|live| live.tier1());
-        let local = if tier1 { self.match_heard(text) } else { None };
-        let lines = self.handoff_transcript(call);
-        let block = if lines.is_empty() {
-            None
-        } else {
-            let refs: Vec<Line<'_>> = lines.iter().map(|(role, line)| Line::Said { role, text: line }).collect();
-            let block = transcript_block(&refs);
-            (!block.is_empty()).then_some(block)
-        };
-        let delegation_id = delegation_id.filter(|id| !id.is_empty());
-        if let Some(delegation_id) = delegation_id {
-            let updated = {
-                let mut state = lock_state(self);
-                state.voice_work.insert(format!("{}:{delegation_id}", call.call_id));
-                state.call.as_ref().filter(|c| c.call_id == call.call_id).cloned()
-            };
-            if let Some(updated) = updated {
-                self.publish_state(&updated);
-            }
-        }
-        let mut utterance = Utterance::new(turn_id, text.to_owned(), "speech");
-        utterance.delegation_id = delegation_id.map(str::to_owned);
-        utterance.local = local;
-        utterance.voice_transcript = block;
-        self.queue_utterance(utterance);
+        self.finish_live_utterance(call, text, turn_id, delegation_id, None, false);
     }
 
     /// Cascade's handoff: the user's committed verbatim words with the voice LLM's hint kept separate.
@@ -1140,6 +1111,18 @@ impl ManagerService {
                 turn_id
             }
         };
+        self.finish_live_utterance(call, text, turn_id, delegation_id, hint, reused);
+    }
+
+    fn finish_live_utterance(
+        &self,
+        call: &Call,
+        text: &str,
+        turn_id: String,
+        delegation_id: Option<&str>,
+        hint: Option<&str>,
+        strip_current: bool,
+    ) {
         if is_end_phrase(text) {
             self.begin_farewell_end(call);
             return;
@@ -1147,7 +1130,9 @@ impl ManagerService {
         let tier1 = lock_state(self).live.as_ref().is_some_and(|live| live.tier1());
         let local = if tier1 { self.match_heard(text) } else { None };
         let mut lines = self.handoff_transcript(call);
-        if reused && let Some(index) = lines.iter().rposition(|(role, line)| role == "user" && py_strip(line) == text) {
+        if strip_current
+            && let Some(index) = lines.iter().rposition(|(role, line)| role == "user" && py_strip(line) == text)
+        {
             lines.remove(index);
         }
         let block = if lines.is_empty() {
@@ -1168,7 +1153,7 @@ impl ManagerService {
                 self.publish_state(&updated);
             }
         }
-        let mut utterance = Utterance::new(turn_id, text, "speech");
+        let mut utterance = Utterance::new(turn_id, text.to_owned(), "speech");
         utterance.delegation_id = delegation_id.map(str::to_owned);
         utterance.local = local;
         utterance.voice_transcript = block;

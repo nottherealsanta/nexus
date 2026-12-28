@@ -2147,7 +2147,10 @@ impl CascadeVoice {
         }
         if let Some(recorder) = self.recorder() {
             recorder
-                .event("delegation.request", fields([("id", json!(item.id)), ("user_text", json!(item.text))]))
+                .event(
+                    "delegation.request",
+                    fields([("id", json!(item.id)), ("user_text", json!(verbatim)), ("hint", json!(item.text))]),
+                )
                 .await;
         }
         self.record_voice("delegation", &item.text).await;

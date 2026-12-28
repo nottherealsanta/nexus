@@ -1136,6 +1136,9 @@ async fn recorder_writes_cascade_events() {
     }
     let caption = events.iter().find(|event| event["event"] == "user.caption").unwrap();
     assert_eq!(caption["text"], "please do the thing");
+    let request = events.iter().find(|event| event["event"] == "delegation.request").unwrap();
+    assert_eq!(request["user_text"], "please do the thing");
+    assert_eq!(request["hint"], "do the thing");
     let timing = events.iter().find(|event| event["event"] == "turn.timing").unwrap();
     assert!(timing["t_turn_end"].as_f64().unwrap() <= timing["t_stt_done"].as_f64().unwrap());
     assert!(timing["t_stt_done"].as_f64().unwrap() <= timing["t_first_token"].as_f64().unwrap());
@@ -1242,7 +1245,12 @@ async fn echo_during_pending_delegation_leaves_it_intact_and_records_event() {
     let mut setup = make_recording_voice(
         vec![vec![
             ReplyItem::Clause(Clause { text: clause.into() }),
-            ReplyItem::Delegated(Delegated { id: "d1".into(), text: "do the thing".into(), ack: true }),
+            ReplyItem::Delegated(Delegated {
+                id: "d1".into(),
+                text: "do the thing".into(),
+                verbatim: "please do the thing".into(),
+                ack: true,
+            }),
         ]],
         Some(vec!["please do the thing", echo_text]),
         "",
@@ -1350,10 +1358,7 @@ async fn short_yeah_during_playing_statement_is_still_ignored_as_backchannel() {
     })
     .await;
     send_speech_sync(&setup.socket, 2);
-    until(Duration::from_secs(3), "backchannel ignored", || {
-        setup.voice.stats().get("backchannel.turn") >= 1
-    })
-    .await;
+    until(Duration::from_secs(3), "backchannel ignored", || setup.voice.stats().get("backchannel.turn") >= 1).await;
     for _ in 0..20 {
         tokio::task::yield_now().await;
     }

@@ -36,6 +36,8 @@ pub const SUMMARY_SYSTEM: &str = "Summarise the earlier part of this voice conve
 pub const FAILED_DELEGATION_NOTE: &str = r#"{"status": "failed", "note": "Nothing was heard from the user for this request, so the Manager was not asked. Ask the user to repeat it."}"#;
 pub const FAILED_DELEGATION_TEXT: &str =
     "Nothing was heard from the user for this request, so the Manager was not asked. Ask the user to repeat it.";
+/// Tool result for extra delegate calls merged into the turn's one delegation.
+pub const ALREADY_DELEGATED_NOTE: &str = r#"{"status": "started", "note": "This request was already passed on together with the previous one; wait for its result."}"#;
 /// Longest SSE line accepted from the model server.
 const MAX_LINE_BYTES: usize = 1 << 20;
 
@@ -1482,7 +1484,7 @@ impl Reply {
                 "[Result for \"{first}\"]: {result} (already retrieved moments ago; answer the user directly from this result and do not call the helper again.)")}));
             return true;
         }
-        let mut pending_verbatim = if self.verbatim_taken {
+        let pending_verbatim = if self.verbatim_taken {
             None
         } else {
             self.user_text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
@@ -1491,21 +1493,26 @@ impl Reply {
         let mut made = Vec::new();
         let mut tool_results = Vec::new();
         let mut failed = false;
-        for request in outcome.calls {
+        let joined = outcome.calls.join("\n");
+        for (index, request) in outcome.calls.into_iter().enumerate() {
             s.delegate_seq += 1;
             let id = format!("d{}", s.delegate_seq);
+            let text = if index == 0 { joined.clone() } else { request };
             calls.push(json!({"id": id, "type": "function", "function": {"name": "delegate",
-                "arguments": py_dumps(&json!({"text": request}), &PyOptions::default())}}));
-            match pending_verbatim.take() {
-                Some(verbatim) => {
-                    self.verbatim_taken = true;
-                    tool_results.push((id.clone(), STARTED_NOTE));
-                    made.push((id, request, verbatim));
-                }
-                None => {
-                    failed = true;
-                    tool_results.push((id, FAILED_DELEGATION_NOTE));
-                }
+                "arguments": py_dumps(&json!({"text": text}), &PyOptions::default())}}));
+            let content = if pending_verbatim.is_some() && index == 0 {
+                STARTED_NOTE
+            } else if pending_verbatim.is_some() || self.verbatim_taken {
+                ALREADY_DELEGATED_NOTE
+            } else {
+                failed = true;
+                FAILED_DELEGATION_NOTE
+            };
+            tool_results.push((id.clone(), content));
+            if index == 0 && pending_verbatim.is_some() {
+                self.verbatim_taken = true;
+                let verbatim = self.user_text.as_deref().unwrap_or("").trim().to_owned();
+                made.push((id, joined.clone(), verbatim));
             }
         }
         if let Some(msg) = s.msg(key) {
