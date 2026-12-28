@@ -110,6 +110,14 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+fn confirmation_id(text: &str) -> String {
+    text.split("Confirmation id ")
+        .nth(1)
+        .and_then(|rest| rest.split('.').next())
+        .expect("a confirmation id in the tool error")
+        .to_owned()
+}
+
 fn write_skill(root: &Path, name: &str, description: &str, body: &str) {
     let folder = root.join(".agents/skills").join(name);
     std::fs::create_dir_all(&folder).unwrap();
@@ -142,7 +150,7 @@ fn turn(episode_id: &str, turn_id: &str, source: &str, heard: &str, index: i64) 
     turn
 }
 
-const MANAGER_TOOLS: [&str; 41] = [
+const MANAGER_TOOLS: [&str; 42] = [
     "overview",
     "project_brief",
     "find_sessions",
@@ -167,6 +175,7 @@ const MANAGER_TOOLS: [&str; 41] = [
     "start_recording",
     "open_project",
     "open_session",
+    "run_confirmed",
     "remember",
     "forget",
     "read_soul",
@@ -278,7 +287,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     // An existing episode keeps its old frozen catalog: the new tools do not silently enter it.
     let original = snapshot.clone();
     let mut old = snapshot.clone();
-    for name in WORKSPACE_TOOLS.into_iter().chain(["skill"]) {
+    for name in WORKSPACE_TOOLS.into_iter().chain(["skill", "run_confirmed"]) {
         old["tool_definitions"].as_object_mut().unwrap().remove(name);
         old["tools"] = Value::Array(
             old["tools"].as_array().unwrap().iter().filter(|v| v.as_str() != Some(name)).cloned().collect(),
@@ -287,7 +296,12 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     store.db().set_snapshot(&episode.id, &old).unwrap();
     let old_built = service.build_agent(&episode).unwrap();
     let old_names: BTreeSet<String> = old_built.tools.iter().map(|tool| tool.spec().name.clone()).collect();
-    assert!(!old_names.contains("bash") && !old_names.contains("code") && !old_names.contains("skill"));
+    assert!(
+        !old_names.contains("bash")
+            && !old_names.contains("code")
+            && !old_names.contains("skill")
+            && !old_names.contains("run_confirmed")
+    );
     store.db().set_snapshot(&episode.id, &original).unwrap();
 
     // A wake turn (no user words) refuses every mutating workspace tool, leaves `acted` false and audits it.
@@ -552,4 +566,377 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     );
     service.with_state(|state| state.turn = None);
     service.set_external_tools(Arc::new(TestTools { runtime: runtime.clone(), code_barrier: Mutex::new(None) }));
+
+    runtime.bus.flush_observers();
+    observed.lock().unwrap().clear();
+
+    // Risk gate: safe setup runs, a push is stopped and stored for a later spoken yes, then runs verbatim once.
+    let push_source = root.join("push-source");
+    fs::create_dir_all(&push_source).unwrap();
+    git(&push_source, &["init", "-q", "-b", "main"]);
+    fs::write(push_source.join("file.txt"), "one\n").unwrap();
+    git(&push_source, &["add", "."]);
+    git(
+        &push_source,
+        &["-c", "user.name=Manager Test", "-c", "user.email=manager@example.test", "commit", "-q", "-m", "one"],
+    );
+    let push_bare = root.join("push-remote.git");
+    git(&root, &["clone", "-q", "--bare", push_source.to_str().unwrap(), push_bare.to_str().unwrap()]);
+    let push_clone = home.join("projects/push-clone");
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_push_setup", "typed", "clone the push repository", 10));
+    });
+    let cloned_push = service
+        .tools
+        .call(
+            &service,
+            "bash",
+            json!({"command": format!("git clone -q '{}' ~/projects/push-clone", push_source.display())}),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(!cloned_push.contains("error"), "{cloned_push}");
+    let committed_push = service
+        .tools
+        .call(
+            &service,
+            "bash",
+            json!({"command": "cd ~/projects/push-clone && printf 'two\\n' > change.txt && git add change.txt && git -c user.name='Manager Test' -c user.email='manager@example.test' commit -q -m two"}),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(!committed_push.contains("error"), "{committed_push}");
+    let pushed_head = git(&push_bare, &["rev-parse", "refs/heads/main"]);
+
+    let push_heard = "push the branch to the remote";
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_push_ask", "typed", push_heard, 20));
+    });
+    let push_command = format!("cd ~/projects/push-clone && git push '{}' main", push_bare.display());
+    let push_error = service.tools.call(&service, "bash", json!({"command": push_command}), None).await.unwrap_err();
+    assert!(push_error.0.contains("This action has not run. It would run the command"), "{}", push_error.0);
+    assert!(push_error.0.contains("this pushes commits to a remote"), "{}", push_error.0);
+    assert!(push_error.0.contains("Risk kind: publish"), "{}", push_error.0);
+    assert!(
+        push_error.0.contains(
+            "Ask the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this id."
+        ),
+        "{}",
+        push_error.0
+    );
+    let push_id = confirmation_id(&push_error.0);
+    assert_eq!(git(&push_bare, &["rev-parse", "refs/heads/main"]), pushed_head);
+    let refused_push = audit_rows(&store, "bash")
+        .into_iter()
+        .find(|row| row.get("ok") == Some(&json!(false)) && row.get("heard") == Some(&json!(push_heard)))
+        .expect("refused push audit row");
+    assert!(
+        refused_push.get("result").and_then(Value::as_str).unwrap().contains("publish"),
+        "{refused_push:?}"
+    );
+
+    // Same-turn words, no, and a voice hint only never run the stored call and never consume it.
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_push_same", "typed", "yes, push it", 20));
+    });
+    let same_turn = service.tools.call(&service, "run_confirmed", json!({"id": push_id}), None).await.unwrap_err();
+    assert!(same_turn.0.contains("no later user utterance"), "{}", same_turn.0);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_push_no", "typed", "no, not yet", 21));
+    });
+    let refused_yes = service.tools.call(&service, "run_confirmed", json!({"id": push_id}), None).await.unwrap_err();
+    assert!(refused_yes.0.contains("do not clearly say yes"), "{}", refused_yes.0);
+    let mut hinted = turn(&episode.id, "mt_push_hint", "speech", "hmm", 22);
+    hinted.voice_hint = Some("yes, push it".into());
+    service.with_state(|state| state.turn = Some(hinted));
+    let hint_only = service.tools.call(&service, "run_confirmed", json!({"id": push_id}), None).await.unwrap_err();
+    assert!(hint_only.0.contains("do not clearly say yes"), "{}", hint_only.0);
+    assert_eq!(git(&push_bare, &["rev-parse", "refs/heads/main"]), pushed_head);
+
+    let push_yes = "yes, push it";
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_push_yes", "typed", push_yes, 23));
+    });
+    // Extra arguments cannot change the stored call: it runs the exact push that was requested.
+    service
+        .tools
+        .call(&service, "run_confirmed", json!({"id": push_id, "command": "echo not-the-stored-command"}), None)
+        .await
+        .unwrap();
+    assert_ne!(git(&push_bare, &["rev-parse", "refs/heads/main"]), pushed_head);
+    let confirmed_push = audit_rows(&store, "run_confirmed")
+        .into_iter()
+        .find(|row| row.get("ok") == Some(&json!(true)) && row.get("heard") == Some(&json!(push_yes)))
+        .expect("confirmed push audit row");
+    assert!(
+        confirmed_push.get("result").and_then(Value::as_str).unwrap().contains("risk kind: publish"),
+        "{confirmed_push:?}"
+    );
+    let reused = service.tools.call(&service, "run_confirmed", json!({"id": push_id}), None).await.unwrap_err();
+    assert!(reused.0.contains("no pending confirmation"), "{}", reused.0);
+    let remote_before_nested = git(&push_bare, &["rev-parse", "refs/heads/main"]);
+
+    // Nested code calls pass through the same gate; a wake turn cannot confirm, a later typed yes can.
+    fs::write(push_clone.join("change.txt"), "three\n").unwrap();
+    git(&push_clone, &["add", "change.txt"]);
+    git(
+        &push_clone,
+        &["-c", "user.name=Manager Test", "-c", "user.email=manager@example.test", "commit", "-q", "-m", "three"],
+    );
+    let nested_head = git(&push_clone, &["rev-parse", "refs/heads/main"]);
+    let nested_push_command = format!("cd ~/projects/push-clone && git push '{}' main", push_bare.display());
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_nested_risk", "typed", "run a code cell that pushes", 30));
+    });
+    let nested_code = format!(
+        "try:\n    await bash(command={nested_push_command:?})\n    print('push ran')\nexcept Exception as exc:\n    print('refused', exc)"
+    );
+    let nested_output =
+        service.tools.call_output(&service, "code", json!({"code": nested_code}), None).await.unwrap();
+    assert!(nested_output.text.contains("refused"), "{}", nested_output.text);
+    assert!(nested_output.text.contains("Confirmation id"), "{}", nested_output.text);
+    let nested_id = confirmation_id(&nested_output.text);
+    assert_eq!(git(&push_bare, &["rev-parse", "refs/heads/main"]), remote_before_nested);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_wake_confirm", "wake", "a notification arrived", 31));
+    });
+    let wake_confirm = service.tools.call(&service, "run_confirmed", json!({"id": nested_id}), None).await.unwrap_err();
+    assert!(wake_confirm.0.contains("needs the user's own words"), "{}", wake_confirm.0);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_nested_yes", "typed", "yes, go ahead and push it", 32));
+    });
+    service.tools.call(&service, "run_confirmed", json!({"id": nested_id}), None).await.unwrap();
+    assert_eq!(git(&push_bare, &["rev-parse", "refs/heads/main"]), nested_head);
+
+    // Multiple open confirmations: a bare yes only runs the newest when it alone was asked that turn; otherwise
+    // it asks which one. No, unclear and stale answers leave the call pending.
+    let multi_a = "cd ~/projects/push-clone && git reset --hard HEAD && printf 'multi a' > ~/multi-a.txt";
+    let multi_b = "cd ~/projects/push-clone && git reset --hard HEAD && printf 'multi b' > ~/multi-b.txt";
+    let multi_c = "cd ~/projects/push-clone && git reset --hard HEAD && printf 'multi c' > ~/multi-c.txt";
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_multi_ask", "typed", "reset a and b", 40));
+    });
+    let id_a = confirmation_id(
+        &service
+            .tools
+            .call(&service, "bash", json!({"command": multi_a}), None)
+            .await
+            .unwrap_err()
+            .0,
+    );
+    let id_b = confirmation_id(
+        &service
+            .tools
+            .call(&service, "bash", json!({"command": multi_b}), None)
+            .await
+            .unwrap_err()
+            .0,
+    );
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_multi_yes", "typed", "yes", 41));
+    });
+    for id in [&id_a, &id_b] {
+        let which = service.tools.call(&service, "run_confirmed", json!({"id": id}), None).await.unwrap_err();
+        assert!(which.0.contains("which one?"), "{}", which.0);
+    }
+    assert!(!home.join("multi-a.txt").exists());
+    assert!(!home.join("multi-b.txt").exists());
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_multi_c", "typed", "reset c", 42));
+    });
+    let id_c = confirmation_id(
+        &service
+            .tools
+            .call(&service, "bash", json!({"command": multi_c}), None)
+            .await
+            .unwrap_err()
+            .0,
+    );
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_multi_c_yes", "typed", "yes", 43));
+    });
+    service.tools.call(&service, "run_confirmed", json!({"id": id_c}), None).await.unwrap();
+    assert_eq!(fs::read_to_string(home.join("multi-c.txt")).unwrap(), "multi c");
+    assert!(!home.join("multi-a.txt").exists());
+    assert!(!home.join("multi-b.txt").exists());
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_stale_yes", "typed", "yes, run the reset", 48));
+    });
+    let stale = service.tools.call(&service, "run_confirmed", json!({"id": id_a}), None).await.unwrap_err();
+    assert!(stale.0.contains("stale"), "{}", stale.0);
+
+    // A Manager session never opens the permission prompt: config `bash: ask` becomes the spoken confirmation.
+    let config = nexus_home.join("config.toml");
+    fs::write(&config, "[tools.permission]\nbash = \"ask\"\n").unwrap();
+    let permission_file = home.join("permission-ran.txt");
+    let permission_heard = "run the permission check command";
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_permission_ask", "typed", permission_heard, 50));
+    });
+    let permission_command = format!("printf 'permission ran' > '{}'", permission_file.display());
+    let permission_error =
+        service.tools.call(&service, "bash", json!({"command": permission_command}), None).await.unwrap_err();
+    assert!(permission_error.0.contains("This action has not run. It would run the command"), "{}", permission_error.0);
+    assert!(
+        permission_error.0.contains("permission rule `bash` (config) asks before this action"),
+        "{}",
+        permission_error.0
+    );
+    assert!(permission_error.0.contains("Risk kind: permission"), "{}", permission_error.0);
+    assert!(
+        permission_error.0.contains(
+            "Ask the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this id."
+        ),
+        "{}",
+        permission_error.0
+    );
+    let permission_id = confirmation_id(&permission_error.0);
+    assert!(!permission_file.exists());
+    let permission_row = audit_rows(&store, "bash")
+        .into_iter()
+        .find(|row| {
+            row.get("ok") == Some(&json!(false)) && row.get("heard") == Some(&json!(permission_heard))
+        })
+        .expect("refused permission-ask audit row");
+    assert!(
+        permission_row.get("result").and_then(Value::as_str).unwrap().contains("permission"),
+        "{permission_row:?}"
+    );
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_permission_no", "typed", "no, not yet", 51));
+    });
+    let permission_no = service.tools.call(&service, "run_confirmed", json!({"id": permission_id}), None).await.unwrap_err();
+    assert!(permission_no.0.contains("do not clearly say yes"), "{}", permission_no.0);
+    assert!(!permission_file.exists());
+    let permission_yes = "yes, run it";
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_permission_yes", "typed", permission_yes, 52));
+    });
+    service.tools.call(&service, "run_confirmed", json!({"id": permission_id}), None).await.unwrap();
+    assert_eq!(fs::read_to_string(&permission_file).unwrap(), "permission ran");
+    let permission_confirm = audit_rows(&store, "run_confirmed")
+        .into_iter()
+        .find(|row| row.get("ok") == Some(&json!(true)) && row.get("heard") == Some(&json!(permission_yes)))
+        .expect("confirmed permission-ask audit row");
+    assert!(
+        permission_confirm.get("result").and_then(Value::as_str).unwrap().contains("risk kind: permission"),
+        "{permission_confirm:?}"
+    );
+
+    // Background bash under the same ask rule also waits for spoken confirmation, then starts as usual.
+    let background_file = home.join("background-permission.txt");
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_bg_permission", "typed", "start a background check", 53));
+    });
+    let background_error = service
+        .tools
+        .call(
+            &service,
+            "bash",
+            json!({"background": true, "command": format!("printf 'bg perm' > '{}'", background_file.display())}),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(background_error.0.contains("permission rule `bash` (config) asks before this action"), "{}", background_error.0);
+    assert!(!background_file.exists());
+    assert!(!observed.lock().unwrap().iter().any(|(kind, _)| kind == "bash.started"));
+    let background_id = confirmation_id(&background_error.0);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_bg_permission_yes", "typed", "yes, start it", 54));
+    });
+    let background_started =
+        service.tools.call(&service, "run_confirmed", json!({"id": background_id}), None).await.unwrap();
+    assert!(background_started.contains("job_"), "{background_started}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !background_file.exists() {
+        assert!(Instant::now() < deadline, "the confirmed background job never wrote its file");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(fs::read_to_string(&background_file).unwrap(), "bg perm");
+
+    // A nested bash call inside code asks the same way; the stored nested call runs after yes.
+    let nested_permission_file = home.join("nested-permission.txt");
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_nested_permission", "typed", "run code that calls bash", 55));
+    });
+    let nested_permission_command = format!("printf 'nested perm' > '{}'", nested_permission_file.display());
+    let nested_permission_code = format!(
+        "try:\n    await bash(command={nested_permission_command:?})\n    print('bash ran')\nexcept Exception as exc:\n    print('refused', exc)"
+    );
+    let nested_permission_output =
+        service.tools.call_output(&service, "code", json!({"code": nested_permission_code}), None).await.unwrap();
+    assert!(nested_permission_output.text.contains("refused"), "{}", nested_permission_output.text);
+    assert!(
+        nested_permission_output.text.contains("permission rule `bash` (config) asks before this action"),
+        "{}",
+        nested_permission_output.text
+    );
+    assert!(!nested_permission_file.exists());
+    let nested_permission_id = confirmation_id(&nested_permission_output.text);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_nested_permission_yes", "typed", "yes, run that bash", 56));
+    });
+    service.tools.call(&service, "run_confirmed", json!({"id": nested_permission_id}), None).await.unwrap();
+    assert_eq!(fs::read_to_string(&nested_permission_file).unwrap(), "nested perm");
+
+    // A write into an automations folder always asks, even in an allow session; the spoken yes runs it.
+    let automation_file = nexus_home.join("automations/note.md");
+    fs::create_dir_all(nexus_home.join("automations")).unwrap();
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_automation_write", "typed", "write an automation note", 57));
+    });
+    let automation_error = service
+        .tools
+        .call(
+            &service,
+            "write",
+            json!({"path": automation_file.to_string_lossy(), "content": "automation body"}),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(automation_error.0.contains("writes inside an automations folder"), "{}", automation_error.0);
+    assert!(automation_error.0.contains("Risk kind: permission"), "{}", automation_error.0);
+    assert!(!automation_file.exists());
+    let automation_id = confirmation_id(&automation_error.0);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_automation_yes", "typed", "yes, write it", 58));
+    });
+    service.tools.call(&service, "run_confirmed", json!({"id": automation_id}), None).await.unwrap();
+    assert_eq!(fs::read_to_string(&automation_file).unwrap(), "automation body");
+
+    // A deny rule still denies the Manager, with no confirmation and no run.
+    fs::write(&config, "[tools.permission]\nbash = \"deny\"\n").unwrap();
+    let deny_file = home.join("deny-ran.txt");
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_deny", "typed", "run the denied command", 59));
+    });
+    let deny_error = service
+        .tools
+        .call(&service, "bash", json!({"command": format!("printf 'deny' > '{}'", deny_file.display())}), None)
+        .await
+        .unwrap_err();
+    assert!(deny_error.0.contains("was refused by permission rule `bash` (config)"), "{}", deny_error.0);
+    assert!(!deny_error.0.contains("Confirmation id"), "{}", deny_error.0);
+    assert!(!deny_file.exists());
+
+    runtime.bus.flush_observers();
+    let permission_events = observed.lock().unwrap().clone();
+    assert!(
+        !permission_events
+            .iter()
+            .any(|(kind, _)| kind == "permission.asked" || kind == "question.asked"),
+        "{permission_events:?}"
+    );
+
+    // Confirmations belong to one episode: a new episode clears what the old one left pending.
+    let next_episode = service.new_episode("mock/manager_demo", Some(&episode.id)).unwrap();
+    service.with_state(|state| {
+        state.turn = Some(turn(&next_episode.id, "mt_next_episode", "typed", "yes", 60));
+    });
+    let cleared = service.tools.call(&service, "run_confirmed", json!({"id": id_a}), None).await.unwrap_err();
+    assert!(cleared.0.contains("no pending confirmation"), "{}", cleared.0);
 }

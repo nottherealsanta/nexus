@@ -34,6 +34,10 @@ impl Runtime {
         call_id: Option<&str>,
         questions: Vec<Value>,
     ) -> Result<String, ToolError> {
+        if self.store.peek(|db| db.session(session_id)).ok().flatten().is_some_and(|session| session.kind == "manager")
+        {
+            return Err(ToolError::new("the Manager asks the user in its spoken reply, not with the ask tool"));
+        }
         let request = PendingQuestion {
             id: nx_base::ids::new_id("qst"),
             session_id: session_id.to_owned(),

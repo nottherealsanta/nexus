@@ -24,6 +24,7 @@ use crate::files::{memory as memory_mod, soul as soul_mod};
 use crate::menu::{AFFIRMATIVE, FILLER, NEGATIVE};
 use crate::redact::redact;
 use crate::retrieval::{RankingContext, RetrievalError, tokens};
+use crate::risk::{self, Confirmations, Pending, Risk, RiskContext, RiskKind};
 use crate::service::{Call, ManagerService, lock_state};
 use crate::stage as cards;
 use crate::state::ATTENTION_STATES;
@@ -281,14 +282,159 @@ impl ManagerTools {
             "read" | "grep" | "glob" | "bash" | "bash_output" | "bash_kill" | "edit" | "patch" | "write"
             | "skill" => self.workspace_output(svc, name, args, ctx).await,
             "code" => self.code_output(svc, args, ctx).await,
+            "run_confirmed" => self.run_confirmed_output(svc, &args, ctx).await,
             _ => self.call_text(svc, name, args).await.map(ToolOutput::from),
         }
     }
 
     // GATE: the one choke point every new workspace tool, nested code call, browser_exec and mcp_call passes
-    // before running. It currently allows everything; the risk module connects here (with run_confirmed).
-    async fn gate(&self, _svc: &ManagerService, _tool: &str, _args: &Value) -> Result<(), ToolError> {
-        Ok(())
+    // before running. Risk assessment stops a risky action and stores it for a later user confirmation.
+    async fn gate(&self, svc: &ManagerService, tool: &str, args: &Value) -> Result<(), ToolError> {
+        let episode_id = Self::current_episode_id(svc);
+        let permission_reason = if let Some(id) = episode_id.as_deref() {
+            let call = ToolCall {
+                id: String::new(),
+                name: tool.to_owned(),
+                arguments: serde_json::to_string(args).unwrap_or_else(|_| "{}".into()),
+                ..Default::default()
+            };
+            match svc.runtime.approval_reason(id, &call, args, false).await {
+                Ok(reason) => reason,
+                Err(error) => {
+                    let message = error.message().to_owned();
+                    Self::audit_if_turn(svc, tool, Self::audit_target(tool, args).as_deref(), false, &message)?;
+                    return Err(ToolError::new(message));
+                }
+            }
+        } else {
+            None
+        };
+        let cwd = episode_id
+            .as_deref()
+            .and_then(|id| svc.store.db().session(id).ok().flatten())
+            .map(|session| PathBuf::from(session.directory))
+            .unwrap_or_else(nx_base::paths::user_home);
+        let context = RiskContext { cwd: &cwd, home: &nx_base::paths::user_home() };
+        let mut found = risk::assess(tool, args, &context);
+        if found.is_none() && tool == "mcp_call" && Self::mcp_destructive(svc, args) {
+            found = Some(Risk { kind: RiskKind::Delete, reason: "this MCP tool declares destructive actions".into() });
+        }
+        if let Some(reason) = permission_reason {
+            found = Some(match found {
+                Some(risk) => Risk {
+                    kind: risk.kind,
+                    reason: format!("{}; {}", risk.reason.trim_end_matches('.'), reason),
+                },
+                None => Risk { kind: RiskKind::Permission, reason },
+            });
+        }
+        let Some(risk) = found else { return Ok(()) };
+        let utterance = lock_state(svc).turn.as_ref().map_or(0, |turn| turn.index.max(0) as u64);
+        let id = {
+            let mut state = lock_state(svc);
+            Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
+            let id = state.confirmations.request(tool, args, risk.clone(), utterance);
+            if !state.confirmation_order.contains(&id) {
+                state.confirmation_order.push(id.clone());
+            }
+            id
+        };
+        let message = format!(
+            "This action has not run. It would {}. {}. Risk kind: {}. Confirmation id {id}. Ask the user one \
+             short question naming this action, then end your turn. If they agree, call run_confirmed with this id.",
+            Self::describe_risky_call(tool, args),
+            risk.reason.trim_end_matches('.'),
+            Self::risk_kind_name(risk.kind)
+        );
+        Self::audit_if_turn(svc, tool, Self::audit_target(tool, args).as_deref(), false, &message)?;
+        Err(ToolError::new(message))
+    }
+
+    fn current_episode_id(svc: &ManagerService) -> Option<String> {
+        let state = lock_state(svc);
+        if let Some(id) = state.turn.as_ref().and_then(|turn| turn.episode_id.clone()) {
+            return Some(id);
+        }
+        if state.turn.is_some() {
+            return None;
+        }
+        drop(state);
+        svc.current_episode().map(|episode| episode.id)
+    }
+
+    fn ensure_confirmations_locked(
+        state: &mut crate::service::State,
+        svc: &ManagerService,
+        episode_id: Option<&str>,
+    ) {
+        let key = episode_id.map(str::to_owned);
+        let archived = key
+            .as_deref()
+            .and_then(|id| svc.store.db().session(id).ok().flatten())
+            .is_some_and(|session| session.archived != 0);
+        if archived || state.confirmation_episode != key {
+            state.confirmations = Confirmations::new();
+            state.confirmation_order.clear();
+            state.confirmation_episode = if archived { None } else { key };
+        }
+    }
+
+    fn mcp_destructive(svc: &ManagerService, args: &Value) -> bool {
+        let target = args.get("tool").and_then(Value::as_str).unwrap_or("");
+        let Some((server, name)) = target.split_once('/') else { return false };
+        let rows = svc.runtime.mcp().listing_rows(&[server.to_owned()]);
+        rows.iter()
+            .filter(|row| row.get("server").and_then(Value::as_str) == Some(server))
+            .flat_map(|row| row.get("tools").and_then(Value::as_array).into_iter().flatten())
+            .any(|tool| {
+                tool.get("name").and_then(Value::as_str) == Some(name)
+                    && tool.pointer("/annotations/destructiveHint").and_then(Value::as_bool) == Some(true)
+            })
+    }
+
+    fn risk_kind_name(kind: RiskKind) -> &'static str {
+        match kind {
+            RiskKind::Delete => "delete",
+            RiskKind::Overwrite => "overwrite",
+            RiskKind::Message => "message",
+            RiskKind::Money => "money",
+            RiskKind::Publish => "publish",
+            RiskKind::Security => "security",
+            RiskKind::Permission => "permission",
+        }
+    }
+
+    fn short(text: &str, limit: usize) -> String {
+        if text.chars().count() <= limit {
+            return text.to_owned();
+        }
+        format!("{}…", text.chars().take(limit.saturating_sub(1)).collect::<String>())
+    }
+
+    fn describe_risky_call(tool: &str, args: &Value) -> String {
+        let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("");
+        match tool {
+            "bash" => format!("run the command {}", Self::short(&redact(text("command")), 180)),
+            "write" => format!("write {}", Self::short(text("path"), 180)),
+            "patch" => "apply the patch".into(),
+            "mcp_call" => format!("call the MCP tool {}", Self::short(text("tool"), 120)),
+            "browser_exec" => "run the browser code".into(),
+            other => format!("run {other} with those arguments"),
+        }
+    }
+
+    /// The existing yes/no-negation rule used for approvals and confirmations.
+    fn clear_yes(heard: &str) -> bool {
+        let heard: HashSet<String> = tokens(Some(heard)).into_iter().collect();
+        let says_yes = heard.iter().any(|w| AFFIRMATIVE.contains(&w.as_str()))
+            || (heard.contains("do") && heard.contains("it"));
+        let negative = heard.iter().any(|w| NEGATIVE.contains(&w.as_str()));
+        says_yes && !negative
+    }
+
+    fn bare_yes(heard: &str) -> bool {
+        let words = tokens(Some(heard));
+        !words.is_empty() && words.iter().all(|w| FILLER.contains(&w.as_str()) || w == "s")
     }
 
     fn mutating_workspace(name: &str) -> bool {
@@ -389,6 +535,16 @@ impl ManagerTools {
         ctx: ToolContext,
     ) -> Result<ToolOutput, ToolError> {
         self.gate(svc, name, &args).await?;
+        self.workspace_output_confirmed(svc, name, args, ctx).await
+    }
+
+    async fn workspace_output_confirmed(
+        &self,
+        svc: &ManagerService,
+        name: &str,
+        args: Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
         let target = Self::audit_target(name, &args);
         if Self::mutating_workspace(name)
             && let Err(error) = Self::need_authority(svc, &name.replace('_', " "))
@@ -469,6 +625,15 @@ impl ManagerTools {
         ctx: ToolContext,
     ) -> Result<ToolOutput, ToolError> {
         self.gate(svc, "code", &args).await?;
+        self.code_output_confirmed(svc, args, ctx).await
+    }
+
+    async fn code_output_confirmed(
+        &self,
+        svc: &ManagerService,
+        args: Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
         if let Err(error) = Self::need_authority(svc, "code") {
             Self::audit_if_turn(svc, "code", None, false, &error.0)?;
             return Err(error);
@@ -1512,11 +1677,7 @@ impl ManagerTools {
                 return Err(ToolError::new("no approval with that id is waiting on that session (it may be answered already)"));
             };
             self.check_presented(svc, &approval_id, &request, &turn, &session, "approval")?;
-            let heard: HashSet<String> = tokens(Some(&turn.heard)).into_iter().collect();
-            let says_yes = heard.iter().any(|w| AFFIRMATIVE.contains(&w.as_str()))
-                || (heard.contains("do") && heard.contains("it"));
-            let negative = heard.iter().any(|w| NEGATIVE.contains(&w.as_str()));
-            if allow && (!says_yes || negative) {
+            if allow && !Self::clear_yes(&turn.heard) {
                 return Err(ToolError::new(
                     "the user's last words do not clearly say yes. Ask them whether to allow it; do not approve on anything else",
                 ));
@@ -2284,6 +2445,10 @@ impl ManagerTools {
 
     pub async fn mcp_call_output(&self, svc: &ManagerService, args: &Value) -> Result<ToolOutput, ToolError> {
         self.gate(svc, "mcp_call", args).await?;
+        self.mcp_call_output_confirmed(svc, args).await
+    }
+
+    async fn mcp_call_output_confirmed(&self, svc: &ManagerService, args: &Value) -> Result<ToolOutput, ToolError> {
         let turn = Self::turn(svc)?;
         let target = args.get("tool").and_then(Value::as_str).unwrap_or("");
         let label = Some(target.to_owned()).filter(|t| !t.is_empty());
@@ -2370,18 +2535,179 @@ impl ManagerTools {
         if !allowed {
             return Err(ToolError::new("the user declined this tool call"));
         }
+        self.browser_execute(svc, &episode_id, tool, args, call_id).await
+    }
+
+    async fn browser_output_confirmed(
+        &self,
+        svc: &ManagerService,
+        tool: &str,
+        args: &Value,
+        call_id: Option<&str>,
+    ) -> Result<ToolOutput, ToolError> {
+        let Some(episode_id) = self.episode_id(svc) else {
+            return Err(ToolError::new("there is no Manager episode for this call"));
+        };
+        self.browser_execute(svc, &episode_id, tool, args, call_id).await
+    }
+
+    async fn browser_execute(
+        &self,
+        svc: &ManagerService,
+        episode_id: &str,
+        tool: &str,
+        args: &Value,
+        call_id: Option<&str>,
+    ) -> Result<ToolOutput, ToolError> {
         let mut args = args.clone();
         if tool == "browser_screenshot" && args.get("max_dim").is_none() {
             args["max_dim"] = Value::from(1200);
         }
         let external = svc.external_tools();
         match external {
-            Some(tools) => tools.browser(&episode_id, tool, args, call_id).await,
+            Some(tools) => tools.browser(episode_id, tool, args, call_id).await,
             None => svc
                 .runtime
-                .browser_call(&episode_id, tool, args, call_id)
+                .browser_call(episode_id, tool, args, call_id)
                 .await
                 .map_err(|e| ToolError::new(e.to_string())),
+        }
+    }
+
+    async fn run_confirmed_output(
+        &self,
+        svc: &ManagerService,
+        args: &Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let Some(id) = args.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) else {
+            let message = "id must be a non-empty confirmation id";
+            Self::audit_if_turn(svc, "run_confirmed", None, false, message)?;
+            return Err(ToolError::new(message));
+        };
+        let turn = Self::turn(svc)?;
+        let episode_id = Self::current_episode_id(svc);
+        let pending_lookup = {
+            let mut state = lock_state(svc);
+            Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
+            state.confirmations.get(id).cloned()
+        };
+        let risk_name = pending_lookup.as_ref().map_or("unknown", |pending| Self::risk_kind_name(pending.risk.kind));
+        if let Err(error) = Self::need_authority(svc, "run confirmed") {
+            Self::audit_if_turn(
+                svc,
+                "run_confirmed",
+                Some(id),
+                false,
+                &format!("risk kind: {risk_name}; {}", error.0),
+            )?;
+            return Err(error);
+        }
+        let Some(pending) = pending_lookup else {
+            let message = format!("no pending confirmation {id}");
+            Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("{message}; risk kind: {risk_name}"))?;
+            return Err(ToolError::new(message));
+        };
+        if !Self::clear_yes(&turn.heard) {
+            let message = "the user's last words do not clearly say yes. Nothing ran; ask the user one short question and wait";
+            Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+            return Err(ToolError::new(message));
+        }
+        if turn.index < 0 || (turn.index as u64) <= pending.utterance {
+            let message = "no later user utterance has happened since that confirmation was asked. Ask the user and end your turn";
+            Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+            return Err(ToolError::new(message));
+        }
+        if Self::bare_yes(&turn.heard) {
+            let open: Vec<(String, Pending)> = {
+                let state = lock_state(svc);
+                state
+                    .confirmation_order
+                    .iter()
+                    .filter_map(|key| state.confirmations.get(key).map(|pending| (key.clone(), pending.clone())))
+                    .collect()
+            };
+            if open.len() > 1 {
+                let newest = open
+                    .iter()
+                    .enumerate()
+                    .max_by_key(|(position, (_, pending))| (pending.utterance, *position))
+                    .map(|(_, item)| item);
+                let same_utterance =
+                    open.iter().filter(|(_, pending)| Some(pending.utterance) == newest.map(|(_, p)| p.utterance)).count();
+                let newest_id = newest.map(|(key, _)| key.as_str());
+                if newest_id != Some(id) || same_utterance > 1 {
+                    let message =
+                        "more than one action is waiting for confirmation and the user's bare yes does not say which one? Ask the user which action they mean; nothing ran";
+                    Self::audit_if_turn(
+                        svc,
+                        "run_confirmed",
+                        Some(id),
+                        false,
+                        &format!("risk kind: {risk_name}; {message}"),
+                    )?;
+                    return Err(ToolError::new(message));
+                }
+            }
+        }
+        let taken = {
+            let mut state = lock_state(svc);
+            state.confirmations.take(id, turn.index.max(0) as u64).inspect(|_| {
+                state.confirmation_order.retain(|key| key != id);
+            })
+        };
+        let pending = match taken {
+            Ok(pending) => pending,
+            Err(reason) => {
+                let message = format!("{reason}; nothing ran");
+                Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+                return Err(ToolError::new(message));
+            }
+        };
+        if let Some(state_turn) = lock_state(svc).turn.as_mut() {
+            state_turn.acted = true;
+        }
+        let outcome = self.call_confirmed(svc, &pending, ctx).await;
+        match outcome {
+            Ok(output) => {
+                Self::audit_if_turn(
+                    svc,
+                    "run_confirmed",
+                    Some(id),
+                    true,
+                    &format!("risk kind: {risk_name}; {}", output.text),
+                )?;
+                Ok(output)
+            }
+            Err(error) => {
+                Self::audit_if_turn(
+                    svc,
+                    "run_confirmed",
+                    Some(id),
+                    false,
+                    &format!("risk kind: {risk_name}; {}", error.0),
+                )?;
+                Err(error)
+            }
+        }
+    }
+
+    async fn call_confirmed(
+        &self,
+        svc: &ManagerService,
+        pending: &Pending,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        match pending.tool.as_str() {
+            "read" | "grep" | "glob" | "bash" | "bash_output" | "bash_kill" | "edit" | "patch" | "write" | "skill" => {
+                self.workspace_output_confirmed(svc, &pending.tool, pending.args.clone(), ctx).await
+            }
+            "code" => self.code_output_confirmed(svc, pending.args.clone(), ctx).await,
+            "browser_exec" | "browser_screenshot" => {
+                self.browser_output_confirmed(svc, &pending.tool, &pending.args, ctx.call_id.as_deref()).await
+            }
+            "mcp_call" => self.mcp_call_output_confirmed(svc, &pending.args).await,
+            other => Err(ToolError::new(format!("no handler for confirmed tool {other}"))),
         }
     }
 }

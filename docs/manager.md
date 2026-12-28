@@ -335,6 +335,7 @@ refused.
 | browser | `browser_exec`, `browser_screenshot` (the ordinary session tools and schemas; `browser: "user"` needs `reason` and is always allowed for the Manager without an approval prompt; screenshots return image parts to the model and are stored in the episode's messages) |
 | workspace | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` (the ordinary session tools and schemas, using the runtime's own handlers; `bash` runs in the episode's working directory and background jobs are pull-only) |
 | skills | `skill` (global skills discovered when the episode starts; loads a skill body or one bundled resource) |
+| confirm | `run_confirmed` (runs the exact risky or permission-refused call stored by the gate once after a clear spoken yes; see below) |
 | act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session`, `remember`, `forget` |
 | see and show | `navigate`, `show`, `clear_stage` |
 | speak progress | `report_progress` |
@@ -361,6 +362,7 @@ Read-only MCP tools (an explicit `readOnlyHint: true`, per `mcp/bridge.py`; unkn
 turn. Potentially mutating MCP tools follow the user-word authority rule: they are refused on notification-started
 turns and need `TurnState.authority`. Every MCP tool search and call is audited like other Manager actions. There
 is no general file, shell, settings, models, permissions, deletion, worktree deletion or merging tool.
+An MCP tool that declares `destructiveHint: true` is treated as risky.
 Existing episodes retain their frozen prompt and tool definitions; the new tools become available on the next
 episode rather than changing a live request prefix.
 
@@ -374,8 +376,28 @@ refused just like its top-level form. The `code` tool uses the ordinary Python k
 tool handlers.
 
 All new workspace calls, nested `code` calls, `browser_exec` and `mcp_call` pass one choke point, `gate(tool,
-args)`, before execution. In this change the gate allows everything; connecting risk assessment and the
-confirmation flow is the next step. It does not write risk patterns in the tool dispatcher.
+args)`, before execution. The gate combines `risk::assess` with the runtime's approval decision, before running
+anything or opening any prompt. Risk assessment is a pattern check, not a sandbox: shell parsing handles quotes,
+compound commands, wrappers and command substitutions, but it cannot evaluate variables, aliases, scripts or
+arbitrary programs, and it cannot see inside script files. A deny permission rule still denies. Any other outcome
+that would open the permission prompt for a Manager session (a config `ask` rule, an automation action, or a
+write into an automations folder) is converted to the same confirmation path, with the rule or check as the plain
+reason; the user's own browser stays allowed without asking. The Manager never opens `permission.asked` or
+`question.asked`: `ask` stays out of the catalog and its prompt says to ask in the spoken reply, one short
+question, then stop. Sessions the Manager starts keep their ordinary permission behavior.
+
+When the gate stops a call, it stores the exact call in the episode's in-memory `Confirmations` and returns an
+error saying the action has not run, what it would do, its risk kind and reason, the confirmation id, and: "Ask
+the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this
+id." The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
+once, never changed arguments, and only when `TurnState.authority` is true, a later user utterance has arrived
+since the request (`Confirmations.take` with the utterance counter; stale after three), and that utterance's own
+`TurnState.heard` has a clear yes and no negation under `decide_approval`'s rule, never `voice_hint` or a
+transcript. No or unclear words leave the call pending until stale. When several confirmations are open, a bare
+yes runs only the newest and only when it alone was asked that turn; otherwise the error says "which one?". A
+confirmed run uses the same execution path as the original call, including background `bash` and nested calls,
+marks the turn `acted`, and audits the confirmed run with the heard words and risk kind. Confirmations are cleared
+when the episode ends or is archived.
 
 A background `bash` job that finishes while the user is away does not start a Manager turn or make it speak. Its
 completed notice is stored as a user-side message in the episode, available as context on the next user turn; the
@@ -401,6 +423,10 @@ of 500.
   one-question request, and leaves out `question` when one is waiting on the session; Core maps them onto the
   `ask` reply contract (`tools._resolve_answers`). A 2026-11-12 episode failed three times passing labels and the
   request id where option and question ids were required.
+* **Confirmation, not a permission prompt.** The Manager never opens `permission.asked` or `question.asked` and
+  never uses `ask`: a risky call or a call its permission rules or built-in checks would ask about is stored and
+  asks in speech, then runs only through `run_confirmed` after the user's own later clear yes. The risk gate is a
+  pattern check, not a sandbox, and cannot see inside script files or evaluate arbitrary programs.
 * **Every act is on the record.** One `manager_audit` row (heard words, tool, target, result, ok), a
   `manager.acted` event in the target's own timeline, and `origin = "manager"` on the message or the reply.
 * **Rate caps** per turn (starts 2, sends 5, interrupts 3, archives 3, one decision, 8 acts) and 12 acts a minute.

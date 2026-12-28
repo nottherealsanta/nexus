@@ -92,6 +92,7 @@ struct CodeTool {
     runtime: std::sync::Weak<Runtime>,
     session_id: String,
     isolated: bool,
+    manager: bool,
     tools: Vec<Arc<dyn Tool>>,
     kernel_tools: Vec<Arc<dyn Tool>>,
     builtin_lsp: bool,
@@ -107,9 +108,14 @@ impl Tool for CodeTool {
         let gone = || ToolError::new("the daemon is shutting down");
         let runtime = self.runtime.upgrade().ok_or_else(gone)?;
         let (weak, session_id, builtin_lsp) = (self.runtime.clone(), self.session_id.clone(), self.builtin_lsp);
+        let manager = self.manager;
         let approve: nx_tools::kernels::Approve = Arc::new(move |call: ToolCall, args: Value| {
             let (weak, session_id) = (weak.clone(), session_id.clone());
             async move {
+                if manager {
+                    // Manager nested calls enforce their own gate (risk and permission confirmation).
+                    return Ok(true);
+                }
                 match weak.upgrade() {
                     Some(runtime) => runtime.approve(&session_id, &call, &args, builtin_lsp).await,
                     None => Ok(false),
@@ -531,6 +537,7 @@ impl Runtime {
                 runtime: self.weak(),
                 session_id: session.id.clone(),
                 isolated: session.fork.is_some(),
+                manager: false,
                 tools: tools
                     .iter()
                     .filter(|(name, _)| !nx_config::agents::NEXUS_CONTROL_TOOLS.contains(&name.as_str()))
@@ -692,6 +699,7 @@ impl Runtime {
             runtime: self.weak(),
             session_id: session_id.to_owned(),
             isolated: false,
+            manager: true,
             tools,
             kernel_tools: Vec::new(),
             builtin_lsp: false,

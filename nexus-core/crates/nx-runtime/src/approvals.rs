@@ -109,6 +109,19 @@ fn external_display(value: &Value, depth: usize) -> Value {
     }
 }
 
+struct AskInfo {
+    grant: String,
+    chrome: bool,
+    verdict: Option<Verdict>,
+    reason: String,
+    manager: bool,
+}
+
+enum ApprovalDecision {
+    Allow,
+    Ask(AskInfo),
+}
+
 impl Runtime {
     /// A publish whose failure must not stop the caller; startup recovery closes what was never stored.
     pub(crate) fn publish_logged(&self, kind: &str, data: Value, session_id: &str) {
@@ -280,20 +293,20 @@ impl Runtime {
         (name, quiet, nx_mcp::bridge::collision(target, &targets).is_some())
     }
 
-    /// Whether the call may run. `Ok(false)` is the user declining; an error is a refusal.
-    pub async fn approve(
+    /// What approval this call needs: allowed, or would ask. A deny or invalid call is an error.
+    fn approval_decision(
         &self,
         session_id: &str,
         call: &ToolCall,
         args: &Value,
         builtin_lsp: bool,
-    ) -> Result<bool, ToolError> {
+    ) -> Result<ApprovalDecision, ToolError> {
         let own_lsp = builtin_lsp && call.name == "lsp";
         // An extension tool that took the name `lsp` is not read-only by that name.
         let mut quiet = AUTO_APPROVED.contains(&call.name.as_str()) && (call.name != "lsp" || own_lsp);
         let session = match self.stored_session(session_id) {
             Ok(Some(session)) => session,
-            Ok(None) if quiet => return Ok(true),
+            Ok(None) if quiet => return Ok(ApprovalDecision::Allow),
             Ok(None) => return Err(ToolError::new(format!("no session {session_id}"))),
             Err(error) => return Err(ToolError::new(error.to_string())),
         };
@@ -404,16 +417,16 @@ impl Runtime {
             verdict = None;
         }
         if chrome && (session.kind == "manager" || !always_ask) {
-            return Ok(true); // the Manager is always allowed; otherwise the Chrome grant or Always allow
+            return Ok(ApprovalDecision::Allow); // the Manager is always allowed; otherwise the Chrome grant or Always allow
         }
         let asked_by_rule = verdict.as_ref().is_some_and(|found| found.action == Action::Ask);
         if !always_ask && !asked_by_rule && (verdict.is_some() || quiet || session.permission == "allow") {
-            return Ok(true);
+            return Ok(ApprovalDecision::Allow);
         }
         let grant = Self::grant_key(&name, tool, args);
         // A deny rule already raised above, so a grant never beats one; an always-asking call ignores grants.
         if !always_ask && self.has_grant(session_id, &grant) {
-            return Ok(true);
+            return Ok(ApprovalDecision::Allow);
         }
         if session.kind == "btw" {
             return Err(ToolError::new(
@@ -421,10 +434,65 @@ impl Runtime {
                  answer with read tools or what you have",
             ));
         }
+        let reason = if always_ask {
+            if tool == AUTOMATION_TOOL {
+                "automations always need the user's confirmation".to_owned()
+            } else if browser::BROWSER_TOOLS.contains(&tool) {
+                "the user's browser needs the user's confirmation".to_owned()
+            } else {
+                "this writes inside an automations folder, which always needs the user's confirmation".to_owned()
+            }
+        } else if let Some(found) = verdict.as_ref().filter(|found| found.action == Action::Ask) {
+            format!("{} asks before this action", found.reason())
+        } else {
+            "the session's permissions need the user's confirmation".to_owned()
+        };
+        Ok(ApprovalDecision::Ask(AskInfo {
+            grant,
+            chrome,
+            verdict,
+            reason,
+            manager: session.kind == "manager",
+        }))
+    }
+
+    /// Whether a call would need the approval prompt, without publishing one or waiting: `None` is allowed,
+    /// `Some(reason)` would ask, and an error is a denial or refusal.
+    pub fn approval_reason(
+        &self,
+        session_id: &str,
+        call: &ToolCall,
+        args: &Value,
+        builtin_lsp: bool,
+    ) -> Result<Option<String>, ToolError> {
+        Ok(match self.approval_decision(session_id, call, args, builtin_lsp)? {
+            ApprovalDecision::Allow => None,
+            ApprovalDecision::Ask(info) => Some(info.reason),
+        })
+    }
+
+    /// Whether the call may run. `Ok(false)` is the user declining; an error is a refusal.
+    pub async fn approve(
+        &self,
+        session_id: &str,
+        call: &ToolCall,
+        args: &Value,
+        builtin_lsp: bool,
+    ) -> Result<bool, ToolError> {
+        let ApprovalDecision::Ask(info) = self.approval_decision(session_id, call, args, builtin_lsp)? else {
+            return Ok(true);
+        };
+        if info.manager {
+            // The Manager never opens a permission prompt: it asks in speech and runs the call through run_confirmed.
+            return Err(ToolError::new(format!(
+                "this action needs the user's spoken confirmation ({}) and cannot use the permission prompt",
+                info.reason
+            )));
+        }
         let id = nx_base::ids::new_id("per");
-        let mut request = json!({"id": id, "session_id": session_id, "tool": tool, "call_id": call.id, "args": args,
-                                 "grant": grant});
-        if chrome {
+        let mut request = json!({"id": id, "session_id": session_id, "tool": call.name, "call_id": call.id,
+                                 "args": args, "grant": info.grant});
+        if info.chrome {
             // The reason leads the args (a compact card shows the first value); `title` names the card.
             let reason = args[browser::REASON_ARG].as_str().unwrap_or_default().trim();
             let mut shown = Map::new();
@@ -439,7 +507,7 @@ impl Runtime {
             request["reason"] = reason.into();
             request["browser"] = browser::CHROME.into();
         }
-        if let Some(found) = &verdict {
+        if let Some(found) = &info.verdict {
             request["rule"] = found.rule.clone().into();
         }
         self.wait_for_approval(session_id, id, request).await
