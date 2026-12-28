@@ -223,11 +223,13 @@ impl CallHost {
     }
 
     /// `(memory, soul)`; the files are small but not read on an async thread.
-    async fn shared_context(&self) -> (String, String) {
-        let Some(service) = self.service.upgrade() else { return Default::default() };
-        let context = tokio::task::spawn_blocking(move || service.voice_context()).await.unwrap_or_default();
+    async fn shared_context(&self) -> Result<(String, String), String> {
+        let service = self.service.upgrade().ok_or("the Manager is shutting down")?;
+        let context = tokio::task::spawn_blocking(move || service.voice_context())
+            .await
+            .map_err(|error| format!("could not load manager/memory.md or manager/soul.md: {error}"))?;
         let text = |key: &str| context[key].as_str().unwrap_or("").to_owned();
-        (text("memory"), text("soul"))
+        Ok((text("memory"), text("soul")))
     }
 
     fn values(&self) -> Value {
@@ -257,8 +259,14 @@ impl LiveHost for CallHost {
         let service = self.service.upgrade().ok_or("the Manager is shutting down")?;
         let digest = tokio::task::spawn_blocking(move || service.digest()).await.unwrap_or_default();
         *lock(&self.digest) = Some(digest.clone());
-        let (memory, soul) = self.shared_context().await;
+        let (memory, soul) = self.shared_context().await?;
         Ok(VoiceContext { digest, memory, soul })
+    }
+
+    async fn voice_instructions(&self, instructions: &str) {
+        if let Some(service) = self.service.upgrade() {
+            service.set_voice_instructions(instructions);
+        }
     }
 
     async fn status_updates(&self) -> Option<mpsc::Receiver<String>> {
@@ -375,7 +383,13 @@ impl CascadeHost for CallHost {
     }
 
     async fn voice_context(&self) -> Result<(String, String), String> {
-        Ok(self.shared_context().await)
+        self.shared_context().await
+    }
+
+    async fn voice_instructions(&self, instructions: &str) {
+        if let Some(service) = self.service.upgrade() {
+            service.set_voice_instructions(instructions);
+        }
     }
 
     async fn record(&self, kind: &str, text: &str) -> Result<(), String> {

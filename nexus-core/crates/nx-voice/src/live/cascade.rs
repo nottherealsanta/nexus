@@ -11,7 +11,7 @@ use crate::live::cascade_brain::{CascadeBrain, Clause, Delegated, FAILED_DELEGAT
 use crate::live::cascade_prompt::SYSTEM_PROMPT;
 use crate::live::duplex::StreamResampler;
 use crate::live::echo::{EchoAction, EchoHistory, estimated_playback_end};
-use crate::live::prompt::with_context;
+use crate::live::prompt::{context_fields, with_context};
 use crate::live::recorder::Recorder;
 use crate::live::turn::{TurnDetector, TurnEvent};
 use crate::live::voice::redact;
@@ -81,6 +81,8 @@ pub trait CascadeHost: Send + Sync {
     async fn voice_context(&self) -> Result<(String, String), String> {
         Ok((String::new(), String::new()))
     }
+    /// The exact instructions this call started with, for the Manager context view.
+    async fn voice_instructions(&self, _instructions: &str) {}
     async fn record(&self, _kind: &str, _text: &str) -> Result<(), String> {
         Ok(())
     }
@@ -566,6 +568,7 @@ struct VoiceState {
     pending_delegations: HashSet<String>,
     answers: HashMap<String, Vec<String>>,
     recorder: Option<Arc<Recorder>>,
+    voice_context_recorded: bool,
     prepared: bool,
     last_turn: Option<Arc<Turn>>,
     merge_text: Option<String>,
@@ -581,6 +584,7 @@ struct VoiceState {
 struct Inner {
     /// Recorder events in the order they happened.
     pending_recorder: crate::live::ordered::Ordered,
+    voice_context_event: Map<String, Value>,
     host: Arc<dyn CascadeHost>,
     speech: Arc<dyn CascadeSpeech>,
     detector: tokio::sync::Mutex<Box<dyn CascadeDetector>>,
@@ -625,11 +629,22 @@ impl CascadeVoice {
         detector: Box<dyn CascadeDetector>,
         options: CascadeOptions,
     ) -> Result<Self, CascadeVoiceError> {
+        let (memory, soul) = match host.voice_context().await {
+            Ok((memory, soul)) => (memory, soul),
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "could not load manager/memory.md or manager/soul.md for the cascade voice; starting with neither"
+                );
+                (String::new(), String::new())
+            }
+        };
+        let voice_context_event = context_fields(&memory, &soul);
         let brain: Arc<dyn CascadeBrainDriver> = match options.brain {
             Some(brain) => Arc::from(brain),
             None => {
-                let (memory, soul) = host.voice_context().await.unwrap_or_default();
                 let system_prompt = with_context(SYSTEM_PROMPT, &memory, &soul);
+                host.voice_instructions(&system_prompt).await;
                 let settings = host.settings();
                 let context_tokens = settings
                     .get("cascade_context_tokens")
@@ -675,6 +690,7 @@ impl CascadeVoice {
             pending_delegations: HashSet::new(),
             answers: HashMap::new(),
             recorder: None,
+            voice_context_recorded: false,
             prepared: false,
             last_turn: None,
             merge_text: None,
@@ -688,6 +704,7 @@ impl CascadeVoice {
         };
         let inner = Arc::new(Inner {
             pending_recorder: Default::default(),
+            voice_context_event,
             host,
             speech,
             detector: tokio::sync::Mutex::new(detector),
@@ -802,12 +819,21 @@ impl CascadeVoice {
         } else {
             None
         };
-        {
+        let recorder = {
             let mut st = self.lock();
             if st.recorder.is_none() {
                 st.recorder = recorder;
             }
             st.stats.inc("open");
+            if !st.voice_context_recorded && st.recorder.is_some() {
+                st.voice_context_recorded = true;
+                st.recorder.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(recorder) = recorder {
+            recorder.event("voice.context", self.inner.voice_context_event.clone()).await;
         }
         let voice = self.clone();
         let ticker = self.spawn_wait(async move { voice.ticker_loop().await });

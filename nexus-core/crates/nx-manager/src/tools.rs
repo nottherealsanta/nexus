@@ -2163,8 +2163,10 @@ impl ManagerTools {
             .or_else(|| svc.current_episode().map(|e| e.id))
             .unwrap_or_else(|| "unknown".into());
             let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let line = memory_mod::add(&text, &episode_id, (svc.clock)(), &memory_mod::memory_path(&home))
-                .map_err(ToolError::new)?;
+            let path = memory_mod::memory_path(&home);
+            let previous = memory_mod::memory_revision(&path);
+            let line = memory_mod::add(&text, &episode_id, (svc.clock)(), &path).map_err(ToolError::new)?;
+            svc.note_own_memory_change(&episode_id, &previous);
             Ok(format!("Remembered: {line}"))
         })
         .await
@@ -2183,11 +2185,20 @@ impl ManagerTools {
         };
         let args = args.clone();
         self.act(svc, "forget", "forget", &args, false, async {
+            let episode_id = {
+                let state = lock_state(svc);
+                state.turn.as_ref().and_then(|t| t.episode_id.clone())
+            }
+            .or_else(|| svc.current_episode().map(|e| e.id))
+            .unwrap_or_else(|| "unknown".into());
             let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let removed = memory_mod::forget(&query, &memory_mod::memory_path(&home)).map_err(ToolError::new)?;
+            let path = memory_mod::memory_path(&home);
+            let previous = memory_mod::memory_revision(&path);
+            let removed = memory_mod::forget(&query, &path).map_err(ToolError::new)?;
             if removed.is_empty() {
                 return Ok(format!("No saved memory matched {}.", ctx::quoted(&query, 80)));
             }
+            svc.note_own_memory_change(&episode_id, &previous);
             Ok(format!("Forgot:\n{}", removed.join("\n")))
         })
         .await

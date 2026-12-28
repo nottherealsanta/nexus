@@ -1,6 +1,7 @@
-//! The Manager's two user-editable files under `<home>/manager/`: `memory.md` (facts about the user across
-//! episodes, injected into the Manager's context) and `soul.md` (the voice assistant's personality, injected into
-//! every voice call and never into the Manager's own context). Everything here blocks on the file system.
+//! The Manager's two user-editable files under `<home>/manager/`: `memory.md` (lasting facts about the user and
+//! their world, injected into the Manager's context and voice calls) and `soul.md` (the assistant's personality,
+//! injected into every voice call and into the Manager's user-side context). Everything here blocks on the file
+//! system.
 
 use std::io::{self, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -61,8 +62,16 @@ pub mod memory {
 
     /// The file's text, stripped and bounded; missing or unreadable is empty.
     pub fn read_memory(path: &Path) -> String {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        bounded(py_strip(&text), MAX_MEMORY_CHARS, "memory")
+        read_memory_checked(path).unwrap_or_default()
+    }
+
+    /// Like `read_memory`, but a missing file is empty while an unreadable file is an error.
+    pub fn read_memory_checked(path: &Path) -> io::Result<String> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(bounded(py_strip(&text), MAX_MEMORY_CHARS, "memory")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            Err(error) => Err(error),
+        }
     }
 
     /// sha256 hex of the file's bytes; a missing or unreadable file counts as empty.
@@ -142,12 +151,20 @@ pub mod soul {
 
     /// The soul file's text, stripped and bounded; creates the default file when absent and `create`.
     pub fn read_soul(path: &Path, create: bool) -> String {
+        read_soul_checked(path, create).unwrap_or_else(|_| default_soul())
+    }
+
+    /// Like `read_soul`, but an unreadable file is an error and an absent one uses the default text.
+    pub fn read_soul_checked(path: &Path, create: bool) -> io::Result<String> {
         if create && !path.exists() {
             // Best effort: an unwritable home still gets the default text below.
             let _ = write_atomic(path, &format!("{}\n", default_soul()));
         }
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| default_soul());
-        bounded(py_strip(&text), MAX_SOUL_CHARS, "soul")
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(bounded(py_strip(&text), MAX_SOUL_CHARS, "soul")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(default_soul()),
+            Err(error) => Err(error),
+        }
     }
 
     /// sha256 hex of the file's bytes; absent or unreadable uses the effective text.

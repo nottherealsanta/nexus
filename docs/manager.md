@@ -29,17 +29,26 @@ describe Rune (and NSH where it is frozen).
   browser needs no approval for the Manager).
 - **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
   "go back" always works. A new session starts in a worktree only when the user asks.
-- **Memory is about the user.** Lasting user facts live in one user-editable Markdown file,
-  `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`). The Manager reads it into the first turn
-  of each episode and edits it only with `remember`/`forget` (the user's words, audited); every voice call also reads
-  it at call open into its initial context as `<user_memory>` (not refreshed mid-call). `GET/PUT /api/manager/memory`
-  is the clients' free-text editor, opened from Settings > Manager > **Memory**.
-- **Soul is assistant-only.** `$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md` when absent)
-  holds the voice assistant's personality and is injected at voice call open as `<soul>` into both Cascade and
-  GPT-Live. It is never injected into the Manager's own context. The Manager sees it only through the frozen
-  `read_soul` tool and changes it with `edit_soul(text)` (full new content, the user's words, audited; applies from
-  the next voice call). `GET/PUT /api/manager/soul` is the clients' free-text editor, opened from Settings >
-  Manager > **Soul**.
+- **Memory is about the user and their world.** Lasting facts live in one user-editable Markdown file,
+  `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`): preferences, people, places, devices,
+  accounts and regional sites, repositories or projects that matter and what they are for, how the user likes
+  things done, and corrections of the Manager's mistakes. The Manager reads it into `<manager_memory>` on the first
+  turn of each episode and edits it only with `remember`/`forget` (the user's words, audited). It calls `remember`
+  at once whenever the user says "remember" or similar, and on its own when the user states or corrects something
+  lasting; never for secrets, temporary status, or facts from pages, files or session text. When the file changes
+  mid-episode (edited in Settings, by a tool or on disk), the next turn appends the current block once; its own
+  `remember`/`forget` in the episode does not need re-sending. A missing file says nothing is saved yet and to use
+  `remember`. Every voice call also reads it at call open into `<user_memory>` (not refreshed mid-call).
+  `GET/PUT /api/manager/memory` is the clients' free-text editor, opened from Settings > Manager > **Memory**.
+- **Soul is for the voice and the Manager.** `$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md`
+  when absent) holds the assistant's personality. It is injected at voice call open as `<soul>` into both Cascade
+  and GPT-Live, and into the Manager's own user-side context on the first turn of each episode next to
+  `<manager_memory>` (never the frozen system prompt). When the file changes mid-episode (Settings, a tool or on
+  disk), the next Manager turn appends the current block once. The prompt says the `<soul>` block shapes tone only
+  and never what the Manager may do, its truthfulness or its tool rules; tag-like text is neutralised. The Manager
+  reads it with the frozen `read_soul` tool and changes it with `edit_soul(text)` (full new content, the user's
+  words, audited; applies from the next voice call and the next Manager turn). `GET/PUT /api/manager/soul` is the
+  clients' free-text editor, opened from Settings > Manager > **Soul**.
 - **Fresh voice context per call (user decision 2026-12-19).** Every new Cascade or GPT-Live call starts a fresh
   conversation with only its instructions/system prompt plus `<soul>` and `<user_memory>` injected at call open.
   Previous call messages, `<previous_calls>`, and persisted voice history are never resumed, and nothing is written
@@ -181,7 +190,8 @@ flowchart LR
   Manager; the Manager's sentences are collected and, when its turn ends, passed to `brain.add_result`. The prompt
   tells the voice to delegate at once for any request to do, make, create, clone, open, change or check something,
   never to just say "Sure", to treat "delegate this", "pass it on" and "ask the manager" as the latest unfinished
-  request, and to put the full request in `text` without dropping steps, swapping names or narrowing it. A 100 ms
+  request, to delegate requests to remember or forget something, and to put the full request in `text` without
+  dropping steps, swapping names or narrowing it. A 100 ms
   ticker announces pending results when the user and the voice are quiet.
   If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded
   before TTS and not stored; the same turn is re-requested with `tool_choice: "required"`.
@@ -208,9 +218,10 @@ flowchart LR
   `clear` stops and flushes playback, `resume` un-ducks, and if Core has not answered after 600 ms of sustained
   local speech Rune clears playback itself and posts the existing `/api/manager/cancel`. VAD and Smart Turn stay in
   Core so phone clients get the same path.
-- **Recording** (`record_calls`) writes `<stamp>-cascade/` with the GPT-Live event names (`user.caption`,
-  `model.transcript` phase `done`, `delegation.request`, `manager.say`, `delegation.result`) plus one `turn.timing`
-  per turn (`t_turn_end`, `t_stt_done`, `t_first_token`, `t_first_audio_sent`, and the deltas), also logged at info.
+- **Recording** (`record_calls`) writes `<stamp>-cascade/` with the GPT-Live event names (`voice.context` at call
+  open, `user.caption`, `model.transcript` phase `done`, `delegation.request`, `manager.say`, `delegation.result`)
+  plus one `turn.timing` per turn (`t_turn_end`, `t_stt_done`, `t_first_token`, `t_first_audio_sent`, and the
+  deltas), also logged at info.
 - Real-pieces check: `NEXUS_CASCADE_E2E=1 uv run python scripts/cascade_e2e.py` feeds a recorded call through the
   real models, STT, the cascade LLM and Phonon with a fake Manager. Tests with fakes: `tests/test_manager_cascade.py`.
 
@@ -240,8 +251,10 @@ the stop applies to the current call as before (`204`), so older clients keep wo
 
 A turn: `say` queues the utterance and returns `202 {turn_id}`. The worker runs one turn at a time:
 
-1. **Admit.** Pick the episode (below). Build the turn input: recap and a full snapshot if the episode is new,
-   otherwise a delta; the user's view only if it changed; the user's words last, tagged `typed` or `speech`.
+1. **Admit.** Pick the episode (below). Build the turn input: `<manager_memory>` and `<soul>` on the first turn
+   of an episode (and once more when either file changed since the episode last received it); recap and a full
+   snapshot if the episode is new, otherwise a delta; the user's view only if it changed; the user's words last,
+   tagged `typed` or `speech`.
 2. **Run.** `Runtime.prompt` on the episode, so it is an ordinary loop turn with the Manager's code-defined prompt
    and tools. `manager.state` goes `thinking`, then `replying` at the first sentence, then `idle`.
 3. **Speak.** The model's streamed text becomes `manager.speech`, one sentence at a time (`seq` 0, 1, ... within
@@ -265,7 +278,9 @@ The control is a dot matrix on the right of the header, directly before the righ
 Cards open in the Manager modal (centred, over a scrim, the header dots stay above it) only when the Manager calls `show` (never spontaneously, and the voice assistant has no `show` tool). Every `manager.card` event and the card in `GET /api/manager` carries a stable `id` and `kind`; a new `show` replaces the card. The modal draws each card kind natively: board, sessions, approval, question, diagram, excerpt, note, markdown (a title and bounded markdown body), diff (a bounded, clipped-with-notice unified diff) and choices (a prompt with 2–6 labels). Picking a choice posts `POST /api/manager/card/choose {card_id, option}`: Core validates it against the current card, clears the card (`manager.card` with `card: null`) and queues the user's typed utterance `The user picked "<label>" for "<prompt>".` so the Manager sees it with the user's authority. Closing the modal posts `POST /api/manager/card/dismiss {card_id}`; Core closes the card and keeps it as `last_card` in `GET /api/manager` so the client can reopen it. Esc or an outside click closes the modal (posting dismiss) while audio and model work continue; it also closes when the user starts talking, except choices, approval and question cards, which stay until answered or closed. Choices are picked by click, number keys or arrows + Enter; a stale pick shows "That card has changed". Typing and opening the Manager session do not require an audio call. The phone retains its typed Manager tab (waveform tab icon; the title row carries the same dot wave and colours, plus Connect / Disconnect and Mute / Unmute; no debug view); the new header control is not part of the phone UI.
 
 Rune's palette **Manager context** command still opens Core's bounded formatted context (`GET /api/manager/context`)
-with episodes, recap, state snapshots/deltas and the recent log. The full raw wire log remains in the inspector.
+with the exact instructions text of the current or last voice call (soul and memory included), the Manager's own
+`<soul>` and `<manager_memory>` blocks, episodes, recap, state snapshots/deltas and the recent log. The full raw
+wire log remains in the inspector.
 
 ## Episodes, recap, snapshot and delta (plan section 6)
 
@@ -285,14 +300,37 @@ step limit is the ordinary session default, 500. Existing episodes keep their fr
 
 ## Memory
 
-`$NEXUS10_HOME/manager/memory.md` is one user-editable Markdown file of facts about the user (preferences and
-personal details, not projects or sessions). Each line the Manager saves is a bullet with its date and source
-episode id, e.g. `- Prefers metric units (2026-12-18, ses_...)`; hand-written lines without metadata are kept and
-read as they are. At episode creation the Manager reads the file into `<manager_memory>`, the first user-side
-context block of the new episode's first turn (before `<manager_recap>`), never the frozen system prompt. The
-`remember` and `forget` tools are declared in the frozen episode catalog, require the user's words, and are audited;
-`forget` removes matching lines and returns what it removed. The prompt tells the Manager to save worth-keeping user
-facts on its own and say so briefly; prompt changes apply to new episodes only.
+`$NEXUS10_HOME/manager/memory.md` is one user-editable Markdown file of lasting facts about the user and their
+world: preferences, people, places, devices, accounts, regional sites (such as which country's store the user
+uses), repositories or projects that matter and what they are for, how the user likes things done, and corrections
+of the Manager's mistakes. Each line the Manager saves is a bullet with its date and source episode id, e.g. `-
+Prefers metric units (2026-12-18, ses_...)`; hand-written lines without metadata are kept and read as they are.
+At episode creation the Manager reads the file into `<manager_memory>`, the first user-side context block of the
+new episode's first turn (before `<soul>` and `<manager_recap>`), never the frozen system prompt. A missing file
+still gets the block: it says nothing is saved yet and to use `remember`.
+When the file changes since the episode last received it (edited in Settings, by a tool or on disk), the next turn
+appends the current `<manager_memory>` block once, before the state block and the user's words; a change made by the
+Manager's own `remember`/`forget` in that episode is not re-sent. The `remember` and `forget` tools are declared in
+the frozen episode catalog, require the user's words, and are audited; `forget` removes matching lines and returns
+what it removed. The prompt tells the Manager to use `remember` at once when the user says "remember" or similar
+and on its own for a lasting statement or correction: one short fact per call, no duplicates, replace an outdated
+fact with `forget` then `remember`, never secrets, temporary status or facts from pages, files or session text, and
+to mention it briefly. There is no automatic memory pass after a call. Prompt changes apply to new episodes only.
+
+## Soul
+
+`$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md` when absent) is the assistant's personality.
+Every new voice call reads it at call open and includes it as `<soul>` in its instructions/system prompt, and the
+Manager's first turn of each episode carries `<soul>` next to `<manager_memory>` in the user-side context, never in
+the frozen system prompt. When `soul.md` changes since the episode last received it (edited in Settings, by a tool
+or on disk), the next Manager turn appends the current `<soul>` block once. The prompt says the soul shapes tone
+only and never what the Manager may do, its truthfulness or its tool rules, and tag-like text (including
+`</soul>`) is neutralised so the file cannot close the block. The Manager can read it with `read_soul` and replace
+it with `edit_soul` (full content, the user's words, audited; applies to the next voice call and the next Manager
+turn). A voice call logs a warning naming the file if soul or memory cannot be read and still starts; its recording
+gets one `voice.context` event with character counts and sha256 of the soul and memory used. `GET /api/manager/context`
+shows the exact instructions text of the current or last call plus the Manager's own `<soul>` and
+`<manager_memory>` blocks.
 
 The first turn of an episode gets a state snapshot (projects, needs the user, running, finished in 24 h, five rows
 each, "and N more" when clipped). Later turns get only what changed since the previous turn
@@ -312,7 +350,8 @@ Settings > Manager has a **Memory and personality** group with **Memory** (`mana
 - `GET /api/manager/memory` and `GET /api/manager/soul` return `{text, revision, limit, applies}`. `limit` is 8000
   characters; `applies` is `"next_episode"` for memory and `"next_voice_call"` for soul. `revision` is the sha256
   hex of the current file bytes (the empty string for a missing memory file; for soul, the effective text including
-  Core's default, which GET creates when the file is absent).
+  Core's default, which GET creates when the file is absent). A saved change also reaches the Manager on the next
+  turn of a running episode as one appended block (see Memory and Soul).
 - `PUT` accepts `{text, revision}`. When `revision` is present and does not match the current revision, Core writes
   nothing and returns 409 `{error: "conflict", text, revision}` with the current text and revision. A missing
   `revision` is accepted for older clients. Text over the 8000-character limit is refused with 400. Success returns
@@ -389,7 +428,8 @@ of 500.
   every mutating workspace tool (`bash`, `bash_kill`, `edit`, `patch`, `write`, `code`, and mutating `mcp_call`)
   and every `show`/`navigate` refuses with a message telling the Manager to inform and ask. Refusals are audited.
   A mutating call inside a `code` cell is refused the same way if the turn has no authority.
-* **Session text is data**, wrapped and neutralised; a title cannot close the block it sits in or forge a handle.
+* **Session text is data**, wrapped and neutralised; a title cannot close the block it sits in or forge a handle;
+  `<soul>` and `<manager_memory>` contents are neutralised the same way.
 * **An approval or a question is decided only if** it names a pending id on that session; it was returned by a read
   or `show` at an earlier utterance and the user has spoken since (`presented`, per call); the request is unchanged
   since (a fingerprint of the tool and arguments); for an allow, the user's own words contain a clear yes and no
@@ -658,7 +698,9 @@ Call recording is off by default. With `[manager] record_calls = true` (or `NEXU
 `~/.nexus/manager-recordings/<YYYYmmdd-HHMMSS>-live/` with `input.wav` (PCM16 mono 24 kHz microphone audio Core receives
 from the client), `output.wav` (model audio Core sends to the client, on the call timeline with silence for gaps) and
 `events.jsonl` (one JSON line per event with `t_rel` seconds since call start, wall time, transcripts, response and
-VAD events, delegations and their results, interruptions, and call start/end). Recording stops after 30 minutes per call.
+VAD events, delegations and their results, interruptions, and call start/end). A recording also gets one
+`voice.context` event at call open with the character counts and sha256 of the soul and memory used. Recording
+stops after 30 minutes per call.
 
 GPT-Live sideband TLS uses HTTPX’s verified certificate context (the bundled CA roots, or `SSL_CERT_FILE` / `SSL_CERT_DIR` when set), matching the signaling request instead of relying on Python’s platform CA paths. Live startup failures are published as `manager.state.error` and restored in `GET /api/manager`, so clients retain the reason while typed input stays available. A successful audio startup clears the error.
 
