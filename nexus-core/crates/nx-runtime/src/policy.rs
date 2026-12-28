@@ -380,12 +380,17 @@ impl Runtime {
         wake: bool,
     ) -> nx_types::CoreResult<()> {
         let Some(session) = self.store.db().session(session_id)? else { return Ok(()) };
-        if session.archived != 0 || (!wake && !self.has_turn(session_id)) {
+        // The Manager is pull-only: a background job's result is context for the next user turn, never a new
+        // turn or speech on its own. During an active turn it goes through the inbox so it lands after the
+        // current tool result and before the next model call.
+        let manager = session.kind == "manager";
+        let busy = self.has_turn(session_id);
+        if session.archived != 0 || (!busy && (!wake || manager)) {
             let message = Message { role: Role::User, parts: vec![text_part(text)] };
             let metadata: Vec<Value> = notices.into_iter().map(Value::Object).collect();
             let stored = self.store.db().append_message(session_id, &message, None, &metadata)?;
             self.publish_message(session_id, &stored)?;
-        } else if self.has_turn(session_id) {
+        } else if busy {
             let item = match notices.into_iter().next() {
                 Some(metadata) => {
                     InboxItem::Notice(Box::new(Notice { text: text.to_owned(), metadata: Some(metadata) }))
@@ -854,5 +859,340 @@ mod running_shells_tests {
         assert_eq!(count(&runtime, &old), 0);
         assert_eq!(count(&runtime, &new), 0);
         assert_eq!(count(&runtime, &parent), 0);
+    }
+}
+
+#[cfg(test)]
+mod manager_notice_tests {
+    use std::collections::{HashSet, VecDeque};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use async_trait::async_trait;
+    use futures::StreamExt;
+    use nx_store::bus::Bus;
+    use nx_store::{NewSession, Store, prepare_database};
+    use nx_types::{
+        AgentSpec, CoreResult, Event, EventStream, FnTool, Message, Part, Provider, ProviderError, Request, Role,
+        Session, Stop, Text, Tool, ToolCall, ToolContext, ToolOutput, ToolSpec,
+    };
+    use serde_json::{Value, json};
+    use tokio::sync::Notify;
+
+    use crate::Runtime;
+    use crate::prompt::Prompt;
+    use crate::services::Services;
+
+    struct Scripted {
+        steps: Mutex<VecDeque<Vec<Result<Event, ProviderError>>>>,
+        requests: Mutex<Vec<Vec<Message>>>,
+    }
+
+    impl Scripted {
+        fn new(steps: Vec<Vec<Result<Event, ProviderError>>>) -> Arc<Self> {
+            Arc::new(Self { steps: Mutex::new(steps.into()), requests: Mutex::default() })
+        }
+    }
+
+    impl Provider for Scripted {
+        fn name(&self) -> &str {
+            "scripted"
+        }
+
+        fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+            Ok(Value::Null)
+        }
+
+        fn stream(&self, request: Request) -> EventStream {
+            self.requests.lock().unwrap().push(request.messages);
+            let events = self.steps.lock().unwrap().pop_front().expect("an unscripted request");
+            Box::pin(futures::stream::iter(events))
+        }
+    }
+
+    struct Gated {
+        entered: Arc<Notify>,
+        release: Arc<Notify>,
+        requests: Mutex<usize>,
+    }
+
+    impl Gated {
+        fn new(entered: Arc<Notify>, release: Arc<Notify>) -> Arc<Self> {
+            Arc::new(Self { entered, release, requests: Mutex::default() })
+        }
+    }
+
+    impl Provider for Gated {
+        fn name(&self) -> &str {
+            "gated"
+        }
+
+        fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+            Ok(Value::Null)
+        }
+
+        fn stream(&self, _: Request) -> EventStream {
+            *self.requests.lock().unwrap() += 1;
+            let entered = self.entered.clone();
+            let release = self.release.clone();
+            Box::pin(
+                futures::stream::once(async move {
+                    entered.notify_one();
+                    release.notified().await;
+                    let text = "answered".to_owned();
+                    let part = Part::Text(Text { text: text.clone(), ..Text::default() });
+                    futures::stream::iter(vec![
+                        Ok(Event::TextDelta { text }),
+                        Ok(Event::PartDone(part)),
+                        Ok(Event::Done { stop: Stop::EndTurn, response_id: None, detail: None }),
+                    ])
+                })
+                .flatten(),
+            )
+        }
+    }
+
+    struct FakeManager {
+        provider: Arc<dyn Provider>,
+        tools: Vec<Arc<dyn Tool>>,
+        workspace: PathBuf,
+    }
+
+    #[async_trait]
+    impl Services for FakeManager {
+        fn start(&self) {}
+        async fn stop(&self) {}
+        async fn shutdown_manager(&self) {}
+        fn manager_session_json(&self, session: &Session) -> CoreResult<Value> {
+            Ok(json!({"id": session.id, "kind": "manager"}))
+        }
+        fn manager_agent(&self, session: &Session) -> CoreResult<Option<AgentSpec>> {
+            Ok(Some(AgentSpec {
+                provider: self.provider.clone(),
+                model: "scripted".into(),
+                model_ref: "mock/scripted".into(),
+                workspace: self.workspace.clone(),
+                tools: self.tools.clone(),
+                instructions: "test".into(),
+                reasoning_effort: None,
+                max_steps: 5,
+                messages: Vec::new(),
+                conversation_id: session.id.clone(),
+            }))
+        }
+        fn automation_tag(&self, _: &str) -> CoreResult<Option<Value>> {
+            Ok(None)
+        }
+        fn attention_peek(&self, _: &str) -> Option<Value> {
+            None
+        }
+        fn attention_held(&self) -> HashSet<String> {
+            HashSet::new()
+        }
+        fn validate_automation(
+            &self,
+            _: &str,
+            _: &Value,
+            _: &Value,
+            _: Option<&str>,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn setup(provider: Arc<dyn Provider>, tools: Vec<Arc<dyn Tool>>) -> (Arc<Runtime>, Session, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nexus.db");
+        prepare_database(&path).unwrap();
+        let store = Store::open(&path).unwrap();
+        let runtime = Runtime::new(store.clone(), Bus::new(Some(store.clone()), 1000)).unwrap();
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::mem::forget(dir);
+        let project = runtime.store.db().project_for_path(&workspace.to_string_lossy(), None, false).unwrap().0;
+        let mut new = NewSession::new("Manager", "manager");
+        new.kind = "manager".into();
+        new.model = "mock/scripted".into();
+        new.directory = Some(workspace.to_string_lossy().into_owned());
+        new.snapshot = Some(json!({
+            "agent": {"name": "manager", "model": "mock/scripted", "effort": "", "steps": 5},
+            "system_prompt": "", "directory": workspace.to_string_lossy(),
+        }));
+        let session = runtime.store.db().create_session(&project, new).unwrap();
+        runtime.set_services(Arc::new(FakeManager { provider, tools, workspace: workspace.clone() }));
+        (runtime, session, workspace)
+    }
+
+    fn message_text(message: &Message) -> String {
+        message
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) => Some(text.text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn roles(messages: &[Message]) -> Vec<Role> {
+        messages.iter().map(|message| message.role).collect()
+    }
+
+    async fn wait_for_inbox(runtime: &Runtime, session_id: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if runtime.state().inboxes.get(session_id).is_some_and(|items| !items.is_empty()) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the job notice never reached the inbox");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_running_manager_turn_delivers_a_job_notice_after_the_tool_result_in_order() {
+        let call = ToolCall { id: "call_1".into(), name: "blocker".into(), arguments: "{}".into(), ..Default::default() };
+        let first = vec![
+            Ok(Event::PartDone(Part::ToolCall(call))),
+            Ok(Event::Done { stop: Stop::ToolCalls, response_id: None, detail: None }),
+        ];
+        let answer = "finished".to_owned();
+        let part = Part::Text(Text { text: answer.clone(), ..Text::default() });
+        let second = vec![
+            Ok(Event::TextDelta { text: answer }),
+            Ok(Event::PartDone(part)),
+            Ok(Event::Done { stop: Stop::EndTurn, response_id: None, detail: None }),
+        ];
+        let provider = Scripted::new(vec![first, second]);
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let (tool_entered, tool_release) = (entered.clone(), release.clone());
+        let tool = Arc::new(FnTool {
+            spec: ToolSpec {
+                name: "blocker".into(),
+                description: "blocks".into(),
+                parameters: json!({"type": "object"}),
+            },
+            run: Box::new(move |_, _| {
+                let entered = tool_entered.clone();
+                let release = tool_release.clone();
+                Box::pin(async move {
+                    entered.notify_one();
+                    release.notified().await;
+                    Ok(ToolOutput::from("tool result"))
+                })
+            }),
+        }) as Arc<dyn Tool>;
+        let (runtime, session, workspace) =
+            setup(provider.clone() as Arc<dyn Provider>, vec![tool]);
+        runtime.prompt(&session.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), entered.notified()).await.expect("tool started");
+        assert!(runtime.has_turn(&session.id));
+
+        let started = runtime
+            .start_job(
+                &session,
+                &session.id,
+                json!({"command": "printf jobdone", "background": true}),
+                ToolContext::new(workspace),
+            )
+            .await
+            .unwrap();
+        assert!(started.text.contains("job_"), "{}", started.text);
+        wait_for_inbox(&runtime, &session.id).await;
+        let before: Vec<Message> =
+            runtime.store.db().messages(&session.id).unwrap().into_iter().map(|m| m.message).collect();
+        assert_eq!(roles(&before), vec![Role::User, Role::Assistant], "{before:?}");
+        release.notify_one();
+        tokio::time::timeout(Duration::from_secs(10), runtime.turns_settled()).await.expect("turn ended");
+
+        let stored: Vec<Message> =
+            runtime.store.db().messages(&session.id).unwrap().into_iter().map(|m| m.message).collect();
+        assert_eq!(
+            roles(&stored),
+            vec![Role::User, Role::Assistant, Role::Tool, Role::User, Role::Assistant],
+            "{stored:?}"
+        );
+        assert!(message_text(&stored[3]).contains("Background Shell Done"), "{:?}", message_text(&stored[3]));
+        assert_eq!(message_text(&stored[4]), "finished");
+        let requests = provider.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            roles(&requests[1]),
+            vec![Role::User, Role::Assistant, Role::Tool, Role::User],
+            "{:?}",
+            requests[1]
+        );
+        assert!(message_text(&requests[1][3]).contains("Background Shell Done"));
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_job_notice_left_when_a_manager_turn_ends_appends_without_starting_a_turn() {
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let provider = Gated::new(entered.clone(), release.clone());
+        let (runtime, session, workspace) =
+            setup(provider.clone() as Arc<dyn Provider>, Vec::new());
+        runtime.prompt(&session.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), entered.notified()).await.expect("response started");
+        let started = runtime
+            .start_job(
+                &session,
+                &session.id,
+                json!({"command": "printf late", "background": true}),
+                ToolContext::new(workspace),
+            )
+            .await
+            .unwrap();
+        assert!(started.text.contains("job_"), "{}", started.text);
+        wait_for_inbox(&runtime, &session.id).await;
+        release.notify_one();
+        tokio::time::timeout(Duration::from_secs(10), runtime.turns_settled()).await.expect("turn ended");
+
+        let stored: Vec<Message> =
+            runtime.store.db().messages(&session.id).unwrap().into_iter().map(|m| m.message).collect();
+        assert_eq!(roles(&stored), vec![Role::User, Role::Assistant, Role::User], "{stored:?}");
+        assert!(message_text(&stored[2]).contains("Background Shell Done"), "{:?}", message_text(&stored[2]));
+        let turns = runtime.store.db().turns_for_session(&session.id).unwrap();
+        assert_eq!(turns.len(), 1, "{turns:?}");
+        assert!(!runtime.has_turn(&session.id));
+        assert_eq!(*provider.requests.lock().unwrap(), 1);
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_idle_manager_gets_a_job_notice_without_a_turn() {
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let provider = Gated::new(entered, release);
+        let (runtime, session, workspace) =
+            setup(provider as Arc<dyn Provider>, Vec::new());
+        let started = runtime
+            .start_job(
+                &session,
+                &session.id,
+                json!({"command": "printf idle", "background": true}),
+                ToolContext::new(workspace),
+            )
+            .await
+            .unwrap();
+        assert!(started.text.contains("job_"), "{}", started.text);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let stored = runtime.store.db().messages(&session.id).unwrap();
+            if let Some(stored) = stored.first() {
+                assert_eq!(stored.message.role, Role::User);
+                assert!(message_text(&stored.message).contains("Background Shell Done"));
+                break;
+            }
+            assert!(Instant::now() < deadline, "the idle job notice was never appended");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(runtime.store.db().turns_for_session(&session.id).unwrap().is_empty());
+        assert!(!runtime.has_turn(&session.id));
+        runtime.shutdown().await;
     }
 }

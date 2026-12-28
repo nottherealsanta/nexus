@@ -89,7 +89,7 @@ impl nx_tools::Settings for WebSettings {
 
 /// The Manager's shared web, browser and MCP tools (`nx-tools` and the runtime).
 struct RuntimeTools {
-    runtime: Arc<dyn CoreApi>,
+    runtime: Arc<Runtime>,
 }
 
 fn tool_error(error: CoreError) -> ToolError {
@@ -106,6 +106,31 @@ impl ExternalTools for RuntimeTools {
         nx_tools::web_fetch::run(args, &WebSettings).await
     }
 
+    async fn workspace(
+        &self,
+        session_id: &str,
+        tool: &str,
+        args: Value,
+        ctx: nx_types::ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        self.runtime.manager_workspace_tool(session_id, tool, args, ctx).await
+    }
+
+    async fn code(
+        &self,
+        session_id: &str,
+        args: Value,
+        ctx: nx_types::ToolContext,
+        tools: Vec<Arc<dyn nx_types::Tool>>,
+    ) -> Result<ToolOutput, ToolError> {
+        let spec = nx_tools::spec("code").unwrap_or(nx_types::ToolSpec {
+            name: "code".into(),
+            description: String::new(),
+            parameters: serde_json::json!({"type": "object"}),
+        });
+        self.runtime.manager_code_tool(session_id, spec, tools).run(args, ctx).await
+    }
+
     async fn browser(
         &self,
         session_id: &str,
@@ -113,15 +138,15 @@ impl ExternalTools for RuntimeTools {
         args: Value,
         call_id: Option<&str>,
     ) -> Result<ToolOutput, ToolError> {
-        self.runtime.browser_call(session_id, tool, args, call_id).await.map_err(tool_error)
+        CoreApi::browser_call(self.runtime.as_ref(), session_id, tool, args, call_id).await.map_err(tool_error)
     }
 
     async fn mcp_search(&self, session_id: &str, args: &Value) -> Result<ToolOutput, ToolError> {
-        self.runtime.mcp_search(session_id, args).await.map_err(tool_error)
+        CoreApi::mcp_search(self.runtime.as_ref(), session_id, args).await.map_err(tool_error)
     }
 
     async fn mcp_call(&self, session_id: &str, args: &Value) -> Result<ToolOutput, ToolError> {
-        self.runtime.mcp_call(session_id, args).await.map_err(tool_error)
+        CoreApi::mcp_call(self.runtime.as_ref(), session_id, args).await.map_err(tool_error)
     }
 }
 
@@ -145,16 +170,15 @@ pub(crate) fn service(runtime: &Arc<Runtime>) -> Result<Arc<ManagerService>, Cor
 pub(crate) fn install(runtime: &Arc<Runtime>, views: Arc<SharedViews>) -> Result<Arc<ManagerService>, CoreError> {
     let config = nx_config::ConfigFile::user().map_err(|error| CoreError::Internal(error.to_string()))?;
     let clock: nx_manager::retrieval::Clock = nx_services::system_clock();
-    let core: Arc<dyn CoreApi> = runtime.clone();
     let service = ManagerService::new_details(
-        core.clone(),
+        runtime.clone(),
         runtime.store.clone(),
         config,
         clock,
         Some(views as Arc<dyn ViewSource>),
     )
     .map_err(CoreError::Internal)?;
-    service.set_external_tools(Arc::new(RuntimeTools { runtime: core }));
+    service.set_external_tools(Arc::new(RuntimeTools { runtime: runtime.clone() }));
     service.set_provider_lookup(Arc::new(RuntimeLookup(runtime.clone())));
     Ok(service)
 }

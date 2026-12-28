@@ -512,16 +512,35 @@
  },
  {
   "name": "open_project",
-  "description": "Open a project by name.",
+  "description": "Open a project by name, or register a folder by path and open it.",
   "parameters": {
    "type": "object",
    "properties": {
     "name": {
      "type": "string"
+    },
+    "path": {
+     "type": "string",
+     "description": "Folder to register as a project and open"
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "run_confirmed",
+  "description": "Run the exact risky action that was stopped for confirmation, once, after the user has clearly agreed in a later turn. Pass the id from that confirmation request.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "The confirmation id from the risky action request"
     }
    },
    "required": [
-    "name"
+    "id"
    ],
    "additionalProperties": false
   }

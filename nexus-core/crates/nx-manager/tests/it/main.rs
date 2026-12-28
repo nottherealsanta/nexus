@@ -17,6 +17,7 @@ mod project_brief;
 mod pull;
 mod redteam;
 mod retrieval;
+mod risk;
 mod service;
 mod stage;
 mod store;

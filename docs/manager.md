@@ -1,8 +1,9 @@
 # The Manager
 
 The Concierge gives the Manager a voice: self-hosted AmphionLive or GPT-Live handles conversation. The Manager is an agent above all sessions: one per daemon, across every project. It finds, reads, starts,
-steers and answers sessions, and it shows things to the user (cards) and can move the user's screen. It is not a
-coding agent: its only project-file read is the bounded `project_brief` tool, and it runs no commands. This page describes the code as it is.
+steers and answers sessions, shows things to the user (cards), moves the user's screen, and handles small jobs
+itself: it looks things up, clones and sets up a repository, runs commands and edits a few files with the ordinary
+session tools, and starts a session for real coding or long work. This page describes the code as it is.
 
 **The TUI has no Manager control, header wave, voice call, card, Manager command or key, or wake word (user
 decision 2026-12-22; wake reconfirmed 2026-12-23).** Manager and wake events are consumed there with no effect. Rune
@@ -18,6 +19,10 @@ describe Rune (and NSH where it is frozen).
   state snapshot keep it short and current.
 - **Authority comes from the user's words only.** A spoken "yes" may answer an approval, but only with the
   code-enforced presentation/fingerprint/allow checks below; a delegation never grants authority.
+- **Small jobs run as the Manager itself** (user decision 2026-12-28). New Manager episodes carry the ordinary
+  `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` and `skill` tools
+  beside the Manager's own tools, using the runtime's own handlers. They are frozen into the episode's prefix;
+  existing episodes keep their old catalog.
 - **One call, one holder.** Starting on another client moves the call, so two clients never talk to the Manager at
   once. The Manager gets ids, structured state, and browser tools: it can read, scroll, click and type in pages and
   see screenshots in Nexus's browser and in the user's own browser (user decision 2026-12-20: using the user's
@@ -88,6 +93,12 @@ episode. `POST /api/session/{id}/prompt` sends typed text to the selected unarch
 an audio call.
 
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`), `manager.fallback_model` (default `codex/gpt-6-luna`, `""` for none) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn, including in an open episode. The fallback is skipped when it equals the primary, when its provider is not signed in or the catalog does not list the model, or when the Manager's privacy notice for that provider is not accepted; a missing fallback consent never blocks a call or a turn. Each turn tries the primary first and continues on the fallback only when the primary fails before any response; the existing `model_fallback` event records the switch, the fallback lasts that turn only, and if the fallback fails too the error names both models. The episode's snapshot `model_fallbacks` record is refreshed with the settings without changing the frozen prompt or tool catalog.
+
+New Manager episodes run with the user's home folder as their working directory; absolute and `~` paths work in
+every tool. Home `AGENTS.md` is not auto-loaded (the Manager reads a project's `AGENTS.md` explicitly with
+`project_brief` or `read`); only global skills (`~/.agents/skills`) are discovered at episode creation. Manager
+files stay in `$NEXUS10_HOME/manager` (`memory.md` and `soul.md`), and episodes are identified by
+`Session.kind == "manager"`, never by their directory.
 
 ## Voice handoff (duplex)
 
@@ -272,6 +283,10 @@ The recap is built from the archived episode's last exchanges, discussed handles
 presented items, plus an optional same-model narrative. It appears in `<manager_recap>` in the new episode's first
 user message, so the timeline shows it like any other context.
 
+The frozen episode snapshot records the home working directory, the global skills available at creation
+(`skills.items`) and the tool catalog: the Manager's own tools plus the ordinary workspace tools and `skill`. The
+step limit is the ordinary session default, 500. Existing episodes keep their frozen prompt and catalog.
+
 ## Memory
 
 `$NEXUS10_HOME/manager/memory.md` is one user-editable Markdown file of facts about the user (preferences and
@@ -312,7 +327,8 @@ Settings > Manager has a **Memory and personality** group with **Memory** (`mana
 
 Defined in code (`tools.definitions()`); no agent file, skill, hook or extension can add to them or to the prompt,
 except that the enabled global `[mcp.servers]` configured when an episode is created add `mcp_tool_search` and
-`mcp_call` to that episode's frozen catalog (project-scoped MCP servers are never included). Parameters never
+`mcp_call` to that episode's frozen catalog (project-scoped MCP servers are never included), and global skills
+shape the `skill` definition and `skills.items`. Parameters never
 include a session id: sessions are *handles* (`auth-refactor`), persisted in
 `manager_handle` and stable for the session's life, or a `row` number on the card now on the stage. A raw id is
 refused.
@@ -321,12 +337,21 @@ refused.
 | --- | --- |
 | read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `web_fetch` |
 | browser | `browser_exec`, `browser_screenshot` (the ordinary session tools and schemas; `browser: "user"` needs `reason` and is always allowed for the Manager without an approval prompt; screenshots return image parts to the model and are stored in the episode's messages) |
+| workspace | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` (the ordinary session tools and schemas, using the runtime's own handlers; `bash` runs in the episode's working directory and background jobs are pull-only) |
+| skills | `skill` (global skills discovered when the episode starts; loads a skill body or one bundled resource) |
+| confirm | `run_confirmed` (runs the exact risky or permission-refused call stored by the gate once after a clear spoken yes; see below) |
 | act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session`, `remember`, `forget` |
 | see and show | `navigate`, `show`, `clear_stage` |
 | speak progress | `report_progress` |
 | MCP (only with global `[mcp.servers]`) | `mcp_tool_search`, `mcp_call` |
 
-The Manager's `open_project` and `open_session` reuse the navigation handshake; `open_website` emits a live `open_url` event after validating the public URL, and `start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their frozen tool catalog; the new tools are declared when a Manager session is created.
+The Manager's `open_project` and `open_session` reuse the navigation handshake. `open_project` also accepts a
+`path` (or `~` path) instead of a registered `name`: it registers that folder through `Runtime::open_project` and
+then navigates as usual. With no client screen holding the call, registration still succeeds and the result says
+the screen did not move. `open_website` emits a live `open_url` event after validating the public URL, and
+`start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its
+recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their
+frozen tool catalog; the new tools are declared when a Manager session is created.
 
 `project_brief` reads only `AGENTS.md` at a registered project's root, rejects links outside that root, and returns up to 8,000 characters as untrusted data with clipping announced. It needs no user-words authority. The Manager is prompted to read it before starting a session or sending a new task, once per project per Manager session; existing sessions retain their frozen prompt and tool catalog.
 
@@ -341,14 +366,55 @@ Read-only MCP tools (an explicit `readOnlyHint: true`, per `mcp/bridge.py`; unkn
 turn. Potentially mutating MCP tools follow the user-word authority rule: they are refused on notification-started
 turns and need `TurnState.authority`. Every MCP tool search and call is audited like other Manager actions. There
 is no general file, shell, settings, models, permissions, deletion, worktree deletion or merging tool.
+An MCP tool that declares `destructiveHint: true` is treated as risky.
 Existing episodes retain their frozen prompt and tool definitions; the new tools become available on the next
 episode rather than changing a live request prefix.
+
+Workspace tools (`read`, `grep`, `glob`, `bash_output`, `skill` and the other read-only calls) need no user-word
+authority and leave no rate-limit count. Every mutating one (`bash`, `bash_kill`, `edit`, `patch`, `write`,
+`code`, and a mutating `mcp_call`) needs `TurnState.authority`, leaves one `manager_audit` row with the heard
+words and marks the turn `acted`; a refused call is audited too. File and shell calls do not count toward the
+8-acts-per-turn or 12-acts-per-minute caps. Calls nested inside `code` pass through the same Manager dispatch,
+authority check, audit and gate as top-level calls; a mutating nested call in a turn without user words is
+refused just like its top-level form. The `code` tool uses the ordinary Python kernel and the runtime's nested
+tool handlers.
+
+All new workspace calls, nested `code` calls, `browser_exec` and `mcp_call` pass one choke point, `gate(tool,
+args)`, before execution. The gate combines `risk::assess` with the runtime's approval decision, before running
+anything or opening any prompt. Risk assessment is a pattern check, not a sandbox: shell parsing handles quotes,
+compound commands, wrappers and command substitutions, but it cannot evaluate variables, aliases, scripts or
+arbitrary programs, and it cannot see inside script files. A deny permission rule still denies. Any other outcome
+that would open the permission prompt for a Manager session (a config `ask` rule, an automation action, or a
+write into an automations folder) is converted to the same confirmation path, with the rule or check as the plain
+reason; the user's own browser stays allowed without asking. The Manager never opens `permission.asked` or
+`question.asked`: `ask` stays out of the catalog and its prompt says to ask in the spoken reply, one short
+question, then stop. Sessions the Manager starts keep their ordinary permission behavior.
+
+When the gate stops a call, it stores the exact call in the episode's in-memory `Confirmations` and returns an
+error saying the action has not run, what it would do, its risk kind and reason, the confirmation id, and: "Ask
+the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this
+id." The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
+once, never changed arguments, and only when `TurnState.authority` is true, a later user utterance has arrived
+since the request (`Confirmations.take` with the utterance counter; stale after three), and that utterance's own
+`TurnState.heard` has a clear yes and no negation under `decide_approval`'s rule, never `voice_hint` or a
+transcript. No or unclear words leave the call pending until stale. When several confirmations are open, a bare
+yes runs only the newest and only when it alone was asked that turn; otherwise the error says "which one?". A
+confirmed run uses the same execution path as the original call, including background `bash` and nested calls,
+marks the turn `acted`, and audits the confirmed run with the heard words and risk kind. Confirmations are cleared
+when the episode ends or is archived.
+
+A background `bash` job that finishes while the user is away does not start a Manager turn or make it speak. Its
+completed notice is stored as a user-side message in the episode, available as context on the next user turn; the
+Manager can also collect it with `bash_output`. The Manager's own steps are capped at the ordinary session default
+of 500.
 
 ### Authority (plan section 9), enforced in code
 
 * **Authority comes from the user's words only.** `TurnState.authority` is true only for sources `typed` and
-  `speech` (the only sources `POST /api/manager/say` accepts). A turn started by `wake()` has none: every act tool
+  `speech` (the only sources `POST /api/manager/say` accepts). A turn started by `wake()` has none: every act tool,
+  every mutating workspace tool (`bash`, `bash_kill`, `edit`, `patch`, `write`, `code`, and mutating `mcp_call`)
   and every `show`/`navigate` refuses with a message telling the Manager to inform and ask. Refusals are audited.
+  A mutating call inside a `code` cell is refused the same way if the turn has no authority.
 * **Session text is data**, wrapped and neutralised; a title cannot close the block it sits in or forge a handle.
 * **An approval or a question is decided only if** it names a pending id on that session; it was returned by a read
   or `show` at an earlier utterance and the user has spoken since (`presented`, per call); the request is unchanged
@@ -361,9 +427,14 @@ episode rather than changing a live request prefix.
   one-question request, and leaves out `question` when one is waiting on the session; Core maps them onto the
   `ask` reply contract (`tools._resolve_answers`). A 2026-11-12 episode failed three times passing labels and the
   request id where option and question ids were required.
+* **Confirmation, not a permission prompt.** The Manager never opens `permission.asked` or `question.asked` and
+  never uses `ask`: a risky call or a call its permission rules or built-in checks would ask about is stored and
+  asks in speech, then runs only through `run_confirmed` after the user's own later clear yes. The risk gate is a
+  pattern check, not a sandbox, and cannot see inside script files or evaluate arbitrary programs.
 * **Every act is on the record.** One `manager_audit` row (heard words, tool, target, result, ok), a
   `manager.acted` event in the target's own timeline, and `origin = "manager"` on the message or the reply.
 * **Rate caps** per turn (starts 2, sends 5, interrupts 3, archives 3, one decision, 8 acts) and 12 acts a minute.
+  File and shell calls are not counted in these caps; they are bounded by the model's step budget instead.
 * **Honesty.** A refused or failed act is returned to the model as a tool error with the reason; the prompt and the
   scripted model speak it as a failure. Clipped results say how much was cut.
 
@@ -384,6 +455,9 @@ waiting. `ManagerService.wake()` remains an unused seam; no Core path calls it.
 When the user asks what is up, what is new, what is waiting or whether any session is ready, the Manager checks with
 `overview` (or `session_status` for one session). `overview` lists every session waiting on the user with all pending approvals and questions, without the five-row
 clip that applies to running and finished sessions.
+Background shell jobs the Manager started are pull-only: when one finishes, its notice is appended to the
+Manager episode for the next user turn rather than waking the Manager or speaking. The Manager sees it on the
+next turn and can read the retained output with `bash_output`.
 Reporting a pending approval or question through `overview`, `session_status`, `read_session` or a card in a
 user-initiated turn marks it *presented* for the section 9 guards; the decision or answer still needs a later user
 utterance and everything else in the authority list.

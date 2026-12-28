@@ -388,8 +388,12 @@ impl Runtime {
         let record = match frozen_record {
             Some(record) => record,
             None => {
-                let project = self.project(&session.project_id).map_err(tool_error)?;
-                let found = self.skill_set(Some(&project.path));
+                let project_path = if session.kind == "manager" {
+                    None
+                } else {
+                    Some(self.project(&session.project_id).map_err(tool_error)?.path)
+                };
+                let found = self.skill_set(project_path.as_deref());
                 match found.get(name) {
                     Some(skill) => skill.record(),
                     None => {
