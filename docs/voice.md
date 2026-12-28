@@ -238,6 +238,10 @@ sounds is the per-client switch; it is on by default. The TUI plays them through
 
 ## Dictation keyboard behavior
 
+Once speech recognition is ready, Rune and the TUI play the short start chime before opening the
+microphone, so the live transcript doesn't pick up the chime. If audio output is unavailable,
+dictation still starts without it.
+
 In Rune, leaving the composer (switching session, New session, closing its tab, or Back and tab changes on the phone) stops
 recording. The transcript goes, unsent, to the draft or question answer where dictation started.
 
@@ -408,8 +412,8 @@ prepares the model before capture, playing a repeating tone while a cold model l
 plays start and stop cues, shows a blinking red square only during capture, and sends
 paced `?partial=1` previews (at least 0.4 s of new audio apart) that appear inside the
 composer at the cursor where recording began. See [Dictation keyboard behavior](#dictation-keyboard-behavior).
-Cues use the default output device, trying its supported formats if its default format fails;
-if the device cannot be opened, a warning appears and dictation still works. Set
+Cues use the default output device. The start cue uses its playback timestamps to wait for the
+last sample instead of adding a fixed pause. If the cue fails, a warning appears and dictation still works. Set
 `NEXUS_VOICE_SOUNDS=off` to silence TUI cues. To exercise the actual output device, run
 `cargo test --lib plays_dictation_cues_on_real_output -- --ignored` in `nexus-tui`.
 Real microphone capture is not yet checked.

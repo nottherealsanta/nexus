@@ -14,6 +14,9 @@ clicked group toggle stays under the pointer, so the text below it moves. Left: 
 passage 54 pt; changing detail in Settings does not hold it. Open: the same checks on the phone after 18, and real-device
 journeys, including dictation with a real microphone.
 
+**Dictation start cue (2026-12-28).** Rune now waits for the short cue to finish before opening the composer mic;
+the TUI keeps that ordering without the fixed padding. Verify the handoff with speakers and a real microphone.
+
 **First priority: keep an unsent draft out of another session's answer field.** A controlled desktop run reproduced text crossing session boundaries. The reader returned to the right place; the text did not. A new “Return to A” button would not address that. Next, investigate phone approval detail and failed denial notes: both have source evidence but still need interaction tests.
 
 This is preliminary research on Rune `f6bd6c6`, not completion of the post-00 baseline. Evidence below distinguishes code inspection, scripted interaction and user feedback. No participants were observed and no live approvals were issued. The [stills in 18](18-rune-visual-polish.md#how-to-see-the-baseline) establish layout only.
