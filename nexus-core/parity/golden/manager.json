@@ -213,6 +213,7 @@
     ],
     "disabled_tools": [],
     "status": "idle",
+    "running_shells": 0,
     "archived": false,
     "revision": 1,
     "continued_from": null,
@@ -441,6 +442,7 @@
        ],
        "disabled_tools": [],
        "status": "idle",
+       "running_shells": 0,
        "archived": false,
        "revision": 1,
        "continued_from": null,
@@ -510,6 +512,7 @@
         ],
         "disabled_tools": [],
         "status": "idle",
+        "running_shells": 0,
         "archived": false,
         "revision": 1,
         "continued_from": null,
@@ -625,6 +628,7 @@
        ],
        "disabled_tools": [],
        "status": "idle",
+       "running_shells": 0,
        "archived": false,
        "revision": 1,
        "continued_from": null,
@@ -3209,8 +3213,8 @@
     ⏎ "openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":\"medium\",\"effort_source\":\"session\",\"tools\":[\"web_search\",\"web_fetch\",\"remember\",\"forget\",\"read_soul\",\"edit_soul\",
     ⏎ \"project_brief\",\"overview\",\"find_sessions\",\"session_status\",\"read_session\",\"search_conversations\",\"current_view\",\"report_progress\",\"start_session\",\"send_to_session\",\"answer_
     ⏎ question\",\"decide_approval\",\"interrupt_session\",\"archive_session\",\"unarchive_session\",\"open_website\",\"start_recording\",\"open_project\",\"open_session\",\"navigate\",\"show\",\"clea
-    ⏎ r_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\"updated\":<epoch>,\"l
-    ⏎ ast_user_message_at\":null,\"run_started_at\":null,\"children\":[]}",
+    ⏎ r_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"running_shells\":0,\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\"
+    ⏎ updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"children\":[]}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -3229,8 +3233,8 @@
     ⏎ l,\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":\"medium\",\"effort_source\":\"session\",\"tools\":[\"web_search\",\"web_fetch\",\"remember\",\"forget\",\"read_soul\",\
     ⏎ "edit_soul\",\"project_brief\",\"overview\",\"find_sessions\",\"session_status\",\"read_session\",\"search_conversations\",\"current_view\",\"report_progress\",\"start_session\",\"send_to_sessio
     ⏎ n\",\"answer_question\",\"decide_approval\",\"interrupt_session\",\"archive_session\",\"unarchive_session\",\"open_website\",\"start_recording\",\"open_project\",\"open_session\",\"navigate\",\"
-    ⏎ show\",\"clear_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\"updated\
-    ⏎ ":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"children\":[]}}",
+    ⏎ show\",\"clear_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"running_shells\":0,\"archived\":false,\"revision\":1,\"continued_from\":null,\"created
+    ⏎ \":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"children\":[]}}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -3283,8 +3287,8 @@
     ⏎ "openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":\"medium\",\"effort_source\":\"session\",\"tools\":[\"web_search\",\"web_fetch\",\"remember\",\"forget\",\"read_soul\",\"edit_soul\",
     ⏎ \"project_brief\",\"overview\",\"find_sessions\",\"session_status\",\"read_session\",\"search_conversations\",\"current_view\",\"report_progress\",\"start_session\",\"send_to_session\",\"answer_
     ⏎ question\",\"decide_approval\",\"interrupt_session\",\"archive_session\",\"unarchive_session\",\"open_website\",\"start_recording\",\"open_project\",\"open_session\",\"navigate\",\"show\",\"clea
-    ⏎ r_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\"updated\":<epoch>,\"l
-    ⏎ ast_user_message_at\":null,\"run_started_at\":<epoch>,\"children\":[]}",
+    ⏎ r_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"running_shells\":0,\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\"
+    ⏎ updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"children\":[]}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",

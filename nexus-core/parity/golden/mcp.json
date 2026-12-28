@@ -318,6 +318,7 @@
     "directory_change": null,
     "permission": "allow",
     "status": "idle",
+    "running_shells": 0,
     "handing_off": false,
     "handoff": null,
     "stopped_handoffs": [],
@@ -868,6 +869,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -1060,6 +1062,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -1269,6 +1272,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -6132,8 +6136,8 @@
     ⏎ \"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"mcp_tool_search\",\"mcp_call\",\"session\",\"fork\",\"automatio
     ⏎ n\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[{\"server\":\"echo\",\"tools\":1,\"locked\":false,\"error\":null,\
     ⏎ "scope\":\"global\",\"warnings\":[],\"state\":\"on\"}],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false
-    ⏎ ,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continue
-    ⏎ d_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ ,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"st
+    ⏎ ate\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -6163,8 +6167,8 @@
     ⏎ it\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"mcp_tool_search\",\"mcp_call\",\"session\",\"fork\",\"automation\",
     ⏎ \"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[{\"server\":\"echo\",\"tools\":1,\"locked\":false,\"error\":null,\"sco
     ⏎ pe\":\"global\",\"warnings\":[],\"state\":\"on\"}],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"d
-    ⏎ irectory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_fr
-    ⏎ om\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ irectory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\
+    ⏎ ":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -6209,8 +6213,8 @@
     ⏎ it\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"mcp_tool_search\",\"mcp_call\",\"session\",\"fork\",\"automation\",
     ⏎ \"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[{\"server\":\"echo\",\"tools\":1,\"locked\":false,\"error\":null,\"sco
     ⏎ pe\":\"global\",\"warnings\":[],\"state\":\"on\"}],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"d
-    ⏎ irectory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_fr
-    ⏎ om\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ irectory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\
+    ⏎ ":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",

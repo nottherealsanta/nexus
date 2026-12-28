@@ -154,6 +154,7 @@
     "directory_change": null,
     "permission": "allow",
     "status": "idle",
+    "running_shells": 0,
     "handing_off": false,
     "handoff": null,
     "stopped_handoffs": [],
@@ -389,6 +390,7 @@
      "directory_change": null,
      "permission": "allow",
      "status": "idle",
+     "running_shells": 0,
      "handing_off": false,
      "handoff": null,
      "stopped_handoffs": [],
@@ -580,6 +582,7 @@
      "directory_change": null,
      "permission": "allow",
      "status": "idle",
+     "running_shells": 0,
      "handing_off": false,
      "handoff": null,
      "stopped_handoffs": [],
@@ -1297,6 +1300,7 @@
      "directory_change": null,
      "permission": "allow",
      "status": "busy",
+     "running_shells": 0,
      "handing_off": false,
      "handoff": null,
      "stopped_handoffs": [],
@@ -1469,6 +1473,7 @@
      "directory_change": null,
      "permission": "allow",
      "status": "idle",
+     "running_shells": 0,
      "handing_off": false,
      "handoff": null,
      "stopped_handoffs": [],
@@ -1640,6 +1645,7 @@
      "directory_change": null,
      "permission": "allow",
      "status": "idle",
+     "running_shells": 0,
      "handing_off": false,
      "handoff": null,
      "stopped_handoffs": [],
@@ -1807,6 +1813,7 @@
      "directory_change": null,
      "permission": "allow",
      "status": "idle",
+     "running_shells": 0,
      "handing_off": false,
      "handoff": null,
      "stopped_handoffs": [],
@@ -1972,6 +1979,7 @@
      "directory_change": null,
      "permission": "allow",
      "status": "idle",
+     "running_shells": 0,
      "handing_off": false,
      "handoff": null,
      "stopped_handoffs": [],
@@ -2199,6 +2207,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -2375,6 +2384,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -2568,6 +2578,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -4270,6 +4281,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -4481,6 +4493,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -6101,6 +6114,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -6389,6 +6403,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -10884,6 +10899,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -11349,6 +11365,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -15623,8 +15640,8 @@
     ⏎ .md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecr
     ⏎ awl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sessio
     ⏎ n\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":nu
-    ⏎ ll,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continue
-    ⏎ d_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ ll,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_f
+    ⏎ rom\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -15653,8 +15670,8 @@
     ⏎ ut.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"fire
     ⏎ crawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sess
     ⏎ ion\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":
-    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"contin
-    ⏎ ued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued
+    ⏎ _from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -15698,8 +15715,8 @@
     ⏎ ut.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"fire
     ⏎ crawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sess
     ⏎ ion\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":
-    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"contin
-    ⏎ ued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued
+    ⏎ _from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -15989,8 +16006,8 @@
     ⏎ ut.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"fire
     ⏎ crawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sess
     ⏎ ion\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":
-    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":\"<ses:1>\",\
-    ⏎ "continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued
+    ⏎ _from\":\"<ses:1>\",\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -16019,9 +16036,9 @@
     ⏎ "mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_o
     ⏎ utput\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"chang
     ⏎ e_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<T
-    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\
-    ⏎ ":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\
-    ⏎ "run_started_at\":null,\"attention\":null}",
+    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":nul
+    ⏎ l,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_m
+    ⏎ essage_at\":<epoch>,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -16111,9 +16128,9 @@
     ⏎ "mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_o
     ⏎ utput\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"chang
     ⏎ e_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<T
-    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\
-    ⏎ ":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\
-    ⏎ "run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":nul
+    ⏎ l,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_m
+    ⏎ essage_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -16421,9 +16438,9 @@
     ⏎ "mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_o
     ⏎ utput\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"chang
     ⏎ e_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<T
-    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\
-    ⏎ ":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\
-    ⏎ "run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":nul
+    ⏎ l,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_m
+    ⏎ essage_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -16728,8 +16745,8 @@
     ⏎ ut.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"fire
     ⏎ crawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sess
     ⏎ ion\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":
-    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":\"handed_off\",\"continued_from\":nul
-    ⏎ l,\"continued_to\":\"<ses:2>\",\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":\"handed_off\",\
+    ⏎ "continued_from\":null,\"continued_to\":\"<ses:2>\",\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -16974,9 +16991,9 @@
     ⏎ in\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\
     ⏎ ",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"me
     ⏎ ssage_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"
-    ⏎ directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,
-    ⏎ \"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":null,\"attention\":nu
-    ⏎ ll,\"tokens\":0}",
+    ⏎ directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":
+    ⏎ false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":
+    ⏎ null,\"attention\":null,\"tokens\":0}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -17066,9 +17083,9 @@
     ⏎ in\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\
     ⏎ ",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"me
     ⏎ ssage_session\",\"list_session\",\"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"
-    ⏎ directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,
-    ⏎ \"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\"
-    ⏎ :null,\"tokens\":0}",
+    ⏎ directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":
+    ⏎ false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":
+    ⏎ <epoch>,\"attention\":null,\"tokens\":0}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -17902,8 +17919,8 @@
     ⏎ ut.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"fire
     ⏎ crawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sess
     ⏎ ion\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":
-    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":\"<ses:1>\",\
-    ⏎ "continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued
+    ⏎ _from\":\"<ses:1>\",\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -18078,8 +18095,8 @@
     ⏎ ut.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"fire
     ⏎ crawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sess
     ⏎ ion\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":
-    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":\"<ses:1>\",\
-    ⏎ "continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued
+    ⏎ _from\":\"<ses:1>\",\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -20705,10 +20722,10 @@
     ⏎ in_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_f
     ⏎ etch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\
     ⏎ "inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direct
-    ⏎ ory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":
-    ⏎ \"<ses:1>\",\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null},\"draft\":{\"id\":\"<msg:1
-    ⏎ >\",\"session_id\":\"<ses:1>\",\"seq\":1,\"created\":<epoch>,\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"remember this\",\"origin\":null,\"raw\":null}],\"compose\":{\"text\":\"rem
-    ⏎ ember this\",\"pastes\":[],\"images\":[]}}}",
+    ⏎ ory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":nul
+    ⏎ l,\"continued_from\":\"<ses:1>\",\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null},\"dra
+    ⏎ ft\":{\"id\":\"<msg:1>\",\"session_id\":\"<ses:1>\",\"seq\":1,\"created\":<epoch>,\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"remember this\",\"origin\":null,\"raw\":null}],\"comp
+    ⏎ ose\":{\"text\":\"remember this\",\"pastes\":[],\"images\":[]}}}",
      "turn_id": null,
      "resource": null,
      "resolved": "<time>",

@@ -1,6 +1,7 @@
 //! Turn policy: background shell jobs and their notices, checks around commands, fork budgets and
 //! prompt-cache warming.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -247,6 +248,7 @@ impl Runtime {
         };
         let announced = self.bus.apublish("bash.started", job.json(false), Publish::session(&session.id)).await;
         announced.map_err(|e| ToolError(e.to_string()))?;
+        self.publish_running_shells(&session.id);
         if let Some(pending) = pending {
             checks.job_started(&job.id, pending);
             if job.finished().is_some() {
@@ -274,8 +276,32 @@ impl Runtime {
         if let Err(error) = self.bus.apublish("bash.finished", data, Publish::session(&job.session_id)).await {
             tracing::warn!("publishing bash.finished failed: {error}");
         }
+        self.publish_running_shells(&job.session_id);
         if let Err(error) = self.deliver_job_notice(job) {
             tracing::warn!("delivering a job notice failed: {error}");
+        }
+    }
+
+    /// Publish the session row of a job's session and each ancestor: their running job counts changed.
+    fn publish_running_shells(&self, session_id: &str) {
+        let mut current = Some(session_id.to_owned());
+        let mut seen = HashSet::new();
+        while let Some(id) = current.filter(|id| seen.insert(id.clone())) {
+            match self.session(&id).and_then(|session| self.session_json(&session)) {
+                Ok(data) => {
+                    if let Err(error) = self.emit("session.updated", data, Some(&id)) {
+                        tracing::warn!("publishing session.updated for {id} failed: {error}");
+                    }
+                }
+                Err(error) => tracing::warn!("reading session {id} failed: {error}"),
+            }
+            current = match self.parent_of(&id) {
+                Ok(parent) => parent,
+                Err(error) => {
+                    tracing::warn!("reading the parent of {id} failed: {error}");
+                    None
+                }
+            };
         }
     }
 
@@ -566,5 +592,149 @@ mod job_notice_tests {
         assert_eq!(body(&long, "s"), full);
         read(&long, "s", true, json!({"limit": 2})).await;
         assert_eq!(body(&long, "s"), format!("{SEEN}\n{}", "0".repeat(3998)));
+    }
+}
+
+#[cfg(test)]
+mod running_shells_tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use nx_store::NewSession;
+    use nx_store::bus::Bus;
+    use nx_types::{Session, ToolContext};
+    use serde_json::{Value, json};
+
+    use crate::Runtime;
+
+    fn runtime_with_bus() -> Arc<Runtime> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nexus.db");
+        nx_store::prepare_database(&path).unwrap();
+        let store = nx_store::Store::open(&path).unwrap();
+        let bus = Bus::new(Some(store.clone()), 1000);
+        std::mem::forget(dir);
+        Runtime::new(store, bus).unwrap()
+    }
+
+    fn session(runtime: &Runtime, parent: Option<&Session>, model: &str) -> Session {
+        let work = std::env::temp_dir();
+        let db = runtime.store.db();
+        let project = db.project_for_path(&work.to_string_lossy(), None, false).unwrap().0;
+        let mut new = NewSession::new("t", "build");
+        new.parent = parent.cloned();
+        new.model = model.to_owned();
+        db.create_session(&project, new).unwrap()
+    }
+
+    fn count(runtime: &Runtime, session: &Session) -> i64 {
+        runtime.session_json(session).unwrap()["running_shells"].as_i64().unwrap()
+    }
+
+    async fn start(runtime: &Arc<Runtime>, session: &Session, root: &str, command: &str) {
+        let ctx = ToolContext::new(std::env::temp_dir());
+        runtime.start_job(session, root, json!({"command": command, "background": true}), ctx).await.unwrap();
+    }
+
+    async fn eventually(mut ok: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !ok() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_child_job_counts_on_its_parent_until_it_ends() {
+        let runtime = runtime_with_bus();
+        let parent = session(&runtime, None, "");
+        let child = session(&runtime, Some(&parent), "");
+        assert_eq!(count(&runtime, &parent), 0);
+        assert_eq!(count(&runtime, &child), 0);
+
+        start(&runtime, &child, &parent.id, "sleep 30").await;
+        assert_eq!(count(&runtime, &child), 1);
+        assert_eq!(count(&runtime, &parent), 1);
+        let listed = runtime.sessions_json_body(&[parent.clone(), child.clone()]).unwrap();
+        let rows: Value = serde_json::from_slice(&listed).unwrap();
+        assert_eq!(rows[0]["running_shells"], 1);
+        assert_eq!(rows[1]["running_shells"], 1);
+
+        let job_id = runtime.jobs.list(None)[0].id.clone();
+        runtime.jobs.kill(&job_id, None, false).await.unwrap();
+        eventually(|| count(&runtime, &parent) == 0 && count(&runtime, &child) == 0).await;
+    }
+
+    #[tokio::test]
+    async fn a_finished_job_publishes_both_counts_without_touching_updated() {
+        let runtime = runtime_with_bus();
+        let parent = session(&runtime, None, "");
+        let child = session(&runtime, Some(&parent), "");
+        let before = (parent.updated, child.updated);
+        let stop = Arc::new(tokio::sync::Notify::new());
+        let waiter = stop.clone();
+        assert!(runtime.spawn_turn(&child.id, move |_, _| async move {
+            waiter.notified().await;
+        }));
+
+        let mut events = runtime.bus.open().unwrap();
+        start(&runtime, &child, &parent.id, "sleep 0.4").await;
+        let mut started = 0;
+        let mut finished = 0;
+        let (mut start_child, mut start_parent, mut finish_child, mut finish_parent) = (false, false, false, false);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !(finish_child && finish_parent) {
+                let Some(event) = events.get().await else { panic!("subscription closed") };
+                if event["type"] != "session.updated" {
+                    continue;
+                }
+                let id = event["session_id"].as_str().unwrap();
+                let count = event["data"]["running_shells"].as_i64().unwrap();
+                let updated = event["data"]["updated"].as_f64().unwrap();
+                let expected_updated = if id == child.id { before.1 } else { before.0 };
+                assert_eq!(updated, expected_updated, "{event}");
+                if count == 1 {
+                    started += 1;
+                    if id == child.id {
+                        start_child = true;
+                    } else {
+                        start_parent = true;
+                    }
+                } else if count == 0 {
+                    finished += 1;
+                    if id == child.id {
+                        finish_child = true;
+                    } else {
+                        finish_parent = true;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!((started, finished), (2, 2));
+        assert!(start_child && start_parent);
+        assert_eq!(runtime.session(&child.id).unwrap().updated, before.1);
+        assert_eq!(runtime.session(&parent.id).unwrap().updated, before.0);
+        stop.notify_one();
+    }
+
+    #[tokio::test]
+    async fn a_completion_notice_still_wakes_an_idle_session() {
+        let runtime = runtime_with_bus();
+        let session = session(&runtime, None, "a/b");
+        start(&runtime, &session, &session.id, "printf done").await;
+        eventually(|| {
+            runtime
+                .store
+                .db()
+                .turns_for_session(&session.id)
+                .unwrap()
+                .iter()
+                .any(|t| t["data"]["notice"].as_bool() == Some(true))
+        })
+        .await;
     }
 }

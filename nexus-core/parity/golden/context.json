@@ -1489,6 +1489,7 @@
     "directory_change": null,
     "permission": "allow",
     "status": "idle",
+    "running_shells": 0,
     "handing_off": false,
     "handoff": null,
     "stopped_handoffs": [],
@@ -2898,6 +2899,7 @@
     "directory_change": null,
     "permission": "allow",
     "status": "idle",
+    "running_shells": 0,
     "handing_off": false,
     "handoff": null,
     "stopped_handoffs": [],
@@ -4252,6 +4254,7 @@
     "directory_change": null,
     "permission": "allow",
     "status": "idle",
+    "running_shells": 0,
     "handing_off": false,
     "handoff": null,
     "stopped_handoffs": [],
@@ -5661,6 +5664,7 @@
     "directory_change": null,
     "permission": "allow",
     "status": "idle",
+    "running_shells": 0,
     "handing_off": false,
     "handoff": null,
     "stopped_handoffs": [],
@@ -6095,6 +6099,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -6282,6 +6287,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -6486,6 +6492,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -10030,6 +10037,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -10217,6 +10225,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -10421,6 +10430,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -13831,6 +13841,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -14018,6 +14029,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -14222,6 +14234,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -17720,6 +17733,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -17929,6 +17943,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -19729,6 +19744,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -21386,6 +21402,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -21532,6 +21549,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -21695,6 +21713,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -27742,9 +27761,9 @@
     ⏎ ed>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\
     ⏎ ",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[{\"name\":
     ⏎ \"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\
-    ⏎ ",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"ar
-    ⏎ chived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started
-    ⏎ _at\":null,\"attention\":null}",
+    ⏎ ",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopp
+    ⏎ ed_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at
+    ⏎ \":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -27774,9 +27793,9 @@
     ⏎ 256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"br
     ⏎ owser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":
     ⏎ [{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"
-    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoff
-    ⏎ s\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"
-    ⏎ run_started_at\":null,\"attention\":null}",
+    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":n
+    ⏎ ull,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user
+    ⏎ _message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -27821,9 +27840,9 @@
     ⏎ 256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"br
     ⏎ owser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":
     ⏎ [{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"
-    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoff
-    ⏎ s\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"
-    ⏎ run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":n
+    ⏎ ull,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user
+    ⏎ _message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -28449,9 +28468,9 @@
     ⏎ <measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browse
     ⏎ r_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[{\"
     ⏎ name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP
-    ⏎ >/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":
-    ⏎ [],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_
-    ⏎ started_at\":null,\"attention\":null}",
+    ⏎ >/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,
+    ⏎ \"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_mes
+    ⏎ sage_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -28481,9 +28500,9 @@
     ⏎ ":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code
     ⏎ \",\"browser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"sk
     ⏎ ills\":[{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directo
-    ⏎ ry\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_
-    ⏎ handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":
-    ⏎ null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ ry\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"hand
+    ⏎ off\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"la
+    ⏎ st_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -28528,9 +28547,9 @@
     ⏎ ":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code
     ⏎ \",\"browser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"sk
     ⏎ ills\":[{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directo
-    ⏎ ry\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_
-    ⏎ handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":
-    ⏎ null,\"run_started_at\":<epoch>,\"attention\":null}",
+    ⏎ ry\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"hand
+    ⏎ off\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"la
+    ⏎ st_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -29185,9 +29204,9 @@
     ⏎ >\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",
     ⏎ \"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[{\"name\":\"
     ⏎ greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",
-    ⏎ \"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"arch
-    ⏎ ived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_a
-    ⏎ t\":null,\"attention\":null}",
+    ⏎ \"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped
+    ⏎ _handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\"
+    ⏎ :null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -29217,9 +29236,9 @@
     ⏎ 6:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"brow
     ⏎ ser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[{
     ⏎ \"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<T
-    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\
-    ⏎ ":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"ru
-    ⏎ n_started_at\":null,\"attention\":null}",
+    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":nul
+    ⏎ l,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_m
+    ⏎ essage_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -29264,9 +29283,9 @@
     ⏎ 6:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"brow
     ⏎ ser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":[{
     ⏎ \"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<T
-    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\
-    ⏎ ":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"ru
-    ⏎ n_started_at\":<epoch>,\"attention\":null}",
+    ⏎ MP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":nul
+    ⏎ l,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_m
+    ⏎ essage_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -29888,9 +29907,9 @@
     ⏎ 256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"br
     ⏎ owser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":
     ⏎ [{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"
-    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoff
-    ⏎ s\":[],\"archived\":false,\"revision\":3,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>
-    ⏎ ,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:3>\"}}",
+    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":n
+    ⏎ ull,\"stopped_handoffs\":[],\"archived\":false,\"revision\":3,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user
+    ⏎ _message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:3>\"}}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -29935,9 +29954,9 @@
     ⏎ 256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"br
     ⏎ owser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":
     ⏎ [{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"
-    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoff
-    ⏎ s\":[],\"archived\":false,\"revision\":3,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>
-    ⏎ ,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:3>\"}}",
+    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":n
+    ⏎ ull,\"stopped_handoffs\":[],\"archived\":false,\"revision\":3,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user
+    ⏎ _message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:3>\"}}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -30243,9 +30262,9 @@
     ⏎ 256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"br
     ⏎ owser_exec\",\"browser_screenshot\",\"skill\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\"skills\":
     ⏎ [{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"
-    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoff
-    ⏎ s\":[],\"archived\":false,\"revision\":3,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>
-    ⏎ ,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:3>\"}}",
+    ⏎ <TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":n
+    ⏎ ull,\"stopped_handoffs\":[],\"archived\":false,\"revision\":3,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user
+    ⏎ _message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:3>\"}}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -30486,9 +30505,9 @@
     ⏎ "granted_tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"web_search\",\"web_fetch\",\"firecrawl\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[],\"tool_order\":[\"read\",\"
     ⏎ grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"web_search\",\"web_fetch\",\"firecrawl\",\"code\",\"browser_exec\",\"browser_screenshot\",\"change_session_directory\",\"worktree\",\"esc
     ⏎ alate\"]},\"skills\":[{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"st
-    ⏎ arting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":n
-    ⏎ ull,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user
-    ⏎ _message_at\":null,\"run_started_at\":null,\"attention\":null,\"tokens\":0}",
+    ⏎ arting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\
+    ⏎ ":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\
+    ⏎ ":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null,\"tokens\":0}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -30513,9 +30532,9 @@
     ⏎ d_tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"web_search\",\"web_fetch\",\"firecrawl\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[],\"tool_order\":[\"read\",\"grep\",
     ⏎ \"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"web_search\",\"web_fetch\",\"firecrawl\",\"code\",\"browser_exec\",\"browser_screenshot\",\"change_session_directory\",\"worktree\",\"escalate\"
     ⏎ ]},\"skills\":[{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_
-    ⏎ directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"s
-    ⏎ topped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_messag
-    ⏎ e_at\":null,\"run_started_at\":null,\"attention\":null,\"tokens\":0}",
+    ⏎ directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false
+    ⏎ ,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoc
+    ⏎ h>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null,\"tokens\":0}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -30555,9 +30574,9 @@
     ⏎ d_tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"web_search\",\"web_fetch\",\"firecrawl\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[],\"tool_order\":[\"read\",\"grep\",
     ⏎ \"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"web_search\",\"web_fetch\",\"firecrawl\",\"code\",\"browser_exec\",\"browser_screenshot\",\"change_session_directory\",\"worktree\",\"escalate\"
     ⏎ ]},\"skills\":[{\"name\":\"greet\",\"description\":\"Say hello.\",\"scope\":\"project\",\"locked\":false,\"state\":\"on\"}],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_
-    ⏎ directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"s
-    ⏎ topped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_messag
-    ⏎ e_at\":null,\"run_started_at\":<epoch>,\"attention\":null,\"tokens\":0}",
+    ⏎ directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false
+    ⏎ ,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoc
+    ⏎ h>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null,\"tokens\":0}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",

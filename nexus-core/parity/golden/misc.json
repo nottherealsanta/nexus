@@ -169,6 +169,7 @@
     "directory_change": null,
     "permission": "allow",
     "status": "idle",
+    "running_shells": 0,
     "handing_off": false,
     "handoff": null,
     "stopped_handoffs": [],
@@ -736,6 +737,7 @@
        "directory_change": null,
        "permission": "allow",
        "status": "idle",
+       "running_shells": 0,
        "handing_off": false,
        "handoff": null,
        "stopped_handoffs": [],
@@ -837,6 +839,7 @@
        ],
        "disabled_tools": [],
        "status": "idle",
+       "running_shells": 0,
        "archived": false,
        "revision": 1,
        "continued_from": null,
@@ -906,6 +909,7 @@
         ],
         "disabled_tools": [],
         "status": "idle",
+        "running_shells": 0,
         "archived": false,
         "revision": 1,
         "continued_from": null,
@@ -1869,8 +1873,8 @@
     ⏎ .md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecr
     ⏎ awl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sessio
     ⏎ n\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":nu
-    ⏎ ll,\"permission\":\"allow\",\"status\":\"idle\",\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continue
-    ⏎ d_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+    ⏎ ll,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_f
+    ⏎ rom\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -1905,8 +1909,8 @@
     ⏎ "copilot/gpt-6-luna\",\"model_source\":\"session\",\"effort\":\"medium\",\"effort_source\":\"session\",\"tools\":[\"web_search\",\"web_fetch\",\"remember\",\"forget\",\"read_soul\",\"edit_soul\"
     ⏎ ,\"project_brief\",\"overview\",\"find_sessions\",\"session_status\",\"read_session\",\"search_conversations\",\"current_view\",\"report_progress\",\"start_session\",\"send_to_session\",\"answer
     ⏎ _question\",\"decide_approval\",\"interrupt_session\",\"archive_session\",\"unarchive_session\",\"open_website\",\"start_recording\",\"open_project\",\"open_session\",\"navigate\",\"show\",\"cle
-    ⏎ ar_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\"updated\":<epoch>,\"
-    ⏎ last_user_message_at\":null,\"run_started_at\":null,\"children\":[]}",
+    ⏎ ar_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"running_shells\":0,\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\
+    ⏎ "updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"children\":[]}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -1925,8 +1929,8 @@
     ⏎ l,\"model\":\"copilot/gpt-6-luna\",\"model_source\":\"session\",\"effort\":\"medium\",\"effort_source\":\"session\",\"tools\":[\"web_search\",\"web_fetch\",\"remember\",\"forget\",\"read_soul\",
     ⏎ \"edit_soul\",\"project_brief\",\"overview\",\"find_sessions\",\"session_status\",\"read_session\",\"search_conversations\",\"current_view\",\"report_progress\",\"start_session\",\"send_to_sessi
     ⏎ on\",\"answer_question\",\"decide_approval\",\"interrupt_session\",\"archive_session\",\"unarchive_session\",\"open_website\",\"start_recording\",\"open_project\",\"open_session\",\"navigate\",\
-    ⏎ "show\",\"clear_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"archived\":false,\"revision\":1,\"continued_from\":null,\"created\":<epoch>,\"updated
-    ⏎ \":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"children\":[]}}",
+    ⏎ "show\",\"clear_stage\",\"browser_exec\",\"browser_screenshot\"],\"disabled_tools\":[],\"status\":\"idle\",\"running_shells\":0,\"archived\":false,\"revision\":1,\"continued_from\":null,\"create
+    ⏎ d\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"children\":[]}}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",

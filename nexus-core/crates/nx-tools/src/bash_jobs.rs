@@ -360,6 +360,11 @@ impl Jobs {
             .ok_or_else(|| ToolError(format!("no bash job {job_id}")))
     }
 
+    /// Sessions that own a running background job.
+    pub fn running_sessions(&self) -> Vec<String> {
+        locked(&self.registry).items.iter().filter(|j| j.finished().is_none()).map(|j| j.session_id.clone()).collect()
+    }
+
     /// Newest first.
     pub fn list(&self, root: Option<&str>) -> Vec<Arc<Job>> {
         let mut jobs: Vec<_> =

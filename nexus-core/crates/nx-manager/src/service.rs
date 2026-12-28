@@ -1565,6 +1565,7 @@ impl ManagerService {
             "effort_source": if session.effort.is_some() { "session" } else { "provider" },
             "tools": tools,
             "disabled_tools": [], "status": if self.runtime.is_running(&session.id) { "busy" } else { "idle" },
+            "running_shells": 0,
             "archived": session.archived != 0, "revision": session.revision, "continued_from": session.continued_from,
             "created": session.created, "updated": session.updated,
             "last_user_message_at": session.last_user_message_at,

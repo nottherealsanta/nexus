@@ -403,6 +403,7 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
  "starting_directory": "/abs/path",               // frozen into the system prompt
  "directory_changed": false, "directory_change": null,  // or {from, to, status: "pending", source}
  "permission": "ask", "status": "idle", "revision": 1,  // revision increments on mutation
+ "running_shells": 0,                               // background bash jobs running in this session and its descendants (0 when none)
  "created": 1793…, "updated": 1793…,
  "last_user_message_at": 1793…,                    // latest persisted user message timestamp (null when none; excludes structured notices)
  "run_started_at": 1793…,                          // latest prompt-started turn's start (null when none; excludes notice-only turns; a steer leaves it unchanged)
@@ -1357,7 +1358,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `project.created` / `project.updated` | `Project`; global, stored |
 | `project.reordered` | `{order: [id, …]}`: all visible projects in their new saved order; global, stored |
 | `project.deleted` | `{id}`, plus `removed: true` when the project was unregistered with `remove` (its sessions are kept); global, stored |
-| `session.created` / `session.updated` | `Session`, stored in that session's log |
+| `session.created` / `session.updated` | `Session`, stored in that session's log; `session.updated` is also published for a session and each ancestor when its tree's `running_shells` changes |
 | `session.snapshot` | a snapshot summary, emitted once when an old session is lazily reconstructed |
 | `session.deleted` | `{id}`: a global tombstone stored without the session's history |
 | `session.archived` / `session.unarchived` | `{root, sessions: [ids], archived, revisions: {id: revision}}`: one transition for a whole tree, stored in the root's event log; it bumps each session's revision, and `revisions` carries the new values |
