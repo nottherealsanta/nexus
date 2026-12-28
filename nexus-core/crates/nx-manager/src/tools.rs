@@ -329,7 +329,7 @@ impl ManagerTools {
             });
         }
         let Some(risk) = found else { return Ok(()) };
-        let utterance = lock_state(svc).turn.as_ref().map_or(0, |turn| turn.index.max(0) as u64);
+        let utterance = lock_state(svc).turn.as_ref().map_or(0, |turn| turn.utterance);
         let id = {
             let mut state = lock_state(svc);
             Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
@@ -430,6 +430,13 @@ impl ManagerTools {
             || (heard.contains("do") && heard.contains("it"));
         let negative = heard.iter().any(|w| NEGATIVE.contains(&w.as_str()));
         says_yes && !negative
+    }
+
+    /// A clear no under the same rule, without a clear yes.
+    pub(crate) fn clear_no(heard: &str) -> bool {
+        let words: HashSet<String> = tokens(Some(heard)).into_iter().collect();
+        let negative = words.iter().any(|w| NEGATIVE.contains(&w.as_str()));
+        negative && !Self::clear_yes(heard)
     }
 
     fn bare_yes(heard: &str) -> bool {
@@ -2632,7 +2639,7 @@ impl ManagerTools {
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
             return Err(ToolError::new(message));
         }
-        if turn.index < 0 || (turn.index as u64) <= pending.utterance {
+        if turn.utterance <= pending.utterance {
             let message = "no later user utterance has happened since that confirmation was asked. Ask the user and end your turn";
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
             return Err(ToolError::new(message));
@@ -2671,7 +2678,7 @@ impl ManagerTools {
         }
         let taken = {
             let mut state = lock_state(svc);
-            state.confirmations.take(id, turn.index.max(0) as u64).inspect(|_| {
+            state.confirmations.take(id, turn.utterance).inspect(|_| {
                 state.confirmation_order.retain(|key| key != id);
             })
         };

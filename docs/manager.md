@@ -438,13 +438,17 @@ error saying the action has not run, what it would do, its risk kind and reason,
 the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this
 id." The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
 once, never changed arguments, and only when `TurnState.authority` is true, a later user utterance has arrived
-since the request (`Confirmations.take` with the utterance counter; stale after three), and that utterance's own
-`TurnState.heard` has a clear yes and no negation under `decide_approval`'s rule, never `voice_hint` or a
-transcript. No or unclear words leave the call pending until stale. When several confirmations are open, a bare
-yes runs only the newest and only when it alone was asked that turn; otherwise the error says "which one?". A
-confirmed run uses the same execution path as the original call, including background `bash` and nested calls,
-marks the turn `acted`, and audits the confirmed run with the heard words and risk kind. Confirmations are cleared
-when the episode ends or is archived.
+since the request, and that utterance's own `TurnState.heard` has a clear yes and no negation under
+`decide_approval`'s rule, never `voice_hint` or a transcript. The utterance counter counts typed or speech user
+utterances (wakes excluded) and never restarts while Core runs, so a confirmation asked in one call can be answered
+in the next; `Confirmations.take` is stale after three later utterances. Asking again for an identical call returns
+the same id but refreshes its stored utterance, so it is not stale and needs a yes after the new question; a yes in
+the same utterance as that second request is refused. A clear no in the turn right after the question removes the
+pending confirmations asked in the previous turn, so a later unrelated yes cannot run them. No or unclear words
+leave the call pending until stale. When several confirmations are open, a bare yes runs only the newest and only
+when it alone was asked that turn; otherwise the error says "which one?". A confirmed run uses the same execution
+path as the original call, including background `bash` and nested calls, marks the turn `acted`, and audits the
+confirmed run with the heard words and risk kind. Confirmations are cleared when the episode ends or is archived.
 
 A background `bash` job that finishes while the user is away does not start a Manager turn or make it speak. Its
 completed notice is stored as a user-side message in the episode, available as context on the next user turn; the
