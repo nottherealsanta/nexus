@@ -67,7 +67,10 @@ describe Rune (and NSH where it is frozen).
   the user's words and never grants authority; it is omitted when empty or equal to the verbatim words, and tag-like
   text is neutralised. A delegate call with no un-handed-over user words is not sent to the Manager; the voice is given
   a failed result telling it to ask the user to repeat the request, as GPT-Live does for a delegation with no user
-  speech. GPT-Live and Duplex handoffs are unchanged.
+  speech. A delegation counts as a repeat only when the user's verbatim words, normalised, are exactly the same as a
+  delegation that is still pending; its tool result is the already-delegated note and nothing is dispatched. Any other
+  request, including the same words after the result arrived, is dispatched again. GPT-Live and Duplex handoffs are
+  unchanged.
 
 What is built in Core: the typed Manager (M2), the pipeline-voice server side (M3: `manager.speech` per sentence,
 `POST /api/voice/speak` with text, barge-in, activity), the section 9 authority guards and the privacy notice (M4).
@@ -191,7 +194,8 @@ flowchart LR
   tells the voice to delegate at once for any request to do, make, create, clone, open, change or check something,
   never to just say "Sure", to treat "delegate this", "pass it on" and "ask the manager" as the latest unfinished
   request, to delegate requests to remember or forget something, and to put the full request in `text` without
-  dropping steps, swapping names or narrowing it. A 100 ms ticker announces pending results when the user and the
+  dropping steps, swapping names or narrowing it; the prompt also forbids saying it is doing or has done something
+  unless it called `delegate` for it in that turn. A 100 ms ticker announces pending results when the user and the
   voice are quiet. A Manager result ending in a question is asked back exactly, and a reply without a delegate call
   on the next user turn is handed to the Manager with an empty hint anyway (end phrases such as "bye" excepted).
   If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded

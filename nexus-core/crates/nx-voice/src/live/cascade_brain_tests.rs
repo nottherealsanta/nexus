@@ -609,7 +609,7 @@ async fn guard_drops_mechanism_talk_before_yield() {
 }
 
 #[tokio::test]
-async fn dedupe_pending_does_not_redelegate_or_ack_twice() {
+async fn same_words_while_pending_do_not_redelegate_or_ask_to_repeat() {
     let s = setup(vec![
         tool_sse("What time is it?", &[], "call_1", true),
         tool_sse("What time is it?", &[], "call_2", true),
@@ -622,14 +622,20 @@ async fn dedupe_pending_does_not_redelegate_or_ack_twice() {
     assert_eq!(s.delegated(), vec![("d1".to_owned(), "What time is it?".to_owned())]);
     assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
     assert_eq!(s.server.requests().len(), 2);
+    let msgs = s.brain.messages();
+    let last = msgs.last().unwrap();
+    assert_eq!(last["role"], "tool");
+    assert_eq!(last["content"], ALREADY_DELEGATED_NOTE);
+    let text = String::from_utf8(dumps(&Value::Array(msgs))).unwrap();
+    assert!(!text.contains("Ask the user to repeat it"));
+    assert!(!text.contains("Nothing was heard"));
 }
 
 #[tokio::test]
-async fn dedupe_done_within_120s_answers_from_existing_result() {
+async fn same_words_after_result_dispatch_again() {
     let s = setup(vec![
         tool_sse("What time is it?", &[], "call_1", true),
         tool_sse("what time is it", &[], "call_2", true),
-        content_sse(&["It is 3 PM."]),
     ])
     .await;
     let mut first = s.brain.reply("what time is it");
@@ -637,23 +643,54 @@ async fn dedupe_done_within_120s_answers_from_existing_result() {
     s.brain.add_result("d1", "3 PM");
     s.advance(30.0);
     let mut second = s.brain.reply("what time is it");
-    assert_eq!(collect(&mut second).await, vec![clause("It is 3 PM.")]);
-    assert_eq!(s.delegated(), vec![("d1".to_owned(), "What time is it?".to_owned())]);
-    let requests = s.server.requests();
-    let msgs = requests.last().unwrap()["messages"].as_array().unwrap();
-    let note = &msgs[msgs.len() - 1];
-    assert_eq!(note["role"], "user");
-    assert!(note["content"].as_str().unwrap().contains("already retrieved"));
-    assert!(note["content"].as_str().unwrap().contains("3 PM"));
-    for msg in msgs {
-        if let Some(_calls) = msg.get("tool_calls") {
-            assert_eq!(msg["role"], "assistant");
-        }
-    }
-    s.advance(200.0);
-    s.server.push_reply(tool_sse("What time is it?", &[], "call_3", true));
-    let mut third = s.brain.reply("what time is it");
-    assert_eq!(collect(&mut third).await, vec![delegated_item("d2", "What time is it?", "what time is it", true)]);
+    assert_eq!(
+        collect(&mut second).await,
+        vec![delegated_item("d2", "what time is it", "what time is it", true)]
+    );
+    assert_eq!(
+        s.delegated(),
+        vec![("d1".to_owned(), "What time is it?".to_owned()), ("d2".to_owned(), "what time is it".to_owned())]
+    );
+    assert_eq!(s.brain.pending(), vec!["d2".to_owned()]);
+    let text = String::from_utf8(dumps(&Value::Array(s.brain.messages()))).unwrap();
+    assert!(!text.contains("already retrieved"));
+}
+
+#[tokio::test]
+async fn opposite_requests_with_similar_hints_are_both_dispatched() {
+    let s = setup(vec![
+        tool_sse("Open the Preview app on the user's Mac.", &[], "call_1", true),
+        tool_sse("Quit the Preview app on the user's Mac.", &[], "call_2", true),
+    ])
+    .await;
+    let mut first = s.brain.reply("open the preview app");
+    assert_eq!(
+        collect(&mut first).await,
+        vec![delegated_item("d1", "Open the Preview app on the user's Mac.", "open the preview app", true)]
+    );
+    let mut second = s.brain.reply("quit the preview");
+    assert_eq!(
+        collect(&mut second).await,
+        vec![delegated_item("d2", "Quit the Preview app on the user's Mac.", "quit the preview", true)]
+    );
+    assert_eq!(s.brain.pending(), vec!["d1".to_owned(), "d2".to_owned()]);
+
+    let s = setup(vec![
+        tool_sse("Turn on the light.", &[], "call_1", true),
+        tool_sse("Turn off the light.", &[], "call_2", true),
+    ])
+    .await;
+    let mut first = s.brain.reply("turn on the light");
+    assert_eq!(
+        collect(&mut first).await,
+        vec![delegated_item("d1", "Turn on the light.", "turn on the light", true)]
+    );
+    let mut second = s.brain.reply("turn off the light");
+    assert_eq!(
+        collect(&mut second).await,
+        vec![delegated_item("d2", "Turn off the light.", "turn off the light", true)]
+    );
+    assert_eq!(s.brain.pending(), vec!["d1".to_owned(), "d2".to_owned()]);
 }
 
 #[tokio::test]
