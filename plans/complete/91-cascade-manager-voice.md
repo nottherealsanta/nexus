@@ -1,9 +1,12 @@
 # 91. Cascade Manager voice: Core-side STT/TTS with MiniCPM5 on hamming
 
+State: complete (2026-12-28, user decision); MiniCPM5 stays the voice model. Step 3 (c)'s slow turns and the planned
+latency mitigations below were not finished.
+
 Goal (user, 2026-12-19): a local Manager voice that comes as close to GPT-Live as possible: fast replies, good
 understanding of casual speech, good tool sense (hand work to the Manager, stay conversational while it runs,
 weave results in). Hardware is fixed for now: `hamming` (M4 Mac mini, 16 GB, tailscale `100.96.162.55`).
-Follows [88](88-duplex-voice-front.md); the LFM3 engine in `nexus-full-duplex` (branch `lfm3-engine`) stays as
+Follows [88](../88-duplex-voice-front.md); the LFM3 engine in `nexus-full-duplex` (branch `lfm3-engine`) stays as
 the reference and fallback.
 
 ## Architecture (user decision 2026-12-19)
@@ -124,6 +127,17 @@ the reference and fallback.
       `scripts/cascade_delegate_check.py` (including the multi-question phrase, "Can you go check what sessions are
       running right now?" and a prior-refusal history case) passed **45/45** delegate (the history case delegated via
       the required-tool-choice guard) and **9/9** non-delegate.
+- [x] 11. Muse and Cascade 3 tried, MiniCPM5 kept (user decision 2026-12-28). Muse-Glimmer-1.5-30B Ora 2.5bpw (dense,
+      llama.cpp) wrote 8.1 tok/s and took 18–19 s on a cold ~1.15k prompt. Nemotron-Labs-Cascade-3-30B-A3B TCQ 1.75-bit
+      (mlx-lm, thinking off): replay TTFT median 0.53 s (max 3.85 s), 34–37 tok/s, cold 1,544-token prompt 13.0 s, but
+      `cascade_delegate_check.py` only 13/45 delegate (9/9 non-delegate); the best of five prompt/sampling variants
+      reached 33/42. Its DFlash2 drafter was not tested. Both models are deleted from hamming; `local.minicpm-llm`
+      serves `:8081` again and passes 45/45 and 9/9.
+      Muse-Glimmer-1.5-30B Uncensored RCO IQ2_XXS_RL (9.8 GB, llama.cpp, effort low) was then tried with the DFlash-2
+      drafter (Q4_0, `--spec-draft-n-max 4`): it fits at 16K context; decode 7.9 tok/s alone, 8–19 tok/s with the
+      drafter; but a cold 1,916-token prompt takes 31–34 s and it thinks before speaking (first words 4.0 s on a
+      result turn, 23.7 s on one follow-up). The delegate check was stopped early at 15/15 (first five phrases). Deleted too; MiniCPM5
+      stays (user decision 2026-12-28).
 
 ## Latency mitigations (planned)
 

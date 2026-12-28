@@ -29,7 +29,6 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
 | 92 | [Codex: stop paying for the system prompt on every request](92-codex-instructions-cache.md) | Steps 1–3 and 5 landed; live smoke test and step 7 measurement open | Restart Core, run the smoke test, then measure Codex cache gaps (≥ 3 days) |
-| 91 | [Cascade Manager voice: Core STT/TTS with Loyal on hamming](91-cascade-manager-voice.md) | Core `cascade` mode, both clients and exact-prefix prefill landed | User's live call (restart Core, `manager.mode = "cascade"`); slow turns still 2.6–5 s to first audio; backchannel detector |
 | 90 | [Rune desktop UX overhaul](90-rune-ux-overhaul.md) | Slices 1–6 landed in both clients | Review paired screenshots and the leading/initials prototypes with the user |
 | 89 | [Token efficiency without losing quality](89-token-efficiency.md) | Landed; measuring (absorbs 70) | Re-measure with `scripts/token-usage-report` on a week after 2026-12-19 (≥ 2026-12-27) and compare with §1 |
 | 88 | [A full-duplex voice front with its own tools, and the Manager behind it](88-duplex-voice-front.md) | AmphionLive audio integration; two backends chosen | Bind local STT transcripts to delegated voice turns, then verify spoken Manager work and barge-in |
@@ -63,6 +62,7 @@ In `plans/complete/`. Moving a plan does not certify unchecked work complete.
 
 | # | File | Follow-ups still open |
 | --- | --- | --- |
+| 91 | [Cascade Manager voice: Core STT/TTS with MiniCPM5 on hamming](complete/91-cascade-manager-voice.md) | Slow turns to first audio not re-measured end to end with MiniCPM5; planned latency mitigations |
 | 85 | [LFM handles simple Manager actions locally (tier 1)](complete/85-lfm-tier1-manager.md) | Real-Luna check of two mishearings skipped (no scratch-home Copilot credential; user accepts mishearings going to Luna); 4 pre-existing `nexus check` failures (launcher and background-bash tests) |
 | 74 | [Tool improvements from session history](complete/74-tool-usage-improvements.md) | Rerun `scripts/tool-usage-report` after 2026-12-26 and compare; item 9 (reread suppression) deferred by the user, now tracked in [89](89-token-efficiency.md) §7; full gate stopped at pre-existing TUI `cargo fmt` differences |
 | 72 | [Better use of the `code` tool](complete/72-code-tool-usage.md) | Rerun `scripts/code-usage-report` after 2026-12-24 |
