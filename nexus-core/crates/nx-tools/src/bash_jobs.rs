@@ -360,9 +360,9 @@ impl Jobs {
             .ok_or_else(|| ToolError(format!("no bash job {job_id}")))
     }
 
-    /// Sessions that own a running background job.
-    pub fn running_sessions(&self) -> Vec<String> {
-        locked(&self.registry).items.iter().filter(|j| j.finished().is_none()).map(|j| j.session_id.clone()).collect()
+    /// Running background jobs.
+    pub fn running(&self) -> Vec<Arc<Job>> {
+        locked(&self.registry).items.iter().filter(|j| j.finished().is_none()).cloned().collect()
     }
 
     /// Newest first.

@@ -471,6 +471,9 @@
      "session.updated"
     ],
     [
+     "session.updated"
+    ],
+    [
      "step_start"
     ],
     [
@@ -716,6 +719,8 @@
     "[\"session.status\",\"idle\"]",
     "[\"session.status\",\"idle\"]",
     "[\"session.status\",\"idle\"]",
+    "[\"session.updated\"]",
+    "[\"session.updated\"]",
     "[\"session.updated\"]",
     "[\"session.updated\"]",
     "[\"step_start\"]",

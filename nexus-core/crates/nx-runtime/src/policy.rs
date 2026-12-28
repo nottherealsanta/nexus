@@ -248,7 +248,7 @@ impl Runtime {
         };
         let announced = self.bus.apublish("bash.started", job.json(false), Publish::session(&session.id)).await;
         announced.map_err(|e| ToolError(e.to_string()))?;
-        self.publish_running_shells(&session.id);
+        self.publish_job_running_shells(&job);
         if let Some(pending) = pending {
             checks.job_started(&job.id, pending);
             if job.finished().is_some() {
@@ -276,15 +276,32 @@ impl Runtime {
         if let Err(error) = self.bus.apublish("bash.finished", data, Publish::session(&job.session_id)).await {
             tracing::warn!("publishing bash.finished failed: {error}");
         }
-        self.publish_running_shells(&job.session_id);
+        self.publish_job_running_shells(&job);
         if let Err(error) = self.deliver_job_notice(job) {
             tracing::warn!("delivering a job notice failed: {error}");
         }
     }
 
-    /// Publish the session row of a job's session and each ancestor: their running job counts changed.
-    fn publish_running_shells(&self, session_id: &str) {
+    fn publish_job_running_shells(&self, job: &Job) {
         let _guard = self.shell_count_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let session_id = match self.job_session(job) {
+            Ok(Some(id)) => id,
+            Ok(None) => job.session_id.clone(),
+            Err(error) => {
+                tracing::warn!("reading the continuation of job {} failed: {error}", job.id);
+                job.session_id.clone()
+            }
+        };
+        self.publish_running_shells_locked(&session_id);
+    }
+
+    /// Publish the session row of a session and each ancestor: their running job counts changed.
+    pub(crate) fn publish_running_shells(&self, session_id: &str) {
+        let _guard = self.shell_count_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.publish_running_shells_locked(session_id);
+    }
+
+    fn publish_running_shells_locked(&self, session_id: &str) {
         let mut current = Some(session_id.to_owned());
         let mut seen = HashSet::new();
         while let Some(id) = current.filter(|id| seen.insert(id.clone())) {
@@ -317,7 +334,7 @@ impl Runtime {
     }
 
     /// Its session, or the continuation of a handoff made after the job started.
-    fn job_session(&self, job: &Job) -> nx_types::CoreResult<Option<String>> {
+    pub(crate) fn job_session(&self, job: &Job) -> nx_types::CoreResult<Option<String>> {
         let db = self.store.db();
         let mut session = db.session(&job.session_id)?;
         let mut seen = std::collections::HashSet::new();
@@ -632,6 +649,17 @@ mod running_shells_tests {
         runtime.session_json(session).unwrap()["running_shells"].as_i64().unwrap()
     }
 
+    fn continuation(runtime: &Runtime, parent: Option<&Session>, from: &Session) -> Session {
+        let work = std::env::temp_dir();
+        let db = runtime.store.db();
+        let project = db.project_for_path(&work.to_string_lossy(), None, false).unwrap().0;
+        let mut new = NewSession::new("continued", "build");
+        new.parent = parent.cloned();
+        new.model = from.model.clone();
+        new.continued_from = Some(from.id.clone());
+        db.create_session(&project, new).unwrap()
+    }
+
     async fn start(runtime: &Arc<Runtime>, session: &Session, root: &str, command: &str) {
         let ctx = ToolContext::new(std::env::temp_dir());
         runtime.start_job(session, root, json!({"command": command, "background": true}), ctx).await.unwrap();
@@ -787,5 +815,44 @@ mod running_shells_tests {
         assert_eq!((seen_child, seen_parent), (expected, expected));
         assert_eq!((last_child, last_parent), (0, 0));
         stop.notify_one();
+    }
+
+    #[tokio::test]
+    async fn a_running_job_counts_on_the_continuation_after_a_handoff() {
+        let runtime = runtime_with_bus();
+        let parent = session(&runtime, None, "");
+        let old = session(&runtime, Some(&parent), "");
+        start(&runtime, &old, &parent.id, "sleep 30").await;
+        assert_eq!(count(&runtime, &old), 1);
+        assert_eq!(count(&runtime, &parent), 1);
+
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let new = continuation(&runtime, Some(&parent), &old);
+        assert_eq!(count(&runtime, &old), 0);
+        assert_eq!(count(&runtime, &new), 1);
+        assert_eq!(count(&runtime, &parent), 1);
+
+        let mut events = runtime.bus.open().unwrap();
+        let job_id = runtime.jobs.list(None)[0].id.clone();
+        runtime.jobs.kill(&job_id, None, false).await.unwrap();
+        let mut last_new = None;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let Some(event) = events.get().await else { panic!("subscription closed") };
+                if event["type"] != "session.updated" || event["session_id"].as_str() != Some(new.id.as_str()) {
+                    continue;
+                }
+                last_new = event["data"]["running_shells"].as_i64();
+                if last_new == Some(0) {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(last_new, Some(0));
+        assert_eq!(count(&runtime, &old), 0);
+        assert_eq!(count(&runtime, &new), 0);
+        assert_eq!(count(&runtime, &parent), 0);
     }
 }

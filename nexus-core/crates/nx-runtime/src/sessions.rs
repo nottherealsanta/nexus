@@ -479,7 +479,8 @@ impl Runtime {
 
     fn running_shell_counts(&self) -> CoreResult<HashMap<String, i64>> {
         let mut counts = HashMap::new();
-        for session_id in self.jobs.running_sessions() {
+        for job in self.jobs.running() {
+            let Some(session_id) = self.job_session(&job)? else { continue };
             let mut current = Some(session_id);
             let mut seen = HashSet::new();
             while let Some(id) = current.filter(|id| seen.insert(id.clone())) {
