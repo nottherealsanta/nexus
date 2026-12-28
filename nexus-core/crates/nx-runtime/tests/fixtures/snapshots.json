@@ -503,6 +503,7 @@
 "directory_change",
 "permission",
 "status",
+"running_shells",
 "handing_off",
 "handoff",
 "stopped_handoffs",

@@ -63,6 +63,8 @@ pub struct Runtime {
     pub bus: Bus,
     pub inputs: Inputs,
     pub(crate) state: Mutex<State>,
+    /// Serializes publishing `running_shells` changes across concurrent job starts and finishes.
+    pub(crate) shell_count_lock: Mutex<()>,
     pub kernels: nx_tools::kernels::Kernels,
     pub jobs: Arc<nx_tools::bash_jobs::Jobs>,
     /// Serializes Nexus file mutations for this daemon.
@@ -143,6 +145,7 @@ impl Runtime {
                 bus,
                 inputs,
                 state: Mutex::default(),
+                shell_count_lock: Mutex::default(),
                 file_lock: Default::default(),
                 worktree_lock: Default::default(),
                 report_lock: Default::default(),

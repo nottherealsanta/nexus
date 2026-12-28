@@ -37,6 +37,8 @@ pub struct Batch {
     stopped: HashMap<String, Vec<Value>>,
     /// Each directory with its links resolved; many sessions share one.
     directories: HashMap<String, String>,
+    /// Running background bash jobs in each session and its descendants.
+    running_shells: HashMap<String, i64>,
 }
 
 /// A session's snapshot: the stored one, or the part of it lists keep.
@@ -278,7 +280,8 @@ impl Runtime {
                 directories.insert(session.directory.clone(), resolved(&session.directory));
             }
         }
-        let batch = Batch { children, continued, snapshots, handoffs, stopped, directories };
+        let running_shells = self.running_shell_counts()?;
+        let batch = Batch { children, continued, snapshots, handoffs, stopped, directories, running_shells };
         let render = |s: &Session| self.session_json_with(s, Some(&batch));
         let mut out = String::from("[");
         for (i, session) in sessions.iter().enumerate() {
@@ -383,6 +386,10 @@ impl Runtime {
                    "started_at": h.get("started_at")})
         });
         let busy = self.busy_in(s, batch)?;
+        let running_shells = match batch {
+            Some(batch) => batch.running_shells.get(&s.id).copied().unwrap_or(0),
+            None => self.running_shell_counts()?.get(&s.id).copied().unwrap_or(0),
+        };
         let mut out = Map::with_capacity(48);
         let mut put = |key: &str, value: Value| {
             out.insert(key.to_owned(), value);
@@ -421,6 +428,7 @@ impl Runtime {
         put("directory_change", json!(change));
         put("permission", json!(s.permission));
         put("status", json!(if busy { "busy" } else { "idle" }));
+        put("running_shells", json!(running_shells));
         put("handing_off", json!(handing_off));
         put("handoff", json!(handoff));
         put("stopped_handoffs", Value::Array(stopped));
@@ -467,6 +475,20 @@ impl Runtime {
             out.insert("state".into(), if ended { "not_entered" } else { "requested" }.into());
         }
         Ok(out.into())
+    }
+
+    fn running_shell_counts(&self) -> CoreResult<HashMap<String, i64>> {
+        let mut counts = HashMap::new();
+        for job in self.jobs.running() {
+            let Some(session_id) = self.job_session(&job)? else { continue };
+            let mut current = Some(session_id);
+            let mut seen = HashSet::new();
+            while let Some(id) = current.filter(|id| seen.insert(id.clone())) {
+                *counts.entry(id.clone()).or_insert(0) += 1;
+                current = self.parent_of(&id)?;
+            }
+        }
+        Ok(counts)
     }
 
     fn busy_in(&self, session: &Session, batch: Option<&Batch>) -> CoreResult<bool> {

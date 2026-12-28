@@ -360,6 +360,11 @@ impl Jobs {
             .ok_or_else(|| ToolError(format!("no bash job {job_id}")))
     }
 
+    /// Running background jobs.
+    pub fn running(&self) -> Vec<Arc<Job>> {
+        locked(&self.registry).items.iter().filter(|j| j.finished().is_none()).cloned().collect()
+    }
+
     /// Newest first.
     pub fn list(&self, root: Option<&str>) -> Vec<Arc<Job>> {
         let mut jobs: Vec<_> =
