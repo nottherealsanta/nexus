@@ -10,6 +10,7 @@ use crate::live::backchannel::{BACKCHANNEL_MAX_OVERLAP_S, BackchannelDecision, i
 use crate::live::cascade_brain::{CascadeBrain, Clause, Delegated, LlmConfig, ReplyItem};
 use crate::live::cascade_prompt::SYSTEM_PROMPT;
 use crate::live::duplex::StreamResampler;
+use crate::live::echo::{EchoAction, EchoHistory, estimated_playback_end};
 use crate::live::prompt::with_context;
 use crate::live::recorder::Recorder;
 use crate::live::turn::{TurnDetector, TurnEvent};
@@ -460,8 +461,10 @@ impl TaskWait {
 
 struct PlaybackToken {
     text: Option<String>,
+    echo_text: Option<String>,
     total: usize,
     sent: AtomicUsize,
+    echo_started: AtomicBool,
 }
 impl PlaybackToken {
     fn complete(&self) -> bool {
@@ -548,7 +551,7 @@ struct VoiceState {
     bot_onset: Option<f64>,
     bot_stop: Option<f64>,
     bot_was_playing: bool,
-    ack_clips: Vec<Vec<u8>>,
+    ack_clips: Vec<(String, Vec<u8>)>,
     ack_index: usize,
     interim_task: Option<Arc<TaskWait>>,
     interim_audio_key: Option<Vec<u8>>,
@@ -558,6 +561,8 @@ struct VoiceState {
     next_output_id: u64,
     playback_tokens: Vec<Arc<PlaybackToken>>,
     interrupt_played: String,
+    echo: EchoHistory,
+    speech_onset: Option<f64>,
     pending_delegations: HashSet<String>,
     answers: HashMap<String, Vec<String>>,
     recorder: Option<Arc<Recorder>>,
@@ -665,6 +670,8 @@ impl CascadeVoice {
             next_output_id: 0,
             playback_tokens: Vec::new(),
             interrupt_played: String::new(),
+            echo: EchoHistory::default(),
+            speech_onset: None,
             pending_delegations: HashSet::new(),
             answers: HashMap::new(),
             recorder: None,
@@ -885,13 +892,17 @@ impl CascadeVoice {
                 return;
             }
             match self.synthesize(phrase).await {
-                Ok(clip) => clips.push(clip),
+                Ok(clip) => {
+                    if !clip.is_empty() {
+                        clips.push((phrase.to_owned(), clip));
+                    }
+                }
                 Err(error) => tracing::warn!(%error, "cascade ack clip failed"),
             }
         }
         if !self.is_ending() {
             let mut st = self.lock();
-            st.ack_clips = clips.into_iter().filter(|clip| !clip.is_empty()).collect();
+            st.ack_clips = clips;
         }
     }
 
@@ -1281,8 +1292,16 @@ impl CascadeVoice {
     }
 
     fn on_samples_sent(&self, token: &Arc<PlaybackToken>, samples: usize, timing: Option<&Arc<Mutex<Timing>>>) {
+        let now = self.now();
         if timing.is_some() {
             self.note_first_audio(timing);
+        }
+        if !token.echo_started.swap(true, Ordering::AcqRel)
+            && let Some(text) = &token.echo_text
+        {
+            let end = estimated_playback_end(now, token.total, OUTPUT_RATE, self.inner.pace_s, OUT_FRAME_SAMPLES);
+            let mut st = self.lock();
+            st.echo.record(text.clone(), now, end, now);
         }
         token.sent.fetch_add(samples, Ordering::AcqRel);
         self.update_playback_event();
@@ -1521,8 +1540,10 @@ impl CascadeVoice {
             match event {
                 CascadeTurnEvent::SpeechStarted { .. } => {
                     self.inner.host.set_listening(true);
+                    let onset = self.now();
                     let mut st = self.lock();
                     st.merge_speech_s = 0.0;
+                    st.speech_onset = Some(onset);
                     st.stats.inc("vad.speech_started");
                     drop(st);
                     self.note_activity();
@@ -1532,8 +1553,9 @@ impl CascadeVoice {
                 }
                 CascadeTurnEvent::TurnEnded { audio, .. } => {
                     self.lock().merge_speech_s = 0.0;
+                    let speech_onset = self.lock().speech_onset.take();
                     let voice = self.clone();
-                    self.spawn_wait(async move { voice.handle_turn_end(audio).await });
+                    self.spawn_wait(async move { voice.handle_turn_end(audio, speech_onset).await });
                 }
             }
         }
@@ -1671,6 +1693,7 @@ impl CascadeVoice {
                 st.pending_delegations.remove(id);
                 st.answers.remove(id);
             }
+            st.echo.interrupt(self.now());
             st.interrupt_played.clear();
             st.playback_tokens.clear();
         }
@@ -1713,6 +1736,7 @@ impl CascadeVoice {
             st.client_ducked = false;
             st.overlap_s = 0.0;
             st.barge_s = 0.0;
+            st.echo.interrupt(self.now());
             st.interrupt_played = self.played_text_locked(&st);
             st.playback_tokens.clear();
         }
@@ -1768,7 +1792,11 @@ impl CascadeVoice {
         }
         let arr = audio.to_vec();
         let key = sample_key(&arr);
-        self.lock().interim_audio_key = Some(key.clone());
+        let speech_onset = {
+            let mut st = self.lock();
+            st.interim_audio_key = Some(key.clone());
+            st.speech_onset
+        };
         let voice = self.clone();
         let task = self.spawn_wait(async move {
             match voice.transcribe_audio(&arr).await {
@@ -1779,7 +1807,22 @@ impl CascadeVoice {
                         st.interim_text_key = Some(key.clone());
                         st.interim_text = Some(text.clone());
                     }
-                    voice.inner.brain.prefill(&text);
+                    let prefill = match speech_onset {
+                        Some(onset) => {
+                            let st = voice.lock();
+                            match st.echo.check(&text, onset, voice.now()) {
+                                Some(EchoAction::Drop { .. }) => None,
+                                Some(EchoAction::Strip { text: rest, .. }) => Some(rest),
+                                None => Some(text.clone()),
+                            }
+                        }
+                        None => Some(text.clone()),
+                    };
+                    if let Some(prefill) = prefill
+                        && !prefill.is_empty()
+                    {
+                        voice.inner.brain.prefill(&prefill);
+                    }
                 }
                 Ok(_) => {}
                 Err(error) => tracing::debug!(%error, "cascade interim transcription failed"),
@@ -1832,8 +1875,9 @@ impl CascadeVoice {
         st.interim_text = None;
     }
 
-    async fn handle_turn_end(&self, audio: Vec<f32>) {
+    async fn handle_turn_end(&self, audio: Vec<f32>, speech_onset: Option<f64>) {
         let t_turn_end = self.now();
+        let audio_s = audio.len() as f64 / f64::from(INPUT_RATE);
         self.inner.host.set_listening(false);
         self.lock().stats.inc("turn");
         let text = match self.final_text(&audio).await {
@@ -1846,6 +1890,27 @@ impl CascadeVoice {
         let t_stt_done = self.now();
         if self.is_ending() || text.is_empty() {
             return;
+        }
+        let speech_start = speech_onset.unwrap_or(t_turn_end - audio_s);
+        let action = {
+            let st = self.lock();
+            st.echo.check(&text, speech_start, self.now())
+        };
+        let mut text = text;
+        match action {
+            Some(EchoAction::Drop { matched, delay }) => {
+                self.record_echo_dropped(&text, &matched, delay).await;
+                self.lock().stats.inc("echo.dropped");
+                self.reset_interim();
+                self.resume_client();
+                return;
+            }
+            Some(EchoAction::Strip { text: rest, matched, delay }) => {
+                self.record_echo_dropped(&text, &matched, delay).await;
+                self.lock().stats.inc("echo.stripped");
+                text = rest;
+            }
+            None => {}
         }
         if self.bot_speaking() {
             let merge_none = self.lock().merge_text.is_none();
@@ -2087,8 +2152,31 @@ impl CascadeVoice {
         }
     }
 
+    async fn record_echo_dropped(&self, text: &str, matched: &str, delay: f64) {
+        tracing::info!(
+            "cascade echo dropped call={} matched={:?} delay={:.3}s text={:?}",
+            self.call_id_text(),
+            matched,
+            delay,
+            text
+        );
+        if let Some(recorder) = self.recorder() {
+            recorder
+                .event(
+                    "echo.dropped",
+                    fields([
+                        ("text", json!(text)),
+                        ("matched_text", json!(matched)),
+                        ("delay", json!(py_round(delay, 4))),
+                    ]),
+                )
+                .await;
+        }
+    }
+
     async fn play_ack(&self, timing: Option<&Arc<Mutex<Timing>>>) {
         let mut clip = Vec::new();
+        let mut phrase: Option<String> = None;
         let cached = { self.lock().ack_clips.clone() };
         if !cached.is_empty() {
             let index = {
@@ -2097,13 +2185,16 @@ impl CascadeVoice {
                 st.ack_index += 1;
                 index
             };
-            clip = cached[index].clone();
+            phrase = Some(cached[index].0.clone());
+            clip = cached[index].1.clone();
         }
         if clip.is_empty() {
             let phrase_index = { self.lock().ack_index % ACK_PHRASES.len() };
-            match self.synthesize(ACK_PHRASES[phrase_index]).await {
+            let text = ACK_PHRASES[phrase_index];
+            match self.synthesize(text).await {
                 Ok(synthesized) => {
                     clip = synthesized;
+                    phrase = Some(text.to_owned());
                     self.lock().ack_index += 1;
                 }
                 Err(error) => {
@@ -2115,7 +2206,13 @@ impl CascadeVoice {
         if clip.is_empty() {
             return;
         }
-        let token = Arc::new(PlaybackToken { text: None, total: clip.len() / 2, sent: AtomicUsize::new(0) });
+        let token = Arc::new(PlaybackToken {
+            text: None,
+            echo_text: phrase,
+            total: clip.len() / 2,
+            sent: AtomicUsize::new(0),
+            echo_started: AtomicBool::new(false),
+        });
         let mut st = self.lock();
         st.playback_tokens.push(token.clone());
         drop(st);
@@ -2142,8 +2239,13 @@ impl CascadeVoice {
                 self.commit_turn(turn.clone(), false).await;
             }
         }
-        let token =
-            Arc::new(PlaybackToken { text: Some(text.to_owned()), total: pcm.len() / 2, sent: AtomicUsize::new(0) });
+        let token = Arc::new(PlaybackToken {
+            text: Some(text.to_owned()),
+            echo_text: Some(text.to_owned()),
+            total: pcm.len() / 2,
+            sent: AtomicUsize::new(0),
+            echo_started: AtomicBool::new(false),
+        });
         self.lock().playback_tokens.push(token.clone());
         self.update_playback_event();
         self.deliver_audio(&pcm, Some(&token), timing);
