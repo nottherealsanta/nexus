@@ -396,8 +396,14 @@ impl CoreApi for FakeRuntime {
     fn project(&self, _id: &str) -> CoreResult<Project> {
         Err(no())
     }
-    fn open_project(&self, _path: &str, _name: Option<&str>, _restore: bool) -> CoreResult<Project> {
-        Err(no())
+    fn open_project(&self, path: &str, name: Option<&str>, _restore: bool) -> CoreResult<Project> {
+        let fallback = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("project");
+        self.shared
+            .store
+            .db()
+            .project_for_path(path, name.or(Some(fallback)), false)
+            .map(|(project, _)| project)
+            .map_err(|error| CoreError::Internal(error.to_string()))
     }
     fn session(&self, id: &str) -> CoreResult<Session> {
         self.shared

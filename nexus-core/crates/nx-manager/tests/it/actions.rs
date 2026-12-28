@@ -118,3 +118,39 @@ async fn open_project_fuzzy_and_session_rank() {
         audit(&rig).into_iter().filter_map(|row| row.get("tool").and_then(Value::as_str).map(str::to_owned)).collect();
     assert!(tools.contains("open_project") && tools.contains("open_session"), "{tools:?}");
 }
+
+#[tokio::test]
+async fn open_project_path_succeeds_when_navigation_is_refused_or_times_out() {
+    let rig = TestRig::new();
+    rig.start().await.unwrap();
+    set_turn(&rig, "typed", "open it", 1);
+
+    let refused = rig._dir.path().join("PreviewProject");
+    std::fs::create_dir_all(&refused).unwrap();
+    let tools = rig.service.tools.clone();
+    let svc = rig.service.clone();
+    let refused_text = refused.to_string_lossy().into_owned();
+    let before = rig.of("manager.navigate").len();
+    let task = tokio::spawn(async move { tools.call(&svc, "open_project", json!({"path": refused_text}), None).await });
+    until(|| rig.of("manager.navigate").len() > before, "the refused navigation request").await;
+    let event = rig.of("manager.navigate").pop().unwrap();
+    let request_id = event["data"]["request_id"].as_str().unwrap().to_owned();
+    assert!(rig.service.navigate_result(&rig.stream, &request_id, false, Some("the client refused".into())).unwrap());
+    let out = task.await.unwrap().unwrap();
+    assert!(out.contains("Registered project PreviewProject at "), "{out}");
+    assert!(out.ends_with(". The screen did not move: the client refused."), "{out}");
+
+    let slow = rig._dir.path().join("TimeoutProject");
+    std::fs::create_dir_all(&slow).unwrap();
+    let tools = rig.service.tools.clone();
+    let svc = rig.service.clone();
+    let slow_text = slow.to_string_lossy().into_owned();
+    let before = rig.of("manager.navigate").len();
+    let task = tokio::spawn(async move { tools.call(&svc, "open_project", json!({"path": slow_text}), None).await });
+    until(|| rig.of("manager.navigate").len() > before, "the timed-out navigation request").await;
+    let out = task.await.unwrap().unwrap();
+    assert!(out.contains("Registered project TimeoutProject at "), "{out}");
+    assert!(out.ends_with(". The screen did not move: the client did not confirm the move in time."), "{out}");
+    let projects: Vec<String> = rig.store.db().projects(false).unwrap().into_iter().map(|p| p.name).collect();
+    assert!(projects.contains(&"PreviewProject".to_owned()) && projects.contains(&"TimeoutProject".to_owned()), "{projects:?}");
+}

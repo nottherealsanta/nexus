@@ -389,8 +389,9 @@ refused.
 
 The Manager's `open_project` and `open_session` reuse the navigation handshake. `open_project` also accepts a
 `path` (or `~` path) instead of a registered `name`: it registers that folder through `Runtime::open_project` and
-then navigates as usual. With no client screen holding the call, registration still succeeds and the result says
-the screen did not move. `open_website` emits a live `open_url` event after validating the public URL, and
+then navigates as usual. Once registered it always succeeds: if no client screen holds the call or navigation is
+refused or times out, the result says "Registered project X at P. The screen did not move: <reason>."
+`open_website` emits a live `open_url` event after validating the public URL, and
 `start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its
 recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their
 frozen tool catalog; the new tools are declared when a Manager session is created.

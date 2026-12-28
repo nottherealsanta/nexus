@@ -1895,16 +1895,24 @@ impl ManagerTools {
                 let has_screen = call.is_some_and(|c| svc.holder_view.has_stream(&c.stream_id));
                 if !has_screen {
                     return Ok(format!(
-                        "Registered project {} at {}. The screen did not move because no client screen is holding \
-                         the call.",
+                        "Registered project {} at {}. The screen did not move: no client screen is holding the call.",
                         project.name, project.path
                     ));
                 }
-                let navigated = self.navigate(svc, &json!({"project": project.id})).await?;
-                return Ok(format!(
-                    "Registered project {} at {}. {navigated}",
-                    project.name, project.path
-                ));
+                match self.navigate(svc, &json!({"project": project.id})).await {
+                    Ok(navigated) => {
+                        return Ok(format!("Registered project {} at {}. {navigated}", project.name, project.path));
+                    }
+                    Err(error) => {
+                        let reason = error.0.strip_prefix("I could not move the screen: ").unwrap_or(&error.0);
+                        return Ok(format!(
+                            "Registered project {} at {}. The screen did not move: {}.",
+                            project.name,
+                            project.path,
+                            reason.trim_end_matches('.')
+                        ));
+                    }
+                }
             }
             let name = args.get("name").and_then(Value::as_str).map(py_strip).filter(|n| !n.is_empty());
             let Some(name) = name else { return Err(ToolError::new("name or path must be given")) };
