@@ -30,6 +30,8 @@ use tokio::sync::Notify;
 mod browser;
 #[path = "cases/live.rs"]
 mod live;
+#[path = "cases/manager_fallback.rs"]
+mod manager_fallback;
 
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";

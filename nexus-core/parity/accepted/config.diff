@@ -1,0 +1,46 @@
+--- golden+texts
++++ rust
+@@ -123,0 +124 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -248,0 +250 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -560 +562,5 @@
+-      "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"
++      "description": "provider/model the Manager runs first; manager.fallback_model runs when it fails before a reply"
++     },
++     "manager.fallback_model": {
++      "type": "string",
++      "description": "provider/model the Manager continues on when manager.model fails before a reply; empty string disables the fallback"
+@@ -774,0 +781 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -899,0 +907 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -1211 +1219,5 @@
+-      "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"
++      "description": "provider/model the Manager runs first; manager.fallback_model runs when it fails before a reply"
++     },
++     "manager.fallback_model": {
++      "type": "string",
++      "description": "provider/model the Manager continues on when manager.model fails before a reply; empty string disables the fallback"
+@@ -1442,0 +1455 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -1567,0 +1581 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -1879 +1893,5 @@
+-      "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"
++      "description": "provider/model the Manager runs first; manager.fallback_model runs when it fails before a reply"
++     },
++     "manager.fallback_model": {
++      "type": "string",
++      "description": "provider/model the Manager continues on when manager.model fails before a reply; empty string disables the fallback"
+@@ -2093,0 +2112 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -2218,0 +2238 @@
++      "fallback_model": "codex/gpt-6-luna",
+@@ -2530 +2550,5 @@
+-      "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"
++      "description": "provider/model the Manager runs first; manager.fallback_model runs when it fails before a reply"
++     },
++     "manager.fallback_model": {
++      "type": "string",
++      "description": "provider/model the Manager continues on when manager.model fails before a reply; empty string disables the fallback"

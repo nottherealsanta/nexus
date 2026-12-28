@@ -223,18 +223,26 @@ pub fn consent(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 nx_manager::consent::NOTICE_VERSION
             )));
         }
-        let provider = body.get("provider");
-        let codex = match provider {
-            None | Some(Value::Null) => false,
-            Some(Value::String(provider)) if provider == "codex" => true,
+        let service = manager(&app)?;
+        let settings = service.settings();
+        let primary = nx_manager::consent::provider_of(&settings.model).to_owned();
+        let fallback = (!settings.fallback_model.is_empty())
+            .then(|| nx_manager::consent::provider_of(&settings.fallback_model).to_owned());
+        let reference = match body.get("provider") {
+            None | Some(Value::Null) => settings.model.clone(),
+            Some(Value::String(provider))
+                if provider == &primary || fallback.as_deref() == Some(provider.as_str()) || provider == "codex" =>
+            {
+                format!("{provider}/x")
+            }
             _ => {
                 return Err(CoreError::Invalid(
-                    "provider must be omitted (the Manager's model) or \"codex\" (GPT-Live)".into(),
+                    "provider must be omitted (the Manager's model), the Manager's fallback provider, or \
+                     \"codex\" (GPT-Live)"
+                        .into(),
                 ));
             }
         };
-        let service = manager(&app)?;
-        let reference = if codex { "codex/gpt-live".to_owned() } else { service.settings().model };
         let result = service.consent.set(&reference, accept).map_err(CoreError::Invalid)?;
         ok(&result)
     })

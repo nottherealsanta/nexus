@@ -434,7 +434,12 @@ impl TurnRun {
                 let step = *step as i64;
                 lock(&self.progress).step = step;
                 // `refresh` has re-bound the agent: record what this step runs with.
-                let model = self.runtime.model_ref(&self.session_id).map_err(host_error)?;
+                let recorded = lock(&self.progress).model_ref.clone();
+                let model = if recorded.is_empty() {
+                    self.runtime.model_ref(&self.session_id).map_err(host_error)?
+                } else {
+                    Some(recorded)
+                };
                 let effort = lock(&self.progress).reasoning_effort.clone();
                 let request = self.begin_request(step, model, effort).await?;
                 self.new_request(&request);
@@ -856,10 +861,25 @@ impl TurnRun {
         } else {
             None
         };
+        let mut preflight: Option<(String, String, String)> = None;
         let mut built = match &external {
             Some(_) => None,
             None => {
-                let mut built = runtime.agent(&session, &self.live).map_err(setup)?;
+                let mut built = match runtime.agent(&session, &self.live) {
+                    Ok(built) => built,
+                    Err(error) if session.kind == "manager" => {
+                        match crate::manager_turn::build_fallback(runtime, &session, &self.live, &error)
+                            .map_err(setup)?
+                        {
+                            Some((built, previous, reason)) => {
+                                preflight = Some((previous, built.agent.model_ref.clone(), reason));
+                                built
+                            }
+                            None => return Err(setup(error)),
+                        }
+                    }
+                    Err(error) => return Err(setup(error)),
+                };
                 let history = runtime.store.db().messages(&self.session_id).map_err(|e| setup(e.into()))?;
                 built.agent.messages = history.into_iter().map(|m| m.message).collect();
                 built.agent.turn_id = Some(self.turn_id.clone());
@@ -895,6 +915,9 @@ impl TurnRun {
                 && runtime.background_requests.load(std::sync::atomic::Ordering::Relaxed)
                 && !(reference.is_empty() || reference.starts_with("mock/"));
             p.reasoning_effort = reasoning_effort.clone();
+            if external.is_none() {
+                p.fallback_from = built.as_ref().and_then(|built| built.agent.fallback_from.clone());
+            }
             p.builtin_lsp = builtin_lsp;
             p.manager = session.kind == "manager";
             p.turn_started = Some(start.started_at);
@@ -913,6 +936,9 @@ impl TurnRun {
             return self.drive_external(agent, start, cancel).await;
         }
         let mut built = built.take().expect("a non-external turn has a built agent");
+        if let Some((previous, model, reason)) = preflight {
+            self.record(LoopEvent::ModelFallback { previous, model, reason }).await.map_err(failure_of_loop)?;
+        }
         let host: Arc<dyn Host> = self.clone();
         built.agent.turn(host, start.message.clone(), start.notices.clone(), cancel).await.map_err(failure_of_loop)
     }

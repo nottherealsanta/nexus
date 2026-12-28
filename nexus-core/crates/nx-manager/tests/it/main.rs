@@ -8,6 +8,7 @@ mod context;
 mod digest;
 mod effort;
 mod essentials;
+mod fallback;
 mod guards;
 mod memory;
 mod modal;

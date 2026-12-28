@@ -354,7 +354,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/client/view` | `{stream_id, client_id, project?, session?, panel?}` | the stored ephemeral view; 400 invalid id, 404 unknown project or session, 409 `stream_closed` or `client_mismatch` ([Client views](#client-views-ephemeral)) |
 | GET/PUT | `/api/manager/soul` | GET `{text}`; PUT `{text}` | the assistant's soul (personality), injected into voice calls and into the Manager's user-side `<soul>` block (tone only, never the frozen prompt or its rules); PUT replaces the full `soul.md` |
 | GET/PUT | `/api/manager/memory` | GET `{text}`; PUT `{text}` | the shared user memory `memory.md`; PUT replaces the full file |
-| GET | `/api/manager` | | `{enabled, mode, model, working, consent, live_consent, call: {call_id, holder, phase, error, card, last_card, live} or null}`: restores the Manager call after a reconnect; `call.live` is voice diagnostics or `null`; `call.last_card` is the most recently dismissed card for the modal to reopen (or `null`); `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking ([The Manager](#the-manager)) |
+| GET | `/api/manager` | | `{enabled, mode, model, fallback: {model, usable, reason, consent}, working, consent, live_consent, call: {call_id, holder, phase, error, card, last_card, live} or null}`: restores the Manager call after a reconnect; `fallback` reports the configured fallback and whether it can run now (`reason` empty when usable; `consent` null when no fallback is configured); `call.live` is voice diagnostics or `null`; `call.last_card` is the most recently dismissed card for the modal to reopen (or `null`); `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking ([The Manager](#the-manager)) |
 | GET/POST | `/api/manager/session` | none | GET current Manager session metadata or null; POST ensures/reuses it without audio or model work. Session JSON has `kind: "manager"`, `model`, and `effort` (possibly null for older sessions). Episodes appear in lists and snapshots; `POST /api/session/{id}/prompt` sends a text-only `send` turn to that specific unarchived Manager session, even without a voice call |
 | POST | `/api/manager/live/stop` | `{stream_id, call_id?}` | 204; holder only, closes audio while preserving the control call and backend session. With a stale `call_id`: 200 `{ok: true, ignored: true}` and nothing changes |
 | POST | `/api/manager/start` | `{stream_id, client_id, audio?: boolean}` | start the call on this client, or move it here: `{call_id, holder, mode, model}`; 409 `manager_disabled` or `stream_closed` |
@@ -1377,7 +1377,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `question.replied` | `{id, session_id, call_id, outcome: "answered" or "cancelled", answers, reason?}` |
 | `turn.recovered` | a turn a daemon restart interrupted: its outcome, restored messages, tool classifications, cancelled waits and lost runtime state (see [Crash recovery](#crash-recovery)) |
 | `retry_scheduled` / `retry_started` / `retry_exhausted` | one provider retry transition: `{attempt, next_attempt?, attempt_id, delay?, reason, status?, retry_after?, max_attempts, phase}`; `phase` is `retry` or `waiting_network` (the connection is down: unbounded waits, same model, no fallback; clients show "Waiting for network · retrying in Ns") |
-| `model_fallback` | a child switched after a pre-response failure: `{previous, model, reason}`; a context message also announces the switch |
+| `model_fallback` | a child or the Manager switched after a pre-response failure: `{previous, model, reason}`; a context message also announces the switch |
 | `log.retention` | a global retention pass: `{at, elapsed_ms, events: {removed, floor, head, protected, pinned, batches, retained_bytes, over_budget}, wire: {expired, expired_bytes, wire_bytes, over_budget, blocked}, migration, turn_links, scheduled, turns, mutations, storage, blockers, worked, settings}` |
 | `session.notified` | `{from, text, notice}`: a `wait: false` child finished, and its answer goes to this (parent) session. `notice` is the structured subagent metadata clients also receive on the stored message |
 | `session.workspace_tools` | `{active, entry, tools}`: the on-demand workspace controls were activated |
@@ -1821,12 +1821,14 @@ store when they have the session. `focused` is true for every card a tool call p
 cards of M4 will set it false. A card that picks a row opens that session through the client's normal navigation.
 
 **Privacy notice.** `GET /api/manager` also returns `consent: {provider, version, required, accepted_at, notice}`
-for the provider of `[manager] model`. The Manager reads any session, so session text reaches that provider; the user
-acknowledges it once per provider and again when `version` changes. While `required` is true, `POST
-/api/manager/start` and `/say` answer `409 {"code": "consent_required", "consent": {...}}`. A client shows `notice`
-and acknowledges with `POST /api/manager/consent {accept: true, version}` (a wrong `version` is 400; `accept: false`
-revokes); the response is the new `consent` object. The offline `mock` provider needs none (`required: false`,
-empty `notice`).
+for the provider of `[manager] model`, and `fallback.consent` in the same shape for the fallback. The Manager reads
+any session, so session text reaches that provider; the user acknowledges it once per provider and again when
+`version` changes. While `required` is true for the model, `POST /api/manager/start` and `/say` answer `409 {"code":
+"consent_required", "consent": {...}}`; missing fallback consent only skips the fallback (`fallback.usable: false`
+with `reason`) and never blocks a call or turn. A client shows `notice` and acknowledges with `POST
+/api/manager/consent {accept: true, version, provider?}` (a wrong `version` is 400; `accept: false` revokes): omit
+`provider` for `[manager] model`, name its provider or the fallback's provider, or send `"codex"` for GPT-Live; the
+response is the new `consent` object. The offline `mock` provider needs none (`required: false`, empty `notice`).
 
 **Speech.** `POST /api/voice/speak` has two forms. `{session_id}` is unchanged. `{stream_id, text}` speaks one Manager
 sentence: the `stream_id` must be the call holder's (`403 not_holder` otherwise, also when `stream_id` is missing),

@@ -33,7 +33,53 @@ pub(crate) fn build(runtime: &Runtime, session: &Session, _live: &LiveMessages) 
     agent.messages = messages;
     agent.conversation_id = conversation_id;
     agent.retry_policy = runtime.retry_policy;
+    let snapshot = runtime.snapshot_for(session)?;
+    let reference = agent.model_ref.clone();
+    let fallbacks = runtime.fallback_models_for(&snapshot, &reference)?;
+    agent.model_efforts = fallbacks
+        .iter()
+        .map(|(item, ..)| (item.clone(), Runtime::resolve_effort(session, &snapshot, item).0))
+        .collect();
+    agent.fallback_models = fallbacks;
     Ok(Built { agent, builtin_lsp: false })
+}
+
+/// Build on the Manager's first usable fallback when the primary cannot be built (preflight). Returns the built
+/// fallback, the primary reference and the primary error; `None` when there is no configured fallback.
+pub(crate) fn build_fallback(
+    runtime: &Runtime,
+    session: &Session,
+    live: &LiveMessages,
+    error: &CoreError,
+) -> CoreResult<Option<(Built, String, String)>> {
+    let snapshot = runtime.snapshot_for(session)?;
+    let record = &snapshot["model_fallbacks"];
+    let primary = record["primary"].as_str().filter(|p| !p.is_empty()).map(str::to_owned);
+    let Some(primary) = primary.filter(|p| session.model.is_empty() || *p == session.model) else {
+        return Ok(None);
+    };
+    let models: Vec<String> =
+        record["models"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect();
+    if models.is_empty() {
+        return Ok(None);
+    }
+    let mut failures = Vec::new();
+    for reference in &models {
+        let mut fallback_session = session.clone();
+        fallback_session.model = reference.clone();
+        match build(runtime, &fallback_session, live) {
+            Ok(mut built) => {
+                built.agent.fallback_from = Some(primary.clone());
+                return Ok(Some((built, primary, error.to_string())));
+            }
+            Err(why) => failures.push(format!("{reference}: {why}")),
+        }
+    }
+    Err(CoreError::Invalid(format!(
+        "{primary} failed ({error}); fallback {} failed ({})",
+        models.join(", "),
+        failures.join("; ")
+    )))
 }
 
 impl Runtime {
