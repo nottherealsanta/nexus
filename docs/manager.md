@@ -177,6 +177,8 @@ flowchart LR
   delegation, leaving pending Manager results intact; a turn starting with 4+ matched words followed by real words
   keeps only the rest; 1-2 word turns are never dropped. Interim STT prefill is skipped for echoes, and a dropped
   echo writes an `echo.dropped` recording event (`text`, `matched_text`, `delay`) plus one INFO log line.
+  Short word-list answers (`yes`, `okay`, `right`) are not treated as backchannels at turn end while the latest
+  played reply clause ends in `?`.
 - **Client-side echo/ducking (Rune).** VPIO already cancels the assistant's echo, so the client never gates the
   mic out: every real frame streams to Core. On local speech onset (energy+duration gate tuned on the VPIO
   residual: 0.03/0.018 RMS, 3 frames) during playback Rune ducks playback to 25% volume immediately; Core's

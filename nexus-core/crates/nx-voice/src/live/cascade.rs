@@ -1301,7 +1301,7 @@ impl CascadeVoice {
         {
             let end = estimated_playback_end(now, token.total, OUTPUT_RATE, self.inner.pace_s, OUT_FRAME_SAMPLES);
             let mut st = self.lock();
-            st.echo.record(text.clone(), now, end, now);
+            st.echo.record(text.clone(), token.text.is_some(), now, end, now);
         }
         token.sent.fetch_add(samples, Ordering::AcqRel);
         self.update_playback_event();
@@ -1915,10 +1915,17 @@ impl CascadeVoice {
         if self.bot_speaking() {
             let merge_none = self.lock().merge_text.is_none();
             if merge_none && is_backchannel_text(&text) {
-                self.lock().stats.inc("backchannel.turn");
-                self.reset_interim();
-                self.resume_client();
-                return;
+                let asking = {
+                    let now = self.now();
+                    let st = self.lock();
+                    st.echo.last_clause_asks_question(now)
+                };
+                if !asking {
+                    self.lock().stats.inc("backchannel.turn");
+                    self.reset_interim();
+                    self.resume_client();
+                    return;
+                }
             }
         }
         let joined = {

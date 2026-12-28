@@ -14,6 +14,7 @@ const ECHO_HISTORY_MAX: usize = 32;
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlaybackEntry {
     pub text: String,
+    pub is_clause: bool,
     pub start: f64,
     pub end: f64,
 }
@@ -24,13 +25,13 @@ pub struct EchoHistory {
 }
 
 impl EchoHistory {
-    pub fn record(&mut self, text: impl Into<String>, start: f64, end: f64, now: f64) {
+    pub fn record(&mut self, text: impl Into<String>, is_clause: bool, start: f64, end: f64, now: f64) {
         let text = text.into();
         if text.trim().is_empty() || !start.is_finite() || !end.is_finite() {
             return;
         }
         self.prune(now);
-        self.entries.push(PlaybackEntry { text, start, end });
+        self.entries.push(PlaybackEntry { text, is_clause, start, end });
         if self.entries.len() > ECHO_HISTORY_MAX {
             let excess = self.entries.len() - ECHO_HISTORY_MAX;
             self.entries.drain(..excess);
@@ -52,6 +53,14 @@ impl EchoHistory {
 
     pub fn check(&self, text: &str, speech_start: f64, now: f64) -> Option<EchoAction> {
         detect_echo(&self.entries, text, speech_start, now)
+    }
+
+    pub fn last_clause_asks_question(&self, now: f64) -> bool {
+        self.entries
+            .iter()
+            .filter(|entry| entry.is_clause && entry.start <= now)
+            .max_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(Ordering::Equal))
+            .is_some_and(|entry| entry.text.trim_end().ends_with('?'))
     }
 
     pub fn entries(&self) -> &[PlaybackEntry] {
@@ -356,7 +365,7 @@ mod tests {
     const OUTPUT_RATE: u32 = 24_000;
 
     fn entry(text: &str, start: f64, end: f64) -> PlaybackEntry {
-        PlaybackEntry { text: text.to_owned(), start, end }
+        PlaybackEntry { text: text.to_owned(), is_clause: true, start, end }
     }
 
     #[test]
@@ -470,8 +479,8 @@ mod tests {
     #[test]
     fn history_prunes_old_entries_and_interrupts_active_playback() {
         let mut history = EchoHistory::default();
-        history.record("old reply", 1.0, 2.0, 2.0);
-        history.record("current reply now", 10.0, 14.0, 13.0);
+        history.record("old reply", true, 1.0, 2.0, 2.0);
+        history.record("current reply now", true, 10.0, 14.0, 13.0);
         assert_eq!(history.len(), 1);
         assert_eq!(history.entries()[0].text, "current reply now");
         history.interrupt(11.25);
@@ -480,6 +489,20 @@ mod tests {
             history.check("current reply now", 11.0, 11.3).map(|a| matches!(a, EchoAction::Drop { .. })),
             Some(true)
         );
+    }
+
+    #[test]
+    fn latest_clause_question_ignores_ack_clips() {
+        let mut history = EchoHistory::default();
+        history.record("Ready to delete it?", true, 10.0, 11.0, 10.0);
+        assert!(history.last_clause_asks_question(10.5));
+        history.record("Sure, let me check on that?", false, 11.0, 12.0, 11.0);
+        assert!(history.last_clause_asks_question(11.5));
+        history.record("Done.", true, 12.0, 13.0, 12.0);
+        assert!(!history.last_clause_asks_question(12.5));
+        let mut ack_only = EchoHistory::default();
+        ack_only.record("Okay?", false, 10.0, 11.0, 10.0);
+        assert!(!ack_only.last_clause_asks_question(10.5));
     }
 
     #[test]
