@@ -113,6 +113,21 @@ fn tool_sse(request: &str, text: &[&str], call_id: &str, split_args: bool) -> Ve
     chunks
 }
 
+fn two_tool_sse(first: &str, second: &str) -> Vec<String> {
+    let args = |text: &str| py_dumps(&json!({"text": text}), &PyOptions::default());
+    vec![
+        event(json!({"tool_calls": [{
+            "index": 0, "id": "call_1", "type": "function",
+            "function": {"name": "delegate", "arguments": args(first)},
+        }]})),
+        event(json!({"tool_calls": [{
+            "index": 1, "id": "call_2", "type": "function",
+            "function": {"name": "delegate", "arguments": args(second)},
+        }]})),
+        done(),
+    ]
+}
+
 fn render_prompt(messages: &[Value], tools: &Value) -> String {
     let mut out = format!("TOOLS:{}\n", py_dumps(tools, &PyOptions::compact().sorted()));
     for msg in messages {
@@ -414,8 +429,8 @@ async fn collect(reply: &mut Reply) -> Vec<ReplyItem> {
 fn clause(text: &str) -> ReplyItem {
     ReplyItem::Clause(Clause { text: text.to_owned() })
 }
-fn delegated_item(id: &str, text: &str, ack: bool) -> ReplyItem {
-    ReplyItem::Delegated(Delegated { id: id.to_owned(), text: text.to_owned(), ack })
+fn delegated_item(id: &str, text: &str, verbatim: &str, ack: bool) -> ReplyItem {
+    ReplyItem::Delegated(Delegated { id: id.to_owned(), text: text.to_owned(), verbatim: verbatim.to_owned(), ack })
 }
 
 #[tokio::test]
@@ -481,7 +496,15 @@ async fn refusal_first_clause_retries_with_required_tool_choice() {
     .await;
     let mut reply = s.brain.reply("what projects are running right now?");
     let items = collect(&mut reply).await;
-    assert_eq!(items, vec![delegated_item("d1", "what projects are running right now?", true)]);
+    assert_eq!(
+        items,
+        vec![delegated_item(
+            "d1",
+            "what projects are running right now?",
+            "what projects are running right now?",
+            true
+        )]
+    );
     assert_eq!(s.delegated(), vec![("d1".to_owned(), "what projects are running right now?".to_owned())]);
     assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
     let choices: Vec<String> =
@@ -516,7 +539,10 @@ async fn tool_call_only_yields_delegated_ack_true() {
     let s = setup(vec![tool_sse("What's the weather in Bangalore?", &[], "call_1", true)]).await;
     let mut reply = s.brain.reply("what's the weather in Bangalore");
     let items = collect(&mut reply).await;
-    assert_eq!(items, vec![delegated_item("d1", "What's the weather in Bangalore?", true)]);
+    assert_eq!(
+        items,
+        vec![delegated_item("d1", "What's the weather in Bangalore?", "what's the weather in Bangalore", true)]
+    );
     assert_eq!(s.delegated(), vec![("d1".to_owned(), "What's the weather in Bangalore?".to_owned())]);
     assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
     s.brain.add_result("d1", "27 degrees, light rain");
@@ -548,7 +574,10 @@ async fn text_then_tool_call_yields_clause_then_delegated_ack_false() {
     let items = collect(&mut reply).await;
     assert_eq!(
         items,
-        vec![clause("Sure, let me check on that."), delegated_item("d1", "Check the weather in Bangalore", false),]
+        vec![
+            clause("Sure, let me check on that."),
+            delegated_item("d1", "Check the weather in Bangalore", "weather in Bangalore", false),
+        ]
     );
     assert_eq!(s.delegated(), vec![("d1".to_owned(), "Check the weather in Bangalore".to_owned())]);
     let msgs = s.brain.messages();
@@ -580,7 +609,7 @@ async fn dedupe_pending_does_not_redelegate_or_ack_twice() {
     ])
     .await;
     let mut first = s.brain.reply("what time is it");
-    assert_eq!(collect(&mut first).await, vec![delegated_item("d1", "What time is it?", true)]);
+    assert_eq!(collect(&mut first).await, vec![delegated_item("d1", "What time is it?", "what time is it", true)]);
     let mut second = s.brain.reply("what time is it");
     assert!(collect(&mut second).await.is_empty());
     assert_eq!(s.delegated(), vec![("d1".to_owned(), "What time is it?".to_owned())]);
@@ -617,7 +646,54 @@ async fn dedupe_done_within_120s_answers_from_existing_result() {
     s.advance(200.0);
     s.server.push_reply(tool_sse("What time is it?", &[], "call_3", true));
     let mut third = s.brain.reply("what time is it");
-    assert_eq!(collect(&mut third).await, vec![delegated_item("d2", "What time is it?", true)]);
+    assert_eq!(collect(&mut third).await, vec![delegated_item("d2", "What time is it?", "what time is it", true)]);
+}
+
+#[tokio::test]
+async fn two_pending_delegations_keep_their_own_verbatim_words() {
+    let s = setup(vec![tool_sse("hint one", &[], "call_1", true), tool_sse("hint two", &[], "call_2", true)]).await;
+    let mut first = s.brain.reply("first request words");
+    assert_eq!(collect(&mut first).await, vec![delegated_item("d1", "hint one", "first request words", true)]);
+    let mut second = s.brain.reply("second request words");
+    assert_eq!(collect(&mut second).await, vec![delegated_item("d2", "hint two", "second request words", true)]);
+    assert_eq!(s.delegated(), vec![("d1".to_owned(), "hint one".to_owned()), ("d2".to_owned(), "hint two".to_owned())]);
+}
+
+#[tokio::test]
+async fn two_delegate_calls_in_one_reply_make_one_delegation_with_both_hints() {
+    let s = setup(vec![two_tool_sse("hint one", "hint two")]).await;
+    let mut reply = s.brain.reply("clone my repo My AI to my repos folder");
+    assert_eq!(
+        collect(&mut reply).await,
+        vec![delegated_item("d1", "hint one\nhint two", "clone my repo My AI to my repos folder", true)]
+    );
+    assert_eq!(s.delegated(), vec![("d1".to_owned(), "hint one\nhint two".to_owned())]);
+    assert_eq!(s.brain.pending(), vec!["d1".to_owned()]);
+    assert_eq!(s.server.requests().len(), 1, "merged calls do not add another spoken turn");
+    let msgs = s.brain.messages();
+    let merged = msgs.iter().find(|msg| msg["tool_call_id"] == "d2").expect("merged call result");
+    assert_eq!(merged["role"], "tool");
+    assert_eq!(merged["content"], ALREADY_DELEGATED_NOTE);
+    let text = String::from_utf8(dumps(&Value::Array(msgs))).unwrap();
+    assert!(!text.contains("Ask the user"));
+    assert!(!text.contains("Nothing was heard"));
+}
+
+#[tokio::test]
+async fn a_delegate_call_with_no_user_words_at_all_gets_a_failed_result() {
+    let s = setup(vec![two_tool_sse("first hint", "second hint"), content_sse(&["Please repeat that."])]).await;
+    let mut reply = s.brain.reply("");
+    assert_eq!(collect(&mut reply).await, vec![clause("Please repeat that.")]);
+    assert!(s.delegated().is_empty());
+    assert!(s.brain.pending().is_empty());
+    let msgs = s.brain.messages();
+    for id in ["d1", "d2"] {
+        let failed = msgs.iter().find(|msg| msg["tool_call_id"] == id).expect("failed tool result");
+        assert_eq!(failed["role"], "tool");
+        assert_eq!(failed["content"], FAILED_DELEGATION_NOTE);
+    }
+    assert!(FAILED_DELEGATION_TEXT.contains("Ask the user to repeat it."));
+    assert_eq!(msgs.last().unwrap()["content"], "Please repeat that.");
 }
 
 #[tokio::test]

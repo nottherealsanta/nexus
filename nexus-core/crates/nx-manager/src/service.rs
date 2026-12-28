@@ -258,6 +258,7 @@ pub struct Call {
     pub typed_only: bool,
     pub ending: bool,
     pub pending_transcript: Option<(String, String)>,
+    pub pending_captions: Vec<(String, String)>,
     pub delegated_caption: Option<String>,
     /// `(role, text)` voice transcript for handoff.
     pub transcript: Vec<(String, String)>,
@@ -273,6 +274,7 @@ pub struct Utterance {
     pub episode_id: Option<String>,
     pub local: Option<menu::Binding>,
     pub voice_transcript: Option<String>,
+    pub voice_hint: Option<String>,
 }
 
 impl Utterance {
@@ -285,6 +287,7 @@ impl Utterance {
             episode_id: None,
             local: None,
             voice_transcript: None,
+            voice_hint: None,
         }
     }
 }
@@ -1045,6 +1048,7 @@ impl ManagerService {
         }
         let turn_id = self.publish_user_caption(text);
         if let Some(current) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
+            current.pending_captions.push((text.to_owned(), turn_id.clone()));
             current.pending_transcript = Some((text.to_owned(), turn_id));
         }
         if is_end_phrase(text) {
@@ -1083,13 +1087,72 @@ impl ManagerService {
                 turn_id
             }
         };
+        self.finish_live_utterance(call, text, turn_id, delegation_id, None, false);
+    }
+
+    /// Cascade's handoff: the user's committed verbatim words with the voice LLM's hint kept separate.
+    pub fn live_cascade_utterance(&self, call: &Call, text: &str, delegation_id: Option<&str>, hint: Option<&str>) {
+        let active = lock_state(self).call.as_ref().is_some_and(|c| c.active && c.call_id == call.call_id);
+        if !active {
+            return;
+        }
+        let text = py_strip(text);
+        if text.is_empty() {
+            return;
+        }
+        self.note_activity(Some(&call.call_id));
+        let (pending, reused) = {
+            let mut state = lock_state(self);
+            let Some(current) = state.call.as_mut().filter(|c| c.call_id == call.call_id) else { return };
+            let matched = current
+                .pending_captions
+                .iter()
+                .position(|(pending, _)| pending == text)
+                .map(|index| current.pending_captions.remove(index).1);
+            let reused = matched.is_some();
+            if reused {
+                if current.pending_transcript.as_ref().is_some_and(|(pending, _)| pending == text) {
+                    current.pending_transcript = None;
+                }
+            } else {
+                current.delegated_caption = None;
+            }
+            (matched, reused)
+        };
+        let turn_id = match pending {
+            Some(turn_id) => turn_id,
+            None => {
+                let turn_id = self.publish_user_caption(text);
+                if let Some(current) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
+                    current.delegated_caption = Some(text.to_owned());
+                }
+                turn_id
+            }
+        };
+        self.finish_live_utterance(call, text, turn_id, delegation_id, hint, reused);
+    }
+
+    fn finish_live_utterance(
+        &self,
+        call: &Call,
+        text: &str,
+        turn_id: String,
+        delegation_id: Option<&str>,
+        hint: Option<&str>,
+        strip_current: bool,
+    ) {
         if is_end_phrase(text) {
             self.begin_farewell_end(call);
             return;
         }
         let tier1 = lock_state(self).live.as_ref().is_some_and(|live| live.tier1());
         let local = if tier1 { self.match_heard(text) } else { None };
-        let lines = self.handoff_transcript(call);
+        let mut lines = self.handoff_transcript(call);
+        if strip_current
+            && let Some(index) = lines.iter().rposition(|(role, line)| role == "user" && py_strip(line) == text)
+        {
+            lines.remove(index);
+        }
         let block = if lines.is_empty() {
             None
         } else {
@@ -1112,6 +1175,7 @@ impl ManagerService {
         utterance.delegation_id = delegation_id.map(str::to_owned);
         utterance.local = local;
         utterance.voice_transcript = block;
+        utterance.voice_hint = hint.map(py_strip).filter(|hint| !hint.is_empty()).map(str::to_owned);
         self.queue_utterance(utterance);
     }
 
@@ -2062,6 +2126,7 @@ impl ManagerService {
             memory: memory.as_deref(),
             dismissed: dismissed.as_deref(),
             voice_transcript: voice_block.as_deref(),
+            voice_hint: initial.voice_hint.as_deref(),
             extra: &extra,
         });
         if let Some(call) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {

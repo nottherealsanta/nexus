@@ -391,7 +391,7 @@ impl CascadeBrainDriver for FakeBrain {
     fn prefill(&self, _: &str) {}
 
     fn reply(&self, user_text: &str) -> Box<dyn CascadeReplyStream> {
-        let item = Delegated { id: "d1".into(), text: user_text.into(), ack: false };
+        let item = Delegated { id: "d1".into(), text: user_text.into(), verbatim: user_text.into(), ack: false };
         Box::new(FakeReply([ReplyItem::Delegated(item)].into()))
     }
 

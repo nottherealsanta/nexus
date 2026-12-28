@@ -367,8 +367,10 @@ impl CascadeHost for CallHost {
         &self.call.call_id
     }
 
-    async fn dispatch(&self, delegation_id: &str, request: &str) -> Result<(), String> {
-        self.utterance(request, delegation_id);
+    async fn dispatch(&self, delegation_id: &str, verbatim: &str, hint: &str) -> Result<(), String> {
+        if let Some(service) = self.service.upgrade().filter(|_| self.active()) {
+            service.live_cascade_utterance(&self.call, verbatim, Some(delegation_id), Some(hint));
+        }
         Ok(())
     }
 

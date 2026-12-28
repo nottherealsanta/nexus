@@ -120,6 +120,7 @@ impl ManagerService {
             turn.delegation_id = utterance.delegation_id;
             turn.episode_id = utterance.episode_id;
             turn.voice_transcript = utterance.voice_transcript;
+            turn.voice_hint = utterance.voice_hint;
             turn.local = utterance.local;
             state.turn = Some(turn);
         }
