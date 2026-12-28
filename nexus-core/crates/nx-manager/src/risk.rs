@@ -413,74 +413,150 @@ enum RedirKind {
 enum Tok {
     Word(String),
     Sep,
+    Pipe,
+    GroupStart,
+    GroupEnd,
     Redir(RedirKind),
+    Heredoc(String),
+    Nested(String),
 }
 
 #[derive(Debug, Default, Clone)]
 struct SimpleCommand {
     words: Vec<String>,
     redirects: Vec<(bool, String)>,
+    heredocs: Vec<String>,
+    substitutions: Vec<String>,
+    pipe_out: bool,
+    pipe_to: Option<String>,
 }
 
-fn parse_script(input: &str, depth: usize) -> Result<Vec<SimpleCommand>, ()> {
+#[derive(Debug, Clone)]
+enum ShellNode {
+    Command(SimpleCommand),
+    Group(Vec<ShellNode>),
+}
+
+#[derive(Debug, Default)]
+struct ParseFrame {
+    nodes: Vec<ShellNode>,
+    current: SimpleCommand,
+    pending: Option<RedirKind>,
+}
+
+fn parse_script(input: &str, depth: usize) -> Result<Vec<ShellNode>, ()> {
     if depth > 12 {
         return Ok(Vec::new());
     }
-    let mut nested = Vec::new();
-    let toks = lex(input, &mut nested)?;
-    let mut commands = Vec::new();
-    let mut current = SimpleCommand::default();
-    let mut pending: Option<RedirKind> = None;
+    let toks = lex(input)?;
+    let mut stack = vec![ParseFrame::default()];
     for tok in toks {
         match tok {
             Tok::Word(word) => {
-                if let Some(kind) = pending.take() {
+                let frame = stack.last_mut().unwrap();
+                if let Some(kind) = frame.pending.take() {
                     match kind {
-                        RedirKind::Write => current.redirects.push((false, word)),
-                        RedirKind::Append => current.redirects.push((true, word)),
+                        RedirKind::Write => frame.current.redirects.push((false, word)),
+                        RedirKind::Append => frame.current.redirects.push((true, word)),
                         RedirKind::Input | RedirKind::Ignore => {}
                     }
                 } else {
-                    current.words.push(word);
+                    frame.current.words.push(word);
                 }
             }
-            Tok::Redir(kind) => {
-                pending = Some(kind);
+            Tok::Redir(kind) => stack.last_mut().unwrap().pending = Some(kind),
+            Tok::Heredoc(body) => stack.last_mut().unwrap().current.heredocs.push(body),
+            Tok::Nested(script) => stack.last_mut().unwrap().current.substitutions.push(script),
+            Tok::Sep => finalize_frame(&mut stack, false),
+            Tok::Pipe => finalize_frame(&mut stack, true),
+            Tok::GroupStart => {
+                finalize_frame(&mut stack, false);
+                stack.push(ParseFrame::default());
             }
-            Tok::Sep => {
-                pending = None;
-                if !current.words.is_empty() || !current.redirects.is_empty() {
-                    commands.push(std::mem::take(&mut current));
+            Tok::GroupEnd => {
+                if stack.len() == 1 {
+                    return Err(());
                 }
+                finalize_frame(&mut stack, false);
+                let child = stack.pop().unwrap();
+                stack.last_mut().unwrap().nodes.push(ShellNode::Group(child.nodes));
             }
         }
     }
-    if !current.words.is_empty() || !current.redirects.is_empty() {
-        commands.push(current);
+    if stack.len() != 1 {
+        return Err(());
     }
-    for script in nested {
-        commands.extend(parse_script(&script, depth + 1)?);
-    }
-    Ok(commands)
+    finalize_frame(&mut stack, false);
+    Ok(stack.pop().unwrap().nodes)
 }
 
-fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
+fn finalize_frame(stack: &mut [ParseFrame], pipe_out: bool) {
+    let frame = stack.last_mut().unwrap();
+    frame.pending = None;
+    let current = &mut frame.current;
+    if current.words.is_empty()
+        && current.redirects.is_empty()
+        && current.heredocs.is_empty()
+        && current.substitutions.is_empty()
+    {
+        return;
+    }
+    let mut cmd = std::mem::take(current);
+    cmd.pipe_out = pipe_out;
+    if let Some(ShellNode::Command(previous)) = frame.nodes.last_mut()
+        && previous.pipe_out
+        && previous.pipe_to.is_none()
+        && !cmd.words.is_empty()
+    {
+        previous.pipe_to = Some(base_name(&cmd.words[0]).to_ascii_lowercase());
+    }
+    frame.nodes.push(ShellNode::Command(cmd));
+}
+
+fn lex(input: &str) -> Result<Vec<Tok>, ()> {
     let chars: Vec<char> = input.chars().collect();
     let mut out = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
+    let mut awaiting_heredoc: Option<bool> = None;
+    let mut pending_heredocs: Vec<(String, bool)> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         match c {
             ' ' | '\t' | '\r' => {
-                flush_word(&mut out, &mut word, &mut in_word);
+                flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
                 i += 1;
             }
             '\n' => {
-                flush_word(&mut out, &mut word, &mut in_word);
-                out.push(Tok::Sep);
+                flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
                 i += 1;
+                for (delimiter, strip_tabs) in std::mem::take(&mut pending_heredocs) {
+                    let mut lines = Vec::new();
+                    loop {
+                        if i >= chars.len() {
+                            return Err(());
+                        }
+                        let start = i;
+                        while i < chars.len() && chars[i] != '\n' {
+                            i += 1;
+                        }
+                        let mut line: String = chars[start..i].iter().collect();
+                        if line.ends_with('\r') {
+                            line.pop();
+                        }
+                        if i < chars.len() && chars[i] == '\n' {
+                            i += 1;
+                        }
+                        let check = if strip_tabs { line.trim_start_matches('\t') } else { line.as_str() };
+                        if check == delimiter {
+                            break;
+                        }
+                        lines.push(line);
+                    }
+                    out.push(Tok::Heredoc(lines.join("\n")));
+                }
+                out.push(Tok::Sep);
             }
             '\\' => {
                 if i + 1 < chars.len() {
@@ -497,34 +573,18 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
                     i += 1;
                 }
             }
-            '\'' => {
-                i += 1;
-                let mut closed = false;
-                while i < chars.len() {
-                    if chars[i] == '\'' {
-                        i += 1;
-                        closed = true;
-                        break;
-                    }
-                    word.push(chars[i]);
-                    i += 1;
-                }
-                if !closed {
-                    return Err(());
-                }
-                in_word = true;
-            }
-            '"' => {
+            '\'' | '"' => {
+                let quote = c;
                 i += 1;
                 let mut closed = false;
                 while i < chars.len() {
                     let ch = chars[i];
-                    if ch == '"' {
+                    if ch == quote {
                         i += 1;
                         closed = true;
                         break;
                     }
-                    if ch == '\\' && i + 1 < chars.len() {
+                    if quote == '"' && ch == '\\' && i + 1 < chars.len() {
                         let next = chars[i + 1];
                         if matches!(next, '"' | '\\' | '$' | '`' | '\n') {
                             if next != '\n' {
@@ -534,16 +594,16 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
                             continue;
                         }
                     }
-                    if ch == '$' && i + 1 < chars.len() && chars[i + 1] == '(' {
+                    if quote == '"' && ch == '$' && i + 1 < chars.len() && chars[i + 1] == '(' {
                         let (inner, next) = extract_paren(&chars, i + 1)?;
-                        nested.push(inner);
+                        out.push(Tok::Nested(inner));
                         word.push_str("$()");
                         i = next;
                         continue;
                     }
-                    if ch == '`' {
+                    if quote == '"' && ch == '`' {
                         let (inner, next) = extract_backtick(&chars, i + 1)?;
-                        nested.push(inner);
+                        out.push(Tok::Nested(inner));
                         word.push_str("$()");
                         i = next;
                         continue;
@@ -558,14 +618,14 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
             }
             '$' if i + 1 < chars.len() && chars[i + 1] == '(' => {
                 let (inner, next) = extract_paren(&chars, i + 1)?;
-                nested.push(inner);
+                out.push(Tok::Nested(inner));
                 word.push_str("$()");
                 in_word = true;
                 i = next;
             }
             '`' => {
                 let (inner, next) = extract_backtick(&chars, i + 1)?;
-                nested.push(inner);
+                out.push(Tok::Nested(inner));
                 word.push_str("$()");
                 in_word = true;
                 i = next;
@@ -576,17 +636,25 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
                 }
             }
             ';' => {
-                flush_word(&mut out, &mut word, &mut in_word);
+                flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
                 out.push(Tok::Sep);
                 i += 1;
             }
             '|' => {
-                flush_word(&mut out, &mut word, &mut in_word);
-                out.push(Tok::Sep);
-                i += if i + 1 < chars.len() && (chars[i + 1] == '|' || chars[i + 1] == '&') { 2 } else { 1 };
+                flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
+                if i + 1 < chars.len() && chars[i + 1] == '|' {
+                    out.push(Tok::Sep);
+                    i += 2;
+                } else if i + 1 < chars.len() && chars[i + 1] == '&' {
+                    out.push(Tok::Pipe);
+                    i += 2;
+                } else {
+                    out.push(Tok::Pipe);
+                    i += 1;
+                }
             }
             '&' => {
-                flush_word(&mut out, &mut word, &mut in_word);
+                flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
                 if i + 1 < chars.len() && chars[i + 1] == '&' {
                     out.push(Tok::Sep);
                     i += 2;
@@ -604,8 +672,8 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
                 }
             }
             '(' | ')' => {
-                flush_word(&mut out, &mut word, &mut in_word);
-                out.push(Tok::Sep);
+                flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
+                out.push(if c == '(' { Tok::GroupStart } else { Tok::GroupEnd });
                 i += 1;
             }
             '>' | '<' => {
@@ -613,7 +681,7 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
                     word.clear();
                     in_word = false;
                 } else {
-                    flush_word(&mut out, &mut word, &mut in_word);
+                    flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
                 }
                 if c == '>' {
                     if i + 1 < chars.len() && chars[i + 1] == '>' {
@@ -635,13 +703,20 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
                     }
                 } else if i + 1 < chars.len() && chars[i + 1] == '(' {
                     let (inner, next) = extract_paren(&chars, i + 1)?;
-                    nested.push(inner);
+                    out.push(Tok::Nested(inner));
                     word.push_str("$()");
                     in_word = true;
                     i = next;
                 } else if i + 1 < chars.len() && chars[i + 1] == '<' {
-                    out.push(Tok::Redir(RedirKind::Ignore));
-                    i += 2;
+                    if i + 2 < chars.len() && chars[i + 2] == '<' {
+                        out.push(Tok::Redir(RedirKind::Ignore));
+                        i += 3;
+                    } else {
+                        let strip_tabs = i + 2 < chars.len() && chars[i + 2] == '-';
+                        out.push(Tok::Redir(RedirKind::Ignore));
+                        awaiting_heredoc = Some(strip_tabs);
+                        i += if strip_tabs { 3 } else { 2 };
+                    }
                 } else {
                     out.push(Tok::Redir(RedirKind::Input));
                     i += 1;
@@ -654,13 +729,26 @@ fn lex(input: &str, nested: &mut Vec<String>) -> Result<Vec<Tok>, ()> {
             }
         }
     }
-    flush_word(&mut out, &mut word, &mut in_word);
+    flush_word(&mut out, &mut word, &mut in_word, &mut awaiting_heredoc, &mut pending_heredocs);
+    if !pending_heredocs.is_empty() {
+        return Err(());
+    }
     Ok(out)
 }
 
-fn flush_word(out: &mut Vec<Tok>, word: &mut String, in_word: &mut bool) {
+fn flush_word(
+    out: &mut Vec<Tok>,
+    word: &mut String,
+    in_word: &mut bool,
+    awaiting_heredoc: &mut Option<bool>,
+    pending_heredocs: &mut Vec<(String, bool)>,
+) {
     if *in_word {
-        out.push(Tok::Word(std::mem::take(word)));
+        let value = std::mem::take(word);
+        if let Some(strip_tabs) = awaiting_heredoc.take() {
+            pending_heredocs.push((value.clone(), strip_tabs));
+        }
+        out.push(Tok::Word(value));
         *in_word = false;
     }
 }
@@ -722,20 +810,118 @@ fn extract_backtick(chars: &[char], start: usize) -> Result<(String, usize), ()>
 // ---------------------------------------------------------------------------
 // Shell assessment
 
+#[derive(Debug, Clone)]
+struct ShellState {
+    cwd: PathBuf,
+    unknown: bool,
+}
+
 fn assess_shell(command: &str, ctx: &RiskContext, depth: usize) -> Option<Risk> {
     match parse_script(command, depth) {
-        Ok(commands) => commands.iter().find_map(|cmd| assess_command(cmd, ctx, depth)),
+        Ok(nodes) => {
+            let mut state = ShellState { cwd: normalize_path(ctx.cwd), unknown: false };
+            assess_nodes(&nodes, ctx.home, &mut state, depth)
+        }
         Err(()) => fallback_risk(command),
     }
 }
 
-fn assess_command(cmd: &SimpleCommand, ctx: &RiskContext, depth: usize) -> Option<Risk> {
-    for (append, target) in &cmd.redirects {
-        if !*append && !is_null_or_temp(target, ctx) {
-            let path = resolve_path(ctx, target);
-            if non_empty_file(&path) {
-                return Some(risk(RiskKind::Overwrite, format!("this overwrites {target}")));
+fn assess_nodes(nodes: &[ShellNode], home: &Path, state: &mut ShellState, depth: usize) -> Option<Risk> {
+    for node in nodes {
+        match node {
+            ShellNode::Command(cmd) => {
+                {
+                    let ctx = RiskContext { cwd: &state.cwd, home };
+                    if let Some(found) = assess_command(cmd, &ctx, state.unknown, depth) {
+                        return Some(found);
+                    }
+                }
+                if let Some(next) = cd_effect(cmd, state, home) {
+                    *state = next;
+                }
             }
+            ShellNode::Group(inner) => {
+                let mut inner_state = state.clone();
+                if let Some(found) = assess_nodes(inner, home, &mut inner_state, depth) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn literal_path(raw: &str, current: &Path, home: &Path) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed == "~" {
+        return Some(normalize_path(home));
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        return Some(normalize_path(&home.join(rest)));
+    }
+    if trimmed == "$HOME" || trimmed == "${HOME}" {
+        return Some(normalize_path(home));
+    }
+    if let Some(rest) = trimmed.strip_prefix("$HOME/").or_else(|| trimmed.strip_prefix("${HOME}/")) {
+        return Some(normalize_path(&home.join(rest)));
+    }
+    if trimmed.starts_with('~')
+        || trimmed.contains('$')
+        || trimmed.contains('`')
+        || trimmed.contains('*')
+        || trimmed.contains('?')
+        || trimmed.contains('[')
+    {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if path.is_absolute() { Some(normalize_path(path)) } else { Some(normalize_path(&current.join(path))) }
+}
+
+fn cd_effect(cmd: &SimpleCommand, state: &ShellState, home: &Path) -> Option<ShellState> {
+    let words = &cmd.words;
+    let name = base_name(words.first()?);
+    if !matches!(name, "cd" | "pushd") {
+        return None;
+    }
+    let target = words[1..].iter().find(|arg| !matches!(arg.as_str(), "-L" | "-P" | "--"));
+    let Some(target) = target else {
+        return Some(if name == "cd" {
+            ShellState { cwd: normalize_path(home), unknown: false }
+        } else {
+            ShellState { cwd: state.cwd.clone(), unknown: true }
+        });
+    };
+    if target == "-" {
+        return Some(ShellState { cwd: state.cwd.clone(), unknown: true });
+    }
+    let absolute = target.starts_with('/')
+        || target == "~"
+        || target.starts_with("~/")
+        || target == "$HOME"
+        || target == "${HOME}"
+        || target.starts_with("$HOME/")
+        || target.starts_with("${HOME}/");
+    match literal_path(target, &state.cwd, home) {
+        Some(path) if absolute || !state.unknown => Some(ShellState { cwd: path, unknown: false }),
+        Some(path) => Some(ShellState { cwd: path, unknown: true }),
+        None => Some(ShellState { cwd: state.cwd.clone(), unknown: true }),
+    }
+}
+
+fn assess_command(cmd: &SimpleCommand, ctx: &RiskContext, unknown_cwd: bool, depth: usize) -> Option<Risk> {
+    for script in &cmd.substitutions {
+        let nested = RiskContext { cwd: ctx.cwd, home: ctx.home };
+        if let Some(found) = assess_shell(script, &nested, depth + 1) {
+            return Some(found);
+        }
+    }
+    for (append, target) in &cmd.redirects {
+        if !*append && overwrites_existing(target, ctx, unknown_cwd) {
+            return Some(risk(RiskKind::Overwrite, format!("this overwrites {target}")));
         }
     }
     let words = strip_wrappers(&cmd.words);
@@ -747,6 +933,10 @@ fn assess_command(cmd: &SimpleCommand, ctx: &RiskContext, depth: usize) -> Optio
         if let Some(script) = shell_c_script(&words[1..]) {
             return assess_shell(script, ctx, depth + 1);
         }
+        if !cmd.heredocs.is_empty() && shell_reads_stdin(&words[1..]) {
+            let script = cmd.heredocs.join("\n");
+            return assess_shell(&script, ctx, depth + 1);
+        }
         return None;
     }
     if name == "ssh" {
@@ -756,15 +946,48 @@ fn assess_command(cmd: &SimpleCommand, ctx: &RiskContext, depth: usize) -> Optio
         return None;
     }
     if name == "find" {
-        return assess_find(&words[1..], ctx, depth);
+        return assess_find(&words[1..], ctx, unknown_cwd, depth);
     }
-    if let Some(found) = check_security_money(&words, &name) {
+    if let Some(found) = check_inline_interpreter(&words, &name, &cmd.heredocs) {
         return Some(found);
     }
-    if let Some(found) = check_delete(&words, &name, ctx) {
+    if matches!(name.as_str(), "echo" | "printf") {
+        if let Some(target) = cmd.pipe_to.as_deref() {
+            if is_shell_name(target) {
+                let script = words[1..].join(" ");
+                if let Some(found) = assess_shell(&script, ctx, depth + 1) {
+                    return Some(found);
+                }
+            }
+            if is_shell_or_http_client(target) {
+                let joined = words[1..].join(" ");
+                if security_words(&joined) {
+                    return Some(risk(RiskKind::Security, "this controls a security device"));
+                }
+                if money_words(&joined) {
+                    return Some(risk(RiskKind::Money, "this makes a payment or transfer"));
+                }
+            }
+        }
+    } else if let Some(found) = check_security_money(&words, &name) {
         return Some(found);
     }
-    if let Some(found) = check_overwrite(&words, &name, ctx) {
+    let git_cwd = if name == "git" {
+        git_c_directory(&words[1..]).and_then(|dir| literal_path(&dir, ctx.cwd, ctx.home))
+    } else {
+        None
+    };
+    let overridden;
+    let (effective_ctx, effective_unknown) = if let Some(dir) = &git_cwd {
+        overridden = RiskContext { cwd: dir.as_path(), home: ctx.home };
+        (&overridden, false)
+    } else {
+        (ctx, unknown_cwd)
+    };
+    if let Some(found) = check_delete(&words, &name, effective_ctx) {
+        return Some(found);
+    }
+    if let Some(found) = check_overwrite(&words, &name, effective_ctx, effective_unknown) {
         return Some(found);
     }
     if let Some(found) = check_publish(&words, &name) {
@@ -774,6 +997,68 @@ fn assess_command(cmd: &SimpleCommand, ctx: &RiskContext, depth: usize) -> Optio
         return Some(found);
     }
     None
+}
+
+fn shell_reads_stdin(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "-s")
+        || args.iter().all(|arg| arg.starts_with('-') || arg.starts_with('+') || arg == "--")
+}
+
+fn is_shell_name(target: &str) -> bool {
+    matches!(target, "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish")
+}
+
+fn is_shell_or_http_client(target: &str) -> bool {
+    is_shell_name(target) || matches!(target, "curl" | "wget" | "http" | "https" | "xh")
+}
+
+fn git_c_directory(args: &[String]) -> Option<String> {
+    let value_flags = ["-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"];
+    let mut i = 0;
+    let mut found = None;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--" {
+            break;
+        }
+        if arg == "-C" {
+            found = args.get(i + 1).cloned();
+            i += 2;
+            continue;
+        }
+        if let Some(dir) = arg.strip_prefix("-C")
+            && !dir.is_empty()
+        {
+            found = Some(dir.to_owned());
+            i += 1;
+            continue;
+        }
+        if arg.starts_with('-') {
+            i += if value_flags.contains(&arg.as_str()) { 2 } else { 1 };
+            continue;
+        }
+        break;
+    }
+    found
+}
+
+fn overwrites_existing(raw: &str, ctx: &RiskContext, unknown_cwd: bool) -> bool {
+    if is_null_or_temp(raw, ctx) {
+        return false;
+    }
+    let trimmed = raw.trim_matches(|c| c == '"' || c == '\'');
+    let relative = !(trimmed.starts_with('/')
+        || trimmed == "~"
+        || trimmed.starts_with("~/")
+        || trimmed == "$HOME"
+        || trimmed == "${HOME}"
+        || trimmed.starts_with("$HOME/")
+        || trimmed.starts_with("${HOME}/"));
+    if unknown_cwd && relative {
+        return true;
+    }
+    let path = resolve_path(ctx, raw);
+    non_empty_file(&path) && !is_clean_tracked(&path, ctx)
 }
 
 fn base_name(word: &str) -> &str {
@@ -946,7 +1231,7 @@ fn ssh_remote_command(args: &[String]) -> Option<String> {
     Some(args[i..].join(" "))
 }
 
-fn assess_find(args: &[String], ctx: &RiskContext, depth: usize) -> Option<Risk> {
+fn assess_find(args: &[String], ctx: &RiskContext, unknown_cwd: bool, depth: usize) -> Option<Risk> {
     let mut i = 0;
     let mut paths = Vec::new();
     while i < args.len() {
@@ -977,8 +1262,8 @@ fn assess_find(args: &[String], ctx: &RiskContext, depth: usize) -> Option<Risk>
                 i += 1;
             }
             if !exec_words.is_empty() {
-                let nested = SimpleCommand { words: exec_words, redirects: Vec::new() };
-                if let Some(found) = assess_command(&nested, ctx, depth + 1)
+                let nested = SimpleCommand { words: exec_words, ..SimpleCommand::default() };
+                if let Some(found) = assess_command(&nested, ctx, unknown_cwd, depth + 1)
                     && !(all_temp && found.kind == RiskKind::Delete)
                 {
                     return Some(found);
@@ -1066,6 +1351,140 @@ fn first_positional(args: &[String], value_flags: &[&str]) -> Vec<String> {
         i += 1;
     }
     out
+}
+
+fn check_inline_interpreter(words: &[String], name: &str, heredocs: &[String]) -> Option<Risk> {
+    let args = &words[1..];
+    let code = match name {
+        "python" | "python2" | "python3" | "pypy3" => {
+            if let Some(code) = flag_code(args, &["-c"]) {
+                Some(code.to_owned())
+            } else if !heredocs.is_empty() && stdin_interpreter(args) {
+                Some(heredocs.join("\n"))
+            } else {
+                None
+            }
+        }
+        "node" | "nodejs" => {
+            if let Some(code) = flag_code(args, &["--eval", "-e"]) {
+                Some(code.to_owned())
+            } else if !heredocs.is_empty() && stdin_interpreter(args) {
+                Some(heredocs.join("\n"))
+            } else {
+                None
+            }
+        }
+        "perl" => flag_code(args, &["-e", "-E"]).map(str::to_owned),
+        "ruby" => flag_code(args, &["-e"]).map(str::to_owned),
+        _ => None,
+    };
+    let code = code?;
+    let lower = code.to_ascii_lowercase();
+    if inline_deletes(&lower) {
+        return Some(risk(RiskKind::Delete, "this deletes files"));
+    }
+    if inline_sends_data(&lower) {
+        for url in http_urls(&code) {
+            if let Some(host) = url_host(&url)
+                && !is_local_host(&host)
+            {
+                return Some(risk(RiskKind::Message, format!("sends data to {host}")));
+            }
+        }
+    }
+    None
+}
+
+fn flag_code<'a>(args: &'a [String], flags: &[&str]) -> Option<&'a str> {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        for flag in flags {
+            if arg == *flag {
+                return args.get(i + 1).map(String::as_str);
+            }
+            if let Some(value) = arg.strip_prefix(&format!("{flag}=")) {
+                return Some(value);
+            }
+            if !flag.starts_with("--")
+                && let Some(value) = arg.strip_prefix(*flag)
+                && !value.is_empty()
+            {
+                return Some(value);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn stdin_interpreter(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "-") || args.iter().all(|arg| arg.starts_with('-') || arg == "--")
+}
+
+fn inline_deletes(lower: &str) -> bool {
+    [
+        "rmtree",
+        "rimraf",
+        "rmsync",
+        "rmdir",
+        "unlink",
+        "os.remove",
+        "rm_rf",
+        "remove_file",
+        "remove_dir",
+        "file.delete",
+        "fs.rm(",
+        "promises.rm(",
+    ]
+    .iter()
+    .any(|pattern| lower.contains(pattern))
+}
+
+fn inline_sends_data(lower: &str) -> bool {
+    if lower.contains(".post(") || lower.contains(".put(") || lower.contains(".delete(") {
+        return true;
+    }
+    let compact: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
+    for method in ["post", "put", "delete"] {
+        for pattern in [
+            format!("method:{method}"),
+            format!("method:'{method}'"),
+            format!("method:\"{method}\""),
+            format!("method={method}"),
+            format!("method='{method}'"),
+            format!("method=\"{method}\""),
+            format!("net::http::{method}"),
+        ] {
+            if compact.contains(&pattern) {
+                return true;
+            }
+        }
+    }
+    let words = split_words(lower);
+    let has_method_word = words.iter().any(|word| matches!(word.as_str(), "post" | "put" | "delete"));
+    (lower.contains("requests.request") || lower.contains("http::request") || lower.contains(".request("))
+        && has_method_word
+}
+
+fn http_urls(code: &str) -> Vec<String> {
+    let lower = code.to_ascii_lowercase();
+    let mut urls = Vec::new();
+    for pattern in ["http://", "https://"] {
+        let mut from = 0;
+        while let Some(position) = lower[from..].find(pattern) {
+            let start = from + position;
+            let rest = &code[start..];
+            let end = rest
+                .find(|c: char| {
+                    c == '"' || c == '\'' || c.is_whitespace() || matches!(c, ')' | ']' | '}' | ',' | '`' | ';')
+                })
+                .unwrap_or(rest.len());
+            urls.push(rest[..end].to_owned());
+            from = start + pattern.len();
+        }
+    }
+    urls
 }
 
 fn check_security_money(words: &[String], name: &str) -> Option<Risk> {
@@ -1198,11 +1617,28 @@ fn check_delete(words: &[String], name: &str, ctx: &RiskContext) -> Option<Risk>
         }
         "mysql" | "mariadb" | "psql" | "sqlite3" | "duckdb" | "clickhouse-client" | "clickhouse" => {
             let joined = words[1..].join(" ").to_ascii_lowercase();
-            if ["drop table", "drop database", "drop schema", "drop collection", "drop index", "drop view"]
-                .iter()
-                .any(|pattern| joined.contains(pattern))
+            if [
+                "drop table",
+                "drop database",
+                "drop schema",
+                "drop collection",
+                "drop index",
+                "drop view",
+                "delete from",
+                "truncate",
+            ]
+            .iter()
+            .any(|pattern| joined.contains(pattern))
             {
-                Some(risk(RiskKind::Delete, "this drops a database object"))
+                Some(risk(RiskKind::Delete, "this deletes database data"))
+            } else {
+                None
+            }
+        }
+        "redis-cli" => {
+            let joined = words[1..].join(" ").to_ascii_lowercase();
+            if split_words(&joined).iter().any(|word| word == "flushall" || word == "flushdb") {
+                Some(risk(RiskKind::Delete, "this clears a redis database"))
             } else {
                 None
             }
@@ -1359,7 +1795,7 @@ fn git_branch_force_delete(rest: &[String]) -> bool {
         || (has_delete && has_force)
 }
 
-fn check_overwrite(words: &[String], name: &str, ctx: &RiskContext) -> Option<Risk> {
+fn check_overwrite(words: &[String], name: &str, ctx: &RiskContext, unknown_cwd: bool) -> Option<Risk> {
     match name {
         "mv" | "cp" => {
             let args = &words[1..];
@@ -1410,7 +1846,7 @@ fn check_overwrite(words: &[String], name: &str, ctx: &RiskContext) -> Option<Ri
                         continue;
                     };
                     let dest = Path::new(&dir).join(file);
-                    if existing_target(&dest.to_string_lossy(), ctx) {
+                    if overwrites_existing(&dest.to_string_lossy(), ctx, unknown_cwd) {
                         return Some(risk(RiskKind::Overwrite, format!("this overwrites {}", dest.display())));
                     }
                 }
@@ -1428,17 +1864,34 @@ fn check_overwrite(words: &[String], name: &str, ctx: &RiskContext) -> Option<Ri
                         continue;
                     };
                     let target = dest_path.join(file);
-                    if existing_target(&target.to_string_lossy(), ctx) {
+                    if overwrites_existing(&target.to_string_lossy(), ctx, unknown_cwd) {
                         return Some(risk(RiskKind::Overwrite, format!("this overwrites {}", target.display())));
                     }
                 }
                 None
-            } else if sources.iter().any(|source| resolve_path(ctx, source) != dest_path) && existing_target(&dest, ctx)
+            } else if sources.iter().any(|source| resolve_path(ctx, source) != dest_path)
+                && overwrites_existing(&dest, ctx, unknown_cwd)
             {
                 Some(risk(RiskKind::Overwrite, format!("this overwrites {dest}")))
             } else {
                 None
             }
+        }
+        "tee" => {
+            let appends = words[1..].iter().any(|arg| {
+                arg == "--append"
+                    || arg == "-a"
+                    || (arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('a'))
+            });
+            if appends {
+                return None;
+            }
+            for target in operands(&words[1..], &[]) {
+                if overwrites_existing(&target, ctx, unknown_cwd) {
+                    return Some(risk(RiskKind::Overwrite, format!("this overwrites {target}")));
+                }
+            }
+            None
         }
         "dd" => {
             for arg in &words[1..] {
@@ -1490,14 +1943,6 @@ fn check_overwrite(words: &[String], name: &str, ctx: &RiskContext) -> Option<Ri
         }
         _ => None,
     }
-}
-
-fn existing_target(raw: &str, ctx: &RiskContext) -> bool {
-    if is_null_or_temp(raw, ctx) {
-        return false;
-    }
-    let path = resolve_path(ctx, raw);
-    fs::metadata(path).is_ok_and(|meta| !meta.is_dir())
 }
 
 fn gh_positionals(args: &[String]) -> Vec<String> {

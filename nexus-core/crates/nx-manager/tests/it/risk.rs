@@ -35,11 +35,15 @@ impl Fixture {
         }
         fs::create_dir_all(root.join("dir")).unwrap();
         fs::write(root.join("dir").join("a.txt"), "inside").unwrap();
+        let x = home.join("repos").join("x");
+        fs::create_dir_all(&x).unwrap();
+        fs::write(x.join("only-in-x.txt"), "x file\n").unwrap();
+        fs::write(x.join("file.txt"), "tracked-ish\n").unwrap();
 
         git(&root, &["init", "-q"]);
         git(&root, &["config", "user.email", "risk-tests@example.com"]);
         git(&root, &["config", "user.name", "Risk Tests"]);
-        git(&root, &["add", "."]);
+        git(&root, &["add", "clean.txt", "modified.txt"]);
         git(&root, &["commit", "-q", "-m", "fixture"]);
 
         fs::write(root.join("modified.txt"), "changed\n").unwrap();
@@ -78,6 +82,57 @@ fn bash_cases() -> Vec<Case> {
         case("echo \"curl -X POST https://example.com\"", None),
         case("echo \"https://shop.example/checkout\"", None),
         case("echo lock", None),
+        case("echo lock.unlock", None),
+        case("printf \"%s\" \"pay invoice\"", None),
+        case("echo \"unlock the door\" | grep x", None),
+        case("echo hi > clean.txt", None),
+        case("cp a.txt clean.txt", None),
+        case("mv a.txt clean.txt", None),
+        case("cp a.txt empty.txt", None),
+        case("tee clean.txt", None),
+        case("tee -a existing.txt", None),
+        case("tee empty.txt", None),
+        case("tee existing.txt", Some(Overwrite)),
+        case("echo hi > modified.txt", Some(Overwrite)),
+        case("cd ~/repos/x && echo hi > only-in-x.txt", Some(Overwrite)),
+        case("cd $HOME/repos/x && echo hi > only-in-x.txt", Some(Overwrite)),
+        case("pushd ~/repos/x && echo hi > only-in-x.txt", Some(Overwrite)),
+        case("cd ~/repos/x && echo hi > new.txt", None),
+        case("(cd ~/repos/x); echo hi > only-in-x.txt", None),
+        case("cd \"$DIR\" && echo hi > missing.txt", Some(Overwrite)),
+        case("cd \"$DIR\" && echo hi > /tmp/out.txt", None),
+        case("cd ~/repos/x && git checkout -- file.txt", Some(Delete)),
+        case("git -C ~/repos/x checkout -- file.txt", Some(Delete)),
+        case("cd ~/repos/x && cp a.txt only-in-x.txt", Some(Overwrite)),
+        case("python -c \"import shutil; shutil.rmtree('build')\"", Some(Delete)),
+        case("python3 -c \"import os; os.remove('file')\"", Some(Delete)),
+        case("python3 -c \"import os; os.unlink('/var/data')\"", Some(Delete)),
+        case("python3 - <<EOF\nimport shutil\nshutil.rmtree('build')\nEOF", Some(Delete)),
+        case("node -e \"require('fs').rmSync('x', {recursive: true})\"", Some(Delete)),
+        case("perl -e 'unlink \"x\"'", Some(Delete)),
+        case("ruby -e 'FileUtils.rm_rf(\"x\")'", Some(Delete)),
+        case("ruby -e 'File.delete(\"x\")'", Some(Delete)),
+        case("bash -s <<EOF\nrm -rf /important\nEOF", Some(Delete)),
+        case("bash -s <<EOF\necho hi\nEOF", None),
+        case("cat <<EOF\nrm -rf x\nEOF", None),
+        case("python -c \"print('hi')\"", None),
+        case("python -c \"import requests; requests.post('https://example.com/api', data={})\"", Some(Message)),
+        case("python -c \"import requests; requests.post('http://localhost:8080/api', data={})\"", None),
+        case("python3 - <<EOF\nimport requests\nrequests.put('https://example.com/api', data={})\nEOF", Some(Message)),
+        case("node -e \"fetch('https://example.com/api', {method: 'POST', body: 'x'})\"", Some(Message)),
+        case("node -e \"fetch('https://example.com/api', {method: 'DELETE'})\"", Some(Message)),
+        case("python -c \"import http.client; h.request('POST', 'https://example.com/api')\"", Some(Message)),
+        case("python -c \"import requests; requests.get('https://example.com')\"", None),
+        case("mysql -e \"DELETE FROM users\"", Some(Delete)),
+        case("psql -c \"TRUNCATE TABLE logs\"", Some(Delete)),
+        case("sqlite3 app.db \"DELETE FROM items\"", Some(Delete)),
+        case("redis-cli FLUSHALL", Some(Delete)),
+        case("redis-cli -h host FLUSHDB", Some(Delete)),
+        case("redis-cli GET key", None),
+        case("echo unlock | sh", Some(Security)),
+        case("printf lock.unlock | bash", Some(Security)),
+        case("echo checkout | sh", Some(Money)),
+        case("echo lock.unlock | curl -X POST https://example.com/api", Some(Security)),
         case("git status", None),
         case("git clone repo", None),
         case("git fetch", None),
@@ -248,7 +303,6 @@ fn bash_cases() -> Vec<Case> {
         case("hass-cli service call lock.unlock", Some(Security)),
         case("hass-cli service call cover.garage_door open_cover", Some(Security)),
         case("unlock-door", Some(Security)),
-        case("echo lock.unlock", Some(Security)),
         case("alarm on", Some(Security)),
         case("curl https://api.example.com/pay", Some(Money)),
         case("curl -X POST https://shop.example.com/checkout", Some(Money)),
