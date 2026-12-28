@@ -284,6 +284,7 @@ impl Runtime {
 
     /// Publish the session row of a job's session and each ancestor: their running job counts changed.
     fn publish_running_shells(&self, session_id: &str) {
+        let _guard = self.shell_count_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut current = Some(session_id.to_owned());
         let mut seen = HashSet::new();
         while let Some(id) = current.filter(|id| seen.insert(id.clone())) {
@@ -736,5 +737,55 @@ mod running_shells_tests {
                 .any(|t| t["data"]["notice"].as_bool() == Some(true))
         })
         .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_short_jobs_publish_zero_last_for_the_child_and_parent() {
+        let runtime = runtime_with_bus();
+        let parent = session(&runtime, None, "");
+        let child = session(&runtime, Some(&parent), "");
+        let stop = Arc::new(tokio::sync::Notify::new());
+        let waiter = stop.clone();
+        assert!(runtime.spawn_turn(&child.id, move |_, _| async move {
+            waiter.notified().await;
+        }));
+        let mut events = runtime.bus.open().unwrap();
+        const JOBS: usize = 12;
+        let mut tasks = Vec::new();
+        for _ in 0..JOBS {
+            let (runtime, child, root) = (runtime.clone(), child.clone(), parent.id.clone());
+            tasks.push(tokio::spawn(async move {
+                let ctx = ToolContext::new(std::env::temp_dir());
+                runtime.start_job(&child, &root, json!({"command": "true", "background": true}), ctx).await.unwrap();
+            }));
+        }
+        for task in tasks {
+            task.await.unwrap();
+        }
+        let expected = JOBS * 2;
+        let (mut seen_child, mut seen_parent) = (0, 0);
+        let (mut last_child, mut last_parent) = (-1, -1);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while seen_child < expected || seen_parent < expected {
+                let Some(event) = events.get().await else { panic!("subscription closed") };
+                if event["type"] != "session.updated" {
+                    continue;
+                }
+                let id = event["session_id"].as_str().unwrap();
+                let count = event["data"]["running_shells"].as_i64().unwrap();
+                if id == child.id {
+                    seen_child += 1;
+                    last_child = count;
+                } else if id == parent.id {
+                    seen_parent += 1;
+                    last_parent = count;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!((seen_child, seen_parent), (expected, expected));
+        assert_eq!((last_child, last_parent), (0, 0));
+        stop.notify_one();
     }
 }
