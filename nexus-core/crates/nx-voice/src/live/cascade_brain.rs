@@ -763,7 +763,6 @@ impl CascadeBrain {
                 recent.result = Some(body.clone());
             }
             let content = result_content(&record.text, &body);
-            s.result_question = body.trim_end().ends_with('?');
             let safe = !s.in_reply || s.messages.last().is_some_and(|m| m.text("role") == "tool");
             let mut prefill = false;
             if safe {
@@ -806,6 +805,8 @@ impl CascadeBrain {
             }
             if text.is_empty() {
                 s.requeue(item);
+            } else {
+                s.result_question = item.text.trim_end().ends_with('?');
             }
             return;
         }
@@ -822,6 +823,8 @@ impl CascadeBrain {
             for item in inline.into_iter().rev() {
                 s.requeue(item);
             }
+        } else if let Some(last) = inline.last() {
+            s.result_question = last.text.trim_end().ends_with('?');
         }
     }
 
