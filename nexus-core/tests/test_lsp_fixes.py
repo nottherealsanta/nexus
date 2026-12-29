@@ -84,7 +84,7 @@ async def test_language_that_is_not_the_files_is_unsupported_and_starts_nothing(
 
 
 async def test_real_python_file_asked_as_rust_starts_no_server(tmp_path, monkeypatch):
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     root = python_project(tmp_path / "py", {"a.py": "x = 1\n"})
     manager = real_manager(tmp_path)
@@ -99,7 +99,7 @@ async def test_real_python_file_asked_as_rust_starts_no_server(tmp_path, monkeyp
 
 
 async def test_real_rust_diagnostics_do_not_read_as_no_errors(tmp_path, monkeypatch):
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     root = rust_project(tmp_path / "rs", {"src/lib.rs": (
         "pub fn take(_s: String) {}\npub fn go() {\n    let s = String::new();\n    take(s);\n    take(s);\n}\n")})
@@ -181,7 +181,7 @@ async def test_real_ty_inherited_module_and_qualified_names(tmp_path):
 
 
 async def test_real_rust_fields_reexports_and_trait_defaults(tmp_path, monkeypatch):
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     root = rust_project(tmp_path / "rs", {
         "src/lib.rs": "pub mod sub;\npub use sub::sub_fn;\npub struct Point {\n    pub x: u32,\n}\n"
@@ -272,7 +272,7 @@ async def test_real_ty_sees_new_renamed_deleted_and_rewritten_files(tmp_path):
 
 
 async def test_real_rust_sees_a_rewritten_and_a_new_caller(tmp_path, monkeypatch):
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     root = rust_project(tmp_path / "rs", {"src/lib.rs": "pub mod other;\npub fn hello() {}\n",
                                           "src/other.rs": "pub fn call() {\n    crate::hello()\n}\n"})

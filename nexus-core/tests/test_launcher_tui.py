@@ -34,7 +34,10 @@ def repo(tmp_path):
     _stub(root / "nexus-tui" / "target" / "release" / "nexus-tui", 'printf "BINARY %s\\n" "$*"')
     bindir = tmp_path / "bin"
     _stub(bindir / "uv", "true")
-    _stub(bindir / "cargo", 'printf "CARGO %s\\n" "$*"')
+    _stub(bindir / "cargo",
+          'printf "CARGO %s\\n" "$*"\n'
+          'case "$*" in *--message-format=json*) printf \'{"reason":"compiler-artifact","executable":"%s"}\\n\' '
+          '"$PWD/target/release/nexus" ;; esac')
     (tmp_path / "home").mkdir()
     env = {**os.environ, "HOME": str(tmp_path), "NEXUS10_HOME": str(tmp_path / "home"),
            "PATH": f"{bindir}:{os.environ['PATH']}", "NEXUS_CORE": "python"}

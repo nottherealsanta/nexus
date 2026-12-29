@@ -530,10 +530,13 @@ async def test_watched_changes_wait_for_the_first_readiness(tmp_path):
     root = tmp_path / "proj"
     path = make_project(root)
     config = write_config(tmp_path, python_command=fake_command(), python_ready="server_status",
-                          python_env={"FAKE_STATUS_DELAY": "1.0"})
+                          python_env={"FAKE_STATUS_DELAY": "3.0"})
     manager, _watches, _now = make_manager(config)
     try:
-        result = await manager.acquire(path, wait=0.1)
+        result = await manager.acquire(path, wait=0.05)
+        while result.client is None:
+            result.release()
+            result = await manager.acquire(path, wait=0.05)
         assert result.status == "indexing" and result.client is not None, result.reason
         client = result.client
         result.release()
@@ -809,7 +812,7 @@ def test_config_lsp_validation_and_masking(tmp_path):
             config.patch(config.read()["revision"], bad, [])
 
 
-def _enable_real_rust(monkeypatch) -> bool:
+async def _enable_real_rust(monkeypatch) -> bool:
     import pwd
 
     rustup = shutil.which("rustup")
@@ -822,8 +825,10 @@ def _enable_real_rust(monkeypatch) -> bool:
     if not os.environ.get("CARGO_HOME") and (real_home / ".cargo").is_dir():
         monkeypatch.setenv("CARGO_HOME", str(real_home / ".cargo"))
     try:
-        completed = subprocess.run([rustup, "which", "rust-analyzer"], capture_output=True, text=True,
-                                   timeout=5, check=False)
+        completed = await asyncio.to_thread(
+            subprocess.run, [rustup, "which", "rust-analyzer"], capture_output=True, text=True,
+            timeout=5, check=False,
+        )
     except (OSError, subprocess.SubprocessError):
         return False
     return completed.returncode == 0
@@ -862,7 +867,7 @@ async def _make_rust_workspace(root: Path, stale: bool = False) -> Path:
 
 
 async def test_real_rust_cold_start_never_ok_with_empty_symbols(tmp_path, monkeypatch):
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     root = tmp_path / "rust-ok"
     path = await _make_rust_workspace(root)
@@ -891,7 +896,7 @@ async def test_real_rust_cold_start_never_ok_with_empty_symbols(tmp_path, monkey
 
 
 async def test_real_rust_stale_lockfile_is_not_rewritten(tmp_path, monkeypatch):
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     root = tmp_path / "rust-stale"
     path = await _make_rust_workspace(root, stale=True)

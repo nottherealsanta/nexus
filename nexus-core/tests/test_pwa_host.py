@@ -194,8 +194,8 @@ async def test_config_patch_toggles_core_s_pwa_host(repo, bins, tmp_path, monkey
             pass
 
     monkeypatch.setattr(server, "PwaHost", FakeHost)
-    rt = server.make_runtime(Store(tmp_path / "nexus.db"))
-    app = server.build_app(rt, token="", url="http://test")
+    rt = await asyncio.to_thread(lambda: server.make_runtime(Store(tmp_path / "nexus.db")))
+    app = await asyncio.to_thread(server.build_app, rt, token="", url="http://test")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         config = (await client.get("/api/config")).json()
         response = await client.patch("/api/config", json={"expected_revision": config["revision"],

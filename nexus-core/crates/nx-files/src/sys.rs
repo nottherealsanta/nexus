@@ -79,6 +79,7 @@ pub fn openat(dir: &OwnedFd, name: impl AsRef<OsStr>, flags: i32, mode: u32) -> 
 #[derive(Clone, Copy)]
 pub struct Stat(libc::stat);
 
+#[allow(clippy::unnecessary_cast)] // mode_t and dev_t are u16/i32 on macOS and u32/u64 on Linux.
 impl Stat {
     fn kind(&self) -> u32 {
         self.0.st_mode as u32 & libc::S_IFMT as u32

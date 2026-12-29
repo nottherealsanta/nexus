@@ -266,7 +266,8 @@ async def env(tmp_path, monkeypatch):
     (home / "config.toml").write_text(
         f"[mcp.servers.tk]\ncommand = {json.dumps(sys.executable)}\nargs = [{json.dumps(FIXTURE)}]\n"
         f"env = {{TICKETS_FILE = {json.dumps(str(tickets))}}}\n")
-    rt = make_runtime(remembering(Store(tmp_path / "nexus.db"), "scripted/m"))
+    store = await asyncio.to_thread(Store, tmp_path / "nexus.db")
+    rt = make_runtime(remembering(store, "scripted/m"))
     repo = tmp_path / "repo"
     repo.mkdir()
     project = rt.open_project(str(repo))

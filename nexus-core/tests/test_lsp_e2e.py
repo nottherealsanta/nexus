@@ -180,7 +180,7 @@ async def test_real_ty_definition_and_references(live):
 
 async def test_real_rust_references(live, monkeypatch, tmp_path):
     monkeypatch.setattr("nexus.lsp.servers._rustup_which", RUSTUP_WHICH)
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     live.configure(fake=False)
     root = tmp_path / "rs"
