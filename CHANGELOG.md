@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- Let the Manager do small jobs itself: run commands, read and edit files, clone a repository and open it as a project. It starts a session for real coding or long work. New Manager conversations work from your home folder; open ones keep their old tools.
+- Ask for a spoken yes before the Manager does something it recognises as risky, such as pushing commits. It recognises risk by patterns, not with a sandbox, so it can miss one, for example inside a script. The Manager no longer opens permission prompts; a `deny` rule still denies.
+- Let the Manager continue on a second model when the first fails before answering. The default is `codex/gpt-6-luna`, used only if you are signed in and accepted its Manager privacy notice; set `[manager] fallback_model = ""` to turn it off.
+- Give the Manager a soul file and a lasting memory, and show what the voice assistant is told in the context view.
+- Pass your exact words from the voice assistant to the Manager, let it ask you the Manager's questions, accept short spoken answers, and stop it from hearing its own voice as yours.
+- Keep an orchestrator's sub agents running when you interrupt the orchestrator.
+- Fix attaching to your own Chrome through its WebSocket address.
+- Stop commands, terminals, external workers and the `code` tool from inheriting files and connections that Core has open.
+- Redesign the phone with the Ledger look, make long session lists faster, and keep unsent drafts across reloads in the phone web app (Rune).
+- Mark sessions that have background commands running (Rune).
+- Show the context percentage above the send button, and move sync and publish into Source Control (Rune).
+- Quieten the notification badge in both clients; in Rune, a middle-click marks everything read.
+- Return to the sent message when you scroll back down, and mark worktrees of submodules, in both clients.
+
+### Not verified
+
+These were not checked before the release:
+
+- The Manager's new tools and spoken confirmation in a live voice call.
+- The new phone design on a physical iPhone.
+
 ## [0.26.0](https://github.com/nottherealsanta/nexus/compare/v0.25.0...v0.26.0) (2026-12-27)
 
 - Rewrite Core in Rust: one `nexus` binary with the same commands, API and database. It opens your sessions, settings and sign-ins unchanged. Python remains only in a small companion for the `code` tool, your own tools and the voice models. Lists and sessions open faster with several clients connected, and long sessions use less memory.

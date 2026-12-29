@@ -4,7 +4,7 @@ User decision 2026-12-28: the Manager can do what an ordinary session can. Asked
 it as a project, it does so itself with the ordinary tools; it starts a session when the work is real coding or
 long.
 
-## Ordinary tools (landed on `manager/tools`, not yet on `main`)
+## Ordinary tools (on `main` since 2026-12-28)
 
 - New episodes declare the ordinary `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`,
   `write`, `code` and `skill` tools with their ordinary schemas and runtime handlers, through the
@@ -34,7 +34,7 @@ long.
   equality checks were dropped (`tests/it/essentials.rs`, `prompt_redact.py`); redaction equality stays. The
   porting ledger records the divergence.
 
-## Risk gate, spoken confirmation and permission prompts (landed on `manager/tools`, not yet on `main`)
+## Risk gate, spoken confirmation and permission prompts (on `main` since 2026-12-28)
 
 - The risk gate (`risk::assess`) checks shell, write, patch and MCP/browser calls before execution. Risk
   assessment is a pattern check, not a sandbox: it parses shell quotes, compound commands, wrappers and
@@ -62,4 +62,4 @@ long.
   an automations folder; a deny rule still denies; `run_confirmed` refuses same-turn, no, voice-hint-only, wake,
   stale and changed calls, enforces "which one?" for bare yes with multiple open confirmations, runs nested and
   stored calls verbatim once, and clears on a new episode.
-- This plan is not merged to `main` until the orchestrator reviews and merges `manager/tools`.
+- Merged to `main` in `cdff8d11` (2026-12-28). Not verified live yet.

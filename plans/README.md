@@ -57,7 +57,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 27 | [Manager inspector](27-manager-inspector.md) | Not started | Design pass, then Core inspect endpoint |
 | 5 | [Mobile client and the NSH look](05-mobile-and-design.md) | 5.1 implemented, unverified on device; 5.2 and 5.3 open | Answer the open questions in 5.2; audit screenshots for 5.3 |
 | 9 | [Backlog carried over](09-backlog.md) | Not scheduled | Pull an area into its own file when started |
-| 97 | [Manager full tools](97-manager-full-tools.md) | Landed on `manager/tools`: ordinary tools, risk gate, spoken confirmation and no permission prompts for the Manager | Review and merge `manager/tools`; verify live |
+| 97 | [Manager full tools](97-manager-full-tools.md) | On `main`: ordinary tools, risk gate, spoken confirmation and no permission prompts for the Manager | Verify live |
 
 ## Complete
 
