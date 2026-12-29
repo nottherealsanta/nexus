@@ -343,6 +343,8 @@ class AntigravityWorker:
             try:
                 process.stdin.write((json.dumps(message, ensure_ascii=False) + "\n").encode())
                 await process.stdin.drain()
+                if process.stdin.is_closing():
+                    raise BrokenPipeError
             except (BrokenPipeError, ConnectionResetError):
                 raise WorkerError("agy closed stdin before prompt delivery completed") from None
 

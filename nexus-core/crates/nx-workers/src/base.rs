@@ -279,6 +279,7 @@ pub(crate) struct OwnedProc {
 
 impl OwnedProc {
     pub(crate) fn spawn(command: &mut Command) -> std::io::Result<Self> {
+        nx_base::spawn::close_inherited_descriptors(command.as_std_mut());
         // SAFETY: setsid is async-signal-safe and touches no memory of the parent.
         unsafe {
             command.pre_exec(|| {

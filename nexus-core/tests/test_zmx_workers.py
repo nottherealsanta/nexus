@@ -584,9 +584,18 @@ open('descendant', 'w').write(str(child.pid))
 
 
 async def test_closed_stdin_stops_worker_instead_of_waiting_forever(tmp_path, monkeypatch):
+    import time
     # Exceed even dynamically enlarged OS pipe buffers to exercise a failed drain.
     monkeypatch.setattr(antigravity, "MAX_PROMPT_BYTES", 4 * 1024 * 1024)
-    worker = fake_agy(tmp_path, "os.close(0); init(); time.sleep(60)\n")
+    worker = fake_agy(tmp_path, "os.close(0); open('closed_stdin', 'w').close(); init(); time.sleep(60)\n")
+    dumps = antigravity.json.dumps
+    # Close stdin before the prompt write so the failed write cannot hide behind a slow child startup.
+    def after_close(*args, **kwargs):
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "closed_stdin").exists() and time.monotonic() < deadline:
+            time.sleep(.01)
+        return dumps(*args, **kwargs)
+    monkeypatch.setattr(antigravity.json, "dumps", after_close)
     result = await asyncio.wait_for(worker.run(prompt="x" * antigravity.MAX_PROMPT_BYTES, model=MODEL, workspace=tmp_path), 30)
     assert result.status == "failed" and "prompt delivery" in result.error
 
