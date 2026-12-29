@@ -721,73 +721,9 @@ mod tests {
         line.split_once("FDS:").unwrap().1.trim().to_string()
     }
 
-    /// macOS's network library opens `com.apple.netsrc` kernel-control sockets without close-on-exec in the
-    /// test process; children inherit those descriptors. They are not Nexus files and cannot be closed here.
-    fn inherited_system_socket(fd: RawFd) -> bool {
-        #[cfg(target_os = "macos")]
-        unsafe {
-            let mut addr: libc::sockaddr_storage = std::mem::zeroed();
-            let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
-            if libc::getpeername(fd, std::ptr::addr_of_mut!(addr).cast(), &mut len) != 0 {
-                return false;
-            }
-            addr.ss_family == libc::AF_SYSTEM as libc::sa_family_t
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = fd;
-            false
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    fn descriptor_detail(fd: RawFd) -> String {
-        unsafe {
-            let mut st: libc::stat = std::mem::zeroed();
-            let stat = if libc::fstat(fd, &mut st) == 0 {
-                let mode = u32::from(st.st_mode);
-                format!(
-                    "fstat type={:#o} mode={:#o} rdev={}",
-                    mode & u32::from(libc::S_IFMT),
-                    mode & 0o7777,
-                    st.st_rdev
-                )
-            } else {
-                format!("fstat errno={:?}", std::io::Error::last_os_error().raw_os_error())
-            };
-            let mut addr: libc::sockaddr_storage = std::mem::zeroed();
-            let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
-            let peer = if libc::getpeername(fd, std::ptr::addr_of_mut!(addr).cast(), &mut len) == 0 {
-                format!("peer family={}", addr.ss_family)
-            } else {
-                format!("peer errno={:?}", std::io::Error::last_os_error().raw_os_error())
-            };
-            let mut name: libc::sockaddr_storage = std::mem::zeroed();
-            let mut name_len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
-            let local = if libc::getsockname(fd, std::ptr::addr_of_mut!(name).cast(), &mut name_len) == 0 {
-                format!("name family={}", name.ss_family)
-            } else {
-                format!("name errno={:?}", std::io::Error::last_os_error().raw_os_error())
-            };
-            format!("{stat} {peer} {local}")
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn descriptor_detail(fd: RawFd) -> String {
-        let _ = fd;
-        String::new()
-    }
-
-    fn assert_only_own_descriptors(seen: &str, what: &str) {
+    fn only_own_descriptors(seen: &str, what: &str) -> Option<String> {
         let fds: Vec<RawFd> = seen.split_whitespace().map(|part| part.parse().expect("descriptor number")).collect();
-        assert!(fds.starts_with(&[0, 1, 2]), "{what}: standard descriptors missing: {seen:?}");
-        let unexpected: Vec<String> = fds
-            .into_iter()
-            .filter(|fd| *fd > 2 && !inherited_system_socket(*fd))
-            .map(|fd| format!("{fd} ({})", descriptor_detail(fd)))
-            .collect();
-        assert!(unexpected.is_empty(), "{what}: unexpected inherited descriptors {unexpected:?} in {seen:?}");
+        (fds != [0, 1, 2]).then(|| format!("{what}: inherited descriptors {seen:?}"))
     }
 
     #[test]
@@ -805,6 +741,13 @@ mod tests {
         assert_ne!(flags & libc::FD_CLOEXEC, 0, "the listening socket must be close-on-exec");
         let store = nx_store::Store::open(scratch.home().join("nexus.db")).unwrap();
 
+        let (leak_reader, leak_writer) = std::io::pipe().unwrap();
+        let leak_file = std::fs::File::open("/dev/null").unwrap();
+        for fd in [leak_reader.as_raw_fd(), leak_writer.as_raw_fd(), leak_file.as_raw_fd()] {
+            assert_eq!(unsafe { libc::fcntl(fd, libc::F_SETFD, 0) }, 0, "clear close-on-exec on a leaked descriptor");
+        }
+
+        let mut failures = Vec::new();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             let dir = tempfile::tempdir().unwrap();
@@ -821,7 +764,9 @@ mod tests {
             )
             .await
             .unwrap();
-            assert_only_own_descriptors(&fd_list(out.text.as_bytes()), "bash");
+            if let Some(failure) = only_own_descriptors(&fd_list(out.text.as_bytes()), "bash") {
+                failures.push(failure);
+            }
 
             let python = nx_base::sidecar::sidecar_python().unwrap();
             let report = dir.path().join("sidecar-fds");
@@ -852,7 +797,9 @@ mod tests {
                 assert!(Instant::now() < deadline, "the sidecar wrote no descriptor report");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             };
-            assert_only_own_descriptors(&listed, "sidecar");
+            if let Some(failure) = only_own_descriptors(&listed, "sidecar") {
+                failures.push(failure);
+            }
             host.stop();
 
             let service = nx_workers::TerminalService::new(None, Arc::new(|_| Vec::new())).unwrap();
@@ -881,9 +828,15 @@ mod tests {
             })
             .await
             .unwrap();
-            assert_only_own_descriptors(&fd_list(&seen), "terminal");
+            if let Some(failure) = only_own_descriptors(&fd_list(&seen), "terminal") {
+                failures.push(failure);
+            }
             service.shutdown().await;
         });
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        drop(leak_reader);
+        drop(leak_writer);
+        drop(leak_file);
         drop(store);
         drop(listener);
     }

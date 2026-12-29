@@ -57,12 +57,15 @@ impl Host {
             Some(python) => python.clone(),
             None => nx_base::sidecar::sidecar_python().map_err(ToolError)?,
         };
-        let mut process = tokio::process::Command::new(&python)
+        let mut command = tokio::process::Command::new(&python);
+        command
             .args(["-I", "-m", "nexus_sidecar.kernel"])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        nx_base::spawn::close_inherited_descriptors(command.as_std_mut());
+        let mut process = command
             .spawn()
             .map_err(|e| ToolError(format!("the Python sidecar could not start ({}): {e}", python.display())))?;
         let (Some(mut stdin), Some(stdout), Some(mut stderr)) =

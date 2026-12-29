@@ -252,6 +252,7 @@ impl Terminal {
                 Ok(())
             });
         }
+        nx_base::spawn::close_inherited_descriptors(command.as_std_mut());
         // SAFETY: the AsyncFd owns the descriptor, which stays open and unchanged until it is dropped.
         let fd = Arc::new(unsafe { AsyncFd::register(master) }.map_err(|e| TerminalError::Io(e.to_string()))?);
         let mut child = command.spawn()?;
