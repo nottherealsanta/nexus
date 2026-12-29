@@ -92,7 +92,7 @@ _stalls_lock = _threading.Lock()
 
 # A stalled step's sampled stack says what was running (a callback repr like `task_wakeup` alone says nothing);
 # only the latest sample is kept per running step.
-_running: dict[int, list] = {}  # thread id -> [start, sampled stack or None, gc ms, gc start]
+_running: dict[int, list] = {}  # thread id -> [start, sampled stack or None, gc ms, gc start, gc cpu ms, gc cpu start]
 
 
 def _gc_timer(phase: str, info: dict) -> None:
@@ -101,9 +101,12 @@ def _gc_timer(phase: str, info: dict) -> None:
         return
     if phase == "start":
         slot[3] = _time.perf_counter()
+        slot[5] = _time.thread_time()
     elif slot[3] is not None:
         slot[2] += (_time.perf_counter() - slot[3]) * 1000
+        slot[4] += (_time.thread_time() - slot[5]) * 1000
         slot[3] = None
+        slot[5] = None
 
 
 def _sample_stacks() -> None:
@@ -135,7 +138,7 @@ if _STALL_MS > 0:
     def _timed_run(self):
         tid = _threading.get_ident()
         outer = _running.get(tid)
-        slot = [_time.perf_counter(), None, 0.0, None]
+        slot = [_time.perf_counter(), None, 0.0, None, 0.0, None]
         _running[tid] = slot
         wall, cpu = slot[0], _time.thread_time()
         try:
@@ -146,16 +149,19 @@ if _STALL_MS > 0:
             else:
                 _running[tid] = outer
             took = (_time.perf_counter() - wall) * 1000
+            used = (_time.thread_time() - cpu) * 1000
             # A full collection scans the whole test process's heap (1,700+ tests' worth), so its pause depends on
             # where in the run a step lands, not on the code under test; only the step's own time counts.
-            if took - slot[2] >= _STALL_MS:
+            own_took = max(0.0, took - slot[2])
+            own_cpu = max(0.0, used - slot[4])
+            if own_took >= _STALL_MS:
                 what = repr(self._callback)[:240]
                 if slot[2] >= 1:
                     what += f" (garbage collection: {slot[2]:.0f} ms)"
                 if slot[1] is not None:
                     what += "\n    sampled while blocked:\n" + _format_stack(slot[1]).rstrip()
                 with _stalls_lock:
-                    _stalls.append((took, (_time.thread_time() - cpu) * 1000, what))
+                    _stalls.append((own_took, own_cpu, what))
 
     _events.Handle._run = _timed_run
     import gc as _gc
