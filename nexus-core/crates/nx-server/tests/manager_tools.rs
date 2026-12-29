@@ -147,6 +147,7 @@ fn audit_rows(store: &Store, tool: &str) -> Vec<Map<String, Value>> {
 fn turn(episode_id: &str, turn_id: &str, source: &str, heard: &str, index: i64) -> TurnState {
     let mut turn = TurnState::new(turn_id, source, heard, index);
     turn.episode_id = Some(episode_id.to_owned());
+    turn.utterance = index.max(0) as u64;
     turn
 }
 

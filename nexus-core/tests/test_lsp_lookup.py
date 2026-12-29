@@ -627,7 +627,7 @@ async def test_real_ty(tmp_path):
 
 
 async def test_real_rust(tmp_path, monkeypatch):
-    if not _enable_real_rust(monkeypatch):
+    if not await _enable_real_rust(monkeypatch):
         pytest.skip("rust-analyzer/cargo are not installed")
     manager = real_manager(tmp_path)
     root = tmp_path / "rs"

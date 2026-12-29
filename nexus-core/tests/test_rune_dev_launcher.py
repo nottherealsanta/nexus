@@ -53,6 +53,7 @@ while :; do sleep 1; done''')
     stub(bindir / "uv", f'if [ "$1" = python ]; then echo "{sys.executable}"; fi')
     home = tmp_path / "home"
     env = {**os.environ, "HOME": str(tmp_path), "NEXUS10_HOME": str(home), "NEXUS_NSH_NO_START": "1",
+           "NEXUS_CORE": "python",
            "TEST_ARGS": str(tmp_path / "args"), "TEST_WATCH_PID": str(tmp_path / "watch-pid"),
            "TEST_GIT": str(tmp_path / "git"),
            "PATH": f"{bindir}:{os.environ['PATH']}"}
