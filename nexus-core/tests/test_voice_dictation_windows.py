@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import struct
 
 import pytest
@@ -29,7 +30,7 @@ async def test_long_audio_is_joined_in_order(seconds):
     manager = VoiceManager(idle_unload_seconds=0)
     manager._engine = engine
     # Distinct samples prevent identical windows from sharing a cache entry.
-    pcm = b"".join(struct.pack("<h", i) * SAMPLE_RATE for i in range(seconds))
+    pcm = await asyncio.to_thread(lambda: b"".join(struct.pack("<h", i) * SAMPLE_RATE for i in range(seconds)))
     result = await manager.transcribe(pcm_wav(pcm))
     assert result.text == " ".join(f"word{i}" for i in range(1, len(engine.calls) + 1))
     assert len(engine.calls) > 1

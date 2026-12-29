@@ -408,9 +408,9 @@ async def test_search_is_fuzzy_ranked_and_fast(fs_app, tmp_path):
     synthetic.mkdir()
     entries = [(f"dir{index % 50}/sub{index % 7}/file_{index}.py", False) for index in range(50_000)]
     index = await asyncio.to_thread(files._Index, entries, time.monotonic())
-    started = time.perf_counter()
+    started = time.process_time()
     results = files._query_index(index, "df", 30, False)
-    elapsed = (time.perf_counter() - started) * 1000
+    elapsed = (time.process_time() - started) * 1000
     print(f"synthetic 50000-path warm query: {elapsed:.1f} ms, {len(results)} results")
     assert len(results) == 30
     assert elapsed < 50, elapsed

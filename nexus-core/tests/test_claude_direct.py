@@ -325,7 +325,8 @@ async def test_owned_browser_pkce_callback_and_persistence(profile):
         nonlocal query
         query = parse_qs(urlsplit(url).query)
         redirect = query["redirect_uri"][0]
-        async with httpx.AsyncClient() as client:
+        client = await asyncio.to_thread(httpx.AsyncClient)
+        async with client:
             await client.get(redirect, params={"code": "authorization-code", "state": "wrong"})
             await client.get(redirect, params={"code": "authorization-code", "state": query["state"][0]})
     def open_browser(url):

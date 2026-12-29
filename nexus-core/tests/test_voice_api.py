@@ -114,7 +114,8 @@ async def test_transcribe_long_audio_and_reject_over_an_hour(setup) -> None:
     assert response.status_code == 200
     assert response.json()["text"].startswith("editable transcript editable transcript")
     response = await client.post(
-        "/api/voice/transcribe", content=pcm_wav(bytes(3601 * SAMPLE_RATE * 2))
+        "/api/voice/transcribe",
+        content=await asyncio.to_thread(lambda: pcm_wav(bytes(3601 * SAMPLE_RATE * 2))),
     )
     assert response.status_code == 413
     assert response.json()["code"] == "voice_too_long"
