@@ -34,7 +34,7 @@ jobs:
           ART="$RUNNER_TEMP/hang-diag"
           mkdir -p "$ART"
           find_exe() {
-            python3 -c 'import json,sys; ms=[json.loads(l) for l in open(sys.argv[1]) if l.strip().startswith("{")]; exes=[m.get("executable") for m in ms if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test") and m.get("target",{}).get("name")=="nx-tools"]; print(exes[-1] if exes else "")' "$1"
+            python3 -c 'import json,sys; ms=[json.loads(l) for l in open(sys.argv[1]) if l.strip().startswith("{")]; exes=[m.get("executable") for m in ms if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test") and m.get("target",{}).get("name") in ("nx-tools","nx_tools")]; print(exes[-1] if exes else "")' "$1"
           }
           cargo test --locked -p nx-tools --no-run --message-format=json > "$ART/build-a.json" 2> "$ART/build-a.err"
           A=$(find_exe "$ART/build-a.json")
