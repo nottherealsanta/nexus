@@ -20,7 +20,8 @@ const SPECS: &str = include_str!("../tests/fixtures/specs.jsonl");
 const MATCHING: &str = include_str!("../tests/fixtures/matching.jsonl");
 const PURE: &str = include_str!("../tests/fixtures/pure.json");
 const ARGUMENTS: &str = include_str!("../tests/fixtures/args.jsonl");
-const DURATION: &str = r"· \d+\.\d{2} s ·";
+/// `code` prints `· 0.01 s ·`, `bash_output` prints `· 1.0s ·`.
+const DURATION: &str = r"· \d+\.\d+ ?s ·";
 
 fn temp() -> (tempfile::TempDir, ToolContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -184,6 +185,7 @@ fn recorded_durations_do_not_depend_on_timing() {
     let recorded = "kernel krn_1a2b02c7662f0dfe61f · In [4] · 0.00 s · 0 calls\nOut [4]: 10";
     let ran = "kernel krn_1 · In [4] · 0.07 s · 0 calls\nOut [4]: 10";
     assert_eq!(normal(recorded).replace("krn_1a2b02c7662f0dfe61f", "krn_1"), normal(ran));
+    assert_eq!(normal("job_1 · done · 1.0s · 6 chars"), normal("job_1 · done · 1.3s · 6 chars"));
 }
 
 #[tokio::test]
