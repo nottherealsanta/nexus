@@ -586,6 +586,12 @@ async fn web_fetch_fences_untrusted_pages() {
 const FAKE_FIRECRAWL: &str = r##"
 import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import TCPServer
+
+class Server(HTTPServer):
+    def server_bind(self):
+        TCPServer.server_bind(self)  # HTTPServer also looks the host name up, which takes seconds on GitHub's Macs
+        self.server_name, self.server_port = self.server_address
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -606,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.reply({"success": True, "data": {"markdown": "# Fake " + body["url"], "metadata": {"statusCode": 200}}})
 
-HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
+Server(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
 "##;
 
 #[tokio::test]
