@@ -740,10 +740,53 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn descriptor_detail(fd: RawFd) -> String {
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            let stat = if libc::fstat(fd, &mut st) == 0 {
+                let mode = u32::from(st.st_mode);
+                format!(
+                    "fstat type={:#o} mode={:#o} rdev={}",
+                    mode & u32::from(libc::S_IFMT),
+                    mode & 0o7777,
+                    st.st_rdev
+                )
+            } else {
+                format!("fstat errno={:?}", std::io::Error::last_os_error().raw_os_error())
+            };
+            let mut addr: libc::sockaddr_storage = std::mem::zeroed();
+            let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+            let peer = if libc::getpeername(fd, std::ptr::addr_of_mut!(addr).cast(), &mut len) == 0 {
+                format!("peer family={}", addr.ss_family)
+            } else {
+                format!("peer errno={:?}", std::io::Error::last_os_error().raw_os_error())
+            };
+            let mut name: libc::sockaddr_storage = std::mem::zeroed();
+            let mut name_len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+            let local = if libc::getsockname(fd, std::ptr::addr_of_mut!(name).cast(), &mut name_len) == 0 {
+                format!("name family={}", name.ss_family)
+            } else {
+                format!("name errno={:?}", std::io::Error::last_os_error().raw_os_error())
+            };
+            format!("{stat} {peer} {local}")
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn descriptor_detail(fd: RawFd) -> String {
+        let _ = fd;
+        String::new()
+    }
+
     fn assert_only_own_descriptors(seen: &str, what: &str) {
         let fds: Vec<RawFd> = seen.split_whitespace().map(|part| part.parse().expect("descriptor number")).collect();
         assert!(fds.starts_with(&[0, 1, 2]), "{what}: standard descriptors missing: {seen:?}");
-        let unexpected: Vec<RawFd> = fds.into_iter().filter(|fd| *fd > 2 && !inherited_system_socket(*fd)).collect();
+        let unexpected: Vec<String> = fds
+            .into_iter()
+            .filter(|fd| *fd > 2 && !inherited_system_socket(*fd))
+            .map(|fd| format!("{fd} ({})", descriptor_detail(fd)))
+            .collect();
         assert!(unexpected.is_empty(), "{what}: unexpected inherited descriptors {unexpected:?} in {seen:?}");
     }
 
