@@ -123,6 +123,8 @@ jobs:
       - run: uv run pytest -q --durations=25 -n 4
         working-directory: nexus-core
         env:
+          # macOS fixture setup briefly blocks the event loop; give only that leg more headroom.
+          NEXUS_TEST_STALL_MS: ${{ runner.os == 'macOS' && '1000' || '' }}
           NEXUS10_HOME: ${{ runner.temp }}/nexus-home
   tui:              # Rust client. Linux builds on 22.04 so the release binary needs glibc 2.35 at most.
     needs: changes
