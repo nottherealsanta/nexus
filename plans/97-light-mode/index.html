@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nexus · Light mode review</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --line: #e0e5ed;
+      --muted: #657186;
+      --blue: #305fe7;
+      --wash: #e6edff;
+      --side: 304px;
+    }
+    body {
+      margin: 0;
+      font:
+        14px -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Arial,
+        sans-serif;
+      color: #192338;
+      background: linear-gradient(130deg, #edf2fa, #dce5f4);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: none;
+    }
+    button,
+    summary {
+      cursor: pointer;
+    }
+    button,
+    .row,
+    header,
+    nav,
+    aside,
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    button {
+      border-radius: 7px;
+      padding: 7px;
+      white-space: nowrap;
+      justify-content: center;
+    }
+    button:hover {
+      background: #8295b51c;
+    }
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--blue);
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      flex: none;
+    }
+    .grow {
+      flex: 1;
+    }
+    .sep {
+      width: 1px;
+      height: 18px;
+      background: var(--line);
+      margin: 0 6px;
+    }
+    header {
+      padding: 0 2.4%;
+      height: 64px;
+      flex: none;
+      background: #ffffffdf;
+      border-bottom: 1px solid var(--line);
+      gap: 12px;
+    }
+    header strong {
+      font-size: 18px;
+      letter-spacing: -0.6px;
+    }
+    header > svg {
+      width: 28px;
+      height: 28px;
+    }
+    header span {
+      color: #566279;
+    }
+    header button {
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .switch {
+      padding: 3px;
+      background: #eaeef5;
+      border-radius: 10px;
+      gap: 2px;
+    }
+    .switch button {
+      padding: 6px 14px;
+      color: #536077;
+    }
+    .switch .selected,
+    .modes .selected {
+      background: white;
+      box-shadow:
+        0 1px 4px #1a305325,
+        0 0 0 1px #172f5409;
+      color: #182239;
+    }
+    #frame {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      margin: clamp(14px, 3.3vh, 40px) 2.4vw;
+      background: white;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow:
+        0 20px 46px -18px #243d6840,
+        0 3px 8px #34486e0d,
+        0 0 0 1px #22345321;
+    }
+    nav {
+      height: 54px;
+      flex: none;
+      background: #f4f6fa;
+      border-bottom: 1px solid var(--line);
+      gap: 5px;
+      padding-right: 12px;
+      color: #586479;
+      font-size: 13px;
+    }
+    .left {
+      width: var(--side);
+      padding: 0 14px;
+      gap: 5px;
+      flex: none;
+    }
+    .lights {
+      display: flex;
+      gap: 8px;
+      margin: 0 auto 0 4px;
+    }
+    .lights i {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ff6159;
+      border: 1px solid #0001;
+    }
+    .lights i + i {
+      background: #ffbd43;
+    }
+    .lights i + i + i {
+      background: #29ca51;
+    }
+    .web .lights {
+      display: none;
+    }
+    .web .left:before {
+      content: "Nexus";
+      font-size: 15px;
+      font-weight: 650;
+      color: #23304b;
+      margin-right: auto;
+    }
+    .modes {
+      gap: 3px;
+    }
+    .modes .selected {
+      color: var(--blue);
+    }
+    .tab {
+      padding: 0 13px;
+      min-width: 0;
+      height: 34px;
+      gap: 9px;
+    }
+    .tab span,
+    .session span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tab.selected {
+      background: white;
+      color: #192338;
+      box-shadow:
+        0 1px 3px #22345314,
+        0 0 0 1px #dfe4ed;
+      font-weight: 550;
+    }
+    .selected svg {
+      color: var(--blue);
+    }
+    .tab svg:last-child {
+      width: 14px;
+      margin-left: 14px;
+      color: #748096;
+    }
+    .status {
+      color: #376452;
+      font-size: 12px;
+      gap: 7px;
+      margin-right: 8px;
+    }
+    .dot {
+      height: 7px;
+      width: 7px;
+      border-radius: 50%;
+      background: #21ac78;
+    }
+    main {
+      display: flex;
+      min-height: 0;
+      flex: 1;
+    }
+    aside {
+      width: var(--side);
+      flex: none;
+      background: #f7f9fc;
+      border-right: 1px solid var(--line);
+      align-items: stretch;
+      gap: 0;
+      color: var(--muted);
+    }
+    .rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      background: #eff3f9;
+      border-right: 1px solid var(--line);
+      padding: 17px 10px 10px;
+      overflow: auto;
+    }
+    .badge {
+      width: 31px;
+      height: 31px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: #476459;
+      background: #dcebe5;
+    }
+    .badge:first-child {
+      color: white;
+      background: linear-gradient(140deg, #5683ff, #2852dc);
+      box-shadow: 0 2px 4px #2243a133;
+      position: relative;
+    }
+    .badge:first-child:before {
+      content: "";
+      position: absolute;
+      left: -10px;
+      width: 3px;
+      height: 22px;
+      background: var(--blue);
+      border-radius: 2px;
+    }
+    .badge:nth-child(3) {
+      background: #e9e2f9;
+      color: #7553a7;
+    }
+    .badge:nth-child(4) {
+      background: #f8e8d8;
+      color: #975827;
+    }
+    .badge:nth-child(5) {
+      background: #dbeaf6;
+      color: #396385;
+    }
+    .rail button {
+      padding: 6px;
+    }
+    .list {
+      padding: 18px 12px;
+      overflow: auto;
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+    }
+    .project {
+      color: #1c2941;
+      font-weight: 600;
+      font-size: 15px;
+      padding: 0 5px 18px;
+    }
+    .primary,
+    .search {
+      width: 100%;
+      border-radius: 8px;
+      background: white;
+      box-shadow: 0 1px 2px #192c4910;
+      border: 1px solid #dce2eb;
+      height: 35px;
+      padding: 0 10px;
+    }
+    .primary {
+      color: #243047;
+      justify-content: flex-start;
+      font-weight: 550;
+    }
+    .primary svg {
+      color: var(--blue);
+    }
+    kbd {
+      font-family: inherit;
+      font-size: 12px;
+      color: #7a869a;
+    }
+    .search {
+      background: none;
+      box-shadow: none;
+      border-color: transparent;
+      margin-top: 5px;
+    }
+    .search input {
+      width: 0;
+      flex: 1;
+      padding: 0;
+      outline: none;
+    }
+    .search:focus-within {
+      border-color: #7296ff;
+      background: white;
+    }
+    input::placeholder,
+    textarea::placeholder {
+      color: #788498;
+    }
+    .label {
+      margin: 24px 8px 9px;
+      font-size: 12px;
+      font-weight: 550;
+    }
+    .session {
+      padding: 10px;
+      width: 100%;
+      justify-content: flex-start;
+      gap: 9px;
+      color: #344157;
+      text-align: left;
+    }
+    .session svg {
+      width: 15px;
+      color: #79879d;
+    }
+    .session small {
+      margin-left: auto;
+      color: #79879d;
+      font-size: 11px;
+    }
+    .session.selected {
+      background: var(--wash);
+      color: #234fc8;
+      font-weight: 550;
+    }
+    .session.selected svg {
+      color: var(--blue);
+    }
+    article {
+      flex: 1;
+      min-width: 0;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      padding: 28px 5%;
+      align-items: center;
+    }
+    .stage {
+      margin: auto 0;
+      width: min(100%, 720px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-bottom: 5vh;
+    }
+    #art {
+      width: min(100%, 440px);
+      height: auto;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: clamp(26px, 2.4vw, 38px);
+      font-weight: 600;
+      letter-spacing: -0.045em;
+      margin: 0 0 14px;
+    }
+    .repo {
+      color: var(--muted);
+      font-size: 13px;
+      gap: 8px;
+      margin-bottom: 30px;
+    }
+    .repo svg {
+      width: 15px;
+    }
+    .composer {
+      width: 100%;
+      border: 1px solid #cdd6e5;
+      border-radius: 18px;
+      padding: 18px 14px 12px;
+      background: white;
+      box-shadow:
+        0 8px 25px #2947770b,
+        0 2px 5px #243b6510;
+    }
+    .composer:focus-within {
+      border-color: #7a9eff;
+      box-shadow:
+        0 0 0 3px #487bff12,
+        0 6px 20px #2947770b;
+    }
+    textarea {
+      resize: none;
+      outline: none;
+      width: 100%;
+      height: 72px;
+      font-size: 16px;
+      line-height: 1.5;
+      padding: 0 5px;
+    }
+    .actions {
+      gap: 4px;
+      color: #536077;
+      font-size: 13px;
+    }
+    .actions button {
+      gap: 6px;
+    }
+    .actions button svg:last-child:not(:first-child) {
+      width: 13px;
+    }
+    .build {
+      background: #edf3ff;
+      color: #2956cf;
+    }
+    .send,
+    .send:hover {
+      background: var(--blue);
+      color: white;
+      border-radius: 10px;
+      padding: 9px;
+    }
+    .send svg {
+      width: 19px;
+      height: 19px;
+    }
+    details {
+      width: 100%;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    summary {
+      padding: 16px 7px;
+      list-style: none;
+      gap: 7px;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary:hover {
+      color: var(--blue);
+    }
+    summary svg {
+      width: 15px;
+    }
+    details[open] summary svg:last-child {
+      transform: rotate(180deg);
+    }
+    .context {
+      border-top: 1px solid var(--line);
+      padding: 14px 7px;
+      line-height: 1.9;
+      overflow-wrap: anywhere;
+    }
+    .context strong {
+      color: #344157;
+    }
+    .chat {
+      width: 100%;
+      font-size: 15px;
+      line-height: 1.65;
+      margin: 20px 0 auto;
+    }
+    .question {
+      background: #eef3fc;
+      border-radius: 14px 14px 3px 14px;
+      padding: 12px 17px;
+      width: fit-content;
+      margin: 0 0 30px auto;
+    }
+    .chat h2 {
+      font-size: 16px;
+    }
+    .chat code {
+      font-size: 13px;
+      background: #f2f4f8;
+      padding: 3px;
+    }
+    .active .stage {
+      margin: 0;
+      flex: 1;
+      padding: 0;
+    }
+    .active .intro,
+    .active #art {
+      display: none;
+    }
+    .active details {
+      order: -1;
+    }
+    .active .composer {
+      margin-top: 28px;
+    }
+    .active textarea {
+      height: 50px;
+    }
+    dialog {
+      max-width: min(470px, 90vw);
+      border: none;
+      border-radius: 18px;
+      padding: 26px 30px;
+      line-height: 1.55;
+      color: inherit;
+      box-shadow: 0 18px 70px #19233833;
+    }
+    dialog::backdrop {
+      background: #1c2e4938;
+    }
+    dialog h2 {
+      margin: 0 auto 0 0;
+      font-size: 21px;
+    }
+    dialog p {
+      color: #526078;
+    }
+    dialog b {
+      color: #192338;
+    }
+    .full header > *:not(#expand),
+    [hidden] {
+      display: none !important;
+    }
+    .full header {
+      position: absolute;
+      right: 10px;
+      bottom: 5px;
+      height: auto;
+      border: none;
+      background: white;
+      padding: 0;
+      border-radius: 8px;
+    }
+    .full #frame {
+      margin: 0;
+      border-radius: 0;
+    }
+    .compact aside {
+      display: none;
+    }
+    @media (max-height: 740px) {
+      #art {
+        width: 310px;
+      }
+      .stage {
+        padding: 0;
+      }
+      .repo {
+        margin-bottom: 20px;
+      }
+      header {
+        height: 52px;
+      }
+    }
+    @media (max-width: 1050px) {
+      :root {
+        --side: 268px;
+      }
+      .list {
+        padding: 16px 8px;
+      }
+      .rail {
+        padding-inline: 7px;
+      }
+      .status,
+      .effort {
+        display: none;
+      }
+      article {
+        padding-inline: 3%;
+      }
+    }
+    @media (max-width: 850px) {
+      body:not(.compact) aside {
+        display: none;
+      }
+      .compact aside {
+        display: flex;
+      }
+      .compact article {
+        display: none;
+      }
+      .left {
+        width: auto;
+      }
+      .lights {
+        margin-right: 10px;
+      }
+      header span,
+      header .sep,
+      .modes,
+      .old {
+        display: none;
+      }
+    }
+    @media (max-width: 580px) {
+      header {
+        gap: 5px;
+      }
+      header strong,
+      #notes span,
+      .model svg:first-child,
+      .status + .sep,
+      .lights,
+      .web .left:before,
+      .repo .sep,
+      .actions .effort {
+        display: none;
+      }
+      #frame {
+        margin: 10px;
+      }
+      .left {
+        padding: 0 4px;
+      }
+      .actions {
+        font-size: 11px;
+        gap: 0;
+      }
+      .actions button {
+        padding: 6px 4px;
+      }
+      .send {
+        min-width: 30px;
+      }
+      summary {
+        font-size: 11px;
+        flex-wrap: wrap;
+      }
+      .compact aside {
+        width: 100%;
+      }
+      h1 {
+        font-size: 23px;
+      }
+    }
+  </style>
+  <header>
+    <svg viewBox="0 0 32 32" fill="#305fe7"><path d="M2 28V4h7l14 15V4h7v24h-7L9 13v15z" /></svg
+    ><strong>Nexus</strong>
+    <div class="sep"></div>
+    <span>Light mode review</span>
+    <div class="grow"></div>
+    <div class="row switch">
+      <button class="selected" id="mac" data-i="monitor">macOS</button
+      ><button id="web" data-i="globe">Web</button>
+    </div>
+    <div class="sep"></div>
+    <button id="notes" data-i="note"><span>Design notes</span></button
+    ><button id="expand" data-i="expand" title="Toggle full preview (Esc)"></button>
+  </header>
+  <div id="frame">
+    <nav>
+      <div class="row left">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <button data-i="panel" id="toggle" title="Toggle sidebar"></button>
+        <div class="row modes">
+          <button class="selected" data-i="chat" title="Sessions"></button
+          ><button data-i="folder" title="Files"></button
+          ><button data-i="branch" title="Source control"></button>
+        </div>
+      </div>
+      <button class="tab old" data-i="chat"><span>Prevent Image A Notifications</span></button
+      ><button class="tab selected fresh" data-i="edit"><span>New session</span><i data-i="x"></i></button
+      ><button class="fresh" data-i="plus" title="New session"></button>
+      <div class="grow"></div>
+      <div class="row status"><i class="dot"></i>Connected</div>
+      <div class="sep"></div>
+      <button data-i="more" title="More"></button><button data-i="right" title="Inspector"></button>
+    </nav>
+    <main>
+      <aside>
+        <div class="rail">
+          <div class="badge">N</div>
+          <div class="badge">W</div>
+          <div class="badge">M</div>
+          <div class="badge">K</div>
+          <div class="badge">C</div>
+          <button data-i="plus" title="Add workspace"></button>
+          <div class="grow"></div>
+          <button data-i="mic" title="Dictation"></button><button data-i="meter" title="Usage"></button
+          ><button data-i="settings" title="Settings"></button>
+        </div>
+        <div class="list">
+          <div class="row project" data-i="folder">nexus<i data-i="down"></i></div>
+          <button class="primary fresh" data-i="edit">
+            New session
+            <div class="grow"></div>
+            <kbd>⌘N</kbd></button
+          ><label class="row search" data-i="search"
+            ><input id="filter" placeholder="Search sessions" /><kbd>⌘K</kbd></label
+          >
+          <div id="history"></div>
+        </div>
+      </aside>
+      <article>
+        <div class="stage">
+          <svg id="art" viewBox="0 0 440 112" aria-hidden="true">
+            <defs>
+              <linearGradient id="fade">
+                <stop stop-color="white" stop-opacity="0" />
+                <stop offset=".25" stop-color="white" />
+                <stop offset=".75" stop-color="white" />
+                <stop offset="1" stop-color="white" stop-opacity="0" />
+              </linearGradient>
+              <mask id="edges"><rect width="440" height="112" fill="url(#fade)" /></mask>
+              <linearGradient id="sun" x2="0" y2="1">
+                <stop stop-color="#92b8ff" />
+                <stop offset="1" stop-color="#fff" />
+              </linearGradient>
+            </defs>
+            <g mask="url(#edges)" id="hills"><circle cx="243" cy="42" r="26" fill="url(#sun)" /></g>
+          </svg>
+          <h1 class="intro">What are we building?</h1>
+          <div class="row repo intro" data-i="folder">
+            ~/repos/nexus
+            <div class="sep"></div>
+            <i data-i="branch"></i>main
+          </div>
+          <div class="chat" hidden></div>
+          <div class="composer">
+            <textarea
+              aria-label="Prompt preview"
+              placeholder="Ask Nexus to build, fix, or explore…"
+            ></textarea>
+            <div class="row actions">
+              <button data-i="plus" title="Attach"></button
+              ><button class="build" data-i="hammer">Build<i data-i="down"></i></button
+              ><button class="model" data-i="cube">GPT-6.3 Astra<i data-i="down"></i></button
+              ><button class="effort">Medium<i data-i="down"></i></button>
+              <div class="grow"></div>
+              <button data-i="mic" title="Dictate"></button
+              ><button class="send" data-i="up" title="Preview only — no message will be sent"></button>
+            </div>
+          </div>
+          <details>
+            <summary data-i="layers">
+              Session context <i data-i="down"></i>
+              <div class="grow"></div>
+              25 tools · 6 skills · 11.2k tokens
+            </summary>
+            <div class="context">
+              <strong>System prompt</strong> ~3.4k &nbsp; · &nbsp;
+              <strong>AGENTS.md</strong> ~1.7k<br /><strong>Tools · 25</strong> ~7.7k<br />read · grep · glob
+              · bash · bash_output · bash_kill · edit · patch · write · web_search · web_fetch · firecrawl ·
+              ask · code · browser_exec · browser_screenshot · skill · session · fork · automation ·
+              change_session_directory · worktree · message_session · list_session · inspect_session<br /><strong
+                >Skills · 6</strong
+              ><br />hf-cli · nexus-ios-device · nexus-nsh-web-screenshots · nexus-session-investigation ·
+              nexus-tui-screenshots · nexus-ui-parity<br /><strong>MCP</strong> 0 &nbsp; · &nbsp;
+              <strong>Worktree</strong> main &nbsp; · &nbsp; <strong>Usage</strong> 1.1%
+            </div>
+          </details>
+        </div>
+      </article>
+    </main>
+  </div>
+  <dialog>
+    <div class="row">
+      <h2>Light mode proposal</h2>
+      <button data-i="x" title="Close" onclick="this.closest('dialog').close()"></button>
+    </div>
+    <p>
+      <b>One top bar.</b> Tabs sit beside the window controls instead of below an empty strip. A raised white
+      tab replaces the black line. The open space doubles as a drag region on macOS.
+    </p>
+    <p>
+      <b>Quieter navigation.</b> Cool gray separates workspaces from sessions. Blue marks the current
+      workspace, session and primary action.
+    </p>
+    <p>
+      <b>Start in the center.</b> The prompt and repository sit together. Expand Session context to check the
+      setup without scanning a wall of tools.
+    </p>
+    <p>
+      <b>Open a session</b> to see the composer dock below the conversation. Try search, the sidebar toggle
+      and full preview. Other controls are visual samples; prompts stay on this page.
+    </p>
+  </dialog>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      all = (s) => document.querySelectorAll(s);
+    const icons = {
+      monitor: "M3 4h18v13H3zM12 17v4m-4 0h8",
+      globe: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18",
+      note: "M5 3h14v13l-5 5H5zM14 21v-5h5M9 8h6m-6 4h4",
+      expand: "M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
+      panel: "M3 4h18v16H3zM9 4v16",
+      right: "M3 4h18v16H3zM15 4v16",
+      chat: "M4 4h16v13H9l-5 4z",
+      folder: "M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z",
+      branch: "M6 3v12m0 0a3 3 0 1 0 .01 0M18 3a3 3 0 1 0 .01 0M18 9q0 9-9 9",
+      edit: "M12 4H5q-2 0-2 2v13q0 2 2 2h13q2 0 2-2v-7M18 3l3 3-10 10-4 1 1-4z",
+      x: "M6 6l12 12M6 18L18 6",
+      plus: "M5 12h14M12 5v14",
+      more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+      mic: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4",
+      meter: "M4 18a9 9 0 1 1 16 0M12 15l5-6",
+      settings:
+        "M3 7h4m5 0h9M3 17h9m5 0h4M7 7a2.5 2.5 0 1 1 5 0 2.5 2.5 0 1 1-5 0M12 17a2.5 2.5 0 1 1 5 0 2.5 2.5 0 1 1-5 0",
+      down: "M6 9l6 6 6-6",
+      search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
+      up: "M12 20V4m-7 7 7-7 7 7",
+      layers: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+      cube: "M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7 5l9 5",
+      hammer: "M9 4l4-2 9 9-4 4-3-3-10 10-3-3L12 9 9 6 5 7z",
+    };
+    function icon(k) {
+      return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${k === "more" ? 3 : 1.65}" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k]}"/></svg>`;
+    }
+    all("[data-i]").forEach((el) =>
+      el.tagName === "I"
+        ? (el.outerHTML = icon(el.dataset.i))
+        : el.insertAdjacentHTML("afterbegin", icon(el.dataset.i)),
+    );
+    let landscape = "";
+    for (let j = 0; j < 3; j++) {
+      for (let n = 0; n < 17; n++) {
+        let d = "";
+        const t = n / 17;
+        for (let x = 0; x <= 440; x += 2) {
+          const peak = (c, w) => Math.exp(-(((x - c) / w) ** 2));
+          const h = [
+            47 * peak(154 + t * 52, 60) + 25 * peak(292, 62),
+            41 * peak(300 - t * 48, 58) + 18 * peak(100, 64),
+            27 * peak(180 + t * 60, 76) + 13 * peak(346, 52),
+          ][j];
+          const y =
+            76 +
+            j * 10 +
+            t * 9 -
+            (1 - t * 0.89) * (h + 4 * Math.sin(x / 21 + j + t * 3) + 2 * Math.sin(x / 13 - t * 4));
+          d += `${x ? "L" : "M"}${x},${y.toFixed(2)}`;
+        }
+        if (!n) landscape += `<path d="${d}V112H0Z" fill="white"/>`;
+        landscape += `<path d="${d}" fill="none" stroke="#376ff1" stroke-width=".9" opacity="${(0.55 + j * 0.18) * (1 - t)}"/>`;
+      }
+    }
+    $("#hills").insertAdjacentHTML("beforeend", landscape);
+    const examples = [
+      ["Untitled draft", ""],
+      [
+        "Prevent Image A Notifications",
+        "8m",
+        "Can we keep image labels out of notifications?",
+        "Use the first line of the message as the notification preview. Keep the image label in the timeline so the attachment is still easy to find.",
+      ],
+      [
+        "Review workspace layout",
+        "42m",
+        "Review the workspace layout.",
+        "The workspace rail stays visible while the session list can collapse. This gives the editor more room at smaller widths.",
+      ],
+      [
+        "Refine settings panels",
+        "2h",
+        "How should we group the settings?",
+        "Group related controls under Appearance, Workspace and Timeline. Keep the descriptions close to each control.",
+      ],
+      [
+        "Terminal shortcuts",
+        "4h",
+        "Check for keyboard shortcut conflicts.",
+        "Keep terminal shortcuts scoped to the focused pane so they do not intercept app commands.",
+      ],
+      [
+        "Fix session restore",
+        "1d",
+        "What should we test for restore?",
+        "Reopen two tabs, change the active workspace, then restart. Check tab order and selection independently.",
+      ],
+      [
+        "Update release notes",
+        "1d",
+        "Draft a release summary.",
+        "This update improves session navigation and makes the active workspace easier to identify.",
+      ],
+      [
+        "Audit theme colors",
+        "2d",
+        "Check light mode colors.",
+        "Use one consistent accent for actions and selection. Keep secondary labels readable on tinted backgrounds.",
+      ],
+    ];
+    $("#history").innerHTML = examples
+      .map(
+        ([title, time], i) =>
+          ([0, 5, 7].includes(i)
+            ? `<div class="label">${i === 0 ? "Today" : i === 5 ? "Yesterday" : "Previous 7 days"}</div>`
+            : "") +
+          `<button class="session" title="${title}">${icon(i ? "chat" : "edit")}<span>${title}</span><small>${time}</small></button>`,
+      )
+      .join("");
+    let current = 0,
+      last = 1;
+    const drafts = [];
+    function openSession(i) {
+      drafts[current] = $("textarea").value;
+      current = i;
+      if (i) last = i;
+      $("textarea").value = drafts[i] || "";
+      $(".old span").textContent = examples[last][0];
+      $(".old").classList.toggle("selected", !!i);
+      $(".tab.fresh").classList.toggle("selected", !i);
+      all(".session").forEach((b, n) => b.classList.toggle("selected", i === n));
+      $("article").classList.toggle("active", !!i);
+      $(".chat").hidden = !i;
+      if (i)
+        $(".chat").innerHTML = `<div class="question">${examples[i][2]}</div><h2>Nexus</h2>${examples[i][3]}`;
+      $("article").scrollTop = 0;
+      if (innerWidth <= 850) document.body.classList.remove("compact");
+    }
+    all(".session").forEach((b, i) => (b.onclick = () => openSession(i)));
+    openSession(0);
+    $(".old").onclick = () => openSession(last);
+    all(".fresh").forEach((b) => (b.onclick = () => openSession(0)));
+    $("#filter").oninput = (e) => {
+      const q = e.target.value.toLowerCase();
+      all(".session").forEach((b) => (b.hidden = !b.title.toLowerCase().includes(q)));
+      all(".label").forEach((l) => (l.hidden = !!q));
+    };
+    for (const id of ["mac", "web"])
+      $("#" + id).onclick = () => {
+        document.body.classList.toggle("web", id === "web");
+        all(".switch button").forEach((b) => b.classList.toggle("selected", b.id === id));
+      };
+    $("#toggle").onclick = () => document.body.classList.toggle("compact");
+    $("#expand").onclick = () => document.body.classList.toggle("full");
+    $("#notes").onclick = () => $("dialog").showModal();
+    document.onkeydown = (e) => {
+      if (e.key === "Escape" && !$("dialog").open) document.body.classList.remove("full");
+    };
+  </script>
+</html>
