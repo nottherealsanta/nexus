@@ -583,6 +583,7 @@ open('descendant', 'w').write(str(child.pid))
                 os.kill(int(path.read_text()), signal.SIGTERM)
 
 
+@pytest.mark.blocks_loop("holds the prompt back until the fake has closed its stdin")
 async def test_closed_stdin_stops_worker_instead_of_waiting_forever(tmp_path, monkeypatch):
     import time
     # Exceed even dynamically enlarged OS pipe buffers to exercise a failed drain.

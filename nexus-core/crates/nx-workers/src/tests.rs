@@ -555,13 +555,14 @@ async fn owned_children_do_not_inherit_unmarked_descriptors() {
         ),
     );
     let env = environ(dir.path());
-    let result = crate::base::probe(cli.to_str().unwrap(), "--probe", &env, dir.path(), Duration::from_secs(5));
+    // The probe starts its child only when awaited, so the pipe stays open until then.
+    let result = crate::base::probe(cli.to_str().unwrap(), "--probe", &env, dir.path(), Duration::from_secs(5)).await;
     // SAFETY: fds were opened by pipe above.
     unsafe {
         libc::close(fds[0]);
         libc::close(fds[1]);
     }
-    result.await.unwrap();
+    result.unwrap();
     assert_eq!(std::fs::read_to_string(&report).unwrap(), "");
 }
 
