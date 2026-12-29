@@ -81,16 +81,16 @@ pub struct Stat(libc::stat);
 
 impl Stat {
     fn kind(&self) -> u32 {
-        self.0.st_mode as u32 & libc::S_IFMT as u32
+        u32::from(self.0.st_mode) & u32::from(libc::S_IFMT)
     }
     pub fn is_file(&self) -> bool {
-        self.kind() == libc::S_IFREG as u32
+        self.kind() == u32::from(libc::S_IFREG)
     }
     pub fn is_dir(&self) -> bool {
-        self.kind() == libc::S_IFDIR as u32
+        self.kind() == u32::from(libc::S_IFDIR)
     }
     pub fn is_link(&self) -> bool {
-        self.kind() == libc::S_IFLNK as u32
+        self.kind() == u32::from(libc::S_IFLNK)
     }
     pub fn kind_name(&self) -> &'static str {
         let kind = self.kind();
@@ -98,18 +98,18 @@ impl Stat {
             "file"
         } else if self.is_dir() {
             "directory"
-        } else if kind == libc::S_IFIFO as u32 {
+        } else if kind == u32::from(libc::S_IFIFO) {
             "fifo"
-        } else if kind == libc::S_IFSOCK as u32 {
+        } else if kind == u32::from(libc::S_IFSOCK) {
             "socket"
-        } else if kind == libc::S_IFCHR as u32 || kind == libc::S_IFBLK as u32 {
+        } else if kind == u32::from(libc::S_IFCHR) || kind == u32::from(libc::S_IFBLK) {
             "device"
         } else {
             "other"
         }
     }
     pub fn mode(&self) -> u32 {
-        self.0.st_mode as u32 & 0o7777
+        u32::from(self.0.st_mode) & 0o7777
     }
     pub fn size(&self) -> u64 {
         u64::try_from(self.0.st_size).unwrap_or(0)
@@ -118,7 +118,7 @@ impl Stat {
         self.0.st_mtime as f64 + self.0.st_mtime_nsec as f64 * 1e-9
     }
     pub fn identity(&self) -> (u64, u64) {
-        (self.0.st_dev as u64, self.0.st_ino)
+        (u64::try_from(self.0.st_dev).unwrap_or(0), self.0.st_ino)
     }
 }
 
