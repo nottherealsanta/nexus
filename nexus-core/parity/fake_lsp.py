@@ -1,7 +1,9 @@
 """A language server for the `lsp` scenario: Python functions found by text, no analysis. `boom` kills it."""
 import json
+import os
 import re
 import sys
+import time
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -78,6 +80,12 @@ def answer(method: str, p: dict) -> object:
         return None
     name = word(p)
     if name == "boom":
+        # Exit code 3 without closing stdout immediately: a short-lived child in its own process group keeps the
+        # write end open. Then the exit notification wins the EOF/exit race deterministically.
+        if os.fork() == 0:
+            os.setsid()
+            time.sleep(0.5)
+            os._exit(0)
         sys.exit(3)
     if method == "textDocument/hover":
         return {"contents": {"kind": "markdown", "value": f"```python\ndef {name}()\n```"}}
