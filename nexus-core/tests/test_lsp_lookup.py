@@ -436,7 +436,12 @@ async def test_crash_and_timeout_mid_request(make, monkeypatch, script, limit):
     manager, root = make(script={"textDocument/references": script})
     result = await ask(manager, root, action="references", path="a.py", symbol="use")
     assert result["status"] == "unavailable" and "grep" in result["note"]
-    assert ("exited" if "crash" in script else "timed out") in result["note"]
+    if "crash" in script:
+        assert "exit code 3" in result["note"] and any(
+            word in result["note"] for word in ("exited", "closed its output")
+        ), result["note"]
+    else:
+        assert "timed out" in result["note"]
     with contextlib.suppress(ValueError):
         assert all(entry.active == 0 for entry in manager.entries.values())
 
