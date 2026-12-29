@@ -721,6 +721,32 @@ mod tests {
         line.split_once("FDS:").unwrap().1.trim().to_string()
     }
 
+    /// macOS's network library opens `com.apple.netsrc` kernel-control sockets without close-on-exec in the
+    /// test process; children inherit those descriptors. They are not Nexus files and cannot be closed here.
+    fn inherited_system_socket(fd: RawFd) -> bool {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            let mut addr: libc::sockaddr_storage = std::mem::zeroed();
+            let mut len = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+            if libc::getpeername(fd, std::ptr::addr_of_mut!(addr).cast(), &mut len) != 0 {
+                return false;
+            }
+            addr.ss_family == libc::AF_SYSTEM as libc::sa_family_t
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = fd;
+            false
+        }
+    }
+
+    fn assert_only_own_descriptors(seen: &str, what: &str) {
+        let fds: Vec<RawFd> = seen.split_whitespace().map(|part| part.parse().expect("descriptor number")).collect();
+        assert!(fds.starts_with(&[0, 1, 2]), "{what}: standard descriptors missing: {seen:?}");
+        let unexpected: Vec<RawFd> = fds.into_iter().filter(|fd| *fd > 2 && !inherited_system_socket(*fd)).collect();
+        assert!(unexpected.is_empty(), "{what}: unexpected inherited descriptors {unexpected:?} in {seen:?}");
+    }
+
     #[test]
     fn children_started_by_bash_kernel_and_terminal_inherit_only_their_own_descriptors() {
         use std::os::fd::AsRawFd;
@@ -752,7 +778,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert_eq!(fd_list(out.text.as_bytes()), "0 1 2", "{}", out.text);
+            assert_only_own_descriptors(&fd_list(out.text.as_bytes()), "bash");
 
             let python = nx_base::sidecar::sidecar_python().unwrap();
             let report = dir.path().join("sidecar-fds");
@@ -783,7 +809,7 @@ mod tests {
                 assert!(Instant::now() < deadline, "the sidecar wrote no descriptor report");
                 tokio::time::sleep(Duration::from_millis(20)).await;
             };
-            assert_eq!(listed, "0 1 2", "sidecar descriptors");
+            assert_only_own_descriptors(&listed, "sidecar");
             host.stop();
 
             let service = nx_workers::TerminalService::new(None, Arc::new(|_| Vec::new())).unwrap();
@@ -812,7 +838,7 @@ mod tests {
             })
             .await
             .unwrap();
-            assert_eq!(fd_list(&seen), "0 1 2", "{:?}", String::from_utf8_lossy(&seen));
+            assert_only_own_descriptors(&fd_list(&seen), "terminal");
             service.shutdown().await;
         });
         drop(store);
