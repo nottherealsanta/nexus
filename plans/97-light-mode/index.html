@@ -8,11 +8,11 @@
       box-sizing: border-box;
     }
     :root {
-      --line: #e0e5ed;
+      --line: #dedede;
       --muted: #657186;
-      --blue: #305fe7;
+      --blue: #4557b0;
       --wash: #e6edff;
-      --side: 304px;
+      --side: 288px;
     }
     body {
       margin: 0;
@@ -23,7 +23,7 @@
         Arial,
         sans-serif;
       color: #192338;
-      background: linear-gradient(130deg, #edf2fa, #dce5f4);
+      background: #eaeaea;
       height: 100dvh;
       display: flex;
       flex-direction: column;
@@ -102,7 +102,7 @@
     }
     .switch {
       padding: 3px;
-      background: #eaeef5;
+      background: #ededee;
       border-radius: 10px;
       gap: 2px;
     }
@@ -132,16 +132,6 @@
         0 3px 8px #34486e0d,
         0 0 0 1px #22345321;
     }
-    nav {
-      height: 54px;
-      flex: none;
-      background: #f4f6fa;
-      border-bottom: 1px solid var(--line);
-      gap: 5px;
-      padding-right: 12px;
-      color: #586479;
-      font-size: 13px;
-    }
     .left {
       width: var(--side);
       padding: 0 14px;
@@ -151,7 +141,7 @@
     .lights {
       display: flex;
       gap: 8px;
-      margin: 0 auto 0 4px;
+      margin: 0 9px 0 2px;
     }
     .lights i {
       width: 12px;
@@ -169,367 +159,340 @@
     .web .lights {
       display: none;
     }
-    .web .left:before {
-      content: "Nexus";
-      font-size: 15px;
-      font-weight: 650;
-      color: #23304b;
-      margin-right: auto;
+
+    header {
+      height: 52px;
+      padding: 0 1.5vw;
+    }
+    #frame {
+      margin: 1.5vw;
+      color: #232425;
+      background: #fcfcfc;
+      font-size: 13px;
+      border-radius: 13px;
+      box-shadow:
+        0 5px 24px #0001,
+        0 0 0 1px #0002;
+    }
+    #frame svg {
+      width: 15px;
+      height: 15px;
+    }
+    #frame button {
+      padding: 6px;
+      border-radius: 5px;
+    }
+    #frame button:hover {
+      background: #0000000a;
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      background: #f5f5f5;
+      border-bottom: 1px solid var(--line);
+      color: #515257;
+    }
+    .left {
+      height: 41px;
     }
     .modes {
-      gap: 3px;
+      gap: 2px;
     }
     .modes .selected {
-      color: var(--blue);
+      background: #e4e4e3;
+      box-shadow: none;
     }
-    .tab {
-      padding: 0 13px;
+    .end {
+      margin-left: auto;
+      padding-right: 10px;
+      gap: 4px;
+    }
+    .count {
+      color: var(--blue);
+      margin-right: 8px;
+      font-size: 12px;
+    }
+    .tabs {
+      order: 3;
+      width: 100%;
+      height: 33px;
+      gap: 0;
+      padding: 0 10px 0 var(--side);
+      border-top: 1px solid #e6e6e6;
+    }
+    .tabs:before {
+      content: "";
+      height: 100%;
+      border-left: 1px solid var(--line);
+      margin-left: -1px;
+    }
+    #frame .tab {
+      height: 100%;
+      padding: 0 15px;
+      border-radius: 0;
+      border-right: 1px solid var(--line);
       min-width: 0;
-      height: 34px;
-      gap: 9px;
     }
     .tab span,
     .session span {
-      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .tab.selected {
-      background: white;
-      color: #192338;
-      box-shadow:
-        0 1px 3px #22345314,
-        0 0 0 1px #dfe4ed;
+      background: #fcfcfc;
+      color: #191919;
       font-weight: 550;
-    }
-    .selected svg {
-      color: var(--blue);
+      box-shadow:
+        inset 0 2px #747477,
+        0 1px #fcfcfc;
     }
     .tab svg:last-child {
-      width: 14px;
       margin-left: 14px;
-      color: #748096;
+      color: #888;
     }
-    .status {
-      color: #376452;
-      font-size: 12px;
-      gap: 7px;
-      margin-right: 8px;
+    .single .tabs {
+      order: 0;
+      width: auto;
+      flex: 1;
+      height: 40px;
+      padding: 0;
+      border: 0;
     }
-    .dot {
-      height: 7px;
-      width: 7px;
-      border-radius: 50%;
-      background: #21ac78;
+    .single .left {
+      height: 40px;
+    }
+    .single .end {
+      margin: 0;
+    }
+    .single .tab.selected {
+      box-shadow: inset 0 -2px #747477;
+    }
+    .compact .tabs {
+      padding-left: 0;
     }
     main {
       display: flex;
-      min-height: 0;
       flex: 1;
+      min-height: 0;
     }
     aside {
       width: var(--side);
       flex: none;
-      background: #f7f9fc;
+      background: #f7f7f7;
       border-right: 1px solid var(--line);
       align-items: stretch;
       gap: 0;
-      color: var(--muted);
+      color: #494a4c;
     }
     .rail {
+      width: 39px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
-      background: #eff3f9;
-      border-right: 1px solid var(--line);
-      padding: 17px 10px 10px;
+      border-right: 1px solid #e6e6e6;
       overflow: auto;
+      padding-bottom: 7px;
+      gap: 4px;
     }
     .badge {
-      width: 31px;
-      height: 31px;
-      border-radius: 9px;
       display: grid;
       place-items: center;
-      font-size: 13px;
-      font-weight: 600;
-      color: #476459;
-      background: #dcebe5;
+      height: 43px;
+      flex: none;
+      width: 100%;
+      font-weight: 550;
+      color: #484e63;
+    }
+    .badge:nth-child(3n) {
+      color: #546458;
+    }
+    .badge:nth-child(4n) {
+      color: #827479;
     }
     .badge:first-child {
-      color: white;
-      background: linear-gradient(140deg, #5683ff, #2852dc);
-      box-shadow: 0 2px 4px #2243a133;
-      position: relative;
-    }
-    .badge:first-child:before {
-      content: "";
-      position: absolute;
-      left: -10px;
-      width: 3px;
-      height: 22px;
-      background: var(--blue);
-      border-radius: 2px;
-    }
-    .badge:nth-child(3) {
-      background: #e9e2f9;
-      color: #7553a7;
-    }
-    .badge:nth-child(4) {
-      background: #f8e8d8;
-      color: #975827;
-    }
-    .badge:nth-child(5) {
-      background: #dbeaf6;
-      color: #396385;
-    }
-    .rail button {
-      padding: 6px;
+      background: #e6e6e3;
+      color: #222;
+      box-shadow: inset 2px 0 #656660;
     }
     .list {
-      padding: 18px 12px;
-      overflow: auto;
       flex: 1;
       min-width: 0;
-      font-size: 13px;
-    }
-    .project {
-      color: #1c2941;
-      font-weight: 600;
-      font-size: 15px;
-      padding: 0 5px 18px;
+      overflow: auto;
+      padding: 9px 10px;
     }
     .primary,
     .search {
+      height: 30px;
       width: 100%;
-      border-radius: 8px;
-      background: white;
-      box-shadow: 0 1px 2px #192c4910;
-      border: 1px solid #dce2eb;
-      height: 35px;
-      padding: 0 10px;
-    }
-    .primary {
-      color: #243047;
       justify-content: flex-start;
-      font-weight: 550;
-    }
-    .primary svg {
-      color: var(--blue);
-    }
-    kbd {
-      font-family: inherit;
-      font-size: 12px;
-      color: #7a869a;
+      padding: 0 9px !important;
     }
     .search {
-      background: none;
-      box-shadow: none;
-      border-color: transparent;
-      margin-top: 5px;
+      margin: 5px 0 0;
+      background: #efefef;
+      border: 1px solid #e0e0e0;
+      border-radius: 6px;
     }
     .search input {
-      width: 0;
+      min-width: 0;
       flex: 1;
-      padding: 0;
       outline: none;
     }
     .search:focus-within {
-      border-color: #7296ff;
-      background: white;
+      border-color: #999;
     }
-    input::placeholder,
-    textarea::placeholder {
-      color: #788498;
+    kbd {
+      font: 12px system-ui;
+      color: #777;
     }
     .label {
-      margin: 24px 8px 9px;
       font-size: 12px;
-      font-weight: 550;
+      color: #717173;
+      padding: 12px 8px 5px;
+      border-top: 1px solid #e7e7e7;
+      margin-top: 11px;
     }
     .session {
-      padding: 10px;
       width: 100%;
-      justify-content: flex-start;
-      gap: 9px;
-      color: #344157;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 4px 7px;
       text-align: left;
+      margin: 2px 0;
+      color: #272727;
     }
-    .session svg {
-      width: 15px;
-      color: #79879d;
+    .session span {
+      grid-column: 2/4;
     }
     .session small {
-      margin-left: auto;
-      color: #79879d;
+      color: #747474;
       font-size: 11px;
     }
-    .session.selected {
-      background: var(--wash);
-      color: #234fc8;
-      font-weight: 550;
+    .session small:first-of-type {
+      grid-column: 2;
     }
-    .session.selected svg {
-      color: var(--blue);
+    .session svg {
+      color: #888;
+    }
+    .session.selected {
+      background: #e8e8e7;
     }
     article {
-      flex: 1;
       min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .scroll {
+      min-height: 0;
       overflow: auto;
-      display: flex;
-      flex-direction: column;
-      padding: 28px 5%;
-      align-items: center;
+      flex: 1;
+      width: 100%;
+      padding: 16px 22px;
     }
-    .stage {
-      margin: auto 0;
-      width: min(100%, 720px);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding-bottom: 5vh;
+    .timeline,
+    .dock {
+      width: min(100%, 848px);
+      margin: auto;
     }
-    #art {
-      width: min(100%, 440px);
-      height: auto;
-      margin-bottom: 8px;
+    .dock {
+      max-width: calc(100% - 44px);
+      padding-top: 10px;
     }
-    h1 {
-      font-size: clamp(26px, 2.4vw, 38px);
-      font-weight: 600;
-      letter-spacing: -0.045em;
-      margin: 0 0 14px;
+    .timeline {
+      padding: 0 15px;
+      line-height: 1.85;
+      color: #525357;
     }
-    .repo {
-      color: var(--muted);
-      font-size: 13px;
-      gap: 8px;
-      margin-bottom: 30px;
+    .timeline b {
+      font-weight: 550;
+      color: #343437;
     }
-    .repo svg {
-      width: 15px;
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(174px, 100%), 1fr));
+      color: #232323;
+      column-gap: 10px;
+      margin: 2px 0 5px;
+    }
+    .grid span {
+      overflow-wrap: anywhere;
+    }
+    .grid span:before {
+      content: "";
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #818287;
+      margin: 0 8px 2px 4px;
+    }
+    #skills {
+      grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+    }
+    .total {
+      margin-top: 9px;
+      color: #666;
+    }
+    .chat {
+      margin-top: 22px;
+      color: #202124;
+      font-size: 14px;
+    }
+    .question {
+      border-left: 2px solid #ccc;
+      padding-left: 12px;
+    }
+    .chat h2 {
+      font-size: 14px;
+      margin: 14px 0 2px;
     }
     .composer {
-      width: 100%;
-      border: 1px solid #cdd6e5;
-      border-radius: 18px;
-      padding: 18px 14px 12px;
-      background: white;
-      box-shadow:
-        0 8px 25px #2947770b,
-        0 2px 5px #243b6510;
+      background: #fff;
+      border: 1px solid #d2d2d2;
+      border-radius: 13px;
+      box-shadow: 0 2px 5px #00000006;
+      padding: 14px 12px 9px;
     }
     .composer:focus-within {
-      border-color: #7a9eff;
-      box-shadow:
-        0 0 0 3px #487bff12,
-        0 6px 20px #2947770b;
+      border-color: #aaa;
     }
     textarea {
+      width: 100%;
+      height: 70px;
       resize: none;
       outline: none;
-      width: 100%;
-      height: 72px;
-      font-size: 16px;
-      line-height: 1.5;
+      font-size: 15px;
+      line-height: 1.45;
       padding: 0 5px;
     }
     .actions {
-      gap: 4px;
-      color: #536077;
-      font-size: 13px;
+      gap: 3px;
+      color: #444;
     }
     .actions button {
-      gap: 6px;
-    }
-    .actions button svg:last-child:not(:first-child) {
-      width: 13px;
+      gap: 4px;
     }
     .build {
-      background: #edf3ff;
-      color: #2956cf;
-    }
-    .send,
-    .send:hover {
-      background: var(--blue);
-      color: white;
-      border-radius: 10px;
-      padding: 9px;
-    }
-    .send svg {
-      width: 19px;
-      height: 19px;
-    }
-    details {
-      width: 100%;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    summary {
-      padding: 16px 7px;
-      list-style: none;
-      gap: 7px;
-    }
-    summary::-webkit-details-marker {
-      display: none;
-    }
-    summary:hover {
       color: var(--blue);
     }
-    summary svg {
-      width: 15px;
+    #frame .actions button svg:last-child:not(:first-child) {
+      width: 11px;
     }
-    details[open] summary svg:last-child {
-      transform: rotate(180deg);
+    .send {
+      background: #e6e6e4;
+      color: #222;
     }
-    .context {
-      border-top: 1px solid var(--line);
-      padding: 14px 7px;
-      line-height: 1.9;
-      overflow-wrap: anywhere;
-    }
-    .context strong {
-      color: #344157;
-    }
-    .chat {
-      width: 100%;
-      font-size: 15px;
-      line-height: 1.65;
-      margin: 20px 0 auto;
-    }
-    .question {
-      background: #eef3fc;
-      border-radius: 14px 14px 3px 14px;
-      padding: 12px 17px;
-      width: fit-content;
-      margin: 0 0 30px auto;
-    }
-    .chat h2 {
-      font-size: 16px;
-    }
-    .chat code {
-      font-size: 13px;
-      background: #f2f4f8;
-      padding: 3px;
-    }
-    .active .stage {
-      margin: 0;
-      flex: 1;
-      padding: 0;
-    }
-    .active .intro,
-    .active #art {
-      display: none;
-    }
-    .active details {
-      order: -1;
-    }
-    .active .composer {
-      margin-top: 28px;
-    }
-    .active textarea {
-      height: 50px;
+    .repo {
+      font:
+        11px ui-monospace,
+        monospace;
+      color: #606164;
+      padding: 9px 16px 12px;
+      gap: 12px;
     }
     dialog {
       max-width: min(470px, 90vw);
@@ -574,39 +537,29 @@
     .compact aside {
       display: none;
     }
-    @media (max-height: 740px) {
-      #art {
-        width: 310px;
+
+    @media (max-width: 970px) {
+      .left {
+        width: 244px;
       }
-      .stage {
-        padding: 0;
+      .single .old {
+        max-width: 185px;
       }
-      .repo {
-        margin-bottom: 20px;
-      }
-      header {
-        height: 52px;
-      }
-    }
-    @media (max-width: 1050px) {
-      :root {
-        --side: 268px;
-      }
-      .list {
-        padding: 16px 8px;
-      }
-      .rail {
-        padding-inline: 7px;
-      }
-      .status,
       .effort {
         display: none;
       }
-      article {
-        padding-inline: 3%;
-      }
     }
     @media (max-width: 850px) {
+      header span,
+      header strong,
+      header .sep,
+      .modes,
+      .single .old {
+        display: none;
+      }
+      .left {
+        width: auto;
+      }
       body:not(.compact) aside {
         display: none;
       }
@@ -616,67 +569,62 @@
       .compact article {
         display: none;
       }
-      .left {
-        width: auto;
-      }
-      .lights {
-        margin-right: 10px;
-      }
-      header span,
-      header .sep,
-      .modes,
-      .old {
-        display: none;
+      .tabs {
+        padding-left: 0;
       }
     }
     @media (max-width: 580px) {
       header {
-        gap: 5px;
+        gap: 2px;
       }
-      header strong,
-      #notes span,
-      .model svg:first-child,
-      .status + .sep,
-      .lights,
-      .web .left:before,
-      .repo .sep,
-      .actions .effort {
+      header button,
+      .switch button {
+        padding: 5px;
+        font-size: 11px;
+      }
+      .old,
+      .single .count,
+      .actions .model svg,
+      .actions .model span {
         display: none;
-      }
-      #frame {
-        margin: 10px;
-      }
-      .left {
-        padding: 0 4px;
       }
       .actions {
         font-size: 11px;
         gap: 0;
       }
-      .actions button {
-        padding: 6px 4px;
+      .dock {
+        max-width: 96%;
       }
-      .send {
-        min-width: 30px;
-      }
-      summary {
-        font-size: 11px;
-        flex-wrap: wrap;
+      .composer {
+        padding: 8px 4px;
       }
       .compact aside {
         width: 100%;
       }
-      h1 {
-        font-size: 23px;
+    }
+    .session:first-child {
+      display: none;
+    }
+    @media (min-width: 851px) {
+      body:not(.single) aside {
+        position: relative;
+        margin-top: -34px;
+        border-top: 1px solid #e6e6e6;
+      }
+      body:not(.single) .list {
+        padding-top: 2px;
       }
     }
   </style>
   <header>
-    <svg viewBox="0 0 32 32" fill="#305fe7"><path d="M2 28V4h7l14 15V4h7v24h-7L9 13v15z" /></svg
+    <svg viewBox="0 0 32 32" fill="#262626"><path d="M2 28V4h7l14 15V4h7v24h-7L9 13v15z" /></svg
     ><strong>Nexus</strong>
     <div class="sep"></div>
     <span>Light mode review</span>
     <div class="grow"></div>
+    <div class="row switch">
+      <button class="selected" id="two">Two rows</button><button id="one">One row</button>
+    </div>
     <div class="row switch">
       <button class="selected" id="mac" data-i="monitor">macOS</button
       ><button id="web" data-i="globe">Web</button>
@@ -696,13 +644,17 @@
           ><button data-i="branch" title="Source control"></button>
         </div>
       </div>
-      <button class="tab old" data-i="chat"><span>Prevent Image A Notifications</span></button
-      ><button class="tab selected fresh" data-i="edit"><span>New session</span><i data-i="x"></i></button
-      ><button class="fresh" data-i="plus" title="New session"></button>
-      <div class="grow"></div>
-      <div class="row status"><i class="dot"></i>Connected</div>
-      <div class="sep"></div>
-      <button data-i="more" title="More"></button><button data-i="right" title="Inspector"></button>
+      <div class="row tabs">
+        <button class="tab old" data-i="chat"><span>Prevent Image A Notifications</span></button
+        ><button class="tab selected fresh" data-i="plus"><span>New session</span><i data-i="x"></i></button>
+        <div class="grow"></div>
+        <button class="fresh" data-i="plus" title="New session"></button
+        ><button data-i="more" title="More"></button>
+      </div>
+      <div class="row end">
+        <div class="count">● 1</div>
+        <button data-i="right" title="Inspector"></button>
+      </div>
     </nav>
     <main>
       <aside>
@@ -712,14 +664,18 @@
           <div class="badge">M</div>
           <div class="badge">K</div>
           <div class="badge">C</div>
-          <button data-i="plus" title="Add workspace"></button>
+          <div class="badge">M</div>
+          <div class="badge">S</div>
+          <div class="badge">W</div>
+          <div class="badge">I</div>
+          <div class="badge">L</div>
           <div class="grow"></div>
-          <button data-i="mic" title="Dictation"></button><button data-i="meter" title="Usage"></button
-          ><button data-i="settings" title="Settings"></button>
+          <button data-i="mic" title="Dictation"></button><button data-i="meter" title="Usage"></button>
+          <button data-i="plus" title="Add workspace"></button>
+          <button data-i="settings" title="Settings"></button>
         </div>
         <div class="list">
-          <div class="row project" data-i="folder">nexus<i data-i="down"></i></div>
-          <button class="primary fresh" data-i="edit">
+          <button class="primary fresh" data-i="plus">
             New session
             <div class="grow"></div>
             <kbd>⌘N</kbd></button
@@ -730,63 +686,42 @@
         </div>
       </aside>
       <article>
-        <div class="stage">
-          <svg id="art" viewBox="0 0 440 112" aria-hidden="true">
-            <defs>
-              <linearGradient id="fade">
-                <stop stop-color="white" stop-opacity="0" />
-                <stop offset=".25" stop-color="white" />
-                <stop offset=".75" stop-color="white" />
-                <stop offset="1" stop-color="white" stop-opacity="0" />
-              </linearGradient>
-              <mask id="edges"><rect width="440" height="112" fill="url(#fade)" /></mask>
-              <linearGradient id="sun" x2="0" y2="1">
-                <stop stop-color="#92b8ff" />
-                <stop offset="1" stop-color="#fff" />
-              </linearGradient>
-            </defs>
-            <g mask="url(#edges)" id="hills"><circle cx="243" cy="42" r="26" fill="url(#sun)" /></g>
-          </svg>
-          <h1 class="intro">What are we building?</h1>
-          <div class="row repo intro" data-i="folder">
-            ~/repos/nexus
-            <div class="sep"></div>
-            <i data-i="branch"></i>main
+        <div class="scroll">
+          <div class="timeline">
+            <div><b>System prompt</b> &nbsp;~3.4k</div>
+            <div><b>AGENTS.md</b> &nbsp;~1.7k</div>
+            <div><b>Tools</b> &nbsp;[25] &nbsp;~7.7k</div>
+            <div class="grid" id="tools"></div>
+            <div><b>Skills</b> &nbsp;[6]</div>
+            <div class="grid" id="skills"></div>
+            <div><b>MCP</b> &nbsp;[0]</div>
+            <div class="row"><b>Worktree</b> ○ ›</div>
+            <div class="total">total &nbsp;~11,154 &nbsp;·&nbsp; 1.1%</div>
+            <div class="chat" hidden></div>
           </div>
-          <div class="chat" hidden></div>
+        </div>
+        <div class="dock">
           <div class="composer">
             <textarea
               aria-label="Prompt preview"
               placeholder="Ask Nexus to build, fix, or explore…"
             ></textarea>
             <div class="row actions">
-              <button data-i="plus" title="Attach"></button
-              ><button class="build" data-i="hammer">Build<i data-i="down"></i></button
-              ><button class="model" data-i="cube">GPT-6.3 Astra<i data-i="down"></i></button
-              ><button class="effort">Medium<i data-i="down"></i></button>
+              <button class="build">Build<i data-i="down"></i></button
+              ><button class="model" data-i="cube">
+                GPT-6.3 Astra <span>· codex</span><i data-i="down"></i>
+              </button>
+              <button class="effort">Medium<i data-i="down"></i></button>
               <div class="grow"></div>
               <button data-i="mic" title="Dictate"></button
               ><button class="send" data-i="up" title="Preview only — no message will be sent"></button>
             </div>
           </div>
-          <details>
-            <summary data-i="layers">
-              Session context <i data-i="down"></i>
-              <div class="grow"></div>
-              25 tools · 6 skills · 11.2k tokens
-            </summary>
-            <div class="context">
-              <strong>System prompt</strong> ~3.4k &nbsp; · &nbsp;
-              <strong>AGENTS.md</strong> ~1.7k<br /><strong>Tools · 25</strong> ~7.7k<br />read · grep · glob
-              · bash · bash_output · bash_kill · edit · patch · write · web_search · web_fetch · firecrawl ·
-              ask · code · browser_exec · browser_screenshot · skill · session · fork · automation ·
-              change_session_directory · worktree · message_session · list_session · inspect_session<br /><strong
-                >Skills · 6</strong
-              ><br />hf-cli · nexus-ios-device · nexus-nsh-web-screenshots · nexus-session-investigation ·
-              nexus-tui-screenshots · nexus-ui-parity<br /><strong>MCP</strong> 0 &nbsp; · &nbsp;
-              <strong>Worktree</strong> main &nbsp; · &nbsp; <strong>Usage</strong> 1.1%
-            </div>
-          </details>
+          <div class="row repo">
+            ~/repos/nexus <span>main</span>
+            <div class="grow"></div>
+            ~1%
+          </div>
         </div>
       </article>
     </main>
@@ -797,20 +732,16 @@
       <button data-i="x" title="Close" onclick="this.closest('dialog').close()"></button>
     </div>
     <p>
-      <b>One top bar.</b> Tabs sit beside the window controls instead of below an empty strip. A raised white
-      tab replaces the black line. The open space doubles as a drag region on macOS.
+      <b>Two rows</b> keeps the macOS drag area and the separate tab strip. The toolbar buttons share the same
+      baseline and the active tab meets the canvas without a dark line across its base.
     </p>
     <p>
-      <b>Quieter navigation.</b> Cool gray separates workspaces from sessions. Blue marks the current
-      workspace, session and primary action.
+      <b>One row</b> places tabs beside the toolbar. Compare how much room remains for dragging and tab
+      titles.
     </p>
     <p>
-      <b>Start in the center.</b> The prompt and repository sit together. Expand Session context to check the
-      setup without scanning a wall of tools.
-    </p>
-    <p>
-      <b>Open a session</b> to see the composer dock below the conversation. Try search, the sidebar toggle
-      and full preview. Other controls are visual samples; prompts stay on this page.
+      Both keep the workspace initials, expanded tool list and bottom composer. This is a visual mockup; no
+      prompts are sent.
     </p>
   </dialog>
   <script>
@@ -849,30 +780,21 @@
         ? (el.outerHTML = icon(el.dataset.i))
         : el.insertAdjacentHTML("afterbegin", icon(el.dataset.i)),
     );
-    let landscape = "";
-    for (let j = 0; j < 3; j++) {
-      for (let n = 0; n < 17; n++) {
-        let d = "";
-        const t = n / 17;
-        for (let x = 0; x <= 440; x += 2) {
-          const peak = (c, w) => Math.exp(-(((x - c) / w) ** 2));
-          const h = [
-            47 * peak(154 + t * 52, 60) + 25 * peak(292, 62),
-            41 * peak(300 - t * 48, 58) + 18 * peak(100, 64),
-            27 * peak(180 + t * 60, 76) + 13 * peak(346, 52),
-          ][j];
-          const y =
-            76 +
-            j * 10 +
-            t * 9 -
-            (1 - t * 0.89) * (h + 4 * Math.sin(x / 21 + j + t * 3) + 2 * Math.sin(x / 13 - t * 4));
-          d += `${x ? "L" : "M"}${x},${y.toFixed(2)}`;
-        }
-        if (!n) landscape += `<path d="${d}V112H0Z" fill="white"/>`;
-        landscape += `<path d="${d}" fill="none" stroke="#376ff1" stroke-width=".9" opacity="${(0.55 + j * 0.18) * (1 - t)}"/>`;
-      }
-    }
-    $("#hills").insertAdjacentHTML("beforeend", landscape);
+    for (const [id, names] of Object.entries({
+      tools:
+        "read grep glob bash bash_output bash_kill edit patch write web_search web_fetch firecrawl ask code browser_exec browser_screenshot skill session fork automation change_session_directory worktree message_session list_session inspect_session",
+      skills:
+        "hf-cli nexus-nsh-web-screenshots nexus-tui-screenshots nexus-ios-device nexus-session-investigation nexus-ui-parity",
+    }))
+      $("#" + id).innerHTML = names
+        .split(" ")
+        .map((name) => `<span>${name}</span>`)
+        .join("");
+    for (const id of ["one", "two"])
+      $("#" + id).onclick = () => {
+        document.body.classList.toggle("single", id === "one");
+        for (const key of ["one", "two"]) $("#" + key).classList.toggle("selected", key === id);
+      };
     const examples = [
       ["Untitled draft", ""],
       [
@@ -921,10 +843,10 @@
     $("#history").innerHTML = examples
       .map(
         ([title, time], i) =>
-          ([0, 5, 7].includes(i)
-            ? `<div class="label">${i === 0 ? "Today" : i === 5 ? "Yesterday" : "Previous 7 days"}</div>`
+          ([1, 5, 7].includes(i)
+            ? `<div class="label">${i === 1 ? "Today" : i === 5 ? "Yesterday" : "Previous 7 days"}</div>`
             : "") +
-          `<button class="session" title="${title}">${icon(i ? "chat" : "edit")}<span>${title}</span><small>${time}</small></button>`,
+          `<button class="session" title="${title}">${icon(i ? "chat" : "edit")}<span>${title}</span><small>⑂ main</small><small>${time}</small></button>`,
       )
       .join("");
     let current = 0,
@@ -943,7 +865,7 @@
       $(".chat").hidden = !i;
       if (i)
         $(".chat").innerHTML = `<div class="question">${examples[i][2]}</div><h2>Nexus</h2>${examples[i][3]}`;
-      $("article").scrollTop = 0;
+      $(".scroll").scrollTop = i ? $(".scroll").scrollHeight : 0;
       if (innerWidth <= 850) document.body.classList.remove("compact");
     }
     all(".session").forEach((b, i) => (b.onclick = () => openSession(i)));
@@ -958,7 +880,7 @@
     for (const id of ["mac", "web"])
       $("#" + id).onclick = () => {
         document.body.classList.toggle("web", id === "web");
-        all(".switch button").forEach((b) => b.classList.toggle("selected", b.id === id));
+        all("#mac,#web").forEach((b) => b.classList.toggle("selected", b.id === id));
       };
     $("#toggle").onclick = () => document.body.classList.toggle("compact");
     $("#expand").onclick = () => document.body.classList.toggle("full");
