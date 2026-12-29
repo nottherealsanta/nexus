@@ -535,6 +535,37 @@ async fn a_cli_that_closes_stdin_before_reading_its_prompt_has_not_received_it()
 }
 
 #[tokio::test]
+async fn owned_children_do_not_inherit_unmarked_descriptors() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fds = [-1; 2];
+    // SAFETY: pipe fills fds[0], fds[1]; both are closed below.
+    assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+    let cli = dir.path().join("fds");
+    let report = dir.path().join("report");
+    script(
+        &cli,
+        &format!(
+            "import os\n\
+             def open_fd(f):\n\
+             \x20\x20\x20\x20try: os.fstat(f); return True\n\
+             \x20\x20\x20\x20except OSError: return False\n\
+             text = ','.join(str(f) for f in range(3, 1024) if open_fd(f))\n\
+             open({:?}, 'w').write(text)\n",
+            report.to_str().unwrap()
+        ),
+    );
+    let env = environ(dir.path());
+    let result = crate::base::probe(cli.to_str().unwrap(), "--probe", &env, dir.path(), Duration::from_secs(5));
+    // SAFETY: fds were opened by pipe above.
+    unsafe {
+        libc::close(fds[0]);
+        libc::close(fds[1]);
+    }
+    result.await.unwrap();
+    assert_eq!(std::fs::read_to_string(&report).unwrap(), "");
+}
+
+#[tokio::test]
 async fn legacy_completion_is_never_inferred() {
     let cases = [
         ("init(); send('result', {'status': 'SUCCESS', 'response': 'ok'})", "completed", ""),
