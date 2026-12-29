@@ -136,6 +136,7 @@ pub(crate) fn spawn_shell(
         .stdout(writer.try_clone()?)
         .stderr(writer);
     new_session(&mut shell);
+    nx_base::spawn::close_inherited_descriptors(shell.as_std_mut());
     let child = shell.spawn()?;
     drop(shell); // the builder holds the write ends
     Ok((child, Output::from_owned_fd(OwnedFd::from(reader))?))
