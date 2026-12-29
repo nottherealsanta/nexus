@@ -31,6 +31,15 @@ CORE_DIR = HERE.parent
 MODELS = {"openai": "gpt-6-test", "groq": "llama-test", "anthropic": "claude-sonnet-4-5"}
 RESPONSES, CHAT, MESSAGES = "openai/gpt-6-test", "groq/llama-test", "claude/claude-sonnet-4-5"
 
+# A scratch path's printed length changes token counts and request Content-Length: keep the resolved base the same
+# length on macOS (`/private/tmp/...`) and Linux (`/tmp/...`) and for every uid. Existing goldens were recorded with
+# a 20-character base (`/private/tmp/nxp-501`).
+_SCRATCH_NAME = f"p{os.getuid() % 1_000_000:06d}"
+SCRATCH_PARENT = Path("/tmp") / _SCRATCH_NAME
+if len(str(SCRATCH_PARENT.resolve())) < 20:
+    SCRATCH_PARENT = Path("/tmp") / (_SCRATCH_NAME + "x" * (20 - len(str(SCRATCH_PARENT.resolve()))))
+SCRATCH_BASE = SCRATCH_PARENT.resolve()
+
 
 def catalog() -> dict:
     def provider(pid: str, model: str) -> dict:
@@ -69,7 +78,7 @@ def make_home(root: Path) -> tuple[Path, Path, Path]:
 def scratch(name: str):
     """A scenario's directory. The path is the same in every run, because the Core hashes paths into what it
     returns; a lock makes a concurrent run of the same scenario wait."""
-    base = Path(f"/tmp/nxp-{os.getuid()}").resolve()
+    base = SCRATCH_BASE
     base.mkdir(mode=0o700, exist_ok=True)
     with open(base / f"{name}.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -600,6 +609,44 @@ def run_in(root: Path, name: str, scenario, command: str) -> tuple[dict, list[tu
         raw = {"scenario": name, "observations": ctx.obs, "provider": ctx.fake.requests, "escaped": sorted(set(ctx.fake.escaped)),
                "database": dump_database(ctx.home / "nexus.db")}
         normal.bodies = {row["sha"] for row in raw["database"].get("tables", {}).get("event_body", [])}
-        return normal.value(settle_attention(raw)), ctx.hits
+        return normalize_machine(normal.value(settle_attention(raw))), ctx.hits
     finally:
         ctx.stop()
+
+
+STT_MODELS = {"mlx-community/cohere-transcribe-2.0-nano-8bit", "moondream/parakeet-redux"}
+
+
+def normalize_machine(value: Any) -> Any:
+    """Replace values that describe the machine (not either Core), applied to the golden and the actual answer.
+
+    Exact fields only, so a real difference in what the Cores answer is still a diff.
+    """
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if value.get("id") == "ripgrep" and key in ("path", "version", "install_command"):
+                out[key] = f"<rg_{key}>"
+            elif value.get("kind") == "directory" and key == "size":
+                out[key] = "<directory_size>"
+            elif value.get("repo") in STT_MODELS and key in ("repo", "revision", "size", "cache_path"):
+                out[key] = f"<stt_{key}>"
+            elif key == "runtime" and isinstance(item, dict):
+                out[key] = {k: (f"<runtime_{k}>" if k in ("kind", "state", "detail") else normalize_machine(v))
+                            for k, v in item.items()}
+            elif key == "stt_model" and isinstance(item, str):
+                out[key] = "<stt_model>"
+            elif key == "max_memory_mb" and isinstance(item, (int, float)) and not isinstance(item, bool):
+                out[key] = "<max_memory_mb>"
+            elif key == "revision" and isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item):
+                out[key] = "<revision>"
+            elif key == "server" and isinstance(item, str) and item.startswith("/") and Path(item).name == "python3":
+                out[key] = "<python3>"
+            else:
+                out[key] = normalize_machine(item)
+        return out
+    if isinstance(value, list):
+        return [normalize_machine(item) for item in value]
+    if isinstance(value, str):
+        return re.sub(r'("revision": ?")([0-9a-f]{64})(")', r"\1<revision>\3", value)
+    return value

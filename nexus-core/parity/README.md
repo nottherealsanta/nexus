@@ -38,7 +38,9 @@ quotes the start of its row). Read the diffs before committing them: `accept` is
 difference. After a new golden recording or another deliberate change, accept again.
 
 No request leaves the machine: the fake server is also the Core's HTTP(S) proxy and lists refused URLs under
-`escaped`. A scenario's directory is always `/tmp/nxp-<uid>/<name>` (the Core hashes paths), locked against concurrent runs.
+`escaped`. A scenario's directory is always `/tmp/p<uid>/<name>` (the Core hashes paths), locked against concurrent runs; its
+resolved path has the same length on macOS (`/private/tmp/...`) and Linux (`/tmp/...`) so the lengths and token counts the
+Core computes from it match.
 
 Record and check the Python Core in an environment without the `voice` extra: with it, `recorder` says `model_not_cached`
 where the recording says `dependency_missing`. The same holds for the Rust Core's sidecar: `NEXUS_SIDECAR_PYTHON` names
@@ -56,5 +58,10 @@ differs between runs:
 - The maintenance timer's cursors and `event.expires` are masked.
 - Byte counts, git-action request hashes and free disk space vary with printed times, ids and the machine: masked.
 - Stored payloads are shown decompressed, with `sha_matches`; their addresses (hashes of ids and times) are numbered.
+- Values that describe the machine rather than either Core are placeholder fields, replaced in the golden and the actual
+  answer alike: the container runtime (`kind`, `state`, `detail`), the `ripgrep` service (`path`, `version`,
+  `install_command`), the default voice model (`stt_model`, and the `repo`/`revision`/`size`/`cache_path` of its status),
+  `lsp.max_memory_mb`, the Python LSP `server` path, directory entry `size` (file-system block size), and file
+  `revision` hashes (which cover the scratch path).
 
 Do not widen these to make a Rust difference pass; a mask hides it for both Cores.

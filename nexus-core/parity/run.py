@@ -11,7 +11,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from harness import HERE, run_scenario
+from harness import HERE, normalize_machine, run_scenario
 from scenarios import SCENARIOS
 
 GOLDEN = HERE / "golden"
@@ -52,7 +52,13 @@ def substituted(golden: str, texts: list[dict], used: list[int]) -> str:
             if escaped == old:
                 break
             old, new = escaped, json.dumps(new, ensure_ascii=False)[1:-1]
-    return render(json.loads(text))
+    return render(normalize_machine(json.loads(text)))
+
+
+def normalized_golden(golden: str) -> str:
+    value = json.loads(golden.replace("\n    ⏎ ", ""))
+    assert render(value) == golden, "the golden file cannot be read back exactly"
+    return render(normalize_machine(value))
 
 
 def difference(old: str, new: str) -> str:
@@ -118,6 +124,8 @@ def main() -> int:
             known = recorded
             if recorded is not None and args.core != "python":
                 known = substituted(recorded, texts, used)
+            elif recorded is not None:
+                known = normalized_golden(recorded)
             if args.action == "accept":
                 if known is None:
                     failed.append(name)
