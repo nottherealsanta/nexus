@@ -34,7 +34,8 @@ async def test_long_audio_is_joined_in_order(seconds):
     result = await manager.transcribe(pcm_wav(pcm))
     assert result.text == " ".join(f"word{i}" for i in range(1, len(engine.calls) + 1))
     assert len(engine.calls) > 1
-    assert b"".join(parse_wav(call).pcm for call in engine.calls) == pcm
+    joined = await asyncio.to_thread(lambda: b"".join(parse_wav(call).pcm for call in engine.calls))
+    assert joined == pcm
     assert all(len(call) < _MAX_AUDIO_BYTES for call in engine.calls)
     await manager.close()
 
