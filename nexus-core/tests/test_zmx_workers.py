@@ -309,10 +309,11 @@ async def test_bad_input_is_refused_before_probe(tmp_path, prompt, model):
 
 
 async def wait_file(path):
+    """The text of a file the fake writes; it exists, empty, for a moment before its text does."""
     async with asyncio.timeout(5):
-        while not path.exists():
+        while not (path.exists() and (text := path.read_text())):
             await asyncio.sleep(.01)
-    return path.read_text()
+    return text
 
 
 async def test_cancel_is_scoped_to_owned_group(tmp_path):
