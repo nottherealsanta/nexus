@@ -121,6 +121,7 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
         if args["version"] == "VERSION" {
             args["version"] = crate::read::file_version(b"alpha\nbeta\nalpha\n").into();
         }
+        eprintln!("CASE {total} {name} {}", case["args"]);
         let result = match name {
             "bash_output" => bash::read_job(&job, args, &ctx, None, false).await,
             "firecrawl" => crate::firecrawl_tool::run_with(server, args).await,
@@ -171,8 +172,10 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
         }
         drop(dir);
     }
+    eprintln!("CASES_DONE {total}");
     server.close().await;
     kernels.shutdown().await;
+    eprintln!("DONE");
     assert!(total > 1500);
     let shown: Vec<String> = failures.iter().map(|f| f.chars().take(500).collect()).collect();
     assert!(failures.is_empty(), "{} of {total} differ:\n{}", failures.len(), shown.join("\n"));

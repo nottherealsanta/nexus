@@ -1,197 +1,76 @@
 name: ci
 on:
-  pull_request:
-    paths-ignore: ["artifacts/**"]
-  push:
-    branches: [main]
-    paths-ignore: ["artifacts/**"]
   workflow_dispatch:
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    inputs:
+      load:
+        description: "Run with background yes load"
+        default: "false"
 permissions:
   contents: read
 jobs:
-  changes:          # release-only PRs skip everything heavy
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      code: ${{ steps.filter.outputs.code }}
+  mac-hang:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      LIBOPUS_NO_PKG: "1"
+      CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"
+    defaults:
+      run:
+        working-directory: nexus-core
     steps:
       - uses: actions/checkout@v7
-        with: {fetch-depth: 0}
-      - id: filter
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          code=true
-          if [ "$EVENT" = pull_request ]; then
-            files=$(git diff --name-only "$BASE" "$HEAD")
-            # A release-please PR touches only CHANGELOG.md, the manifest and the version
-            # lines of the files named in release-please-config.json. Nothing there can
-            # break tests. Any other changed line keeps the jobs on.
-            release_only=true
-            docs_only=true
-            for f in $files; do
-              case "$f" in *.md|docs/*|artifacts/*) ;; *) docs_only=false ;; esac
-              case "$f" in
-                CHANGELOG.md|.release-please-manifest.json) ;;
-                nexus-core/pyproject.toml|nexus-core/uv.lock|nexus-core/Cargo.toml|nexus-core/Cargo.lock|nexus-core/sidecar/pyproject.toml|nexus-core/sidecar/uv.lock)
-                  other=$(git diff -U0 "$BASE" "$HEAD" -- "$f" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' | grep -Ev '^[+-] *(version = |"version": )' || true)
-                  [ -z "$other" ] || release_only=false ;;
-                *) release_only=false ;;
-              esac
-            done
-            if [ -n "$files" ] && { [ "$release_only" = true ] || [ "$docs_only" = true ]; }; then code=false; fi
-          fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-  lint:             # fast-fail, independent of the tests
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
-      - uses: astral-sh/setup-uv@v10.2.0
-        with: {enable-cache: true, cache-dependency-glob: nexus-core/uv.lock}
-      - run: uv run --project nexus-core --locked ruff check nexus-core/nexus nexus-core/tests
-      - run: sh -n install.sh   # the installer is POSIX sh: it is piped from curl into `sh`
-      - run: sh scripts/test-install.sh   # release download, checksums and retries, offline
-      - run: python3 interface/check_manifest.py
-      - run: python3 interface/check_theme.py --overlay nexus-nsh/theme-void.toml
-      # The runner image's preinstalled rustfmt lags the current stable one developers format with.
-      - run: rustup toolchain install stable --profile minimal --component rustfmt --no-self-update && rustup default stable
-      - run: cargo fmt --check --manifest-path nexus-tui/Cargo.toml
-      - run: cargo fmt --check --manifest-path nexus-mermaid/Cargo.toml
-      - run: cargo fmt --check --manifest-path nexus-annotate/Cargo.toml
-      - run: uv build --project nexus-core    # packaging check
-  links:            # Markdown is ignored by the heavy jobs, but its links still run on every change
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
-      - run: python3 scripts/check_md_links.py
-  core-rust:        # The Core: tests, lints and the parity scenarios recorded from the Python Core
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-24.04]
-    env: {LIBOPUS_NO_PKG: "1", CARGO_BUILD_BUILD_DIR: "${{ github.workspace }}/nexus-core/target"}
-    defaults: {run: {working-directory: nexus-core}}
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
       - uses: astral-sh/setup-uv@v10.2.0
         with: {enable-cache: true, cache-dependency-glob: "nexus-core/**/uv.lock"}
       - name: ripgrep
         run: |
           command -v rg >/dev/null && exit 0
-          if [ "$RUNNER_OS" = macOS ]; then brew install ripgrep; else sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep; fi
+          brew install ripgrep
       - run: uv sync --locked && uv sync --locked --project sidecar
-      - run: cargo test --locked --workspace
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo build --locked -p nexus && uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"
-  core:             # The Python Core, until it is removed: macOS and Linux
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-24.04]
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
-      - uses: astral-sh/setup-uv@v10.2.0
-        with: {enable-cache: true, cache-dependency-glob: nexus-core/uv.lock}
-      - name: ripgrep
+      - name: install py-spy
+        run: uv tool install py-spy || true
+      - name: Build A and B test binaries
         run: |
-          command -v rg >/dev/null && exit 0
-          if [ "$RUNNER_OS" = macOS ]; then brew install ripgrep; else sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep; fi
-      - run: uv sync --locked
-        working-directory: nexus-core
-      # Runners have 4 vCPUs; 8 workers oversubscribe them and starve the event-loop watchdog.
-      - run: uv run pytest -q --durations=25 -n 4
-        working-directory: nexus-core
+          set -euo pipefail
+          ART="$RUNNER_TEMP/hang-diag"
+          mkdir -p "$ART"
+          find_exe() {
+            python3 -c 'import json,sys; ms=[json.loads(l) for l in open(sys.argv[1]) if l.strip().startswith("{")]; exes=[m.get("executable") for m in ms if m.get("reason")=="compiler-artifact" and m.get("executable") and m.get("profile",{}).get("test") and m.get("target",{}).get("name")=="nx-tools"]; print(exes[-1] if exes else "")' "$1"
+          }
+          cargo test --locked -p nx-tools --no-run --message-format=json > "$ART/build-a.json" 2> "$ART/build-a.err"
+          A=$(find_exe "$ART/build-a.json")
+          test -x "$A"
+          cp "$A" "$ART/nx_tools_A"
+          echo "A binary: $A"
+          cp "$GITHUB_WORKSPACE/.github/debug-sidecar-without-preexec.rs" crates/nx-tools/src/sidecar.rs
+          if grep -q close_inherited_descriptors crates/nx-tools/src/sidecar.rs; then echo "copy did not remove the call"; exit 1; fi
+          cargo test --locked -p nx-tools --no-run --message-format=json > "$ART/build-b.json" 2> "$ART/build-b.err"
+          B=$(find_exe "$ART/build-b.json")
+          test -x "$B"
+          cp "$B" "$ART/nx_tools_B"
+          git -C "$GITHUB_WORKSPACE" checkout -- nexus-core/crates/nx-tools/src/sidecar.rs
+          grep -q close_inherited_descriptors crates/nx-tools/src/sidecar.rs
+          echo "B binary: $B"
+      - name: Loop tests with watchdog
+        working-directory: .
         env:
-          # Runners are several times slower than a development machine; `nexus check` keeps the strict limit.
-          NEXUS_TEST_STALL_MS: "1000"
-          NEXUS10_HOME: ${{ runner.temp }}/nexus-home
-  tui:              # Rust client. Linux builds on 22.04 so the release binary needs glibc 2.35 at most.
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-22.04]
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
-      # rodio -> cpal -> alsa-sys needs pkg-config and the ALSA headers on Linux.
-      # Without them `cargo build` fails in alsa-sys's build script.
-      - name: ALSA headers
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libasound2-dev
-      - uses: Swatinem/rust-cache@v2.8.0
-        with: {workspaces: nexus-tui}
-      - run: cargo test --locked --manifest-path nexus-tui/Cargo.toml
-      - run: cargo build --release --locked --manifest-path nexus-tui/Cargo.toml
-  mermaid:          # the shared crate's text rows, Ondine SVG and PNG raster
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
-      - uses: Swatinem/rust-cache@v2.8.0
-        with: {workspaces: nexus-mermaid}
-      # The Ondine revision requires Rust 1.97; GitHub's stable toolchain is newer.
-      - run: cargo test --locked --all-features --manifest-path nexus-mermaid/Cargo.toml
-      - run: rustup target add wasm32-unknown-unknown
-      - run: cargo check --locked --target wasm32-unknown-unknown --all-features --manifest-path nexus-mermaid/Cargo.toml
-      - run: cargo test --locked --manifest-path nexus-annotate/Cargo.toml
-      - run: cargo check --locked --target wasm32-unknown-unknown --manifest-path nexus-annotate/Cargo.toml
-  nsh:              # type-check and build the web bundle; browser tests wait for the mock-stream fix (PLAN.md)
-    needs: changes
-    if: false   # NSH skipped for now (PLAN.md step 4): the pinned nsh build is too slow and unproven on a runner
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with: {submodules: recursive}
-      - uses: actions/setup-node@v4
-        with: {node-version: "22", cache: npm, cache-dependency-path: nexus-nsh/package-lock.json}
-      - uses: astral-sh/setup-uv@v10.2.0
-      - uses: ./.github/actions/setup-nsh
-      - run: npm ci
-        working-directory: nexus-nsh
-      - run: npm run check
-        working-directory: nexus-nsh
-      - run: npm run test:host
-        working-directory: nexus-nsh
-      - run: npm run build
-        working-directory: nexus-nsh
-  ci-ok:            # the one required status check; its name never changes with the matrix
-    if: always()
-    needs: [changes, lint, links, core-rust, core, tui, mermaid, nsh]    # a skipped job is not a failure
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      # Allow-list, not deny-list: anything but success/skipped fails the gate.
-      - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          HANG_LOAD: ${{ inputs.load || 'false' }}
         run: |
-          echo "needs: $RESULTS"
-          for r in $RESULTS; do case "$r" in success|skipped) ;; *) exit 1 ;; esac; done
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          if [ "$HANG_LOAD" = "true" ]; then
+            echo "starting yes load"
+            yes > /dev/null &
+            echo "yes pid $!"
+            sleep 1
+          fi
+          python3 .github/mac-hang-watchdog.py \
+            "$RUNNER_TEMP/hang-diag/nx_tools_A" \
+            "$RUNNER_TEMP/hang-diag/nx_tools_B" \
+            "$RUNNER_TEMP/hang-diag"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-hang-diag-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hang-diag
+          if-no-files-found: warn
