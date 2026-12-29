@@ -20,6 +20,7 @@ const SPECS: &str = include_str!("../tests/fixtures/specs.jsonl");
 const MATCHING: &str = include_str!("../tests/fixtures/matching.jsonl");
 const PURE: &str = include_str!("../tests/fixtures/pure.json");
 const ARGUMENTS: &str = include_str!("../tests/fixtures/args.jsonl");
+const DURATION: &str = r"· \d+\.\d{2} s ·";
 
 fn temp() -> (tempfile::TempDir, ToolContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -105,7 +106,7 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
         Box::leak(Box::new(crate::firecrawl::Server::with_binary(binary, fake.path().join("home"))));
     let job =
         jobs.archive("s", "s", Path::new("/"), "true", nx_base::time::now() - 1.0, "hello\n", 0, false, "").unwrap();
-    let duration = regex::Regex::new(r"· \d+\.\ds ·").unwrap();
+    let duration = regex::Regex::new(DURATION).unwrap();
     let ids = regex::Regex::new(r"\b(job|krn)_[0-9a-f]+").unwrap();
     let (mut failures, mut total) = (Vec::new(), 0);
     for line in ARGUMENTS.lines() {
@@ -174,6 +175,15 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
     assert!(total > 1500);
     let shown: Vec<String> = failures.iter().map(|f| f.chars().take(500).collect()).collect();
     assert!(failures.is_empty(), "{} of {total} differ:\n{}", failures.len(), shown.join("\n"));
+}
+
+#[test]
+fn recorded_durations_do_not_depend_on_timing() {
+    let duration = regex::Regex::new(DURATION).unwrap();
+    let normal = |s: &str| duration.replace_all(s, "· 1.0s ·").into_owned();
+    let recorded = "kernel krn_1a2b02c7662f0dfe61f · In [4] · 0.00 s · 0 calls\nOut [4]: 10";
+    let ran = "kernel krn_1 · In [4] · 0.07 s · 0 calls\nOut [4]: 10";
+    assert_eq!(normal(recorded).replace("krn_1a2b02c7662f0dfe61f", "krn_1"), normal(ran));
 }
 
 #[tokio::test]
