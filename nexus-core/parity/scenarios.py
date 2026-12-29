@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -14,7 +13,7 @@ import threading
 from pathlib import Path
 
 from fake_provider import Reply
-from harness import CHAT, HERE, MESSAGES, RESPONSES, Ctx
+from harness import CHAT, HERE, MESSAGES, RESPONSES, SCRATCH_PARENT, Ctx
 
 SCENARIOS: dict = {}
 
@@ -814,7 +813,7 @@ def lsp(c: Ctx) -> None:
     c.transcript(sid)
 
 
-BROWSER_BIN = f"/tmp/nxp-{os.getuid()}/browser/bin"  # the scenario's directory: `harness.scratch`
+BROWSER_BIN = str(SCRATCH_PARENT / "browser" / "bin")  # the scenario's directory: `harness.scratch`
 
 
 @scenario(env={"PATH": f"{BROWSER_BIN}:/usr/bin:/bin:/usr/sbin:/sbin"})

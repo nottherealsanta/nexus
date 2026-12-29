@@ -589,6 +589,10 @@ uv run python parity/run.py check --core "$PWD/target/debug/nexus serve"   # 49 
 uv run python parity/bench.py --db ~/.nexus/nexus.db --core python --core "$PWD/target/release/nexus serve"
 ```
 
+Parity normalizes machine-local values (container runtime, installed tools' paths and versions, default memory and voice
+model, file-system directory sizes, hashes over scratch paths) on both the golden and the answer; see
+[`parity/README.md`](../nexus-core/parity/README.md#normalization-harnesspy).
+
 The launcher syncs the sidecar too. After `nexus voice init` it adds the voice extra, also when the binary is already current,
 and it never removes an installed one: every home shares this environment. A plain `uv sync` does remove it.
 
