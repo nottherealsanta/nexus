@@ -321,7 +321,9 @@ def steer_and_queue(c: Ctx) -> None:
     hold = threading.Event()
     c.fake.add(Reply(text="working on it", hold=hold), Reply(text="steered"), Reply(text="queued"))
     c.post(f"/api/session/{sid}/prompt", {"text": "start"})
-    c.wait("request", lambda: len(c.fake.requests) == 1)
+    # The held reply has sent response.created, output_item.added and its first delta by the time it blocks; wait for the
+    # Core's live delta event so the earlier turn events are published before "busy send" is posted.
+    c.wait("delta", lambda: any(e.get("event", "").endswith("delta") for e in c.main.items))
     c.post(f"/api/session/{sid}/prompt", {"text": "busy send"})
     first = c.post(f"/api/session/{sid}/prompt", {"text": "queued one", "mode": "queue"})
     second = c.post(f"/api/session/{sid}/prompt", {"text": "queued two", "mode": "queue"})
