@@ -1,6 +1,7 @@
 # 103 — Named agents in General
 
-State: **steps 1 to 3 built on `feat/named-agents`, running on the test Nexus** (2027-01-02), not on `main`. Voice (step 6) is
+State: **steps 1, 2, 3 and 5a built on `feat/named-agents`, running on the test Nexus** (2027-01-02), merged with `main`'s
+Tickets but not on `main`: the user wants it really good first. Voice (step 6) is
 researched and waits for the user. Direction and reasons: [101](101-connections.md).
 
 ## Goal
@@ -131,16 +132,18 @@ The user asking in a group gets the same limit, because others read the answer. 
       time. Annie can be written to in General. Built as one Manager service per agent, so that nothing can mix;
       toolboxes take effect here. An agent's toolboxes divide the work; they are not a sandbox (`browser_exec` runs
       Python).
-- [ ] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core. Built and tried with the
-      real model: Annie had Nex create a file, asked before deleting it, and had him delete it. Being made safe after a
-      review ("Text from outside" below).
+- [x] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core. Reviewed twice; text from
+      outside, the exact request in the question, and the yes that belongs to it are described below.
 - [ ] 4. Hearing back: an agent reports when something the user asked for is done or needs a yes. Shares its way of
       reaching the user with routines ([104](104-routines.md), "Telling the user"); build it once.
-- [ ] 5. Knuth answers the user's WhatsApp chat; in groups he has his character and nothing else. Passing a friend's
-      question on to the user.
+- [x] 5a. Knuth answers the user's WhatsApp chat and can list and read the WhatsApp chats; in groups he has his name and
+      character and nothing else. Running on the test Nexus with the user's account since 2027-01-02.
+- [ ] 5b. Passing a friend's question on to the user. Needs outgoing messages ([104](104-routines.md), step 2).
 - [ ] 6. Voice as the agent itself: the experiment above, then the design it points to.
 - [ ] 7. Toolboxes: the format, then *meetings* and *location* for Annie.
-- [ ] 8. General in Rune: rows with the agent's name, New conversation with an agent, New agent, edit character and memory.
+- [ ] 8. General in Rune. Done on `nexus-rune` `feat/whatsapp-chats`: rows with the agent's name, New conversation with an
+      agent, the user's words without the context block, tickets of all projects. Left: New agent, edit character and
+      memory.
 
 Steps 1 to 5 are Core, in this order, each on `main` only after it was used on the test Nexus. Step 8 can follow step 2.
 

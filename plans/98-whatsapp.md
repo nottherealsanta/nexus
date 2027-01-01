@@ -1,7 +1,7 @@
 # 98 — Nexus on WhatsApp
 
-State: linked to a real account on 2027-01-01; A1 has two checks left. The user's direct chat (A2 and the first half of
-A3) is on `main` and works on the real account against a **separate test Nexus** (`~/.nexus-wa-test`, port 4757). The user
+State: linked to a real account on 2027-01-01; A1 passed in real use. The user's direct chat, with Knuth, and groups
+work on the real account against a **separate test Nexus** (`~/.nexus-wa-test`, port 4757). The user
 wants it really good before it joins the Nexus they use (2027-01-01). Nexus gets its own WhatsApp account: the
 user texts it, adds it to group chats, and it can talk with people there. The phone that Nexus operates is a separate
 plan, [100](100-phone.md).
@@ -128,10 +128,9 @@ user may reach it, and its answers never go to a group.
       messages were answered in 3.5 s and 7.3 s on the test Nexus. Left, on hold until [101](101-connections.md) is
       approved: move the state to `$NEXUS10_HOME/whatsapp`, `nexus whatsapp link|status|unlink`, start with Nexus and
       restart after a crash, and `nexus-whatsapp` as a component.
-- [ ] A4. Groups and approved people, as above. Tests: a stranger or group member never reaches the Manager; the chat
-      agent cannot call any other tool. Being built on the branch `feat/whatsapp-groups` and `nexus-whatsapp`
-      `feat/groups`; used on the test Nexus only, and not merged until the user approves
-      [101](101-connections.md).
+- [x] A4. Groups and approved people, as above. Built 2027-01-02: Core on `feat/named-agents` (contains the former
+      `feat/whatsapp-groups`), bridge on `nexus-whatsapp` `main` (`bd20d90`). Used in a real group with an approved friend.
+      Reviewed for ways out of the restricted session: none found. Core is not merged until the user is satisfied.
 - [ ] A5. Message someone first: the user sees the exact recipient and text, and approves that one message.
 - [ ] A6. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
 
