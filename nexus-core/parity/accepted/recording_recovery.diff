@@ -99,6 +99,9 @@
 -      "cursor": "<log:1>:9"
 +      "id": 8,
 +      "cursor": "<log:1>:8"
+@@ -1479 +1428 @@
+-    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
++    ⏎   episode_id text,\n  turn_id text,\n  agent text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
 @@ -1859,2 +1808,2 @@
 -    ⏎ \":false,\"durable_offset\":16000,\"durable_bytes\":32000,\"chunks\":1,\"final_sample_count\":32000,\"title\":\"memo\",\"complete\":false,\"holes\":1,\"lag_seconds\":<measured>,\"reason\":\"tran
 -    ⏎ scription\"}",

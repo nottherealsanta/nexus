@@ -18,6 +18,9 @@
 @@ -5245 +5251 @@
 -     "36143"
 +     "37271"
+@@ -5859 +5865 @@
+-    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
++    ⏎   episode_id text,\n  turn_id text,\n  agent text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
 @@ -6240,16 +6246,16 @@
 -     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"nightly\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launc
 -    ⏎ hed_by\":\"automation\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provide

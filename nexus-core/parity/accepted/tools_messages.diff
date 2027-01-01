@@ -22,6 +22,9 @@
 @@ -7971 +7976 @@
 -     "36992"
 +     "38120"
+@@ -8593 +8598 @@
+-    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
++    ⏎   episode_id text,\n  turn_id text,\n  agent text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
 @@ -8914,16 +8919,17 @@
 -     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"New session\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"l
 -    ⏎ aunched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"claude/claude-sonnet-4-5\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"pr
