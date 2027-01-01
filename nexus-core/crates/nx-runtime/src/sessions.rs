@@ -1542,18 +1542,21 @@ impl Runtime {
         Ok(())
     }
 
-    /// The session whose id keys the shared store: up by a non-empty `carried_to`, else `parent_id`.
+    /// The session whose id keys the shared store: up by a non-empty `carried_to`, else `parent_id`. A successor
+    /// that was deleted is passed over, so the sessions it carried can still run code.
     pub(crate) fn shared_store_root(&self, session: &Session) -> CoreResult<Session> {
         let mut current = session.clone();
         let mut seen = HashSet::new();
         while seen.insert(current.id.clone()) {
-            let up = current
-                .carried_to
-                .as_deref()
-                .filter(|id| !id.is_empty())
-                .or_else(|| current.parent_id.as_deref().filter(|id| !id.is_empty()));
-            let Some(up) = up else { return Ok(current) };
-            current = self.session(up)?;
+            let mut up = None;
+            for id in [&current.carried_to, &current.parent_id].into_iter().flatten().filter(|id| !id.is_empty()) {
+                up = self.store.db().session(id)?;
+                if up.is_some() {
+                    break;
+                }
+            }
+            let Some(next) = up else { return Ok(current) };
+            current = next;
         }
         Err(internal(format!("session cycle finding the shared store root of {}", session.id)))
     }

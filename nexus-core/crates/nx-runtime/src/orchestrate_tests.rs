@@ -1037,5 +1037,11 @@ async fn root_handoff_with_carried_child_moves_the_shared_store_and_child_handof
     let after_archive = runtime.shared_view(&second_id).await.unwrap();
     let stored = names(&after_archive);
     assert!(stored.contains(&"from_child".into()) && stored.contains(&"from_grandchild".into()), "{after_archive}");
+
+    // A child carried to a session that was deleted since can still run code.
+    runtime.delete_session(&second_id, true).await.unwrap();
+    let orphan = runtime.session(&child.id).unwrap();
+    assert_eq!(orphan.carried_to.as_deref(), Some(second_id.as_str()));
+    assert_eq!(runtime.shared_store_root(&orphan).unwrap().id, root.id);
     runtime.shutdown().await;
 }
