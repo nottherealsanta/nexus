@@ -1,6 +1,6 @@
 # 102. Tickets: a board for work that outlives a session
 
-2027-01-01 · Approved by the user ("Go"). Steps 1–3 are approved to build; step 4 waits for the trial.
+2027-01-01 · Approved by the user ("Go"). Steps 1–5 are approved to build; step 6 waits for the trial.
 
 **The ticket is the lasting memory of a task; sessions are temporary workers attached to it.** Any agent can pick up the
 work from the ticket alone. A board shows tickets in To do, In progress and Done, per project and across all projects.
@@ -14,8 +14,12 @@ file keeps the detailed design and is linked from its ticket; the ticket holds s
 1. Files live in `~/.nexus/tickets/` (`$NEXUS10_HOME`), not in the repository: each worktree would hold its own diverging copy.
 2. Only the user moves a ticket to Done. The agent asks for a review; the user accepts it or sends it back.
 3. Answering a ticket resumes the work without another click, in a new session when the old one is archived.
-4. Desktop and web first. Later the phone gets a small "Needs you" list for answering, not the board.
-5. Use it on real Nexus work for a week before automatic starts, voice or phone.
+4. Desktop, web and **phone**: the board is a fourth phone tab. (Changed the same day; first the phone was to wait and get only a
+   "Needs you" list.)
+5. Use it on real Nexus work for a week before automatic starts or voice.
+6. The word is **ticket**, one word for the user, the files and the tool, unless the user picks another. Models already know it as
+   a lasting work item with a status, comments and an owner. "Task" is taken by sub agent work and task tools; "issue" means
+   GitHub and Linear. The place is called **Board**. The tool's description says these are Nexus's own tickets.
 
 ## The file
 
@@ -149,19 +153,48 @@ first; Done is latest first.
 
 - A centre view, opened by a **Board** entry in the rail and the command `board.open`. A switch at the top picks this project or
   all projects; all projects shows the project's name on each card.
-- Card: title, id, the question when it needs the user (otherwise Now, two lines), checklist progress, and whether an agent is
-  running. Nothing else.
+- Card: title, id, the question when it needs the user (otherwise Now, two lines), checklist progress, whether an agent is
+  running, and for a question how long it has waited. Nothing else.
 - Opening a card shows a panel at the right: question with options and an answer box, Now, Done when, Goal, Decisions, Log with
   pictures, sessions (open on click), worktree and branch. Its button is **Start**, **Continue**, or for a review **Accept** and
   **Send back**.
-- **New ticket** asks for a title, a goal and the project, with **Create** and **Create and start**.
+- **New ticket** asks for a title, a goal, the project and "Work in a new worktree" (off), with **Create** and **Create and start**.
 - Done shows the latest 20, then **Show all**.
+
+### Look
+
+One look at the board must answer "what needs me?". Weight follows that order; most of the page stays quiet.
+
+- **Filled means it needs you.** Only Needs-you cards have the panel fill. Other cards are outlined with the theme's quiet border.
+  Done is a plain list: one line each with title and date, no Now, no checklist.
+- In progress has two labelled groups, **Needs you** and **Working**; an empty group is not shown. Column and group titles
+  carry their count.
+- In progress is the widest column (about 1.3 to 1).
+- Colour only for state: the theme's warning colour for Needs you, info for Running, error for a broken file. No coloured bars, no
+  green ticks on finished work. Selection is the theme's gray fill.
+- Ids, times and counts use the small type and do not compete with the title. The page title, column titles and cards share their
+  text edges. Spacing steps and radii are Rune's own.
+- An empty board says in one sentence what a ticket is for and offers **New ticket**.
+
+### Phone
+
+A fourth tab: Sessions, **Board**, Manager, Settings, with a mark when a ticket needs the user, as Sessions has. It follows
+`nexus-rune/docs/phone-design.md` (Ledger: dense, lines and not cards).
+
+- One list with sections, not columns: Needs you, Working, To do, Done (latest 5, then **Show all**). The title is the project
+  switcher, as in Sessions, with All projects.
+- A ticket opens as a full page with the same content and order as the panel, with Back and the left-edge swipe. The answer box sits
+  at the bottom like the composer; options are full-width rows. Pictures open full screen.
+- The user can answer, accept, send back, start, continue, comment, open the session, and write a new ticket (+ in the title bar).
+  Move and Delete are in the page's menu.
+- Worktree and file paths are text only.
 
 ## Steps
 
 - [ ] 1. Core: files, service, HTTP, event, docs, parity scenario.
 - [ ] 2. Core: `ticket` tool, session link, start, answer, brief, forgotten-update notice.
 - [ ] 3. Rune: the board, ticket panel, New ticket.
-- [ ] 4. A real run on a scratch Core: start, ask, answer after the session is archived, review, accept. Then merge and use it.
-- [ ] 5. After a week of use (≥ 2027-01-08): keep or stop. Keep it if waiting items are answered sooner and new agents continue
-  without explanation. Then: automatic starts, the Manager, the phone's "Needs you" list.
+- [ ] 4. Rune: the Look section on desktop, and the phone tab.
+- [ ] 5. A real run on a scratch Core: start, ask, answer after the session is archived, review, accept. Then merge and use it.
+- [ ] 6. After a week of use (≥ 2027-01-08): keep or stop. Keep it if waiting items are answered sooner and new agents continue
+  without explanation. Then: automatic starts and the Manager.
