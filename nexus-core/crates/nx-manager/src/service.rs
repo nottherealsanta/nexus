@@ -1411,14 +1411,14 @@ impl ManagerService {
             }
         };
         let soul_path = soul_mod::soul_path(&home);
-        let soul = match soul_mod::read_soul_checked(&soul_path, true) {
+        let soul = match soul_mod::read_soul_checked(&soul_path, false) {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for the voice assistant");
+                tracing::warn!(path = %soul_path.display(), %error, "could not read the Nex soul file for the voice assistant");
                 soul_mod::default_soul()
             }
         };
-        json!({ "memory": memory, "soul": soul })
+        json!({ "memory": memory, "soul": crate::general::character_text(&soul) })
     }
 
     pub fn set_voice_instructions(&self, text: &str) {
@@ -1763,10 +1763,11 @@ impl ManagerService {
             String::new()
         });
         let soul_path = soul_mod::soul_path(&home);
-        let soul = soul_mod::read_soul_checked(&soul_path, true).unwrap_or_else(|error| {
-            tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for the context view");
+        let soul = soul_mod::read_soul_checked(&soul_path, false).unwrap_or_else(|error| {
+            tracing::warn!(path = %soul_path.display(), %error, "could not read the Nex soul file for the context view");
             soul_mod::default_soul()
         });
+        let soul = crate::general::character_text(&soul);
         let instructions = self.voice_instructions();
         let files = ctx::DebugFiles {
             memory: &memory,
@@ -1887,7 +1888,9 @@ impl ManagerService {
         let tools = snapshot.as_ref().and_then(|s| s.get("tools")).cloned().unwrap_or_else(|| json!(self.tool_names()));
         json!({
             "id": session.id, "project_id": null, "directory": session.directory,
-            "title": session.title, "agent": session.agent, "kind": session.kind, "parent_id": null, "fork": null,
+            "title": session.title, "agent": session.agent, "kind": session.kind,
+            "general_agent": if session.kind == "manager" { json!("nex") } else if session.kind == "chat" { json!("knuth") } else { Value::Null },
+            "parent_id": null, "fork": null,
             "model": session.model, "model_source": "session", "effort": session.effort,
             "effort_source": if session.effort.is_some() { "session" } else { "provider" },
             "tools": tools,
@@ -2076,7 +2079,7 @@ impl ManagerService {
     pub fn new_episode(&self, reference: &str, continued_from: Option<&str>) -> Result<Session, StoreError> {
         let project = self.project()?;
         let snapshot = self.snapshot(reference)?;
-        let mut new = nx_store::NewSession::new("Manager", "manager");
+        let mut new = nx_store::NewSession::new("Nex", "manager");
         new.model = reference.to_owned();
         new.permission = "allow".into();
         new.effort = Some(self.settings().effort).filter(|e| !e.is_empty());
@@ -2357,14 +2360,15 @@ impl ManagerService {
         };
         let memory_revision = memory_mod::memory_revision(&memory_path);
         let soul_path = soul_mod::soul_path(&home);
-        let soul_text = match soul_mod::read_soul_checked(&soul_path, true) {
+        let soul_body = match soul_mod::read_soul_checked(&soul_path, false) {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for an episode turn");
+                tracing::warn!(path = %soul_path.display(), %error, "could not read the Nex soul file for an episode turn");
                 soul_mod::default_soul()
             }
         };
-        let soul_revision = soul_mod::soul_revision(&soul_path, Some(&soul_text));
+        let soul_revision = soul_mod::soul_revision(&soul_path, Some(&soul_body));
+        let soul_text = crate::general::character_text(&soul_body);
         let (send_memory, send_soul) = {
             let mut state = lock_state(self);
             if first_turn || state.context_episode.as_deref() != Some(episode.id.as_str()) {

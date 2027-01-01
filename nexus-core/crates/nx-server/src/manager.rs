@@ -168,6 +168,11 @@ pub(crate) fn service(runtime: &Arc<Runtime>) -> Result<Arc<ManagerService>, Cor
 
 /// Construct the Manager service for this runtime with the server's seams.
 pub(crate) fn install(runtime: &Arc<Runtime>, views: Arc<SharedViews>) -> Result<Arc<ManagerService>, CoreError> {
+    if let Ok(home) = nx_base::paths::home()
+        && let Err(error) = nx_manager::general::migrate_from_manager(&home)
+    {
+        tracing::warn!(path = %home.display(), %error, "the Manager soul and memory were not migrated to Nex");
+    }
     let config = nx_config::ConfigFile::user().map_err(|error| CoreError::Internal(error.to_string()))?;
     let clock: nx_manager::retrieval::Clock = nx_services::system_clock();
     let service = ManagerService::new_details(

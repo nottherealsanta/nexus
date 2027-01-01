@@ -2417,7 +2417,7 @@ impl ManagerTools {
 
     pub async fn read_soul(&self, _svc: &ManagerService) -> Result<String, ToolError> {
         let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-        let text = soul_mod::read_soul(&soul_mod::soul_path(&home), true);
+        let text = soul_mod::read_soul(&soul_mod::soul_path(&home), false);
         Ok(if text.is_empty() { "(the soul file is empty)".into() } else { text })
     }
 
@@ -2429,7 +2429,7 @@ impl ManagerTools {
         self.act(svc, "edit_soul", "edit_soul", &args, false, async {
             let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
             let path = soul_mod::soul_path(&home);
-            let old = soul_mod::read_soul(&path, true);
+            let old = soul_mod::read_soul(&path, false);
             let new = soul_mod::write_soul(&text, &path).map_err(ToolError::new)?;
             Ok(format!(
                 "Updated the soul from {} to {} characters; it applies from the next voice call.",

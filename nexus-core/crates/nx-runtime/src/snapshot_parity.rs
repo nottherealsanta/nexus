@@ -66,8 +66,10 @@ fn compare() {
         let project = runtime.open_project(&folder.to_string_lossy(), None, false).expect("project");
         let fields = NewSession { agent: Some("build".into()), ..Default::default() };
         let root = runtime.create_session(&project, &fields, None, None).expect("root session");
-        let keys: Vec<String> =
+        let mut keys: Vec<String> =
             runtime.session_json(&root).expect("json").as_object().expect("object").keys().cloned().collect();
+        // Nexus 0.10 adds `general_agent` to every session JSON; the Python reference has no general agents.
+        keys.retain(|key| key != "general_agent");
         assert_eq!(Value::from(keys), fixture["session_json_keys"]);
         let first = runtime.snapshot_for(&root).expect("snapshot");
         let found = runtime.agents(Some(&project.path)).expect("agents");

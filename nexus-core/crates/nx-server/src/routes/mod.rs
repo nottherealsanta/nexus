@@ -8,6 +8,7 @@ pub mod channel;
 pub mod config;
 pub mod events;
 pub mod fs;
+pub mod general;
 pub mod info;
 pub mod live;
 pub mod lsp;
@@ -79,6 +80,8 @@ pub fn specs() -> Vec<RouteSpec> {
         },
         RouteSpec { methods: GET, pattern: "/api/agent", wrapped: true, handler: config::agent_list },
         RouteSpec { methods: GET, pattern: "/api/agent/{name}", wrapped: true, handler: config::agent_one },
+        RouteSpec { methods: GET, pattern: "/api/general/agents", wrapped: true, handler: general::agents },
+        RouteSpec { methods: GET, pattern: "/api/general/agents/{id}", wrapped: true, handler: general::agent },
         RouteSpec {
             methods: POST,
             pattern: "/api/agent/{name}/customize",

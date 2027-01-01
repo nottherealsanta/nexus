@@ -57,7 +57,7 @@ pub mod memory {
     pub const MAX_MEMORY_CHARS: usize = 8000;
 
     pub fn memory_path(home: &Path) -> PathBuf {
-        home.join("manager").join("memory.md")
+        crate::general::memory_path(home, "nex")
     }
 
     /// The file's text, stripped and bounded; missing or unreadable is empty.
@@ -138,33 +138,29 @@ pub mod memory {
 pub mod soul {
     use super::*;
 
-    pub const MAX_SOUL_CHARS: usize = 8000;
-    const DEFAULT_SOUL: &str = include_str!("default_soul.md");
+    pub const MAX_SOUL_CHARS: usize = crate::general::MAX_BODY_CHARS;
 
     pub fn soul_path(home: &Path) -> PathBuf {
-        home.join("manager").join("soul.md")
+        crate::general::agent_path(home, "nex")
     }
 
+    /// Nex's built-in character body.
     pub fn default_soul() -> String {
-        py_strip(DEFAULT_SOUL).to_owned()
+        crate::general::builtin_nex().body
     }
 
-    /// The soul file's text, stripped and bounded; creates the default file when absent and `create`.
+    /// Nex's soul body from `agent.md`; creates a user copy when `create` and absent.
     pub fn read_soul(path: &Path, create: bool) -> String {
         read_soul_checked(path, create).unwrap_or_else(|_| default_soul())
     }
 
-    /// Like `read_soul`, but an unreadable file is an error and an absent one uses the default text.
+    /// Like `read_soul`, but an unreadable or broken file is an error and an absent one uses the built-in.
     pub fn read_soul_checked(path: &Path, create: bool) -> io::Result<String> {
         if create && !path.exists() {
-            // Best effort: an unwritable home still gets the default text below.
-            let _ = write_atomic(path, &format!("{}\n", default_soul()));
+            // Best effort: an unwritable home still gets the built-in text below.
+            let _ = crate::general::write_body(path, "nex", &default_soul());
         }
-        match std::fs::read_to_string(path) {
-            Ok(text) => Ok(bounded(py_strip(&text), MAX_SOUL_CHARS, "soul")),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(default_soul()),
-            Err(error) => Err(error),
-        }
+        crate::general::read_body(path, "nex").map_err(io::Error::other)
     }
 
     /// sha256 hex of the file's bytes; absent or unreadable uses the effective text.
@@ -178,9 +174,9 @@ pub mod soul {
         }
     }
 
-    /// Replace the soul file; returns the written (stripped) text.
+    /// Replace Nex's body, keeping the frontmatter; creates a user copy of the built-in first if absent.
     pub fn write_soul(text: &str, path: &Path) -> Result<String, String> {
-        replace(path, text, MAX_SOUL_CHARS, "soul")
+        crate::general::write_body(path, "nex", text)
     }
 }
 

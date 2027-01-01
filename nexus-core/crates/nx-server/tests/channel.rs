@@ -307,17 +307,21 @@ fn write_forbidden_files(root: &Path) {
     std::fs::write(root.join(".agents/skills/bad/SKILL.md"), "---\nname: bad\ndescription: FORBIDDEN\n---\nFORBIDDEN")
         .unwrap();
     std::fs::write(root.join("AGENTS.md"), "FORBIDDEN AGENTS.md").unwrap();
-    std::fs::create_dir_all(root.join("manager")).unwrap();
-    std::fs::write(root.join("manager/memory.md"), "secret-memory FORBIDDEN").unwrap();
-    std::fs::write(root.join("manager/soul.md"), "secret-soul FORBIDDEN").unwrap();
+    std::fs::create_dir_all(root.join("general/nex")).unwrap();
+    std::fs::write(root.join("general/nex/memory.md"), "secret-memory FORBIDDEN").unwrap();
+    std::fs::write(
+        root.join("general/nex/agent.md"),
+        "---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\ntoolboxes: [sessions]\n---\nsecret-soul FORBIDDEN\n",
+    )
+    .unwrap();
 }
 
 fn cleanup_forbidden_files(root: &Path) {
     let _ = std::fs::remove_file(root.join("agents/chat.md"));
     let _ = std::fs::remove_dir_all(root.join(".agents/skills/bad"));
     let _ = std::fs::remove_file(root.join("AGENTS.md"));
-    let _ = std::fs::remove_file(root.join("manager/memory.md"));
-    let _ = std::fs::remove_file(root.join("manager/soul.md"));
+    let _ = std::fs::remove_file(root.join("general/nex/memory.md"));
+    let _ = std::fs::remove_file(root.join("general/nex/agent.md"));
 }
 
 #[tokio::test]
@@ -356,12 +360,14 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     let names: Vec<String> = requests[0].tools.iter().map(|tool| tool.name.clone()).collect();
     assert_eq!(names, ["web_search", "web_fetch"]);
     let session = env.store.db().session(&session_id).unwrap().unwrap();
+    let chat_json = env.runtime.session_json(&session).unwrap();
+    assert_eq!(chat_json["general_agent"], json!("knuth"));
     let workspace = session.directory.clone();
     for request in &requests {
         let names: Vec<String> = request.tools.iter().map(|tool| tool.name.clone()).collect();
         assert_eq!(names, ["web_search", "web_fetch"], "{names:?}");
         assert!(!request.instructions.contains("FORBIDDEN"));
-        assert!(!request.instructions.contains("You are the Manager"));
+        assert!(!request.instructions.contains("You are Nex, in Nexus"));
         let text = all_request_text(request);
         for forbidden in ["FORBIDDEN", "secret-memory", "secret-soul", "AGENTS.md"] {
             assert!(!text.contains(forbidden), "{forbidden} reached the provider: {text}");
@@ -858,7 +864,7 @@ async fn chats_run_independently_and_manager_reads_but_cannot_act() {
     let handle_slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let provider = Scripted::new(move |request| {
         let text = last_user_text(&request);
-        if request.instructions.contains("You are the Manager") {
+        if request.instructions.contains("You are Nex, in Nexus") {
             if !text.contains("chat-mgmt") {
                 return text_reply("manager idle");
             }

@@ -400,6 +400,7 @@ impl Runtime {
         put("title", json!(s.title));
         put("agent", json!(s.agent));
         put("kind", json!(s.kind));
+        put("general_agent", if s.kind == "chat" { json!("knuth") } else { Value::Null });
         put("parent_id", json!(s.parent_id));
         put("parent_call_id", json!(s.parent_call_id));
         put("launched_by", json!(s.launched_by));

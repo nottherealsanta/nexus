@@ -158,14 +158,14 @@ fn manager_file(_app: Arc<App>, mut ctx: Ctx, kind: &'static str) -> Reply {
                     if put {
                         let text = text.unwrap_or_default();
                         if revision.as_ref().is_some_and(|revision| *revision != current) {
-                            return Ok(json!({"error": "conflict", "text": soul::read_soul(&path, true),
+                            return Ok(json!({"error": "conflict", "text": soul::read_soul(&path, false),
                                              "revision": current}));
                         }
                         let written = soul::write_soul(&text, &path).map_err(CoreError::Invalid)?;
                         let revision = soul::soul_revision(&path, None);
                         return Ok(json!({"text": written, "revision": revision, "limit": limit, "applies": applies}));
                     }
-                    let text = soul::read_soul(&path, true);
+                    let text = soul::read_soul(&path, false);
                     let revision = soul::soul_revision(&path, None);
                     json!({"text": text, "revision": revision, "limit": limit, "applies": applies})
                 }

@@ -173,16 +173,20 @@ fn route_table_matches_python() {
         }
     }
     registered.extend(routes::WEBSOCKETS.iter().map(|path| ("WS".to_owned(), (*path).to_owned())));
-    // Channel routes are a Nexus 0.10 addition with no Python Core counterpart.
+    // Channel and general-agent routes are Nexus 0.10 additions with no Python Core counterpart.
     let channel_routes = [
         ("GET", "/api/channel/message"),
         ("HEAD", "/api/channel/message"),
         ("POST", "/api/channel/message"),
         ("GET", "/api/channel/chats"),
         ("HEAD", "/api/channel/chats"),
+        ("GET", "/api/general/agents"),
+        ("HEAD", "/api/general/agents"),
+        ("GET", "/api/general/agents/{id}"),
+        ("HEAD", "/api/general/agents/{id}"),
     ];
     registered.retain(|route| !channel_routes.contains(&(route.0.as_str(), route.1.as_str())));
-    order.retain(|path| !path.starts_with("/api/channel/"));
+    order.retain(|path| !path.starts_with("/api/channel/") && !path.starts_with("/api/general/"));
     let mut pending: Vec<(String, String)> = Vec::new();
     for (method, path) in routes::PENDING {
         pending.push(((*method).to_owned(), (*path).to_owned()));
@@ -2375,4 +2379,125 @@ async fn services_perf_and_the_supervised_pwa_host() {
     assert!(row["error"].as_str().is_some_and(|e| e.contains("exit 3") && e.ends_with("no port")), "{row}");
     host.shutdown().await;
     app.shutdown().await;
+}
+
+#[tokio::test]
+async fn general_agents_api_lists_builtins_custom_agents_and_problems() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let root = home().join("general");
+    let mine = root.join("qa");
+    let bad = root.join("broken");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::create_dir_all(&bad).unwrap();
+    std::fs::write(
+        mine.join("agent.md"),
+        "---\nname: Qa\ndescription: Tests the API\nmodel: copilot/x\neffort: low\ncolor: \"#7aa2f7\"\ntoolboxes: [web, whatsapp]\n---\nYou are Qa.\n",
+    )
+    .unwrap();
+    std::fs::write(mine.join("memory.md"), "- qa memory\n").unwrap();
+    std::fs::write(bad.join("agent.md"), "---\nname: Broken\ndescription: d\ntoolboxes: [nope]\n---\nbody\n").unwrap();
+
+    let (status, response) = get(&env.app, "/api/general/agents").await;
+    assert_eq!(status, 200);
+    let body = json_body(&response);
+    let agents = body["agents"].as_array().unwrap();
+    let ids: Vec<&str> = agents.iter().filter_map(|a| a["id"].as_str()).collect();
+    assert_eq!(ids, ["nex", "annie", "knuth", "qa"], "{body}");
+    let nex = agents.iter().find(|a| a["id"] == "nex").unwrap();
+    assert_eq!((nex["builtin"].as_bool(), nex["customized"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(nex["description"], "Coding sessions, files and everything on the computer");
+    let qa = agents.iter().find(|a| a["id"] == "qa").unwrap();
+    assert_eq!(qa["name"], "Qa");
+    assert_eq!(qa["model"], "copilot/x");
+    assert_eq!(qa["effort"], "low");
+    assert_eq!(qa["color"], "#7aa2f7");
+    assert_eq!(qa["toolboxes"], json!(["web", "whatsapp"]));
+    assert_eq!((qa["builtin"].as_bool(), qa["customized"].as_bool()), (Some(false), Some(false)));
+    assert_eq!(qa["path"], mine.join("agent.md").to_string_lossy().as_ref());
+    assert!(qa.get("body").is_none());
+    let problems = body["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 1, "{body}");
+    assert_eq!(problems[0]["id"], "broken");
+    assert_eq!(problems[0]["path"], bad.join("agent.md").to_string_lossy().as_ref());
+    assert!(problems[0]["error"].as_str().unwrap().contains("nope"));
+    let toolboxes = body["toolboxes"].as_array().unwrap();
+    let toolbox_ids: Vec<&str> = toolboxes.iter().filter_map(|t| t["id"].as_str()).collect();
+    assert_eq!(toolbox_ids, ["sessions", "computer", "web", "browser", "connections", "screen", "meetings", "location", "whatsapp"]);
+    assert!(toolboxes.iter().all(|t| t["description"].as_str().is_some_and(|d| !d.contains('\n'))));
+
+    let (status, response) = get(&env.app, "/api/general/agents/qa").await;
+    assert_eq!(status, 200);
+    let detail = json_body(&response);
+    assert_eq!(detail["id"], "qa");
+    assert_eq!(detail["body"], "You are Qa.");
+    assert_eq!(detail["toolboxes"], json!(["web", "whatsapp"]));
+    assert_eq!(get(&env.app, "/api/general/agents/nex").await.0, 200);
+    let (status, unknown) = get(&env.app, "/api/general/agents/nobody").await;
+    assert_eq!(status, 404, "{unknown:?}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let session = new_session(&env, dir.path());
+    let (status, response) = get(&env.app, &format!("/api/session/{session}")).await;
+    assert_eq!(status, 200);
+    let session_json = json_body(&response);
+    assert!(session_json.get("general_agent").is_some(), "{session_json}");
+    assert!(session_json["general_agent"].is_null(), "{session_json}");
+
+    let _ = std::fs::remove_dir_all(&mine);
+    let _ = std::fs::remove_dir_all(&bad);
+    env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn manager_soul_and_memory_routes_use_general_nex_and_keep_frontmatter() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let dir = home().join("general").join("nex");
+    let old_agent = std::fs::read(dir.join("agent.md")).ok();
+    let old_memory = std::fs::read(dir.join("memory.md")).ok();
+    let _ = std::fs::remove_file(dir.join("agent.md"));
+    let _ = std::fs::remove_file(dir.join("memory.md"));
+
+    let (status, soul) = send(&env.app, "GET", "/api/manager/soul", Value::Null).await;
+    assert_eq!(status, 200, "{soul}");
+    assert!(soul["text"].as_str().unwrap().contains("calm, dry and exact"), "{soul}");
+    assert!(!dir.join("agent.md").exists(), "reading the soul does not create a user copy");
+    let revision = soul["revision"].as_str().unwrap().to_owned();
+    let (status, saved) =
+        send(&env.app, "PUT", "/api/manager/soul", json!({"text": "My own Nex.", "revision": revision})).await;
+    assert_eq!(status, 200, "{saved}");
+    let agent = std::fs::read_to_string(dir.join("agent.md")).unwrap();
+    assert!(agent.starts_with("---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\n"), "{agent}");
+    assert!(agent.contains("My own Nex.") && !agent.contains("calm, dry and exact"), "{agent}");
+    let revision = saved["revision"].as_str().unwrap().to_owned();
+    let (status, saved) =
+        send(&env.app, "PUT", "/api/manager/soul", json!({"text": "Second body.", "revision": revision})).await;
+    assert_eq!(status, 200, "{saved}");
+    let agent2 = std::fs::read_to_string(dir.join("agent.md")).unwrap();
+    assert!(agent2.contains("Second body.") && !agent2.contains("My own Nex."), "{agent2}");
+    assert_eq!(agent2.split("---\n").nth(1), agent.split("---\n").nth(1), "frontmatter stays");
+
+    let (status, memory) = send(&env.app, "GET", "/api/manager/memory", Value::Null).await;
+    assert_eq!(status, 200, "{memory}");
+    let revision = memory["revision"].as_str().unwrap().to_owned();
+    let (status, saved) =
+        send(&env.app, "PUT", "/api/manager/memory", json!({"text": "Likes tea.", "revision": revision})).await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(std::fs::read_to_string(dir.join("memory.md")).unwrap(), "Likes tea.\n");
+    assert!(!home().join("manager/memory.md").exists());
+
+    match old_agent {
+        Some(bytes) => std::fs::write(dir.join("agent.md"), bytes).unwrap(),
+        None => {
+            let _ = std::fs::remove_file(dir.join("agent.md"));
+        }
+    }
+    match old_memory {
+        Some(bytes) => std::fs::write(dir.join("memory.md"), bytes).unwrap(),
+        None => {
+            let _ = std::fs::remove_file(dir.join("memory.md"));
+        }
+    }
+    env.app.shutdown().await;
 }
