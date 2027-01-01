@@ -1,7 +1,7 @@
 # 103 — Named agents in General
 
-State: **approved direction, step 1 next** (2027-01-01). The General rail entry is in progress on a Rune branch. Voice
-(step 6) is being researched. Direction and reasons: [101](101-connections.md).
+State: **steps 1 to 3 built on `feat/named-agents`, running on the test Nexus** (2027-01-02), not on `main`. Voice (step 6) is
+researched and waits for the user. Direction and reasons: [101](101-connections.md).
 
 ## Goal
 
@@ -107,19 +107,33 @@ him?" The user can answer *no*, *yes*, or with his own words. On yes, Annie find
 before it goes to Rahul. This is the same rule as for every message sent to someone. Later the user may allow one kind of
 question for one person, for a time ("Rahul may ask where I am until 6"); not in the first version.
 
+### Text from outside
+
+A review found that a web page could make Annie ask Nex to run a command: Nex has the user's authority, and the check for
+risky commands only knows patterns. So:
+
+- Once a conversation has received text from outside (a page, a search, a message of someone else, another session), Core
+  marks it, and the agent cannot know or change that.
+- From a marked conversation, asking an agent that can touch the computer, sessions or connections first shows the user
+  **the complete request** and waits for his yes. One yes for the whole job; risky steps inside still ask as always.
+- From an unmarked one ("create a shopping list") nothing changes.
+
 The user asking in a group gets the same limit, because others read the answer. Knuth offers to answer in the direct chat.
 
 ## Steps
 
-- [ ] 0. General on the rail, and WhatsApp chats visible in Rune. In progress (`nexus-rune` `feat/whatsapp-chats`).
+- [x] 0. General on the rail, and WhatsApp chats visible in Rune. Built on `nexus-rune` `feat/whatsapp-chats` (`98afc28`), not
+      merged.
 - [x] 1. Agents on disk: load, check, migrate the Manager's soul and memory to Nex. Still one agent running. Behaviour
       unchanged, apart from the name and his character. Built on `feat/named-agents` (2027-01-01), not on `main`: it
       waits for Tickets and for use on the test Nexus.
-- [ ] 2. Several agents: conversation, queue, turn, confirmations, model and audit per agent. Voice stays one call at a
-      time. Annie can be written to in General. Being built, as one Manager service per agent, so that nothing can mix;
+- [x] 2. Several agents: conversation, queue, turn, confirmations, model and audit per agent. Voice stays one call at a
+      time. Annie can be written to in General. Built as one Manager service per agent, so that nothing can mix;
       toolboxes take effect here. An agent's toolboxes divide the work; they are not a sandbox (`browser_exec` runs
       Python).
-- [ ] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core.
+- [ ] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core. Built and tried with the
+      real model: Annie had Nex create a file, asked before deleting it, and had him delete it. Being made safe after a
+      review ("Text from outside" below).
 - [ ] 4. Hearing back: an agent reports when something the user asked for is done or needs a yes. Shares its way of
       reaching the user with routines ([104](104-routines.md), "Telling the user"); build it once.
 - [ ] 5. Knuth answers the user's WhatsApp chat; in groups he has his character and nothing else. Passing a friend's
