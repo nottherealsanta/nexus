@@ -601,8 +601,13 @@ pub fn prompt(app: Arc<App>, mut ctx: Ctx) -> Reply {
             if truthy(body.get("images")) || truthy(body.get("pastes")) || wrong_mode {
                 return Err(invalid("Manager session prompts accept text in send mode only"));
             }
-            let manager = super::manager::manager(&app)?;
-            let mut result = manager
+            let registry = crate::manager::registry(&app.runtime)?;
+            let service = registry.service_for_session(&found).map_err(|reason| CoreError::Conflict {
+                message: reason,
+                code: Some("agent_unavailable".into()),
+                payload: None,
+            })?;
+            let mut result = service
                 .typed_session(&sid, body.get("text").unwrap_or(&Value::Null))
                 .await
                 .map_err(super::manager::say_error)?;

@@ -34,6 +34,8 @@ mod live;
 mod manager_fallback;
 #[path = "cases/manager_message.rs"]
 mod manager_message;
+#[path = "cases/named_agents.rs"]
+mod named_agents;
 
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";
@@ -184,6 +186,13 @@ fn route_table_matches_python() {
         ("HEAD", "/api/general/agents"),
         ("GET", "/api/general/agents/{id}"),
         ("HEAD", "/api/general/agents/{id}"),
+        ("POST", "/api/general/agents/{id}/session"),
+        ("GET", "/api/general/agents/{id}/memory"),
+        ("HEAD", "/api/general/agents/{id}/memory"),
+        ("PUT", "/api/general/agents/{id}/memory"),
+        ("GET", "/api/general/agents/{id}/character"),
+        ("HEAD", "/api/general/agents/{id}/character"),
+        ("PUT", "/api/general/agents/{id}/character"),
     ];
     registered.retain(|route| !channel_routes.contains(&(route.0.as_str(), route.1.as_str())));
     order.retain(|path| !path.starts_with("/api/channel/") && !path.starts_with("/api/general/"));

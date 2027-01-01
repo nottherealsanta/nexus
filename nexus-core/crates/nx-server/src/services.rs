@@ -56,6 +56,7 @@ pub(crate) struct ServerServices {
     pub(crate) scheduled_sends: ScheduledSendService,
     pub(crate) views: Arc<crate::manager::SharedViews>,
     pub(crate) manager: Arc<nx_manager::service::ManagerService>,
+    pub(crate) registry: Arc<nx_manager::registry::Registry>,
     pub(crate) channel: Arc<nx_manager::channel::ChannelService>,
     pub(crate) usage: Arc<UsageCache>,
 }
@@ -77,7 +78,9 @@ impl Services for ServerServices {
     }
 
     async fn shutdown_manager(&self) {
-        self.manager.shutdown().await;
+        for service in self.registry.services() {
+            service.shutdown().await;
+        }
     }
 
     fn manager_session_json(&self, session: &Session) -> Result<Value, CoreError> {
@@ -85,7 +88,8 @@ impl Services for ServerServices {
     }
 
     fn manager_agent(&self, session: &Session) -> Result<Option<nx_types::AgentSpec>, CoreError> {
-        self.manager.build_agent(session).map(Some).map_err(CoreError::Invalid)
+        let service = self.registry.service_for_session(session).map_err(CoreError::Invalid)?;
+        service.build_agent(session).map(Some).map_err(CoreError::Invalid)
     }
 
     fn channel_agent(&self, session: &Session) -> Result<Option<nx_types::AgentSpec>, CoreError> {
@@ -123,7 +127,17 @@ impl Services for ServerServices {
     }
 
     fn after_turn(&self, session_id: &str) {
-        self.manager.after_turn(session_id);
+        let service = self
+            .registry
+            .shared()
+            .store
+            .db()
+            .session(session_id)
+            .ok()
+            .flatten()
+            .and_then(|session| self.registry.service_for_session(&session).ok())
+            .unwrap_or_else(|| self.manager.clone());
+        service.after_turn(session_id);
     }
 
     async fn usage_snapshot(&self, max_age: f64) -> Option<Value> {
@@ -136,7 +150,9 @@ impl Services for ServerServices {
     }
 
     async fn manager_catch_up(&self) {
-        self.manager.pump_caught_up().await;
+        for service in self.registry.services() {
+            service.pump_caught_up().await;
+        }
     }
 
     fn validate_automation(
@@ -176,7 +192,8 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let scheduled_sends = ScheduledSendService::new(core.clone(), scheduled_store, ScheduledOptions::default());
     let attention = Attention::new(core, runtime.store.clone(), events)?;
     let views = crate::manager::SharedViews::new();
-    let manager = crate::manager::install(runtime, views.clone())?;
+    let manager_registry = crate::manager::install(runtime, views.clone())?;
+    let manager = manager_registry.nex().map_err(CoreError::Internal)?;
     let channel = nx_manager::channel::ChannelService::new(manager.clone());
     let installed = Arc::new(ServerServices {
         attention,
@@ -185,6 +202,7 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
         scheduled_sends,
         views,
         manager,
+        registry: manager_registry,
         channel,
         usage,
     });

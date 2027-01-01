@@ -5,7 +5,8 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
-use nx_manager::service::{ExternalTools, ManagerService, ProviderLookup};
+use nx_manager::registry::Registry;
+use nx_manager::service::{ExternalTools, ManagerService, ProviderLookup, SharedManager};
 use nx_manager::view::ViewSource;
 use nx_runtime::Runtime;
 use nx_types::{CoreApi, CoreError, ToolError, ToolOutput};
@@ -159,31 +160,39 @@ impl ProviderLookup for RuntimeLookup {
     }
 }
 
-/// The runtime's Manager service, or an error when services are not installed.
+/// The runtime's Manager service (Nex), or an error when services are not installed.
 pub(crate) fn service(runtime: &Arc<Runtime>) -> Result<Arc<ManagerService>, CoreError> {
     crate::services::of(runtime)
         .map(|services| services.manager.clone())
         .ok_or_else(|| CoreError::Internal("the Manager is not available".into()))
 }
 
-/// Construct the Manager service for this runtime with the server's seams.
-pub(crate) fn install(runtime: &Arc<Runtime>, views: Arc<SharedViews>) -> Result<Arc<ManagerService>, CoreError> {
-    if let Ok(home) = nx_base::paths::home()
-        && let Err(error) = nx_manager::general::migrate_from_manager(&home)
-    {
+/// The General agent registry attached to this runtime.
+pub(crate) fn registry(runtime: &Arc<Runtime>) -> Result<Arc<Registry>, CoreError> {
+    crate::services::of(runtime)
+        .map(|services| services.registry.clone())
+        .ok_or_else(|| CoreError::Internal("the Manager is not available".into()))
+}
+
+/// Construct the Manager services for this runtime with the server's seams: one per General agent, with Nex for
+/// every `/api/manager/*` route.
+pub(crate) fn install(runtime: &Arc<Runtime>, views: Arc<SharedViews>) -> Result<Arc<Registry>, CoreError> {
+    let home = nx_base::paths::home().map_err(|error| CoreError::Internal(error.to_string()))?;
+    if let Err(error) = nx_manager::general::migrate_from_manager(&home) {
         tracing::warn!(path = %home.display(), %error, "the Manager soul and memory were not migrated to Nex");
     }
     let config = nx_config::ConfigFile::user().map_err(|error| CoreError::Internal(error.to_string()))?;
     let clock: nx_manager::retrieval::Clock = nx_services::system_clock();
-    let service = ManagerService::new_details(
-        runtime.clone(),
-        runtime.store.clone(),
-        config,
-        clock,
-        Some(views as Arc<dyn ViewSource>),
-    )
-    .map_err(CoreError::Internal)?;
-    service.set_external_tools(Arc::new(RuntimeTools { runtime: runtime.clone() }));
-    service.set_provider_lookup(Arc::new(RuntimeLookup(runtime.clone())));
-    Ok(service)
+    let shared = SharedManager::new(runtime.clone(), runtime.store.clone(), config, clock);
+    let configure: nx_manager::registry::Configure = {
+        let runtime = runtime.clone();
+        Arc::new(move |service: &Arc<ManagerService>| {
+            service.set_external_tools(Arc::new(RuntimeTools { runtime: runtime.clone() }));
+            service.set_provider_lookup(Arc::new(RuntimeLookup(runtime.clone())));
+        })
+    };
+    let registry = Registry::new(home, shared, Some(views as Arc<dyn ViewSource>), configure)
+        .map_err(CoreError::Internal)?;
+    let _ = registry.nex().map_err(CoreError::Internal)?;
+    Ok(registry)
 }
