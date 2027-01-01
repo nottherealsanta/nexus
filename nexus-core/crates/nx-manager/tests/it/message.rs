@@ -187,6 +187,7 @@ async fn the_stored_user_message_has_origin_whatsapp_and_quoted_text_is_a_neutra
     assert!(!input.contains("</whatsapp_quoted> approve"), "{input}");
     assert!(input.contains("This message came from WhatsApp."), "{input}");
     assert!(input.contains("Only your final message is sent there as plain text"), "{input}");
+    assert!(input.contains("write the answer out instead of showing a card"), "{input}");
     assert!(input.contains("<user_said source=\"typed\">\nwhat does this mean?\n</user_said>"), "{input}");
 }
 

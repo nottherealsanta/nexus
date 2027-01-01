@@ -1629,7 +1629,6 @@ impl ManagerService {
                 "text must be non-empty and at most {MAX_UTTERANCE_CHARS} characters"
             )));
         };
-        self.manager_enabled()?;
         self.require_consent(false).map_err(consent_error)?;
         let Some(this) = self.self_arc() else { return Err(SayError::Value("the Manager is shutting down".into())) };
         let _lock = self.lock.lock().await;
@@ -2554,7 +2553,9 @@ impl ManagerService {
         let mut extra = extra;
         if initial.via.as_deref() == Some("whatsapp") {
             extra.push(
-                "This message came from WhatsApp. Only your final message is sent there as plain text, so keep it short and self-contained.".into(),
+                "This message came from WhatsApp. Only your final message is sent there as plain text, so keep it short and self-contained. \
+                 The user is probably away from the computer and cannot see its screen: write the answer out instead of showing a card."
+                    .into(),
             );
         }
         let view = self.view_for_turn(call);

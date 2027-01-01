@@ -499,7 +499,8 @@ confirmation and does not count as a user utterance; its turn note says it was s
 by a notification. `quoted` text goes into its own neutralised `<whatsapp_quoted>` data block that says whether the
 quoted message was the user's own or someone else's; it is never part of `turn.heard`, so a quoted "yes" cannot
 confirm anything. The per-turn input (never the frozen prompt or tool definitions) tells the model the message came
-from WhatsApp and that only its final message is sent there as plain text, so it should be short and
+from WhatsApp and that only its final message is sent there as plain text, so it writes the answer out instead of
+showing a card, and keeps it short and
 self-contained. Every accepted message reaches `completed`, `failed` or `interrupted`; dropped, cancelled, stopped or
 taken-over turns and the tier-1 local path do too. Records live in memory only, keeping the last 256 finished ones.
 
