@@ -69,18 +69,29 @@ fn hold_of(row: &Columns) -> Hold {
     }
 }
 
+fn exists(db: &Db) -> Result<bool> {
+    let count: i64 = db.scalar("select count(*) from sqlite_master where type = 'table' and name = 'rate_hold'", [])?;
+    Ok(count > 0)
+}
+
 fn get(db: &Db, session_id: &str) -> Result<Option<Hold>> {
+    if !exists(db)? {
+        return Ok(None);
+    }
     Ok(db.map("select * from rate_hold where session_id = ?", [session_id])?.as_ref().map(hold_of))
 }
 
 fn list(db: &Db) -> Result<Vec<Hold>> {
+    if !exists(db)? {
+        return Ok(Vec::new());
+    }
     Ok(db.maps("select * from rate_hold order by created, rowid", [])?.iter().map(hold_of).collect())
 }
 
 impl RateHolds {
-    /// Create the table if needed. Blocks.
+    /// Open the store. The table is created only when a hold is first written, so a database with no holds keeps
+    /// the same schema inventory as before.
     pub fn new(store: Store) -> Result<Self> {
-        store.db().conn.execute_batch(SCHEMA)?;
         Ok(Self { store })
     }
 
@@ -97,6 +108,7 @@ impl RateHolds {
     }
 
     pub fn set(&self, hold: &Hold) -> Result<()> {
+        self.store.db().conn.execute_batch(SCHEMA)?;
         self.store.db().exec(
             "insert into rate_hold (session_id, due, reason, model, attempts, created) values (?, ?, ?, ?, ?, ?) \
              on conflict(session_id) do update set due = excluded.due, reason = excluded.reason, \
@@ -109,6 +121,9 @@ impl RateHolds {
     /// Remove a hold without appending reports (a session being deleted still publishes the change first).
     pub fn delete(&self, session_id: &str) -> Result<Option<Hold>> {
         let db = self.store.db();
+        if !exists(&db)? {
+            return Ok(None);
+        }
         db.transaction(|| {
             let found = get(&db, session_id)?;
             if found.is_some() {
@@ -123,6 +138,9 @@ impl RateHolds {
     /// explicit user action. A crash leaves either all of it or none of it.
     pub fn claim(&self, session_id: &str, reports: &[Report], at: f64, due_by: Option<f64>) -> Result<Claim> {
         let db = self.store.db();
+        if !exists(&db)? {
+            return Ok(Claim::Missing);
+        }
         db.transaction(|| {
             let Some(hold) = get(&db, session_id)? else { return Ok(Claim::Missing) };
             if let Some(limit) = due_by {
@@ -176,6 +194,11 @@ mod tests {
         let (dir, store, holds) = open();
         let sid = session(&store, &dir);
         assert!(holds.get(&sid).unwrap().is_none());
+        let before: i64 = store
+            .db()
+            .scalar("select count(*) from sqlite_master where type = 'table' and name = 'rate_hold'", [])
+            .unwrap();
+        assert_eq!(before, 0, "the table exists only once a hold is written");
         let first = Hold {
             session_id: sid.clone(),
             due: Some(1000.0),
