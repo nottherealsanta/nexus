@@ -12,7 +12,7 @@ agents start, how they wait and how they recover. Builds on [81](81-session-outc
 | # | Item | Baseline | State |
 | --- | --- | --- | --- |
 | 1 | `session` takes a `directory`, so a builder starts in its worktree | 463 edits refused as outside the workspace in 333 sessions, 412 aimed at a worktree | on `main` |
-| 2 | Rate-limit hold: a root that hits a 429 keeps sub agent reports and resumes once at the reset | 27 failed Opus root turns in 10 days; one wait of 4.3 h until the user typed "continue" | open |
+| 2 | Rate-limit hold: a root that hits a 429 keeps sub agent reports and resumes once at the reset | 27 failed Opus root turns in 10 days; one wait of 4.3 h until the user typed "continue" | Core on `main`; Rune's notice open |
 | 3 | `quick` may take 40 steps instead of 20 | 119 of 269 turns (44%) ended on the cap | on `main` |
 | 4 | `bash_output` can wait for the exit or for a text | 1,685 of 2,223 waits woke early; ~45 h of commands contained a `sleep` | on `main` |
 | 5 | A sub agent's step is requested again when its stream breaks; 520/524 are retryable | 66 read timeouts (42 on 2026-12-22); the next request completed in 54 | on `main`, both clients |
