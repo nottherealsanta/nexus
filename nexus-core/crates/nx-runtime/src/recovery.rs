@@ -1069,6 +1069,8 @@ impl Runtime {
             self.inputs.hold(str_of(&item, "session_id"), true)?;
         }
         self.recover_handoffs()?;
+        // Before reports are delivered, so a held root keeps them until its timer resumes it.
+        self.load_rate_holds()?;
         // Runs that were `running` when the Core stopped are closed as `unclear`.
         self.checks();
         let turns = self.recover_turns()?;
