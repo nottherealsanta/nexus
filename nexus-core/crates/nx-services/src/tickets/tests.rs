@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::files;
-use super::service::{Options, TicketService};
+use super::service::{Options, QuestionClear, TicketService};
 use super::tool;
 use crate::attention::Attention;
 use crate::testing::{TestClock, TestCore, TestEvents, TestMcp};
@@ -944,7 +944,10 @@ async fn start_global_ticket_needs_an_existing_directory_for_a_new_session() {
         .unwrap();
     assert_eq!(started["created"], true);
     let sid = started["session"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(fix.session_row(&sid).directory, directory.to_string_lossy());
+    assert_eq!(
+        fix.session_row(&sid).directory,
+        directory.canonicalize().unwrap().to_string_lossy()
+    );
 }
 
 #[tokio::test]
@@ -1140,4 +1143,99 @@ async fn simultaneous_starts_create_only_one_session() {
     assert_eq!(detail["sessions"].as_array().unwrap().len(), 1, "{detail}");
     let created = [&a, &b].iter().filter(|r| r.as_ref().is_ok_and(|v| v["created"] == true)).count();
     assert_eq!(created, 1, "{a:?} {b:?}");
+}
+
+#[tokio::test]
+async fn global_ticket_after_archive_reuses_the_earlier_session_project_and_directory() {
+    let fix = Fixture::new();
+    let project = fix.project("global-back");
+    let sub = std::path::Path::new(&project.path).join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut new = StoreNewSession::new("old", "build");
+    new.directory = Some(sub.to_string_lossy().into_owned());
+    let sid = fix.store.peek(|db| db.create_session(&project, new.clone())).unwrap().id;
+    let id = fix.service.create(&json!({"title": "Global back"})).unwrap()["id"].as_str().unwrap().to_owned();
+    fix.service.link_session(&id, &sid).unwrap();
+
+    // Start with no directory reuses the latest earlier session's project and directory.
+    fix.core.archive_session(&sid, true, false).unwrap();
+    let started = fix.service.start_ticket(&id, &json!({})).await.unwrap();
+    assert_eq!(started["created"], true);
+    let first = started["session"]["id"].as_str().unwrap().to_owned();
+    let row = fix.session_row(&first);
+    assert_eq!(row.project_id, project.id);
+    assert_eq!(row.directory, sub.to_string_lossy());
+
+    // A recorded worktree that still exists goes first, even without a directory.
+    let worktree = fix.dir.path().join("global-wt");
+    std::fs::create_dir_all(&worktree).unwrap();
+    let wt = worktree.to_string_lossy().into_owned();
+    fix.service.set_location(&id, Some(&wt), Some("task")).unwrap();
+    fix.core.archive_session(&first, true, false).unwrap();
+    fix.service.set_question(&id, "decision", "Which?", &[], None, &[]).unwrap();
+    let answered = fix.service.answer_ticket(&id, &json!({"text": "there"})).await.unwrap();
+    let second = answered["session"]["id"].as_str().unwrap().to_owned();
+    let row = fix.session_row(&second);
+    assert_eq!(row.project_id, project.id);
+    assert_eq!(row.directory, wt);
+
+    // A directory that no longer exists falls back to that project's path.
+    std::fs::remove_dir_all(&worktree).unwrap();
+    fix.service.set_location(&id, None, None).unwrap();
+    fix.core.archive_session(&second, true, false).unwrap();
+    fix.service.set_question(&id, "decision", "Again?", &[], None, &[]).unwrap();
+    let answered = fix.service.answer_ticket(&id, &json!({"text": "checkout"})).await.unwrap();
+    let third = answered["session"]["id"].as_str().unwrap().to_owned();
+    let row = fix.session_row(&third);
+    assert_eq!(row.project_id, project.id);
+    assert_eq!(row.directory, project.path);
+}
+
+#[tokio::test]
+async fn queued_answer_clears_the_question_only_if_it_is_still_the_same() {
+    let fix = Fixture::new();
+    let project = fix.project("asked");
+    let sid = fix.session(&project, "worker");
+    let id = fix.service.create(&json!({"title": "Asked", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service.link_session(&id, &sid).unwrap();
+    fix.service.set_question(&id, "decision", "First?", &["A".into()], None, &[]).unwrap();
+    let first = fix.service.detail(&id).unwrap()["needs_you"]["asked"].as_f64();
+    fix.clock.advance(10.0);
+    fix.service.set_question(&id, "decision", "Second?", &["B".into()], None, &[]).unwrap();
+    let second = fix.service.detail(&id).unwrap()["needs_you"]["asked"].as_f64();
+    assert_ne!(first, second);
+    fix.service
+        .record_turn(&id, &sid, false, Some("answer"), QuestionClear::IfAsked(first), false)
+        .unwrap();
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["needs_you"]["question"], "Second?", "{detail}");
+    fix.service
+        .record_turn(&id, &sid, false, Some("answer"), QuestionClear::IfAsked(second), false)
+        .unwrap();
+    assert!(fix.service.detail(&id).unwrap()["needs_you"].is_null());
+}
+
+#[tokio::test]
+async fn a_failed_record_removes_a_newly_created_session() {
+    use std::os::unix::fs::PermissionsExt;
+    let fix = Fixture::new();
+    let project = fix.project("record-fail");
+    let id = fix.service.create(&json!({"title": "Fail", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let root = fix.root();
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let result = fix.service.start_ticket(&id, &json!({"text": "go"})).await;
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(result.is_err());
+    assert_eq!(fix.core.state.lock().unwrap().deleted.len(), 1);
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["status"], "todo");
+    assert_eq!(detail["sessions"], json!([]));
+    assert_eq!(detail["log"], json!([]));
 }

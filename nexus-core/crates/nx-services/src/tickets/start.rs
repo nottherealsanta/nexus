@@ -2,12 +2,13 @@
 //! session when the old one is archived, and the brief as the new session's first message.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use nx_types::{CoreError, NewSession, PromptOptions, Project};
+use nx_types::{CoreApi, CoreError, NewSession, PromptOptions, Project, Session};
 use serde_json::{Map, Value, json};
 
 use super::files;
-use super::service::TicketService;
+use super::service::{QuestionClear, TicketService};
 use super::tool::render_brief_with_note;
 
 type Result<T> = std::result::Result<T, CoreError>;
@@ -168,17 +169,48 @@ async fn plan_new_session(
     let core = service.core();
     let id = text(&detail["id"]);
     let project_id = detail["project_id"].as_str().filter(|value| !value.is_empty());
+    let mut earlier: Option<Session> = None;
     let project = match project_id {
         Some(pid) => core.project(pid)?,
-        None => {
-            let dir = directory.as_deref().ok_or_else(|| {
-                invalid(format!("ticket {id} has no project; a directory is required to start a new session"))
-            })?;
-            if !Path::new(dir).is_dir() {
-                return Err(invalid(format!("directory does not exist: {dir}")));
+        None => match directory.as_deref() {
+            Some(dir) => {
+                if !Path::new(dir).is_dir() {
+                    return Err(invalid(format!("directory does not exist: {dir}")));
+                }
+                core.open_project(dir, None, false)?
             }
-            core.open_project(dir, None, false)?
-        }
+            None => {
+                for item in detail["sessions"].as_array().into_iter().flatten().rev() {
+                    let Some(sid) = item["id"].as_str() else { continue };
+                    if let Ok(session) = core.session(sid) {
+                        earlier = Some(session);
+                        break;
+                    }
+                }
+                let Some(session) = &earlier else {
+                    return Err(invalid(format!(
+                        "ticket {id} has no project and no earlier session; a directory is required to start a new \
+                         session"
+                    )));
+                };
+                match core.project(&session.project_id) {
+                    Ok(project) => project,
+                    Err(_) if Path::new(&session.directory).is_dir() => {
+                        core.open_project(&session.directory, None, false)?
+                    }
+                    Err(_) => {
+                        return Err(invalid(format!(
+                            "ticket {id} has no project and no earlier session; a directory is required to start a \
+                             new session"
+                        )));
+                    }
+                }
+            }
+        },
+    };
+    let fallback = match &earlier {
+        Some(session) if Path::new(&session.directory).is_dir() => session.directory.clone(),
+        _ => project.path.clone(),
     };
     let never_started = detail["sessions"].as_array().is_none_or(|sessions| sessions.is_empty());
     let agent = agent.or_else(|| ticket_value(detail, "agent").map(str::to_owned));
@@ -202,7 +234,7 @@ async fn plan_new_session(
             if never_started && run_in == "worktree" {
                 worktree = true;
             }
-            if project_id.is_some() { project.path.clone() } else { directory.clone().unwrap_or_else(|| project.path.clone()) }
+            fallback
         }
     };
     let fields = NewSession {
@@ -220,6 +252,12 @@ async fn plan_new_session(
 fn result(ticket: Value, created: bool) -> Value {
     let session = ticket["session"].clone();
     json!({"ticket": ticket, "session": session, "created": created})
+}
+
+async fn remove_new_session(core: &Arc<dyn CoreApi>, ticket_id: &str, session_id: &str, why: &str) {
+    if let Err(failed) = core.delete_session(session_id, true).await {
+        tracing::error!("ticket {ticket_id} could not remove its new session {session_id} after {why}: {failed}");
+    }
 }
 
 impl TicketService {
@@ -240,9 +278,11 @@ impl TicketService {
                     .text
                     .clone()
                     .unwrap_or_else(|| format!("Continue with {id}."));
+                let hold = core.hold_turn(sid);
                 core.prompt(sid, &message, prompt_options("send"))?;
-                let ticket = self.record_turn(id, sid, false, None, false, false)?;
-                return Ok(result(ticket, false));
+                let recorded = self.record_turn(id, sid, false, None, QuestionClear::Never, false);
+                drop(hold);
+                return Ok(result(recorded?, false));
             }
         }
         let planned = plan_new_session(
@@ -260,17 +300,21 @@ impl TicketService {
         if let Some(text) = &request.text {
             message.push_str(&format!("\n## Request\n{text}\n"));
         }
+        let hold = core.hold_turn(&session.id);
         if let Err(error) = core.prompt(&session.id, &message, prompt_options("send")) {
-            if let Err(failed) = core.delete_session(&session.id, false).await {
-                tracing::error!(
-                    "ticket {id} could not remove its new session {} after a refused prompt: {failed}",
-                    session.id
-                );
-            }
+            drop(hold);
+            remove_new_session(&core, id, &session.id, "a refused prompt").await;
             return Err(error);
         }
-        let ticket = self.record_turn(id, &session.id, true, None, false, planned.clear_location)?;
-        Ok(result(ticket, true))
+        let recorded = self.record_turn(id, &session.id, true, None, QuestionClear::Never, planned.clear_location);
+        drop(hold);
+        match recorded {
+            Ok(ticket) => Ok(result(ticket, true)),
+            Err(error) => {
+                remove_new_session(&core, id, &session.id, "a failed record").await;
+                Err(error)
+            }
+        }
     }
 
     /// `POST /api/ticket/{id}/answer`: clear Needs you and continue or start the session with the answer.
@@ -288,40 +332,67 @@ impl TicketService {
                 "ticket {id} is waiting in its session; answer it in its session"
             )));
         }
+        let asked = needs["asked"].as_f64();
         let answer = answer_message(&detail, &request)?;
         let summary = answer_summary(&detail, &request);
         let core = self.core();
         if let Some(session) = detail["session"].as_object() {
             let sid = session["id"].as_str().unwrap_or_default();
             if session["archived"] != true {
-                let busy = session["busy"] == true;
-                let mode = if busy { "queue" } else { "send" };
-                let options = prompt_options(mode);
-                if let Err(error) = core.prompt(sid, &answer, options) {
-                    if mode == "send" && matches!(error, CoreError::Busy(_) | CoreError::InputBusy(_)) {
-                        core.prompt(sid, &answer, prompt_options("queue"))?;
-                    } else {
-                        return Err(error);
-                    }
+                if session["busy"] == true {
+                    core.prompt(sid, &answer, prompt_options("queue"))?;
+                    let ticket = self.record_turn(
+                        id,
+                        sid,
+                        false,
+                        Some(&summary),
+                        QuestionClear::IfAsked(asked),
+                        false,
+                    )?;
+                    return Ok(result(ticket, false));
                 }
-                let ticket = self.record_turn(id, sid, false, Some(&summary), true, false)?;
-                return Ok(result(ticket, false));
+                let hold = core.hold_turn(sid);
+                if let Err(error) = core.prompt(sid, &answer, prompt_options("send")) {
+                    drop(hold);
+                    if matches!(error, CoreError::Busy(_) | CoreError::InputBusy(_)) {
+                        core.prompt(sid, &answer, prompt_options("queue"))?;
+                        let ticket = self.record_turn(
+                            id,
+                            sid,
+                            false,
+                            Some(&summary),
+                            QuestionClear::IfAsked(asked),
+                            false,
+                        )?;
+                        return Ok(result(ticket, false));
+                    }
+                    return Err(error);
+                }
+                let recorded =
+                    self.record_turn(id, sid, false, Some(&summary), QuestionClear::Always, false);
+                drop(hold);
+                return Ok(result(recorded?, false));
             }
         }
         let planned = plan_new_session(self, &detail, None, None, None, None, None).await?;
         let session = core.create_session_ready(&planned.project, planned.fields, None, false).await?;
         let mut message = render_brief_with_note(&detail, planned.note.as_deref());
         message.push_str(&format!("\n## Answer\n{answer}\n"));
+        let hold = core.hold_turn(&session.id);
         if let Err(error) = core.prompt(&session.id, &message, prompt_options("send")) {
-            if let Err(failed) = core.delete_session(&session.id, false).await {
-                tracing::error!(
-                    "ticket {id} could not remove its new session {} after a refused prompt: {failed}",
-                    session.id
-                );
-            }
+            drop(hold);
+            remove_new_session(&core, id, &session.id, "a refused prompt").await;
             return Err(error);
         }
-        let ticket = self.record_turn(id, &session.id, true, Some(&summary), true, planned.clear_location)?;
-        Ok(result(ticket, true))
+        let recorded =
+            self.record_turn(id, &session.id, true, Some(&summary), QuestionClear::Always, planned.clear_location);
+        drop(hold);
+        match recorded {
+            Ok(ticket) => Ok(result(ticket, true)),
+            Err(error) => {
+                remove_new_session(&core, id, &session.id, "a failed record").await;
+                Err(error)
+            }
+        }
     }
 }

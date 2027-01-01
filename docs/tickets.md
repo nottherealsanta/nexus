@@ -93,8 +93,10 @@ goes back to In progress and clears `done_at`). A busy current session is refuse
 current session receives the request's `text`, or `Continue with <ID>.` when there is none. Otherwise a new session is
 created titled with the ticket's title, using the request's `agent`, `model`, `effort` and `run_in`, else the ticket's,
 else the defaults. A first start with `run_in: worktree` starts with the worktree switch. A recorded worktree that
-still exists is used; when it is gone the session starts in the project's checkout and the brief says so. A global
-ticket needs `directory` for a new session, else `400`.
+still exists is used; when it is gone the session starts in the project's checkout and the brief says so. For a new
+session without a `directory`, a global ticket reuses its latest earlier session's project and directory (falling back
+to that project's path when the directory is gone); only a global ticket that was never started needs `directory`,
+else `400`.
 
 **Brief.** A new session's first message is the brief (`origin: "ticket"`): the ticket with its last 20 log entries,
 path, earlier session ids and the three rules, followed by the request's `text` or answer under its own heading.

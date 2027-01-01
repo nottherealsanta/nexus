@@ -2,7 +2,7 @@
 //! covers them with Rust server tests rather than a parity scenario.
 
 use super::*;
-use nx_types::Role;
+use nx_types::{Role, ToolCall};
 
 fn body(value: Value) -> Vec<u8> {
     value.to_string().into_bytes()
@@ -41,6 +41,53 @@ impl Provider for QuickProvider {
     }
 
     fn stream(&self, _: Request) -> ProviderEvents {
+        Box::pin(futures::stream::iter(quick_events("done")))
+    }
+}
+
+struct AskEachTurnProvider;
+
+impl Provider for AskEachTurnProvider {
+    fn name(&self) -> &str {
+        "ask"
+    }
+
+    fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+        Ok(json!({}))
+    }
+
+    fn stream(&self, request: Request) -> ProviderEvents {
+        let prompt = request.messages.last().filter(|m| m.role == Role::User).map(|m| {
+            m.parts
+                .iter()
+                .filter_map(|p| match p {
+                    Part::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect::<String>()
+        });
+        let question = match prompt.as_deref() {
+            Some(text) if text.starts_with("# ") => Some("Asked at start?".to_owned()),
+            Some(text) if text.starts_with("Answer to ") => Some("Asked in answer?".to_owned()),
+            _ => None,
+        };
+        if let Some(question) = question {
+            let arguments = json!({"action": "ask", "kind": "decision", "question": question,
+                                   "options": ["Yes", "No"]})
+            .to_string();
+            let events = vec![
+                Ok(Event::ToolCallStarted { id: "ask1".into(), name: "ticket".into() }),
+                Ok(Event::ToolArgsDelta { id: "ask1".into(), delta: arguments.clone() }),
+                Ok(Event::PartDone(Part::ToolCall(ToolCall {
+                    id: "ask1".into(),
+                    name: "ticket".into(),
+                    arguments,
+                    ..ToolCall::default()
+                }))),
+                Ok(Event::Done { stop: Stop::ToolCalls, response_id: None, detail: None }),
+            ];
+            return Box::pin(futures::stream::iter(events));
+        }
         Box::pin(futures::stream::iter(quick_events("done")))
     }
 }
@@ -570,4 +617,43 @@ async fn simultaneous_starts_make_one_session_and_a_busy_answer_is_queued() {
     assert!(seen, "the queued answer ran after the busy turn");
     let texts = message_texts(&env, &sid);
     assert!(texts.iter().any(|text| text == &format!("Answer to {id}:\nqueued answer")), "{texts:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_calls_the_ticket_tool_at_once_finds_it_and_a_new_question_survives_its_answer() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let provider = Arc::new(AskEachTurnProvider);
+    let installed: Arc<dyn Provider> = provider.clone();
+    env.runtime.set_providers(Arc::new(move |_| Some((installed.clone(), "m".to_owned()))));
+    let project_dir = env._dir.path().join("ask-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let (status, project) = send(app, "POST", "/api/project", json!({"path": project_dir.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{project}");
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (status, created) =
+        send(app, "POST", "/api/ticket", json!({"title": "Ask", "project": project_id, "model": "claude/m"})).await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+
+    let (status, started) = send(app, "POST", &format!("/api/ticket/{id}/start"), json!({})).await;
+    assert_eq!(status, 200, "{started}");
+    let sid = started["session"]["id"].as_str().unwrap().to_owned();
+    wait_no_turn(&env.runtime, &sid).await;
+    let detail = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        json_body(&response)
+    };
+    assert_eq!(detail["needs_you"]["question"], "Asked at start?", "{detail}");
+
+    let (status, answered) = send(app, "POST", &format!("/api/ticket/{id}/answer"), json!({"option": 1})).await;
+    assert_eq!(status, 200, "{answered}");
+    wait_no_turn(&env.runtime, &sid).await;
+    let detail = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        json_body(&response)
+    };
+    assert_eq!(detail["needs_you"]["question"], "Asked in answer?", "{detail}");
+    assert_eq!(detail["needs_you"]["kind"], "decision");
 }

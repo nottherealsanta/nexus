@@ -19,6 +19,13 @@ pub const TICK_SECONDS: f64 = 5.0;
 
 type Result<T> = std::result::Result<T, CoreError>;
 
+/// When an answer clears Needs you: never, always (a held turn), or only if the same question is still pending.
+pub(super) enum QuestionClear {
+    Never,
+    Always,
+    IfAsked(Option<f64>),
+}
+
 #[derive(Clone, Debug)]
 struct KeyEntry {
     key: String,
@@ -1213,7 +1220,7 @@ impl TicketService {
         session_id: &str,
         new_session: bool,
         answered: Option<&str>,
-        clear_question: bool,
+        clear_question: QuestionClear,
         clear_location: bool,
     ) -> Result<Value> {
         let session_id = session_id.to_owned();
@@ -1235,7 +1242,12 @@ impl TicketService {
             }
             ticket.status = "in_progress".into();
             ticket.done_at = None;
-            if clear_question {
+            let clear = match clear_question {
+                QuestionClear::Never => false,
+                QuestionClear::Always => true,
+                QuestionClear::IfAsked(asked) => ticket.asked == asked,
+            };
+            if clear {
                 ticket.needs_you = None;
                 ticket.asked = None;
                 ticket.question.clear();
