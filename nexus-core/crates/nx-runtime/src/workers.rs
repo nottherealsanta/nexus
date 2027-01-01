@@ -74,4 +74,13 @@ impl Runtime {
             .notify(session_id, args)
             .map_err(|error| ToolError::new(error.message().trim_matches(['\'', '"']).to_owned()))
     }
+
+    /// The `ticket` tool (plans/102-tickets.md): ticket files backed by the attached services.
+    pub(crate) async fn ticket_tool(&self, session: &Session, args: &Value) -> Result<ToolOutput, ToolError> {
+        let Some(services) = self.services() else {
+            return Err(ToolError::new("tickets are not available"));
+        };
+        let text = services.ticket_tool(session, args).await?;
+        Ok(ToolOutput::from(text))
+    }
 }

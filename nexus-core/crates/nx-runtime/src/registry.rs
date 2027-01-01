@@ -75,6 +75,7 @@ pub fn check_tool_names(names: &[String], extra: &[String]) -> CoreResult<()> {
         agents::INSPECT_TOOL,
         agents::ESCALATE_TOOL,
         agents::NOTIFY_TOOL,
+        agents::TICKET_TOOL,
         SKILL_TOOL,
     ]);
     known.extend(MCP_TOOLS);
@@ -141,6 +142,10 @@ pub fn enabled_names<S: for<'a> Index<&'a str, Output = Value>>(
         if !child && automation["notify"].as_str() != Some("off") && on(agents::NOTIFY_TOOL) {
             names.push(agents::NOTIFY_TOOL.to_owned());
         }
+    }
+    // New root snapshots freeze the ticket tool; old snapshots, children, forks and the Manager lack the flag.
+    if snapshot["ticket"].as_bool().unwrap_or(false) && !child && on(agents::TICKET_TOOL) {
+        names.push(agents::TICKET_TOOL.to_owned());
     }
     let state = &snapshot["workspace"];
     if state["entry"].as_bool().unwrap_or(false) && on(workspace_control::EXPOSE) {
@@ -388,6 +393,7 @@ pub(crate) fn definition(
         agents::ESCALATE_TOOL => escalate_definition(),
         agents::AUTOMATION_TOOL => snapshots::tool_record(&nx_services::automations::tool::definition()),
         agents::NOTIFY_TOOL => snapshots::tool_record(&nx_services::automations::tool::notify_definition()),
+        agents::TICKET_TOOL => snapshots::tool_record(&nx_services::tickets::tool::definition()),
         n if workspace_control::CONTROL_NAMES.contains(&n) => {
             workspace_control::definition(n).ok_or_else(|| invalid(format!("no definition for tool {n}")))?
         }

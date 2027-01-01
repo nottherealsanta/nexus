@@ -495,7 +495,7 @@ can be a prompt-cache hit:
   followed by a blank line and `Task: ‹prompt›`. Cache reuse is opportunistic,
   not guaranteed or free.
 - **Read-only:** the approval gate refuses a fork's `edit`, `write`, `patch`,
-  `bash_kill` and workspace control calls (`runtime.FORK_REFUSED`), inside `code` cells too,
+  `bash_kill`, `ticket` and workspace control calls (`runtime.FORK_REFUSED`), inside `code` cells too,
   and every `mcp_call` whose target is not marked `readOnlyHint` ("refused: a
   fork is read-only …", with advice to report the change so the parent makes
   it). The definitions stay for the cache. `bash` stays available for reading

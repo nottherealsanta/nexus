@@ -35,6 +35,8 @@ pub(crate) struct Build<'a> {
     pub workspace: Option<Value>,
     pub directory_changes: Option<Value>,
     pub automation: Option<Value>,
+    /// Whether to freeze the `ticket` tool; `None` means new root sessions only.
+    pub ticket: Option<bool>,
     /// A child or an agent switch keeps the skills and MCP servers its session started with.
     pub carry: Option<(Value, Value)>,
     pub depth: Option<usize>,
@@ -56,6 +58,7 @@ impl<'a> Build<'a> {
             workspace: None,
             directory_changes: None,
             automation: None,
+            ticket: None,
             carry: None,
             depth: None,
         }
@@ -165,7 +168,7 @@ impl Runtime {
 
     /// Freeze one session's agent, prompt, tool schemas (user tool code included) and child catalog.
     pub(crate) fn build_snapshot(&self, build: Build<'_>) -> CoreResult<Value> {
-        let Build { project, directory, spec, found, disabled, child, origin, .. } = build;
+        let Build { project, directory, spec, found, disabled, child, origin, ticket, .. } = build;
         let registry = registry_specs();
         let user_tools = self.extensions(Some(&project.path));
         let (skill_book, mcp_book) = match build.carry {
@@ -216,6 +219,11 @@ impl Runtime {
                 control.clear();
             }
         }
+        let ticket = ticket.unwrap_or_else(|| {
+            origin == "created"
+                && !child
+                && crate::common::config_values().map_or(true, |values| values["tickets"]["tool"] != Value::Bool(false))
+        });
         let state = build.workspace.unwrap_or_else(|| json!({"entry": false, "activated": true}));
         // Do not retrofit the tool into reconstructed history with an unknown request prefix.
         let messaging = json!({
@@ -224,7 +232,7 @@ impl Runtime {
             "listing": true, "inspect": true});
         let grants = json!({"granted_tools": granted, "control": control, "delegation": delegation,
                             "workspace": state, "messaging": messaging, "escalation": child,
-                            "automation": build.automation});
+                            "automation": build.automation, "ticket": ticket});
         let names = enabled_names(&grants, &disabled, child);
         // Display order: the same list with nothing switched off, so a disabled tool keeps its place.
         let tool_order = enabled_names(&grants, &HashSet::new(), child);
@@ -260,6 +268,9 @@ impl Runtime {
         put("agent", snapshots::agent_record(spec));
         put("granted_tools", json!(granted));
         put("control", json!(control));
+        if ticket {
+            put("ticket", true.into());
+        }
         if delegation {
             put("delegation", true.into());
             put("depth", build.depth.into());

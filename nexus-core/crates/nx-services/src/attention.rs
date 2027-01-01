@@ -238,7 +238,8 @@ impl Attention {
         let db_result = self.0.db.with(|db| {
             let latest: HashMap<String, Map<String, Value>> = rows(
                 db,
-                "select session_id, id, status, finished, error, max(started) from turn group by session_id",
+                "select session_id, id, status, finished, error, max(started) from turn \
+                 where coalesce(json_extract(data, '$.ticket_notice'), 0) = 0 group by session_id",
                 [],
             )?
             .into_iter()
@@ -661,6 +662,9 @@ impl Attention {
         if !kind.starts_with("session.") && !kind.starts_with("permission.") && !kind.starts_with("question.") {
             return;
         }
+        if kind == "session.status" && data["ticket_notice"].as_bool() == Some(true) {
+            return;
+        }
         if kind == "session.deleted" {
             let gone = data["id"].as_str().or(data["session_id"].as_str()).unwrap_or_default();
             let mut state = lock(&self.0.state);
@@ -1042,6 +1046,7 @@ fn compute(
     let turn = db
         .query_row(
             "select session_id, id, status, finished, error from turn where session_id = ? \
+             and coalesce(json_extract(data, '$.ticket_notice'), 0) = 0 \
              order by started desc, rowid desc limit 1",
             [root],
             crate::db::row_map,

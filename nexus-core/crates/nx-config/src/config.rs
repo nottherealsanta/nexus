@@ -266,6 +266,7 @@ fn valid(section: &str, key: &str, value: &Value) -> bool {
         ("sessions", _) => int_in(value, 0, 3650 * 86400),
         ("automations", "enabled") => value.is_boolean(),
         ("automations", _) => text.is_some_and(|t| t.chars().count() <= 200 && (t.is_empty() || t.contains('/'))),
+        ("tickets", "tool") => value.is_boolean(),
         ("pwa", _) => value.is_boolean(),
         ("web", "search_url") => {
             text.is_some_and(|t| (t.starts_with("http://") || t.starts_with("https://")) && t.chars().count() <= 2048)

@@ -8,7 +8,7 @@ The clients are separate repositories composed by Prime ([components.md](compone
 their submodule paths, so a layout change is committed in `nexus-tui` and `nexus-rune` and then pinned in Prime.
 
 Desktop and web only: the TUI, NSH on desktop and web, and the iPad (it runs the desktop client). The phone client
-keeps its three tabs and ignores all of this. The model sees none of it: tabs, splits and open files are UI state, not
+keeps its four tabs and ignores all of this. The model sees none of it: tabs, splits and open files are UI state, not
 context, so the timeline rule is unchanged.
 
 ## The model
