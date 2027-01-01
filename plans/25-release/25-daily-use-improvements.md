@@ -67,6 +67,8 @@ get it.
   commands that exited 0 because of a pipe; about 1,750 unclear.
 - [x] Rune and TUI turn footer: for example `cargo test passed · ruff failed`, `no checks ran`, `changed since`; the popover
   shows command, folder, commit and time.
+- [x] Taken out of the footer again (user, 2027-01-01): no checks or results in the footer or Turn details; Turn details only
+  says `Code changed since checks ran`. Core still records them.
 - [ ] Consider telling agents to stop hiding exit codes behind `| tail` (prompt change, needs the user's OK).
 
 ## 6. Fast lists

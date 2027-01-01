@@ -14,6 +14,7 @@
 - Mark sessions that have background commands running (Rune).
 - Show the context percentage above the send button, and move sync and publish into Source Control (Rune).
 - Quieten the notification badge in both clients; in Rune, a middle-click marks everything read.
+- Take test, lint and build results out of the line under each reply. Its details only say `Code changed since checks ran` when that applies (Rune and TUI).
 - Return to the sent message when you scroll back down, and mark worktrees of submodules, in both clients.
 
 ### Not verified
