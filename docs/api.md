@@ -2075,6 +2075,8 @@ the file, ids, pictures and limits. A ticket id is `<KEY>-<n>` (`GEN-<n>` withou
 | `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in`; `revision?` | the detail; `409` when `revision` is stale; `400` for a limit or a broken file |
 | `DELETE /api/ticket/{id}` | — | `{deleted}`; sessions and worktrees stay; `409` while its current session is busy |
 | `POST /api/ticket/{id}/comment` | `{text}` | the detail; the log gets a `user` entry |
+| `POST /api/ticket/{id}/start` | `{agent?, model?, effort?, run_in?, directory?, text?}` | `{ticket, session, created}`; sends to the idle current session or creates a new one; `409` while its current session is busy; a global ticket that was never started needs `directory` for a new session, otherwise the latest earlier session's project and directory are used |
+| `POST /api/ticket/{id}/answer` | `{option?, text?}` (option from 1) | `{ticket, session, created}`; clears Needs you and continues, queues while busy, or creates a new session when archived; `409` without a pending question or while the question lives in the session (`answer it in its session`) |
 | `GET /api/ticket/{id}/file/{name}` | — | the picture in `tickets/files/<ID>/`; only a plain file name inside that folder is served |
 
 A summary is `{id, title, project_id, project_name, status, needs_you, now, checks: {done, total}, session: {id, title,
@@ -2085,6 +2087,7 @@ with its `id` and `error`.
 
 The detail adds `goal`, `done_when: [{text, done}]`, `decisions: [{date, text}]`, `log: [{time, by, text, images}]`
 (oldest first), `sessions: [{id, title, busy, archived, created}]`, `path` and `other` (unknown sections as Markdown).
+`start` and `answer` return the ticket detail, its current session summary and whether a new session was created.
 Limits are refused with a message naming the limit. Order within a column: In progress has Needs you first (longest
 waiting on top), then busy, then latest update; To do is newest first; Done is latest first.
 

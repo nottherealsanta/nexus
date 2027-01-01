@@ -84,6 +84,28 @@ pub fn ticket_comment(app: Arc<App>, mut ctx: Ctx) -> Reply {
     })
 }
 
+pub fn ticket_start(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let server = services(&app)?;
+        let id = ctx.param("id").to_owned();
+        let body = ctx.body().await?;
+        let value = Value::Object(body);
+        let outcome = server.tickets.start_ticket(&id, &value).await?;
+        Ok(HttpResponse::json(200, &outcome))
+    })
+}
+
+pub fn ticket_answer(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let server = services(&app)?;
+        let id = ctx.param("id").to_owned();
+        let body = ctx.body().await?;
+        let value = Value::Object(body);
+        let outcome = server.tickets.answer_ticket(&id, &value).await?;
+        Ok(HttpResponse::json(200, &outcome))
+    })
+}
+
 pub fn ticket_file(app: Arc<App>, ctx: Ctx) -> Reply {
     Box::pin(async move {
         let server = services(&app)?;
