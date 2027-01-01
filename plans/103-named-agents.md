@@ -120,11 +120,41 @@ The user asking in a group gets the same limit, because others read the answer. 
 - [ ] 4. Hearing back: an agent reports when something the user asked for is done or needs a yes.
 - [ ] 5. Knuth answers the user's WhatsApp chat; in groups he has his character and nothing else. Passing a friend's
       question on to the user.
-- [ ] 6. Voice as the agent itself. Research first; its own plan.
+- [ ] 6. Voice as the agent itself: the experiment above, then the design it points to.
 - [ ] 7. Toolboxes: the format, then *meetings* and *location* for Annie.
 - [ ] 8. General in Rune: rows with the agent's name, New conversation with an agent, New agent, edit character and memory.
 
 Steps 1 to 5 are Core, in this order, each on `main` only after it was used on the test Nexus. Step 8 can follow step 2.
+
+## Voice: the voice is the agent (researched 2027-01-01)
+
+**Why it feels like two people:** in every voice mode one model talks and another thinks. The voice model has its own
+prompt and answers small things itself. What the Manager finds out comes back to it, and it says that again in its own
+words. In `duplex`, the mode in use, Core gives the voice model neither the character, the memory nor the state of Nexus.
+
+**Why it was built so:** speed. The Manager's model needs 3.4 s (median of 323 requests in 30 days; 4.9 s for one in ten)
+before its first word, on top of 0.8 s to notice the end of speech, and recognising and speaking. The voice models alone
+answer in about 1.6 s.
+
+| Design | Is it Nex? | First sound |
+| --- | --- | --- |
+| **One brain:** speech to text, Nex himself, text to speech | Fully | About 4.5 to 5 s with today's model and settings (estimate) |
+| **One mind, quick tongue:** a fast voice listens and reacts; everything with content is Nex's own words, spoken as written | Yes, if the voice may say very little by itself | 1 to 2 s for the reaction, then Nex |
+| **The voice model is Nex**, with his tools and memory | Fully | Fast, but unknown whether such a model handles his tools and confirmations well |
+
+**Proposal: one brain as the base**, because it is the only one that cannot contradict itself, **and a quick tongue only
+for what is still too slow**: a short reaction in Nex's manner ("Let me look"), never a fact, an answer or a promise.
+
+What holds for any of them, and so belongs in steps 1 and 2:
+
+- Nex's conversation is the only transcript. What was said aloud is in it, word for word.
+- Nex's words are spoken as written, not retold.
+- Character, memory and state come from the agent; no voice mode has a prompt of its own beyond how to speak.
+- Each agent has its own speaking voice. "Let me talk to Annie" hands the call to her with the user's request, and not
+  with Nex's memory or his open confirmations.
+
+**Experiment that decides it:** the time to Nex's first sentence for faster models and lower effort with the same prompt and
+the same ten spoken requests. Under about 2 s, one brain is enough and the quick tongue is not built.
 
 ## Together with Tickets
 
@@ -150,6 +180,8 @@ Steps 1 to 5 are Core, in this order, each on `main` only after it was used on t
 - The Manager's existing tests pass unchanged after step 1.
 
 ## Open
+
+0. Voice: does the user prefer Nex's own answer after about 2 s, or an instant reaction first and the answer later?
 
 1. Where Annie gets the user's location: his iPhone is the only source that is always right, and needs a small part in the
    Nexus iOS app or an iOS Shortcut. To be looked into in step 7.
