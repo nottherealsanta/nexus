@@ -3,13 +3,15 @@
 use nx_types::{FnTool, Tool, ToolSpec};
 
 use super::*;
-use crate::kernels::{Approve, MAX_CALLS, MAX_KERNELS, MAX_WORKERS, Publish};
+use crate::kernels::{Approve, MAX_CALLS, MAX_KERNELS, MAX_SHARED_BYTES, MAX_WORKERS, Publish};
 
 type Events = Arc<Mutex<Vec<(String, Value)>>>;
 type Answer = Arc<dyn Fn() -> futures::future::BoxFuture<'static, String> + Send + Sync>;
 
 struct Cell {
     session: String,
+    tree: String,
+    tree_created: f64,
     tools: Vec<Arc<dyn Tool>>,
     approve: Approve,
     events: Events,
@@ -24,6 +26,8 @@ impl Cell {
         ctx.call_id = Some("outer".into());
         Self {
             session: "root".into(),
+            tree: "root".into(),
+            tree_created: nx_base::time::now(),
             tools: crate::default_tools(Arc::new(DefaultSettings)),
             approve: Arc::new(|_, _| Box::pin(async { Ok(true) })),
             events: Arc::default(),
@@ -31,6 +35,16 @@ impl Cell {
             ctx,
             args: json!({"code": code}),
         }
+    }
+
+    fn tree(mut self, name: &str) -> Self {
+        self.tree = name.into();
+        self
+    }
+
+    fn created(mut self, created: f64) -> Self {
+        self.tree_created = created;
+        self
     }
 
     fn arg(mut self, key: &str, value: impl Into<Value>) -> Self {
@@ -54,6 +68,8 @@ impl Cell {
         let run = Run {
             root: self.session.clone(),
             caller: self.session,
+            tree: self.tree,
+            tree_created: self.tree_created,
             ctx: self.ctx,
             tools: self.tools,
             approve: self.approve,
@@ -457,6 +473,261 @@ async fn cells_past_the_worker_cap_wait_for_a_slot() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(*entered.lock().unwrap(), MAX_WORKERS);
     gate.add_permits(MAX_WORKERS + 1);
+    for task in tasks {
+        assert!(task.await.unwrap().contains("Out [1]: 7"));
+    }
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn child_copy_sees_parent_heap_and_stays_independent() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let out = Cell::new(&ctx, "x = 41\nx").run(&kernels).await;
+    assert!(out.contains("Out [1]: 41"), "{out}");
+    kernels.store_output("root", "bash:a", "alpha", None).await.unwrap();
+    let parent = kernels.main("root").unwrap();
+    kernels.copy_to_child(&parent, "child").await;
+
+    let child = Cell::new(&ctx, "print('x', x, 'out', outputs['bash:a'])\ny = 5\nx = 99")
+        .session("child")
+        .tree("root")
+        .run(&kernels)
+        .await;
+    assert!(child.contains("x 41 out alpha"), "{child}");
+    assert!(kernels.main("child").is_some());
+    let parent_out = Cell::new(&ctx, "x").run(&kernels).await;
+    assert!(parent_out.contains("Out [2]: 41"), "{parent_out}");
+    let missing_y = Cell::new(&ctx, "y").run(&kernels).await;
+    assert!(missing_y.contains("NameError"), "{missing_y}");
+    let later = Cell::new(&ctx, "print(x)\nz = 7").run(&kernels).await;
+    assert!(later.contains("41"), "{later}");
+    let child_after = Cell::new(&ctx, "z").session("child").tree("root").run(&kernels).await;
+    assert!(child_after.contains("NameError"), "{child_after}");
+    let child_x = Cell::new(&ctx, "x").session("child").tree("root").run(&kernels).await;
+    assert!(child_x.contains("Out [3]: 99"), "{child_x}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn launch_copy_does_not_wait_for_a_busy_parent_and_uses_state_before_the_cell() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    assert!(Cell::new(&ctx, "x = 10\nx").run(&kernels).await.contains("Out [1]: 10"));
+    let release = Arc::new(tokio::sync::Notify::new());
+    let entered = Arc::new(Mutex::new(false));
+    let (gate, flag) = (release.clone(), entered.clone());
+    let hold: Answer = Arc::new(move || {
+        let gate = gate.clone();
+        *flag.lock().unwrap() = true;
+        Box::pin(async move {
+            gate.notified().await;
+            "released".to_owned()
+        })
+    });
+    let task = tokio::spawn({
+        let kernels = kernels.clone();
+        let cell = Cell::new(&ctx, "x = 1\nawait hold()").tools(vec![tool("hold", hold)]);
+        async move { cell.run(&kernels).await }
+    });
+    until("the parent cell", || *entered.lock().unwrap()).await;
+    let parent = kernels.main("root").unwrap();
+    tokio::time::timeout(Duration::from_millis(500), kernels.copy_to_child(&parent, "child"))
+        .await
+        .expect("launch waited for the busy parent");
+    let child = Cell::new(&ctx, "x").session("child").tree("root").run(&kernels).await;
+    assert!(child.contains("Out [1]: 10"), "{child}");
+    release.notify_waiters();
+    let finished = task.await.unwrap();
+    assert!(finished.contains("released"), "{finished}");
+    let parent_x = Cell::new(&ctx, "x").run(&kernels).await;
+    assert!(parent_x.contains("Out [3]: 1"), "{parent_x}");
+    let child_again = Cell::new(&ctx, "x").session("child").tree("root").run(&kernels).await;
+    assert!(child_again.contains("Out [2]: 10"), "{child_again}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn parallel_children_share_values_and_mutations_do_not_reach_the_store() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let first = Arc::new(tokio::sync::Barrier::new(2));
+    let second = Arc::new(tokio::sync::Barrier::new(2));
+    let sync = |name: &str, barrier: Arc<tokio::sync::Barrier>| {
+        let answer: Answer = Arc::new(move || {
+            let barrier = barrier.clone();
+            Box::pin(async move {
+                barrier.wait().await;
+                "ok".to_owned()
+            })
+        });
+        tool(name, answer)
+    };
+    let (sync1, sync2) = (sync("sync1", first), sync("sync2", second));
+    let code1 = "data = [1, 2]\nawait sync1()\nshare('c1', data)\ndata.append(3)\nawait sync2()\n\
+                 got = shared('c2')\ngot.append(99)\nprint('c1', shared('c1'), shared('c2'))";
+    let code2 = "await sync1()\nshare('c2', [5])\nawait sync2()\nprint('c2', shared('c1'), shared('c2'))";
+    let task1 = tokio::spawn({
+        let kernels = kernels.clone();
+        let cell = Cell::new(&ctx, code1).session("c1").tree("root").tools(vec![sync1.clone(), sync2.clone()]);
+        async move { cell.run(&kernels).await }
+    });
+    let task2 = tokio::spawn({
+        let kernels = kernels.clone();
+        let cell = Cell::new(&ctx, code2).session("c2").tree("root").tools(vec![sync1, sync2]);
+        async move { cell.run(&kernels).await }
+    });
+    let (out1, out2) = (task1.await.unwrap(), task2.await.unwrap());
+    assert!(out1.contains("c1 [1, 2] [5]"), "{out1}");
+    assert!(out2.contains("c2 [1, 2] [5]"), "{out2}");
+    let root = Cell::new(&ctx, "print(shared('c1'), shared('c2'))").run(&kernels).await;
+    assert!(root.contains("[1, 2] [5]"), "{root}");
+    let payload = kernels.shared_payload("root").await;
+    let writers: Vec<&str> =
+        payload["entries"].as_array().unwrap().iter().filter_map(|entry| entry["writer"].as_str()).collect();
+    assert!(writers.contains(&"c1") && writers.contains(&"c2"), "{payload}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn shared_store_limits_validation_errors_and_restart_wording() {
+    let (dir, ctx) = temp();
+    let real = nx_base::sidecar::sidecar_python().unwrap();
+    let pid = dir.path().join("sidecar.pid");
+    let wrapper = format!("#!/bin/sh\necho $$ > '{}'\nexec '{}' \"$@\"\n", pid.display(), real.display());
+    let kernels = Kernels::with_python(None, Some(script(dir.path(), "python", &wrapper)));
+    let out = Cell::new(&ctx, "share('ok', 'a' * 100)\nprint(shared())").run(&kernels).await;
+    assert!(
+        out.contains("'name': 'ok'")
+            && out.contains("'type': 'str'")
+            && out.contains("'size': 100")
+            && out.contains("'writer': 'root'"),
+        "{out}"
+    );
+    let before = kernels.shared_payload("root").await;
+    let current = before["bytes"].as_u64().unwrap();
+    let out =
+        Cell::new(&ctx, "try:\n    share('big', 'a' * (16 * 1024 * 1024 + 1))\nexcept ValueError as e:\n    print(e)")
+            .run(&kernels)
+            .await;
+    assert!(
+        out.contains(&format!("{} bytes", MAX_SHARED_BYTES + 1))
+            && out.contains(&format!("currently holds {current} bytes"))
+            && out.contains(&format!("cap is {MAX_SHARED_BYTES} bytes")),
+        "{out}"
+    );
+    let after = kernels.shared_payload("root").await;
+    assert_eq!(after, before, "failed write changed the store");
+    for (code, needle, hint) in [
+        ("share('t', (1, 2))", "tuple", "use a list or str instead"),
+        ("share('t', {1, 2})", "set", "use a list or str instead"),
+        ("share('t', b'x')", "bytes", "use a list or str instead"),
+        ("share('t', {(1, 2): 2})", "tuple key", "use a str key instead"),
+        (
+            "class C:\n    def __init__(self):\n        self.x = 1\nshare('t', C())",
+            "MontyClassProxy",
+            "use a list or str instead",
+        ),
+    ] {
+        let out = Cell::new(&ctx, code).run(&kernels).await;
+        assert!(out.contains("TypeError") && out.contains(needle) && out.contains(hint), "{code}: {out}");
+    }
+    let missing = Cell::new(&ctx, "shared('nope')").run(&kernels).await;
+    assert!(
+        missing.contains("KeyError") && missing.contains("'ok'") && !missing.contains("kept in memory only"),
+        "{missing}"
+    );
+    let out = Cell::new(&ctx, "for i in range(25):\n    share('n' + str(i), i)").run(&kernels).await;
+    assert!(!out.starts_with("error:"), "{out}");
+    let listed = Cell::new(&ctx, "shared('absent')").run(&kernels).await;
+    assert!(listed.contains("and 6 more"), "{listed}");
+    let old_root = Cell::new(&ctx, "shared('absent')").session("old").tree("old").created(0.0).run(&kernels).await;
+    assert!(
+        old_root.contains("values shared before the restart are lost because they are kept in memory only"),
+        "{old_root}"
+    );
+
+    let pid_text = std::fs::read_to_string(&pid).unwrap();
+    let _ = std::process::Command::new("kill").args(["-9", pid_text.trim()]).status();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let lost = Cell::new(&ctx, "1").run(&kernels).await;
+    assert!(lost.contains("sidecar stopped") && lost.contains("variables were lost"), "{lost}");
+    let restarted = Cell::new(&ctx, "shared('ok')").run(&kernels).await;
+    assert!(
+        restarted.contains("KeyError")
+            && restarted.contains("values shared before the restart are lost because they are kept in memory only"),
+        "{restarted}"
+    );
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn another_session_tree_cannot_see_values_even_through_a_borrowed_kernel() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let a = Cell::new(&ctx, "x = 1\nshare('secret', {'v': 42})").session("a").tree("treeA").run(&kernels).await;
+    assert!(!a.starts_with("error:"), "{a}");
+    let a_kernel = kernels.main("a").unwrap();
+    let b = Cell::new(&ctx, "shared('secret')").session("b").tree("treeB").run(&kernels).await;
+    assert!(b.contains("KeyError") && b.contains("no names are shared"), "{b}");
+    let borrowed = Cell::new(
+        &ctx,
+        "print(shared())\nshare('from_b', 1)\ntry:\n    shared('secret')\nexcept KeyError as e:\n    print('missing', e)",
+    )
+    .session("borrower")
+    .tree("treeB")
+    .arg("kernel_id", a_kernel)
+    .run(&kernels)
+    .await;
+    assert!(borrowed.contains("[]") && borrowed.contains("missing"), "{borrowed}");
+    assert!(!borrowed.contains("{'v': 42}"), "{borrowed}");
+    let again = Cell::new(&ctx, "shared('secret')['v']").session("a").tree("treeA").run(&kernels).await;
+    assert!(again.contains("Out [3]: 42"), "{again}");
+    let from_b = Cell::new(&ctx, "shared('from_b')").session("b").tree("treeB").run(&kernels).await;
+    assert!(from_b.contains("Out [2]: 1"), "{from_b}");
+    let not_in_a = Cell::new(&ctx, "shared('from_b')").session("a").tree("treeA").run(&kernels).await;
+    assert!(not_in_a.contains("KeyError"), "{not_in_a}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn unused_child_copies_are_lazy_bounded_and_hold_no_worker() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    assert!(Cell::new(&ctx, "x = 1\nx").run(&kernels).await.contains("Out [1]: 1"));
+    let parent = kernels.main("root").unwrap();
+    for i in 0..257 {
+        kernels.copy_to_child(&parent, &format!("c{i}")).await;
+    }
+    assert_eq!(kernels.list().len(), 1, "a pending copy was listed");
+    assert!(kernels.main("c0").is_none() && kernels.main("c256").is_none());
+    // At most 256 are kept: the oldest is dropped.
+    let oldest = Cell::new(&ctx, "x").session("c0").tree("root").run(&kernels).await;
+    assert!(oldest.contains("NameError"), "{oldest}");
+    let newest = Cell::new(&ctx, "x").session("c256").tree("root").run(&kernels).await;
+    assert!(newest.contains("Out [1]: 1"), "{newest}");
+    // A pending copy takes no worker slot: every worker is still available.
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let entered = Arc::new(Mutex::new(0));
+    let (held, count) = (gate.clone(), entered.clone());
+    let hold: Answer = Arc::new(move || {
+        let gate = held.clone();
+        *count.lock().unwrap() += 1;
+        Box::pin(async move {
+            gate.acquire().await.unwrap().forget();
+            "7".to_owned()
+        })
+    });
+    let hold = tool("hold", hold);
+    let tasks: Vec<_> = (0..MAX_WORKERS)
+        .map(|i| {
+            let cell = Cell::new(&ctx, "int(await hold())").session(&format!("w{i}")).tools(vec![hold.clone()]);
+            let kernels = kernels.clone();
+            tokio::spawn(async move { cell.run(&kernels).await })
+        })
+        .collect();
+    until("every worker slot", || *entered.lock().unwrap() == MAX_WORKERS).await;
+    gate.add_permits(MAX_WORKERS);
     for task in tasks {
         assert!(task.await.unwrap().contains("Out [1]: 7"));
     }

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
 import contextlib
 import itertools
 import json
@@ -17,6 +18,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,153 @@ from pydantic_monty import AsyncMonty, MontyCrashedError, MontyDisconnectError, 
 from pydantic_monty._binary import find_monty_binary
 
 FAILURES = (MontyError, OSError, ValueError, RuntimeError, TypeError)
+
+MAX_SHARED_BYTES = 16 * 1024 * 1024
+MAX_SHARED_NAME = 100
+SHARED_MISSING = object()
+
+
+def _copy_shared(value: Any, where: str) -> tuple[Any, int]:
+    """Validate a shared value, deep-copy it and estimate its bytes."""
+    kind = type(value)
+    if value is None or kind is bool:
+        return value, 8
+    if kind is int or kind is float:
+        return value, 8
+    if kind is str:
+        return str(value), len(value.encode("utf-8"))
+    if kind is list:
+        out = []
+        size = 8
+        for index, item in enumerate(value):
+            copied, cost = _copy_shared(item, f"{where}[{index}]")
+            out.append(copied)
+            size += cost
+        return out, size
+    if kind is dict:
+        out = {}
+        size = 8
+        for key, item in value.items():
+            key_kind = type(key)
+            if key is None or key_kind is bool:
+                pass
+            elif key_kind is int or key_kind is float:
+                pass
+            elif key_kind is str:
+                pass
+            else:
+                raise TypeError(
+                    f"cannot share a {key_kind.__name__} key at {where} ({key!r}); keys must be str, int, float, "
+                    "bool or None; use a str key instead")
+            copied, cost = _copy_shared(item, f"{where}[{key!r}]")
+            key_cost = len(key.encode("utf-8")) if key_kind is str else 8
+            out[key] = copied
+            size += key_cost + cost
+        return out, size
+    raise TypeError(
+        f"cannot share a {kind.__name__} at {where}; only str, int, float, bool, None, list and dict are allowed; "
+        "use a list or str instead")
+
+
+def _copy_plain(value: Any) -> Any:
+    kind = type(value)
+    if kind is list:
+        return [_copy_plain(item) for item in value]
+    if kind is dict:
+        return {key: _copy_plain(item) for key, item in value.items()}
+    return value
+
+
+def _shared_size(value: Any) -> int | None:
+    kind = type(value)
+    if kind is str:
+        return len(value)
+    if kind is list or kind is dict:
+        return len(value)
+    return None
+
+
+class SharedEntry:
+    __slots__ = ("value", "bytes", "writer", "written")
+
+    def __init__(self, value: Any, size: int, writer: str, written: float) -> None:
+        self.value = value
+        self.bytes = size
+        self.writer = writer
+        self.written = written
+
+
+class TreeStore:
+    def __init__(self) -> None:
+        self.entries: dict[str, SharedEntry] = {}
+        self.total = 0
+
+    def put(self, name: Any, value: Any, writer: str) -> None:
+        if type(name) is not str:
+            raise TypeError(f"share name must be a str, not {type(name).__name__}")
+        if not name:
+            raise ValueError("share name must be a non-empty string")
+        if len(name) > MAX_SHARED_NAME:
+            raise ValueError(f"share name is {len(name)} characters; at most {MAX_SHARED_NAME} are allowed")
+        copied, size = _copy_shared(value, "value")
+        old = self.entries.get(name)
+        current = self.total - (old.bytes if old is not None else 0)
+        if current + size > MAX_SHARED_BYTES:
+            raise ValueError(
+                f"cannot share {name!r}: the value is {size} bytes, the store currently holds {current} bytes, and "
+                f"the cap is {MAX_SHARED_BYTES} bytes (16 MiB)")
+        if old is not None:
+            del self.entries[name]
+        entry = SharedEntry(copied, size, writer, time.time())
+        self.entries[name] = entry
+        self.total = current + size
+
+    def get(self, name: Any, lost_possible: bool) -> Any:
+        if type(name) is not str:
+            raise TypeError(f"shared name must be a str, not {type(name).__name__}")
+        if not name:
+            raise ValueError("shared name must be a non-empty string")
+        entry = self.entries.get(name)
+        if entry is None:
+            names = list(self.entries)
+            if names:
+                shown = ", ".join(repr(n) for n in names[:20])
+                if len(names) > 20:
+                    shown += f", and {len(names) - 20} more"
+                message = f"no shared value named {name!r}; existing names: {shown}"
+            else:
+                message = f"no shared value named {name!r}; no names are shared"
+            if lost_possible:
+                message += "; values shared before the restart are lost because they are kept in memory only"
+            raise KeyError(message)
+        return _copy_plain(entry.value)
+
+    def listing(self) -> list[dict[str, Any]]:
+        result = []
+        for name, entry in reversed(self.entries.items()):
+            value = entry.value
+            result.append({
+                "name": name,
+                "type": type(value).__name__,
+                "size": _shared_size(value),
+                "writer": entry.writer,
+            })
+        return result
+
+    def payload(self, root: str) -> dict[str, Any]:
+        entries = []
+        for name, entry in reversed(self.entries.items()):
+            value = entry.value
+            entries.append({
+                "name": name,
+                "type": type(value).__name__,
+                "size": _shared_size(value),
+                "bytes": entry.bytes,
+                "writer": entry.writer,
+                "written": entry.written,
+                "preview": repr(value)[:500],
+            })
+        return {"root": root, "bytes": self.total, "max_bytes": MAX_SHARED_BYTES, "entries": entries}
 
 GATHER_PRELUDE = '''import asyncio as _nexus_real_asyncio
 async def _nexus_safe(c):
@@ -113,12 +262,16 @@ def quiet(*_: Any) -> None:
 
 
 class Kernel:
-    def __init__(self) -> None:
+    def __init__(self, key: str = "") -> None:
+        self.key = key
         self.worker: Any = None
         self.snapshot: bytes | None = None
         self.lookup: dict[str, Any] = {}
         self.request: int | None = None  # the feed now running
         self.gather_ready = False
+        self.tree: str | None = None
+        self.writer: str | None = None
+        self.lost_possible = False
 
 
 class Host:
@@ -127,6 +280,7 @@ class Host:
         self.pool: Any = None
         self.pool_lock = asyncio.Lock()
         self.kernels: dict[str, Kernel] = {}
+        self.stores: dict[str, TreeStore] = {}
         self.running: dict[int, asyncio.Task[None]] = {}
         self.replies: dict[int, asyncio.Future[Any]] = {}
         self.numbers = itertools.count(1)
@@ -134,6 +288,25 @@ class Host:
     def send(self, message: dict[str, Any]) -> None:
         sys.stdout.write(json.dumps(message) + "\n")
         sys.stdout.flush()
+
+    def store_for(self, root: str) -> TreeStore:
+        return self.stores.setdefault(root, TreeStore())
+
+    def share_binding(self, kernel: Kernel) -> Any:
+        def share(name: Any, value: Any) -> None:
+            if kernel.request is None or kernel.tree is None or kernel.writer is None:
+                raise RuntimeError("no active cell")
+            self.store_for(kernel.tree).put(name, value, kernel.writer)
+        return share
+
+    def shared_binding(self, kernel: Kernel) -> Any:
+        def shared(name: Any = SHARED_MISSING) -> Any:
+            if kernel.request is None or kernel.tree is None:
+                raise RuntimeError("no active cell")
+            if name is SHARED_MISSING:
+                return self.store_for(kernel.tree).listing()
+            return self.store_for(kernel.tree).get(name, kernel.lost_possible)
+        return shared
 
     def binding(self, kernel: Kernel, name: str) -> Any:
         async def invoke(*args: Any, **kwargs: Any) -> Any:
@@ -153,7 +326,7 @@ class Host:
         return invoke
 
     async def restore(self, key: str) -> None:
-        kernel = self.kernels.setdefault(key, Kernel())
+        kernel = self.kernels.setdefault(key, Kernel(key))
         if kernel.worker is not None:
             return
         async with self.pool_lock:
@@ -168,7 +341,6 @@ class Host:
             await worker.__aenter__()
             if kernel.snapshot is not None:
                 await worker.load_session(kernel.snapshot)
-                kernel.snapshot = None
         except BaseException:
             with contextlib.suppress(Exception):
                 await worker.__aexit__(None, None, None)
@@ -182,9 +354,24 @@ class Host:
                 await worker.__aexit__(None, None, None)
 
     async def handle(self, request: dict[str, Any]) -> dict[str, Any]:
-        op, key = request["op"], request["kernel"]
+        op = request["op"]
+        if op == "shared_list":
+            root = request["root"]
+            return self.stores[root].payload(root) if root in self.stores else TreeStore().payload(root)
+        if op == "shared_drop":
+            self.stores.pop(request["root"], None)
+            return {}
+        if op == "shared_move":
+            old, new = request["from"], request["to"]
+            if old != new and old in self.stores:
+                self.stores[new] = self.stores.pop(old)
+            return {}
+        key = request["kernel"]
         if op == "restore":
             self.limits = request["limits"]
+            kernel = self.kernels.setdefault(key, Kernel(key))
+            if request.get("snapshot") is not None:
+                kernel.snapshot = base64.b64decode(request["snapshot"])
             await self.restore(key)
             return {}
         if op == "close":
@@ -197,6 +384,8 @@ class Host:
             kernel.snapshot = await kernel.worker.dump()
             await self.release(kernel)
             return {}
+        if op == "snapshot":
+            return {"snapshot": None if kernel.snapshot is None else base64.b64encode(kernel.snapshot).decode("ascii")}
         if op == "feed":
             return await self.feed(kernel, request)
         if op == "set":
@@ -215,13 +404,23 @@ class Host:
 
     async def feed(self, kernel: Kernel, request: dict[str, Any]) -> dict[str, Any]:
         code, ident = request["code"], request["id"]
-        names = [*request["names"], "_nexus_gather_begin", "_nexus_gather_failure"]
-        lookup = {name: kernel.lookup.setdefault(name, self.binding(kernel, name)) for name in names}
+        names = [*request["names"], "_nexus_gather_begin", "_nexus_gather_failure", "share", "shared"]
+        lookup = {}
+        for name in names:
+            if name == "share":
+                lookup[name] = self.share_binding(kernel)
+            elif name == "shared":
+                lookup[name] = self.shared_binding(kernel)
+            else:
+                lookup[name] = kernel.lookup.setdefault(name, self.binding(kernel, name))
 
         def capture(stream: str, text: str) -> None:
             self.send({"id": ident, "print": text})
 
         kernel.request = ident
+        kernel.tree = request.get("root", kernel.tree or kernel.key)
+        kernel.writer = request.get("caller", kernel.writer or kernel.tree)
+        kernel.lost_possible = bool(request.get("lost_possible"))
         try:
             if not kernel.gather_ready:
                 await kernel.worker.feed_run(GATHER_PRELUDE, external_lookup=lookup, print_callback=quiet)

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use base64::Engine as _;
 use futures::future::BoxFuture;
 use nx_types::{CancellationToken, StoredRef, Tool, ToolCall, ToolContext, ToolError, ToolOutput, clip};
 use serde_json::{Map, Value, json};
@@ -22,6 +23,8 @@ use crate::{py, sidecar};
 
 pub const MAX_KERNELS: usize = 256; // registered kernels; idle ones are heap snapshots holding no process
 pub const MAX_WORKERS: usize = 16; // Monty worker processes held at once; further cells wait for one
+pub const MAX_SHARED_BYTES: usize = 16 * 1024 * 1024;
+const MAX_PENDING_COPIES: usize = 256;
 const MAX_RECLAIMED: usize = 1024; // remembered ids of evicted kernels, for a clear error
 pub const MAX_CALLS: usize = 64;
 const STORE_WAIT: Duration = Duration::from_secs(2); // how long `store_output` waits for a busy kernel
@@ -47,6 +50,9 @@ pub type IsActive = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 pub struct Run {
     pub root: String,
     pub caller: String,
+    /// The root session of the caller's tree; shared values live per tree.
+    pub tree: String,
+    pub tree_created: f64,
     pub ctx: ToolContext,
     pub tools: Vec<Arc<dyn Tool>>,
     pub approve: Approve,
@@ -54,6 +60,17 @@ pub struct Run {
     pub isolated: bool,
     /// These exist only in cells (never as provider tools); they return JSON, which the cell gets parsed.
     pub kernel_tools: Vec<Arc<dyn Tool>>,
+}
+
+#[derive(Default, Clone)]
+struct HeapState {
+    variables: Value,
+    names: Vec<String>,
+    kept_outputs_chars: usize,
+    kept_stdout_chars: usize,
+    stored: Vec<(String, usize)>,
+    aliases: Vec<(String, String)>,
+    has_outputs: bool,
 }
 
 #[derive(Default)]
@@ -68,6 +85,10 @@ struct State {
     stored: Vec<(String, usize)>,   // `outputs` keys (oldest first) and chars
     aliases: Vec<(String, String)>, // "bash:last" / "code:last" -> the key it points at
     has_outputs: bool,
+    /// Heap metadata as of the last checkpoint; copied to a child at launch without locking the cell.
+    committed: HeapState,
+    /// A launched child's snapshot bytes, loaded on its first cell.
+    initial_snapshot: Option<Vec<u8>>,
     last_used: f64,
     last_used_at: f64,
     /// The sidecar process holding this kernel's heap, once it has one.
@@ -75,6 +96,35 @@ struct State {
     /// Held against `MAX_WORKERS` while it has a worker.
     slot: Option<tokio::sync::OwnedSemaphorePermit>,
     cancel: Option<CancellationToken>,
+}
+
+impl State {
+    fn heap(&self) -> HeapState {
+        HeapState {
+            variables: self.variables.clone(),
+            names: self.names.clone(),
+            kept_outputs_chars: self.kept_outputs_chars,
+            kept_stdout_chars: self.kept_stdout_chars,
+            stored: self.stored.clone(),
+            aliases: self.aliases.clone(),
+            has_outputs: self.has_outputs,
+        }
+    }
+
+    fn set_heap(&mut self, heap: HeapState) {
+        self.variables = heap.variables;
+        self.names = heap.names;
+        self.kept_outputs_chars = heap.kept_outputs_chars;
+        self.kept_stdout_chars = heap.kept_stdout_chars;
+        self.stored = heap.stored;
+        self.aliases = heap.aliases;
+        self.has_outputs = heap.has_outputs;
+    }
+}
+
+struct PendingCopy {
+    snapshot: Vec<u8>,
+    heap: HeapState,
 }
 
 pub struct Kernel {
@@ -130,6 +180,10 @@ struct Registry {
     reclaimed: VecDeque<String>,
     /// root -> reclaimed default kernel id, told once.
     notices: HashMap<String, String>,
+    /// Child session id -> its launcher's kernel copy, used when its kernel first registers.
+    pending: VecDeque<(String, PendingCopy)>,
+    /// Latched shared store root -> sidecar generation, to detect a sidecar restart.
+    store_gens: HashMap<String, u64>,
 }
 
 impl Registry {
@@ -156,6 +210,7 @@ struct Inner {
     is_active: Option<IsActive>,
     closing: tokio_util::task::TaskTracker,
     stopped: AtomicBool,
+    started: f64,
 }
 
 #[derive(Clone)]
@@ -179,7 +234,12 @@ impl Kernels {
             is_active,
             closing: tokio_util::task::TaskTracker::new(),
             stopped: AtomicBool::new(false),
+            started: nx_base::time::now(),
         }))
+    }
+
+    pub fn started(&self) -> f64 {
+        self.0.started
     }
 
     pub fn get(&self, kernel_id: &str) -> Result<Arc<Kernel>, ToolError> {
@@ -254,12 +314,24 @@ impl Kernels {
             registry.forget(&victim.id);
             self.close_later(victim);
         }
+        let pending = registry
+            .pending
+            .iter()
+            .position(|(id, _)| id == root)
+            .and_then(|index| registry.pending.remove(index))
+            .map(|(_, copy)| copy);
+        let mut state = State::default();
+        if let Some(copy) = pending {
+            state.set_heap(copy.heap);
+            state.committed = state.heap();
+            state.initial_snapshot = Some(copy.snapshot);
+        }
         let kernel = Arc::new(Kernel {
             id: nx_base::ids::new_id("krn"),
             created_by: caller.to_owned(),
             created: nx_base::time::now(),
             lock: Arc::default(),
-            state: Mutex::default(),
+            state: Mutex::new(state),
         });
         kernel.touch();
         registry.items.push(kernel.clone());
@@ -322,7 +394,7 @@ impl Kernels {
             Some(self.0.workers.clone().acquire_owned().await.map_err(|e| ToolError(e.to_string()))?)
         };
         let generation = self.0.host.generation()?;
-        {
+        let initial = {
             let mut state = locked(&kernel.state);
             if state.generation.is_some_and(|g| g != generation) {
                 drop(state);
@@ -334,8 +406,13 @@ impl Kernels {
                 )));
             }
             state.generation = Some(generation);
+            state.initial_snapshot.take()
+        };
+        let mut message = json!({"op": "restore", "limits": limits()});
+        if let Some(snapshot) = initial {
+            message["snapshot"] = json!(base64::engine::general_purpose::STANDARD.encode(snapshot));
         }
-        self.request(kernel, json!({"op": "restore", "limits": limits()})).await.map_err(|f| ToolError(f.message))?;
+        self.request(kernel, message).await.map_err(|f| ToolError(f.message))?;
         if let Some(slot) = slot {
             locked(&kernel.state).slot = Some(slot);
         }
@@ -347,7 +424,98 @@ impl Kernels {
             return Ok(());
         }
         self.request(kernel, json!({"op": "checkpoint"})).await.map_err(|f| ToolError(f.message))?;
-        locked(&kernel.state).slot = None;
+        let mut state = locked(&kernel.state);
+        state.slot = None;
+        state.committed = state.heap();
+        Ok(())
+    }
+
+    /// One sidecar store operation that needs no kernel.
+    async fn shared_request(&self, message: Value) -> Option<Value> {
+        let generation = self.0.host.running_generation()?;
+        let mut exchange = self.0.host.send(generation, message).ok()?;
+        let receive = async {
+            while let Some(reply) = exchange.messages.recv().await {
+                if let Some(ok) = reply.get("ok") {
+                    return Some(ok.clone());
+                }
+                if let Some(error) = reply["error"].as_str() {
+                    tracing::warn!("shared store request failed: {error}");
+                    return None;
+                }
+            }
+            None
+        };
+        tokio::time::timeout(Duration::from_secs(2), receive).await.ok().flatten()
+    }
+
+    fn send_shared(&self, message: Value) {
+        if let Some(generation) = self.0.host.running_generation() {
+            let _ = self.0.host.send(generation, message);
+        }
+    }
+
+    pub async fn shared_payload(&self, root: &str) -> Value {
+        let found = self.shared_request(json!({"op": "shared_list", "root": root})).await;
+        found.unwrap_or_else(|| json!({"root": root, "bytes": 0, "max_bytes": MAX_SHARED_BYTES, "entries": []}))
+    }
+
+    pub async fn shared_entries(&self, root: &str) -> Option<Vec<Value>> {
+        let found = self.shared_request(json!({"op": "shared_list", "root": root})).await?;
+        Some(found["entries"].as_array().cloned().unwrap_or_default())
+    }
+
+    pub async fn move_shared(&self, from: &str, to: &str) {
+        if from == to {
+            return;
+        }
+        {
+            let mut registry = locked(&self.0.registry);
+            if let Some(generation) = registry.store_gens.remove(from) {
+                registry.store_gens.insert(to.to_owned(), generation);
+            }
+        }
+        self.shared_request(json!({"op": "shared_move", "from": from, "to": to})).await;
+    }
+
+    fn drop_shared(&self, root: &str, sessions: &HashSet<String>) {
+        {
+            let mut registry = locked(&self.0.registry);
+            registry.pending.retain(|(id, _)| !sessions.contains(id));
+            registry.store_gens.remove(root);
+        }
+        self.send_shared(json!({"op": "shared_drop", "root": root}));
+    }
+
+    pub fn drop_tree(&self, root: &str, sessions: &HashSet<String>) {
+        self.drop_shared(root, sessions);
+    }
+
+    /// Copy `parent_kernel`'s committed heap for `child` to load on its first cell. Never waits for the parent's
+    /// cell lock, and only logs failure so a launch never fails because of it.
+    pub async fn copy_to_child(&self, parent_kernel: &str, child: &str) {
+        if let Err(error) = self.copy_to_child_inner(parent_kernel, child).await {
+            tracing::warn!("copying kernel {parent_kernel} for child {child} failed: {error}");
+        }
+    }
+
+    async fn copy_to_child_inner(&self, parent_kernel: &str, child: &str) -> Result<(), ToolError> {
+        let Some(kernel) = locked(&self.0.registry).find(parent_kernel) else { return Ok(()) };
+        if locked(&kernel.state).generation.is_none() {
+            return Ok(());
+        }
+        let Ok(reply) = self.request(&kernel, json!({"op": "snapshot"})).await else { return Ok(()) };
+        let Some(encoded) = reply["snapshot"].as_str() else { return Ok(()) };
+        let snapshot = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|e| ToolError(format!("invalid snapshot: {e}")))?;
+        let heap = locked(&kernel.state).committed.clone();
+        let mut registry = locked(&self.0.registry);
+        registry.pending.retain(|(id, _)| id != child);
+        registry.pending.push_back((child.to_owned(), PendingCopy { snapshot, heap }));
+        while registry.pending.len() > MAX_PENDING_COPIES {
+            registry.pending.pop_front();
+        }
         Ok(())
     }
 
@@ -371,6 +539,7 @@ impl Kernels {
         if owned.iter().any(|k| k.busy()) {
             return Err(ToolError::new("session tree has a busy kernel"));
         }
+        self.drop_shared(root, sessions);
         Ok(owned
             .into_iter()
             .map(|kernel| {
@@ -392,7 +561,12 @@ impl Kernels {
             let _guard = kernel.lock.clone().lock_owned().await;
             self.retire(&kernel).await;
         }
-        locked(&self.0.registry).main.clear();
+        {
+            let mut registry = locked(&self.0.registry);
+            registry.main.clear();
+            registry.pending.clear();
+            registry.store_gens.clear();
+        }
         self.0.closing.close();
         self.0.closing.wait().await;
         self.0.host.stop();
@@ -670,7 +844,13 @@ impl Kernels {
         let mut dead = false;
 
         let generation = locked(&kernel.state).generation;
-        let message = json!({"op": "feed", "kernel": kernel.id, "code": code, "names": names});
+        let lost_possible = run.tree_created < self.0.started
+            || generation.is_some_and(|generation| {
+                let previous = locked(&self.0.registry).store_gens.insert(run.tree.clone(), generation);
+                previous.is_some_and(|old| old != generation)
+            });
+        let message = json!({"op": "feed", "kernel": kernel.id, "code": code, "names": names,
+            "root": run.tree, "caller": run.caller, "lost_possible": lost_possible});
         let exchange =
             generation.ok_or_else(|| ToolError::new(sidecar::STOPPED)).and_then(|g| self.0.host.send(g, message));
         match exchange {

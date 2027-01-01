@@ -134,6 +134,8 @@ async fn wrong_and_missing_arguments_answer_as_python_does() {
                 let run = Run {
                     root: "s".into(),
                     caller: "s".into(),
+                    tree: "s".into(),
+                    tree_created: nx_base::time::now(),
                     ctx: ctx.clone(),
                     tools: Vec::new(),
                     approve: Arc::new(|_, _| Box::pin(async { Ok(true) })),
@@ -376,6 +378,8 @@ async fn cell(kernels: &Kernels, args: Value, ctx: &ToolContext, publish: &crate
     let run = Run {
         root: "root".into(),
         caller: "root".into(),
+        tree: "root".into(),
+        tree_created: nx_base::time::now(),
         ctx: ctx.clone(),
         tools: crate::default_tools(Arc::new(DefaultSettings)),
         approve: Arc::new(|_, _| Box::pin(async { Ok(true) })),

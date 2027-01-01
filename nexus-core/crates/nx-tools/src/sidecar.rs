@@ -115,6 +115,14 @@ impl Host {
         })
     }
 
+    /// The running process's generation, without starting one.
+    pub fn running_generation(&self) -> Option<u64> {
+        let guard = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
+        let connection = guard.as_ref()?;
+        connection.waiting.lock().unwrap_or_else(PoisonError::into_inner).as_ref()?;
+        Some(connection.generation)
+    }
+
     /// The running process, starting one when needed. The generation changes on every restart.
     pub fn generation(&self) -> Result<u64, ToolError> {
         let mut guard = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
