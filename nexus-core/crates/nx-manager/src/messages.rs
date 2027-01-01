@@ -121,24 +121,32 @@ pub fn is_final_status(status: &str) -> bool {
 #[derive(Default)]
 pub struct MessageTracker {
     records: HashMap<MessageKey, MessageRecord>,
-    finished: VecDeque<MessageKey>,
+    finished: HashMap<Option<String>, VecDeque<MessageKey>>,
 }
 
 impl MessageTracker {
     pub fn insert(&mut self, record: MessageRecord) {
         let key = MessageKey { origin: record.origin.clone(), chat_id: record.chat_id.clone(), message_id: record.message_id.clone() };
+        let chat = record.chat_id.clone();
         if record.is_final() {
-            self.finished.push_back(key.clone());
+            self.finished.entry(chat.clone()).or_default().push_back(key.clone());
             self.records.insert(key, record);
-            self.trim();
+            self.trim(chat.as_deref());
         } else {
             self.records.insert(key, record);
         }
     }
 
-    fn trim(&mut self) {
-        while self.finished.len() > MESSAGE_RECORD_LIMIT {
-            let Some(old) = self.finished.pop_front() else { break };
+    fn trim(&mut self, chat: Option<&str>) {
+        let chat = chat.map(str::to_owned);
+        let mut dropped = Vec::new();
+        if let Some(finished) = self.finished.get_mut(&chat) {
+            while finished.len() > MESSAGE_RECORD_LIMIT {
+                let Some(old) = finished.pop_front() else { break };
+                dropped.push(old);
+            }
+        }
+        for old in dropped {
             if self.records.get(&old).is_some_and(MessageRecord::is_final) {
                 self.records.remove(&old);
             }
@@ -181,8 +189,9 @@ impl MessageTracker {
         if !is_final_status(status) {
             return;
         }
-        self.finished.push_back(key.clone());
-        self.trim();
+        let chat = key.chat_id.clone();
+        self.finished.entry(chat.clone()).or_default().push_back(key.clone());
+        self.trim(chat.as_deref());
     }
 }
 

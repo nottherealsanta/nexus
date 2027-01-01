@@ -1512,3 +1512,260 @@ async fn channel_neutralizes_tricky_tags_and_formats_local_time() {
     assert!(line.starts_with("<whatsapp_message sender=\"Ravi\" role=\"owner\" answer=\"false\">"), "{line}");
     assert!(!line.contains(" time="), "{line}");
 }
+
+fn durable_rows(env: &Env) -> Vec<(String, Value)> {
+    env.store
+        .db()
+        .preferences_with_prefix("channel.whatsapp.message.")
+        .unwrap()
+        .into_iter()
+        .filter_map(|(name, raw)| serde_json::from_str(&raw).ok().map(|value| (name, value)))
+        .collect()
+}
+
+#[tokio::test]
+async fn durable_records_bound_newest_2000_and_memory_eviction_keeps_replay_safe() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    let provider = Scripted::new(move |request| {
+        let _ = request;
+        seen.fetch_add(1, Ordering::SeqCst);
+        text_reply("ok")
+    });
+    install_provider(&env, provider);
+    configure_manager(&env.app, "codex/primary").await;
+    let chat_id = "bound-chat";
+    let mut session_id = String::new();
+    for i in 0..2050 {
+        let id = format!("m{i}");
+        let answer = i == 500;
+        let (status, accepted) = post(
+            &env.app,
+            "/api/channel/message",
+            message_body(chat_id, "Bound", "group", &id, "Ravi", "owner", format!("body {i}"), answer),
+        )
+        .await;
+        assert_eq!(status, 202, "{accepted}");
+        if i == 0 {
+            session_id = accepted["session_id"].as_str().unwrap().to_owned();
+        }
+        if answer {
+            let (status, result) =
+                get(&env.app, &format!("/api/channel/message?origin=whatsapp&chat_id={chat_id}&message_id={id}&wait=5"))
+                    .await;
+            assert_eq!(status, 200, "{result}");
+            assert_eq!(result["status"], json!("completed"), "{result}");
+        }
+    }
+    assert_eq!(count.load(Ordering::SeqCst), 1, "only answer m500 ran");
+    let rows = durable_rows(&env);
+    assert_eq!(rows.len(), 2000, "newest 2000 durable ids kept");
+    let ids: Vec<String> = rows.iter().map(|(_, value)| value["message_id"].as_str().unwrap().to_owned()).collect();
+    assert!(!ids.contains(&"m0".to_owned()) && !ids.contains(&"m49".to_owned()), "oldest rows pruned");
+    assert!(ids.contains(&"m50".to_owned()) && ids.contains(&"m500".to_owned()) && ids.contains(&"m2049".to_owned()));
+    let before = stored_texts(&env, &session_id).len();
+
+    // m200 is retained durably but evicted from the per-chat in-memory records.
+    let (status, repeated) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body(chat_id, "Bound", "group", "m200", "Ravi", "owner", "body 200", false),
+    )
+    .await;
+    assert_eq!(status, 202, "{repeated}");
+    assert_eq!(repeated["status"], json!("stored"), "{repeated}");
+    assert_eq!(stored_texts(&env, &session_id).len(), before);
+    let (status, found) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=bound-chat&message_id=m200&wait=0").await;
+    assert_eq!(status, 200, "{found}");
+    assert_eq!(found["status"], json!("stored"), "{found}");
+
+    // m500 is a completed answer evicted from memory; repeating it runs nothing.
+    let (status, repeated) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body(chat_id, "Bound", "group", "m500", "Ravi", "owner", "body 500", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{repeated}");
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(stored_texts(&env, &session_id).len(), before);
+
+    let dir = env.dir.clone();
+    drop(env.app);
+    drop(env.runtime);
+    drop(env.store);
+    let env = env_at(dir);
+    let fresh = Arc::new(AtomicUsize::new(0));
+    let seen = fresh.clone();
+    let provider = Scripted::new(move |request| {
+        let _ = request;
+        seen.fetch_add(1, Ordering::SeqCst);
+        text_reply("must not run")
+    });
+    install_provider(&env, provider);
+    configure_manager(&env.app, "codex/primary").await;
+    let (status, repeated) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body(chat_id, "Bound", "group", "m200", "Ravi", "owner", "body 200", false),
+    )
+    .await;
+    assert_eq!(status, 202, "{repeated}");
+    assert_eq!(repeated["status"], json!("stored"), "{repeated}");
+    let (status, found) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=bound-chat&message_id=m200&wait=0").await;
+    assert_eq!(status, 200, "{found}");
+    let (status, repeated) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body(chat_id, "Bound", "group", "m500", "Ravi", "owner", "body 500", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{repeated}");
+    assert_eq!(fresh.load(Ordering::SeqCst), 0, "restart replay ran nothing");
+    assert_eq!(stored_texts(&env, &session_id).len(), before, "restart replay stored nothing");
+}
+
+#[tokio::test]
+async fn durable_records_prune_at_startup_and_never_drop_held_or_running_ids() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let provider = Scripted::new(|request| {
+        let _ = request;
+        text_reply("ok")
+    });
+    install_provider(&env, provider);
+    configure_manager(&env.app, "codex/primary").await;
+    let (_, old1) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("time-chat", "Time", "group", "old1", "Ravi", "owner", "old one", false),
+    )
+    .await;
+    let (_, old2) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("time-chat", "Time", "group", "old2", "Ravi", "owner", "old two", false),
+    )
+    .await;
+    let (_, recent) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("time-chat", "Time", "group", "recent", "Ravi", "owner", "recent", false),
+    )
+    .await;
+    let session_id = old1["session_id"].as_str().unwrap().to_owned();
+    let mut old_rows = 0;
+    for (name, mut value) in durable_rows(&env) {
+        let id = value["message_id"].as_str().unwrap().to_owned();
+        if id == "old1" || id == "old2" {
+            value["created"] = json!(nx_base::time::now() - 31.0 * 86_400.0);
+            env.store.db().set_preference(&name, Some(&value.to_string())).unwrap();
+            old_rows += 1;
+        } else if id == "recent" {
+            // A legacy row from before chat_id/created were recorded.
+            value.as_object_mut().unwrap().remove("chat_id");
+            value.as_object_mut().unwrap().remove("created");
+            env.store.db().set_preference(&name, Some(&value.to_string())).unwrap();
+        }
+    }
+    assert_eq!(old_rows, 2);
+    let dir = env.dir.clone();
+    drop(env.app);
+    drop(env.runtime);
+    drop(env.store);
+    let env = env_at(dir);
+    let ids: Vec<String> = durable_rows(&env)
+        .iter()
+        .map(|(_, value)| value["message_id"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(!ids.contains(&"old1".to_owned()) && !ids.contains(&"old2".to_owned()), "{ids:?}");
+    assert!(ids.contains(&"recent".to_owned()), "{ids:?}");
+    assert_eq!(
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=time-chat&message_id=old1&wait=0").await.0,
+        404
+    );
+    assert_eq!(
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=time-chat&message_id=recent&wait=0").await.1["status"],
+        json!("stored")
+    );
+    assert!(old2["session_id"].is_string());
+    assert_eq!(recent["session_id"], json!(session_id));
+
+    // An old queued/running id with a held payload is protected at startup and still not replayed.
+    let entered = Arc::new(tokio::sync::Semaphore::new(0));
+    let entered_provider = entered.clone();
+    let provider = Scripted::new(move |request| {
+        if last_user_text(&request).contains("run-held-old") {
+            let entered = entered_provider.clone();
+            return Box::pin(
+                futures::stream::once(async move {
+                    entered.add_permits(1);
+                    std::future::pending::<()>().await;
+                    Vec::new()
+                })
+                .flat_map(futures::stream::iter),
+            );
+        }
+        text_reply("ok")
+    });
+    install_provider(&env, provider);
+    configure_manager(&env.app, "codex/primary").await;
+    let (status, running) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("protect-chat", "Protect", "group", "run-old", "Ravi", "owner", "run-held-old", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{running}");
+    let protect_session = running["session_id"].as_str().unwrap().to_owned();
+    tokio::time::timeout(Duration::from_secs(5), entered.acquire()).await.unwrap().unwrap().forget();
+    let (status, held) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("protect-chat", "Protect", "group", "held-old", "Ravi", "owner", "held old", false),
+    )
+    .await;
+    assert_eq!(status, 202, "{held}");
+    for (name, mut value) in durable_rows(&env) {
+        if value["chat_id"] == json!("protect-chat") {
+            value["created"] = json!(nx_base::time::now() - 31.0 * 86_400.0);
+            env.store.db().set_preference(&name, Some(&value.to_string())).unwrap();
+        }
+    }
+    let dir = env.dir.clone();
+    drop(env.app);
+    drop(env.runtime);
+    drop(env.store);
+    let env = env_at(dir);
+    let fresh = Arc::new(AtomicUsize::new(0));
+    let seen = fresh.clone();
+    let provider = Scripted::new(move |request| {
+        let _ = request;
+        seen.fetch_add(1, Ordering::SeqCst);
+        text_reply("must not run")
+    });
+    install_provider(&env, provider);
+    configure_manager(&env.app, "codex/primary").await;
+    let ids: Vec<String> = durable_rows(&env)
+        .iter()
+        .filter(|(_, value)| value["chat_id"] == json!("protect-chat"))
+        .map(|(_, value)| value["message_id"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(ids.contains(&"run-old".to_owned()) && ids.contains(&"held-old".to_owned()), "{ids:?}");
+    let stored = stored_texts(&env, &protect_session);
+    assert!(stored.iter().any(|(_, text, _)| text.contains("held old")), "{stored:?}");
+    let before = stored.len();
+    let (status, repeated) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("protect-chat", "Protect", "group", "run-old", "Ravi", "owner", "run-held-old", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{repeated}");
+    assert_eq!(fresh.load(Ordering::SeqCst), 0);
+    assert_eq!(stored_texts(&env, &protect_session).len(), before);
+}

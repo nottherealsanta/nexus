@@ -1,6 +1,6 @@
 //! Channel chats: restricted sessions for WhatsApp groups and approved direct chats.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
@@ -23,6 +23,7 @@ use crate::service::{ManagerService, SayError, error_for};
 
 const CHAT_PROMPT: &str = include_str!("channel_prompt.txt");
 const CHATS_PREF: &str = "channel.whatsapp.chats";
+const MESSAGE_PREF_PREFIX: &str = "channel.whatsapp.message.";
 const CHANNEL_TOOLS: [&str; 2] = ["web_search", "web_fetch"];
 const DAILY_ANSWER_LIMIT: usize = 30;
 const ROLLOVER_MESSAGES: usize = 400;
@@ -31,6 +32,8 @@ const ROLLOVER_KEEP: usize = 50;
 const CHAT_MAX_STEPS: usize = 20;
 const NAME_CHARS: usize = 60;
 const QUOTED_CHARS: usize = 1000;
+const DURABLE_MESSAGE_LIMIT: usize = 2000;
+const DURABLE_MESSAGE_TTL: f64 = 30.0 * 24.0 * 3600.0;
 
 #[derive(Clone, Debug)]
 struct QuotedInbound {
@@ -60,6 +63,13 @@ struct Queued {
     fenced: String,
 }
 
+#[derive(Clone, Debug)]
+struct DurableEntry {
+    message_id: String,
+    pref: String,
+    created: f64,
+}
+
 struct Chat {
     chat_id: String,
     name: String,
@@ -68,6 +78,8 @@ struct Chat {
     last_at: f64,
     queue: VecDeque<Queued>,
     held: VecDeque<Queued>,
+    durable: VecDeque<DurableEntry>,
+    durable_ids: HashSet<String>,
     processing: bool,
 }
 
@@ -403,7 +415,17 @@ fn message_pref(chat_id: &str, message_id: &str) -> String {
     hash.update(message_id.as_bytes());
     let digest = hash.finalize();
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("channel.whatsapp.message.{hex}")
+    format!("{MESSAGE_PREF_PREFIX}{hex}")
+}
+
+fn remember_durable(chat: &mut Chat, chat_id: &str, message_id: &str, created: f64) {
+    if chat.durable_ids.insert(message_id.to_owned()) {
+        chat.durable.push_back(DurableEntry {
+            message_id: message_id.to_owned(),
+            pref: message_pref(chat_id, message_id),
+            created,
+        });
+    }
 }
 
 fn message_text(stored: &StoredMessage) -> String {
@@ -491,6 +513,8 @@ impl ChannelService {
                         last_at,
                         queue: VecDeque::new(),
                         held,
+                        durable: VecDeque::new(),
+                        durable_ids: HashSet::new(),
                         processing: false,
                     },
                 );
@@ -498,8 +522,103 @@ impl ChannelService {
         }
         let service =
             Arc::new(Self { manager, state: Mutex::new(ChannelState { chats, records: MessageTracker::default() }) });
+        service.init_durable_index();
         service.recover();
         service
+    }
+
+    fn init_durable_index(&self) {
+        let rows = self.manager.store.db().preferences_with_prefix(MESSAGE_PREF_PREFIX).unwrap_or_default();
+        let mut state = lock(&self.state);
+        let mut session_chats = HashMap::new();
+        let chat_ids: Vec<String> = state.chats.keys().cloned().collect();
+        for chat_id in &chat_ids {
+            let mut next = state.chats.get(chat_id).and_then(|chat| chat.session_id.clone());
+            let mut seen = HashSet::new();
+            while let Some(id) = next.filter(|id| seen.insert(id.clone())) {
+                session_chats.insert(id.clone(), chat_id.clone());
+                next = self.manager.store.db().session(&id).ok().flatten().and_then(|session| session.continued_from);
+            }
+        }
+        let now = nx_base::time::now();
+        let mut per_chat: HashMap<String, Vec<DurableEntry>> = HashMap::new();
+        for (pref, raw) in rows {
+            let Ok(value) = serde_json::from_str::<Value>(&raw) else { continue };
+            let Some(message_id) = value["message_id"].as_str().map(str::to_owned) else { continue };
+            let chat_id = value["chat_id"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| value["session_id"].as_str().and_then(|id| session_chats.get(id).cloned()));
+            let Some(chat_id) = chat_id else { continue };
+            if !state.chats.contains_key(&chat_id) {
+                continue;
+            }
+            let created = value["created"].as_f64().unwrap_or_else(|| {
+                value["session_id"]
+                    .as_str()
+                    .and_then(|id| self.manager.store.db().session(id).ok().flatten())
+                    .map_or(now, |session| session.created)
+            });
+            per_chat.entry(chat_id).or_default().push(DurableEntry { message_id, pref, created });
+        }
+        for (chat_id, entries) in per_chat {
+            if let Some(chat) = state.chats.get_mut(&chat_id) {
+                chat.durable.clear();
+                chat.durable_ids.clear();
+                for entry in entries {
+                    chat.durable_ids.insert(entry.message_id.clone());
+                    chat.durable.push_back(entry);
+                }
+            }
+            self.prune_chat_durable_locked(&mut state, &chat_id);
+        }
+    }
+
+    fn is_durable_protected(&self, state: &ChannelState, chat_id: &str, message_id: &str) -> bool {
+        let Some(chat) = state.chats.get(chat_id) else { return false };
+        if chat.held.iter().any(|item| item.message.message_id == message_id) {
+            return true;
+        }
+        let key = MessageKey::channel(chat_id, message_id);
+        if state.records.record(&key).is_some_and(|record| !record.is_final()) {
+            return true;
+        }
+        self.durable_result(chat_id, message_id)
+            .and_then(|value| value["status"].as_str().map(str::to_owned))
+            .is_some_and(|status| matches!(status.as_str(), "queued" | "running" | "held"))
+    }
+
+    fn prune_chat_durable_locked(&self, state: &mut ChannelState, chat_id: &str) {
+        let now = nx_base::time::now();
+        let mut deletions = Vec::new();
+        loop {
+            let candidate = {
+                let Some(chat) = state.chats.get(chat_id) else { break };
+                let over = chat.durable.len() > DURABLE_MESSAGE_LIMIT;
+                let mut candidate = None;
+                for (index, entry) in chat.durable.iter().enumerate() {
+                    let expired = now - entry.created > DURABLE_MESSAGE_TTL;
+                    if !over && !expired {
+                        break;
+                    }
+                    if self.is_durable_protected(state, chat_id, &entry.message_id) {
+                        continue;
+                    }
+                    candidate = Some(index);
+                    break;
+                }
+                candidate
+            };
+            let Some(index) = candidate else { break };
+            let Some(chat) = state.chats.get_mut(chat_id) else { break };
+            if let Some(entry) = chat.durable.remove(index) {
+                chat.durable_ids.remove(&entry.message_id);
+                deletions.push(entry.pref);
+            }
+        }
+        for pref in deletions {
+            let _ = self.manager.store.db().set_preference(&pref, None);
+        }
     }
 
     fn recover(&self) {
@@ -581,6 +700,9 @@ impl ChannelService {
                     );
                     state.records.insert(MessageRecord::channel(item.key.clone(), session.id.clone(), "stored"));
                 }
+                if let Some(chat) = state.chats.get_mut(&chat_id) {
+                    remember_durable(chat, &chat_id, &item.message.message_id, nx_base::time::now());
+                }
             }
             if let Some(chat) = state.chats.get_mut(&chat_id) {
                 chat.held = kept;
@@ -628,12 +750,18 @@ impl ChannelService {
         text: Option<&str>,
         error: Option<&Value>,
     ) {
+        let created = self
+            .durable_result(chat_id, message_id)
+            .and_then(|value| value["created"].as_f64())
+            .unwrap_or_else(nx_base::time::now);
         let value = json!({
             "message_id": message_id,
+            "chat_id": chat_id,
             "session_id": session_id,
             "status": status,
             "text": text,
             "error": error,
+            "created": created,
         });
         let _ = self.manager.store.db().set_preference(&message_pref(chat_id, message_id), Some(&value.to_string()));
     }
@@ -649,6 +777,7 @@ impl ChannelService {
         };
         if changed {
             self.save_chats(&state);
+            self.prune_chat_durable_locked(&mut state, chat_id);
         }
     }
 
@@ -781,6 +910,8 @@ impl ChannelService {
             last_at: 0.0,
             queue: VecDeque::new(),
             held: VecDeque::new(),
+            durable: VecDeque::new(),
+            durable_ids: HashSet::new(),
             processing: false,
         });
         let existing = match chat.session_id.as_deref() {
@@ -973,6 +1104,7 @@ impl ChannelService {
                 chat.kind = queued.message.chat_kind.clone();
                 chat.last_at = queued.message.at;
                 chat.held.push_back(queued.clone());
+                remember_durable(chat, &chat_id, &queued.message.message_id, nx_base::time::now());
                 if !queued.message.answer && !chat.processing {
                     ("stored", false, true)
                 } else {
@@ -994,6 +1126,7 @@ impl ChannelService {
             state.records.insert(record);
             self.save_chats(&state);
             self.save_durable(&message.chat_id, &message.message_id, &session.id, initial, None, None);
+            self.prune_chat_durable_locked(&mut state, &chat_id);
             if should_spawn {
                 spawn = Some(chat_id.clone());
             }

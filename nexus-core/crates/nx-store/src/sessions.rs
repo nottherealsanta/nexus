@@ -762,6 +762,15 @@ impl Db {
         Ok(self.one("select value from preference where name = ?", [name], |r| r.get(0))?.flatten())
     }
 
+    /// Every preference whose name starts with `prefix`, in insertion order.
+    pub fn preferences_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        self.rows(
+            "select name, value from preference where substr(name, 1, ?) = ? order by rowid",
+            (prefix.len() as i64, prefix),
+            |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())),
+        )
+    }
+
     /// Set a value, or remove it when `value` is `None`.
     pub fn set_preference(&self, name: &str, value: Option<&str>) -> Result<()> {
         match value {

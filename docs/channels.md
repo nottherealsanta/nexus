@@ -53,7 +53,10 @@ characters and newlines inside a tag) and cannot forge `role="â€¦"`, `sender="â€
 The key is `(origin, chat.id, message_id)`. A duplicate returns the existing accepted record (202) and never stores or
 runs it twice; duplicates arriving concurrently share one store or turn. An id whose prompt is already in the session
 is never stored or run again, whatever the last written status was; after a restart the preference table returns the
-same session without replaying it. Answer records are not replayed after a restart.
+same session without replaying it. Each chat keeps its newest 2,000 durable message ids, and no more than 30 days,
+deleting older records while running and once at startup; an id queued, held or running is never dropped. In memory
+each chat keeps at most 256 finished records (answered and stored alike), and an evicted `stored` id still in the
+durable records is answered correctly by `POST` and `GET`. Answer records are not replayed after a restart.
 
 `answer: false` stores the message without starting a turn and publishes the ordinary `message.added` event. While a
 turn is running for that chat, messages wait in arrival order and are stored after the turn ends, including after a
