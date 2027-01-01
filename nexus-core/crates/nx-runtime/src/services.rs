@@ -64,6 +64,11 @@ pub trait Services: Send + Sync {
     fn ticket_for_session(&self, _session_id: &str) -> Option<serde_json::Value> {
         None
     }
+    /// Facts for the forgotten-update notice of a ticket session:
+    /// `{id, status, needs_you, updated}`, or `None` when there is no ticket.
+    fn ticket_notice(&self, _session_id: &str) -> Option<serde_json::Value> {
+        None
+    }
     /// Run the `ticket` tool for one session.
     async fn ticket_tool(
         &self,

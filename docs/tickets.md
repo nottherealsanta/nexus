@@ -87,3 +87,11 @@ session (the last id in `sessions`). A handoff moves the link to the new session
 Started when a session takes a ticket and Session archived when the current session is archived. As the current
 session's directory changes, `worktree` and `branch` follow a linked Git worktree and clear again in the project
 checkout. All of these Core facts are logged by `nexus`.
+
+When a turn of a ticket's current root session completes after an edit, command, sub agent launch or nested code-cell
+call since the session's last successful `ticket` `take`, `update` or `ask` (or since the ticket was linked), and the
+ticket is In progress with no question pending, no sub agent or background job is running, no user message or queued
+input waits and the session is not archived, Core sends one visible `[Nexus notice: update the ticket]` message asking
+for `ticket` `update` or `ask`, then ends the turn. The notice never repeats since the last user message (also after a
+Core restart) and its own turn is not counted as new finished work for attention or push notifications. Sessions
+without a ticket pay no work beyond one lookup.

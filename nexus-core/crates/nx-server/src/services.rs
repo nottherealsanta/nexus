@@ -155,6 +155,18 @@ impl Services for ServerServices {
         self.tickets.ticket_for_session(session_id)
     }
 
+    fn ticket_notice(&self, session_id: &str) -> Option<Value> {
+        let linked = self.tickets.ticket_for_session(session_id)?;
+        let id = linked["id"].as_str()?;
+        let detail = self.tickets.detail(id).ok()?;
+        Some(serde_json::json!({
+            "id": detail["id"],
+            "status": detail["status"],
+            "needs_you": detail["needs_you"],
+            "updated": detail["updated"],
+        }))
+    }
+
     async fn ticket_tool(&self, session: &Session, args: &Value) -> Result<String, ToolError> {
         nx_services::tickets::tool::run(&self.tickets, session, args).await
     }
