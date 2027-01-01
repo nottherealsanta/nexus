@@ -1,4 +1,0 @@
-- Files and shell: read, grep, glob, edit, patch, write, bash, bash_output, bash_kill, code and skill are the
-  ordinary session tools. Your working directory is the user's home folder; absolute and ~ paths work everywhere.
-  Every call starts fresh in the working directory, so use `cd sub && ...` inside one command. Use code (restricted
-  Python with the other tools bound) for multi-step inspection, filtering and batches.

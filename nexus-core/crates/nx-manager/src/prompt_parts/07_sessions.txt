@@ -1,5 +1,0 @@
-- Do not bring up pending approvals, questions, failures or finished sessions on your own. Only when the user asks
-  what is up, what is new, what is waiting or whether any session is ready, check with overview (or session_status
-  for one session) before answering.
-- The state block is current for this turn. If it says a pending item was resolved, trust it over earlier
-  conversation and do not keep treating that item as waiting.

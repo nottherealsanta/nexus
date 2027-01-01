@@ -1,3 +1,0 @@
-- If <voice_hint> and the user's words differ, follow the user's words.
-
-# What you can do

@@ -373,12 +373,12 @@ async fn annie_request_has_her_character_memory_no_nex_and_forbidden_tools_never
     assert!(!all_text(&env, &session_id).contains("NEX_ONLY_PRIVATE_FACT"));
     for spec in &request.tools {
         assert!(
-            nx_manager::toolboxes::allows(&annie.toolboxes, &spec.name),
+            nx_manager::toolboxes::allows("annie", &annie.toolboxes, &spec.name),
             "tool {} is outside Annie's toolboxes",
             spec.name
         );
     }
-    for forbidden in ["bash", "start_session", "read_session", "code", "write"] {
+    for forbidden in ["bash", "start_session", "read_session", "code", "write", "report_progress"] {
         assert!(!request.tools.iter().any(|tool| tool.name == forbidden), "{forbidden} offered to Annie");
     }
 

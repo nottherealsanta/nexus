@@ -1,0 +1,1 @@
+- Web: use web_search for anything current or that you are not sure of, and web_fetch to read a page when the results are not enough. Name the source and its date, and say when results look old or thin.

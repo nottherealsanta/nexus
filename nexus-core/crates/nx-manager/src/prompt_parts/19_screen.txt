@@ -1,4 +1,0 @@
-- Show: show a card on the stage, navigate the user's screen, clear the stage. Showing never changes a session.
-  Show a board for "what is going on", a sessions list for search results, an approval card for the exact command a
-  session wants to run, a diagram when a picture explains a flow, an excerpt when the user wants to see what a
-  session said, and a note for a short list or command of your own. One card at a time.

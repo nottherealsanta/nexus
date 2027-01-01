@@ -64,10 +64,12 @@ said or done; safety, truthfulness and the tool rules always come first.
 ## Toolboxes
 
 Toolboxes are fixed names in code, each with a one-line description. One table in `nx-manager/src/toolboxes.rs`
-maps every tool definition to exactly one toolbox or `basics`; a unit test fails if a tool is in none. `basics` is
-always present. The frozen catalog of an agent's conversation contains only its toolboxes' tools (Nex's built-in
-catalog is unchanged, byte for byte and in the same order), and a runtime call outside the toolboxes is refused,
-including a call nested inside `code`.
+maps every tool definition to exactly one toolbox, `basics` or the internal `voice` set; a unit test fails if a
+tool is in none. `basics` is always present. `voice` (`report_progress`) belongs to Nex alone: it is not an
+agent-file toolbox, and other agents neither see nor can call it. The frozen catalog of an agent's conversation
+contains only its toolboxes' tools, the basics and (for Nex) voice (Nex's built-in catalog is unchanged, byte for
+byte and in the same order), and a runtime call outside the toolboxes is refused, including a call nested inside
+`code`.
 
 | Id | Description |
 | --- | --- |
@@ -83,7 +85,8 @@ including a call nested inside `code`.
 
 | Toolbox | Tools |
 | --- | --- |
-| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `report_progress`, `skill` |
+| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `skill` |
+| `voice` (Nex only) | `report_progress` |
 | `sessions` | every session/project list, read, search, start, steer, answer, archive and approval tool (`project_brief`, `overview`, `find_sessions`, `session_status`, `read_session`, `search_conversations`, `start_session`, `send_to_session`, `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`) plus `start_recording` |
 | `computer` | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` |
 | `web` | `web_search`, `web_fetch` |
@@ -96,12 +99,13 @@ recorder toolbox yet.
 
 ## Prompt
 
-`prompt.txt` is split into ordered parts under `nx-manager/src/prompt_parts/`: the common rules (`basics`) and one
-part per toolbox. Nex's toolboxes joined in order equal the old Nex prompt byte for byte (tested with its sha256).
-Another agent gets `You are <name>, in Nexus: <description>.`, its character text, the applicable common rules
-(including truthfulness, untrusted data, the user's words, risky actions and confirmations, always present) and
-only its own toolbox parts. The common prompt never mentions `meetings`, `location` or `whatsapp` while they have no
-tools. The `nexus_state` block about sessions is sent only to agents with the `sessions` toolbox.
+Nex uses one whole `nx-manager/src/prompt.txt`, byte for byte as it was at `2b589f6c` (tested with its sha256).
+Every other agent gets `agent_prompt.txt` filled with its name, description, character text and only its own
+toolbox files, inserted at `{toolboxes}` in toolbox order (`nx-manager/src/toolbox_prompts/`: `sessions`,
+`computer`, `web`, `browser`, `connections`, `screen`). Toolboxes with no tools (`meetings`, `location`,
+`whatsapp`) have no prompt file and add nothing; `voice` is not a prompt file because only Nex has it. Character
+text includes the safety sentence Core adds outside every file. The `nexus_state` block about sessions is sent only
+to agents with the `sessions` toolbox.
 
 ## Shared and per-agent state
 

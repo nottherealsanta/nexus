@@ -117,10 +117,11 @@ shared. Voice stays Nex's; every `/api/manager/*` route means Nex unchanged, and
 snapshot's `agent.id` (old sessions are Nex's), so each agent's current episode, episode preference
 (`manager.episode.<id>`, Nex keeps `manager.episode`), recap and archive rollover only see its own sessions.
 
-An agent's frozen catalog contains only the tools of its toolboxes plus the basics, enforced again on every runtime
-call (including nested `code`); `nx-manager/src/toolboxes.rs` maps every tool to one toolbox or `basics`. The prompt
-is split into common rules and one part per toolbox, so Nex's joined toolboxes equal its old prompt byte for byte
-and other agents get only their own parts. Non-Nex agents use `model` and `effort` from their `agent.md` when set
+An agent's frozen catalog contains only the tools of its toolboxes plus the basics and, for Nex only, the internal
+`voice` set (`report_progress`), enforced again on every runtime call (including nested `code`);
+`nx-manager/src/toolboxes.rs` maps every tool to one toolbox, `basics` or `voice`. Nex uses the whole original
+`prompt.txt` byte for byte; other agents get `agent_prompt.txt` plus only their own short toolbox prompt files.
+Non-Nex agents use `model` and `effort` from their `agent.md` when set
 (otherwise `[manager]` settings); the fallback model stays `[manager] fallback_model`. Character edits apply to the
 next conversation for non-Nex agents; Nex keeps its dynamic `<soul>`.
 

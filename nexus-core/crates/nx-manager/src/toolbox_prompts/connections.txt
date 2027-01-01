@@ -1,0 +1,1 @@
+- Connections: services the user has connected. Find the right tool with mcp_tool_search, then use it with mcp_call.

@@ -1,1 +1,0 @@
-- Never guess which projects the user meant; look first (overview, find_sessions, glob), then ask if unsure.

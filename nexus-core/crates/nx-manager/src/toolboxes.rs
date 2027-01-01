@@ -4,6 +4,8 @@
 //! an agent's toolboxes is refused when it runs, including a nested call inside `code`.
 
 pub const BASICS: &str = "basics";
+/// Voice progress belongs to Nex alone: only Nex opens a voice call and can call `report_progress`.
+pub const VOICE: &str = "voice";
 
 /// `start_recording` sits with `sessions`: it records a meeting or a session on the user's machine, and there is no
 /// recorder toolbox yet.
@@ -13,7 +15,7 @@ pub const TOOLBOX_TOOLS: &[(&str, &str)] = &[
     ("read_soul", BASICS),
     ("edit_soul", BASICS),
     ("run_confirmed", BASICS),
-    ("report_progress", BASICS),
+    ("report_progress", VOICE),
     ("skill", BASICS),
     ("project_brief", "sessions"),
     ("overview", "sessions"),
@@ -59,20 +61,22 @@ pub fn toolbox_of(tool: &str) -> Option<&'static str> {
     TOOLBOX_TOOLS.iter().find(|(name, _)| *name == tool).map(|(_, toolbox)| *toolbox)
 }
 
-/// Whether `tool` is allowed for an agent with `toolboxes`: basics always, a toolbox's tools when listed.
-pub fn allows(toolboxes: &[String], tool: &str) -> bool {
+/// Whether `agent_id` with `toolboxes` may use `tool`: basics always, voice only for Nex, a listed toolbox's
+/// tools when listed.
+pub fn allows(agent_id: &str, toolboxes: &[String], tool: &str) -> bool {
     match toolbox_of(tool) {
         Some(BASICS) => true,
+        Some(VOICE) => agent_id == "nex",
         Some(toolbox) => toolboxes.iter().any(|item| item == toolbox),
         None => false,
     }
 }
 
-/// Every tool name allowed for an agent with `toolboxes`.
-pub fn allowed(toolboxes: &[String]) -> Vec<&'static str> {
+/// Every tool name allowed for `agent_id` with `toolboxes`.
+pub fn allowed(agent_id: &str, toolboxes: &[String]) -> Vec<&'static str> {
     TOOLBOX_TOOLS
         .iter()
-        .filter(|(_, toolbox)| *toolbox == BASICS || toolboxes.iter().any(|item| item == toolbox))
+        .filter(|(name, _)| allows(agent_id, toolboxes, name))
         .map(|(name, _)| *name)
         .collect()
 }
@@ -100,7 +104,8 @@ mod tests {
             );
         }
         let nex = crate::general::builtin_nex();
-        let filtered = crate::definitions::definitions_for_agent(&serde_json::Map::new(), &nex.toolboxes);
+        let filtered =
+            crate::definitions::definitions_for_agent(&serde_json::Map::new(), "nex", &nex.toolboxes);
         let names_of = |items: Vec<serde_json::Value>| -> Vec<String> {
             items
                 .into_iter()
@@ -109,12 +114,35 @@ mod tests {
         };
         let all = names_of(crate::definitions::definitions());
         for name in &all {
-            assert!(allows(&nex.toolboxes, name), "Nex's toolboxes miss {name}");
+            assert!(allows("nex", &nex.toolboxes, name), "Nex's toolboxes miss {name}");
         }
-        let annie = allows(&["web".to_owned(), "browser".to_owned(), "connections".to_owned()], "web_search");
-        assert!(annie && allows(&[], "remember") && !allows(&[], "bash") && !allows(&["web".to_owned()], "start_session"));
+        let annie = allows(
+            "annie",
+            &["web".to_owned(), "browser".to_owned(), "connections".to_owned()],
+            "web_search",
+        );
+        assert!(
+            annie
+                && allows("annie", &[], "remember")
+                && !allows("annie", &[], "bash")
+                && !allows("annie", &["web".to_owned()], "start_session")
+        );
+        assert!(allows("nex", &[], "report_progress"));
+        assert!(!allows("annie", &[], "report_progress"));
+        assert_eq!(toolbox_of("report_progress"), Some(VOICE));
         // Nex's filtered definitions are exactly the full catalog, in order.
         let items = serde_json::Map::new();
+        assert_eq!(
+            serde_json::to_string(&filtered).unwrap(),
+            serde_json::to_string(&crate::definitions::definitions_for(&items)).unwrap()
+        );
+    }
+
+    #[test]
+    fn nex_definitions_are_the_full_catalog_byte_for_byte() {
+        let nex = crate::general::builtin_nex();
+        let items = serde_json::Map::new();
+        let filtered = crate::definitions::definitions_for_agent(&items, "nex", &nex.toolboxes);
         assert_eq!(
             serde_json::to_string(&filtered).unwrap(),
             serde_json::to_string(&crate::definitions::definitions_for(&items)).unwrap()

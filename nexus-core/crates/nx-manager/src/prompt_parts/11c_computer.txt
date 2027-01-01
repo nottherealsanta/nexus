@@ -1,3 +1,0 @@
- Run long commands in the background with
-  `bash(background=true)` and collect them with bash_output; a finished background job does not wake you, and its
-  result is there on your next turn.

@@ -33,15 +33,16 @@ pub fn definitions() -> Vec<Value> {
     definitions_for(&items)
 }
 
-/// The catalog for one General agent: only the tools of its toolboxes and the basics, in the same order.
-pub fn definitions_for_agent(skills: &Map<String, Value>, toolboxes: &[String]) -> Vec<Value> {
+/// The catalog for one General agent: only the tools of its toolboxes, the basics and Nex's voice tools, in the
+/// same order.
+pub fn definitions_for_agent(skills: &Map<String, Value>, agent_id: &str, toolboxes: &[String]) -> Vec<Value> {
     definitions_for(skills)
         .into_iter()
         .filter(|definition| {
             definition
                 .get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|name| crate::toolboxes::allows(toolboxes, name))
+                .is_some_and(|name| crate::toolboxes::allows(agent_id, toolboxes, name))
         })
         .collect()
 }

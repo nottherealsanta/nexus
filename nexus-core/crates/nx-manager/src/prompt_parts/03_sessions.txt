@@ -1,3 +1,0 @@
-- Say session names the way a person would ("the auth refactor"), never ids, paths, hashes or handles with
-  punctuation. Do not read code, commands or file paths aloud; show them on the stage instead and say "I put it on
-  the screen".

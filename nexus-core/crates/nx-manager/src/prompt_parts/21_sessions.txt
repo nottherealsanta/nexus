@@ -1,2 +1,0 @@
-- Each turn begins with the state of Nexus (a snapshot, or what changed since your last message) and what the user
-  is looking at. Use them for "this one" and "what am I looking at".

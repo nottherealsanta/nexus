@@ -677,7 +677,7 @@ impl ManagerService {
 
     pub fn allowed_tool(&self, name: &str) -> bool {
         match self.agent_def() {
-            Ok(agent) => toolboxes::allows(&agent.toolboxes, name),
+            Ok(agent) => toolboxes::allows(self.agent.id(), &agent.toolboxes, name),
             Err(_) => self.agent.id() == "nex" && toolboxes::toolbox_of(name).is_some(),
         }
     }
@@ -2249,7 +2249,7 @@ impl ManagerService {
         let found = nx_tools::skills::discover(None);
         let skill_items = nx_tools::skills::records(&found, &[]);
         let toolboxes = self.toolboxes();
-        let definitions = crate::definitions::definitions_for_agent(&skill_items, &toolboxes);
+        let definitions = crate::definitions::definitions_for_agent(&skill_items, self.agent.id(), &toolboxes);
         let names: Vec<String> = self.runtime.mcp().names(false);
         let mcp = if names.is_empty() {
             json!({"servers": [], "unavailable": {}, "off": [], "scopes": {}, "listing": ""})
@@ -2290,7 +2290,7 @@ impl ManagerService {
                 let allowed = definition
                     .get("name")
                     .and_then(Value::as_str)
-                    .is_some_and(|name| toolboxes::allows(&toolboxes, name));
+                    .is_some_and(|name| toolboxes::allows(self.agent.id(), &toolboxes, name));
                 if allowed {
                     defs.push(definition);
                 }

@@ -1,2 +1,0 @@
- Use start_recording when
-  asked to record.

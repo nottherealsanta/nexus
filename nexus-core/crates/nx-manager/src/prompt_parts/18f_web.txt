@@ -1,2 +1,0 @@
- Use web_search for lookups; use web_fetch only when search snippets are insufficient to read a
-  result page.
