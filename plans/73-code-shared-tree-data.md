@@ -1,9 +1,10 @@
 # Share `code` data between root and sub agents
 
-Status 2026-12-10: **planning, decisions taken** (user, 2026-12-10). This was split from
-[plan 72](complete/72-code-tool-usage.md), which covers the fixes found by reviewing past sessions. Implementation lives in
-`nexus-core/nexus/kernels.py` (Monty kernels, `pydantic-monty==1.1.0`), the child launch in
-`nexus-core/nexus/runtime.py`, and the inspector.
+Status 2027-01-02: **Core in progress** on `feat/shared-code-data`; decisions taken by the user on 2026-12-10. This was split
+from [plan 72](complete/72-code-tool-usage.md), which covers the fixes found by reviewing past sessions. It is built in the
+Rust Core: `nexus-core/crates/nx-tools/src/kernels.rs`, `nexus-core/sidecar/nexus_sidecar/kernel.py` (Monty kernels,
+`pydantic-monty==1.1.0`) and the child launch in `nexus-core/crates/nx-runtime/src/children.rs`. File names of the old
+Python Core below are from before the port.
 
 ## Problem
 
@@ -45,6 +46,16 @@ has three costs:
 - **Inspector.** The inspector lists the tree's store (names, writer, size, preview) so users can see it.
 - **Explicit `kernel_id` sharing stays** as an advanced option (user, 2026-12-10). The `code` description mentions it in
   one sentence after `share` and `shared`.
+
+### Settled for the Rust Core (2027-01-02)
+
+- The store lives in the sidecar next to the kernels, keyed by the root session of the **calling** session. `share` and
+  `shared` are ordinary calls without `await` (probed with `pydantic-monty` 1.1.0) and are not tool calls.
+- A parent that is busy in a cell gives the child its state from before that cell; a launch never waits for it.
+- A copy that the child never uses is not listed as a kernel and takes no worker.
+- When a root session hands off, its store moves to the successor.
+- `GET /api/session/{id}/shared` lists the store for the inspector. The view is a new capability, so Rune only
+  ([client rule](25-release/README.md#client-rule-user-2026-12-22)).
 
 ## Steps
 

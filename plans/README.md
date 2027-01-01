@@ -35,7 +35,6 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 97 | [Desktop light mode review](97-light-mode/index.html) | Standalone mockup only; open the HTML locally | Review the macOS and web layouts before implementation |
 | 96 | [Turn changes: a diff of what this agent changed in this turn](96-turn-changes.md) | Planning, deferred by the user (2026-12-28) | On the user's go-ahead: step 1, measure how often commands of different sessions overlap |
 | 95 | [Phone: the Ledger look, reliability and smoothness](95-phone-ledger-redesign.md) | Landed, not released | The user tries it on the iPhone |
-| 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
 | 92 | [Codex: stop paying for the system prompt on every request](92-codex-instructions-cache.md) | Steps 1–3 and 5 landed; live smoke test and step 7 measurement open | Restart Core, run the smoke test, then measure Codex cache gaps (≥ 3 days) |
 | 90 | [Rune desktop UX overhaul](90-rune-ux-overhaul.md) | Slices 1–6 landed in both clients | Review paired screenshots and the leading/initials prototypes with the user |
@@ -53,9 +52,9 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 78 | [Interaction quality](78-interaction-quality.md) | Planning | Capture paired Rune/TUI baselines and test three journeys |
 | 79 | [Trust and recovery](79-trust-and-recovery.md) | Planning | Audit dispatch and crash cases; no change to defaults |
 | 80 | [Workload trials](80-workload-trials.md) | Planning | Start with disposable repository, sources and local app |
-| 73 | [Share `code` data between root and sub agents](73-code-shared-tree-data.md) | Planning, decisions taken | Steps 1–5; coordinate `kernels.py` with 72 |
+| 73 | [Share `code` data between root and sub agents](73-code-shared-tree-data.md) | Core being built on `feat/shared-code-data` (2027-01-02) | Review and land Core, then the view in Rune |
 | 71 | [Core loop and store-lock stalls](71-core-loop-stalls.md) | In progress; 2026-12-25 round (retention, session creation, scans) on `main` | Measure on the real Core, then the ordered publish path after 0.25 |
-| 68 | [Three browser modes, shared control, Agentation-style comments](68-browser-modes.md) | Planning, decisions taken | Step 1 with the current Rune-tab work, then steps 2 → 3 → 4 |
+| 68 | [Three browser modes, shared control, Agentation-style comments](68-browser-modes.md) | All steps landed | Live checks: comment gestures in Rune, and attaching to each real browser |
 | 67 | [CEF browser engine, launched by Core](67-cef-browser.md) | In progress: steps 1–6 and 8 done on macOS | Step 7 (Linux and Windows builds); real-hardware checks |
 | 65 | [Auto model pick for subagent pools](65-auto-model-pick.md) | Planning, decisions taken | Step 1 (usage access + scorer) when approved |
 | 58 | [Projects on another machine over SSH](58-ssh-remote-projects.md) | Planning only; all questions answered | User approves starting milestone A |
@@ -72,6 +71,7 @@ In `plans/complete/`. Moving a plan does not certify unchecked work complete.
 
 | # | File | Follow-ups still open |
 | --- | --- | --- |
+| 94 | [Response speed metrics](complete/94-response-speed-metrics.md) | Paired screenshots |
 | 91 | [Cascade Manager voice: Core STT/TTS with MiniCPM5 on hamming](complete/91-cascade-manager-voice.md) | Slow turns to first audio not re-measured end to end with MiniCPM5; planned latency mitigations |
 | 85 | [LFM handles simple Manager actions locally (tier 1)](complete/85-lfm-tier1-manager.md) | Real-Luna check of two mishearings skipped (no scratch-home Copilot credential; user accepts mishearings going to Luna); 4 pre-existing `nexus check` failures (launcher and background-bash tests) |
 | 74 | [Tool improvements from session history](complete/74-tool-usage-improvements.md) | Rerun `scripts/tool-usage-report` after 2026-12-26 and compare; item 9 (reread suppression) deferred by the user, now tracked in [89](89-token-efficiency.md) §7; full gate stopped at pre-existing TUI `cargo fmt` differences |
