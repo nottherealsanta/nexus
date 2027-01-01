@@ -857,6 +857,9 @@ impl PushService {
         if kind != "session.status" || sid.is_none() {
             return Ok(());
         }
+        if data["ticket_notice"].as_bool() == Some(true) {
+            return Ok(());
+        }
         let Some(info) = session(sid) else { return Ok(()) };
         let root = info.root_id.clone();
         if data["status"] == "busy" {

@@ -52,6 +52,7 @@ fn prompt_args(text: String, options: PromptOptions) -> crate::prompt::Prompt {
         via: options.via,
         notices,
         notice: options.notice,
+        ticket_notice: false,
     }
 }
 
