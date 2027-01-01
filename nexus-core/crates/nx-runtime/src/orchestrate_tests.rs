@@ -909,7 +909,6 @@ async fn archive_delete_drop_shared_store_and_root_handoff_keeps_it() {
     runtime.shutdown().await;
 }
 
-
 #[tokio::test]
 async fn root_handoff_with_carried_child_moves_the_shared_store_and_child_handoff_keeps_it() {
     let dir = tempfile::tempdir().unwrap();

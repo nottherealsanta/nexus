@@ -566,9 +566,7 @@ impl Kernels {
         }
         let max_bytes = locked(&self.0.registry).pending_copy_limit.unwrap_or(MAX_PENDING_COPY_BYTES);
         for attempt in 0..=5 {
-            let Ok(reply) = self
-                .request(&kernel, json!({"op": "copy", "child": child, "max_bytes": max_bytes}))
-                .await
+            let Ok(reply) = self.request(&kernel, json!({"op": "copy", "child": child, "max_bytes": max_bytes})).await
             else {
                 return Ok(());
             };

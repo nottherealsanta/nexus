@@ -744,10 +744,8 @@ async fn launch_copies_racing_parent_checkpoints_match_heap_and_metadata() {
         let out = Cell::new(&ctx, code).session(&child).tree("root").run(&kernels).await;
         assert!(!out.starts_with("error:"), "{child}: {out}");
         assert!(out.contains("has True"), "{child}: {out}");
-        let actual = out
-            .lines()
-            .find_map(|line| line.strip_prefix("i "))
-            .and_then(|value| value.trim().parse::<u64>().ok());
+        let actual =
+            out.lines().find_map(|line| line.strip_prefix("i ")).and_then(|value| value.trim().parse::<u64>().ok());
         assert!(meta_i.is_some() && meta_i == actual, "{child}: metadata {meta_i:?}, heap {actual:?}, {out}");
     }
     kernels.shutdown().await;
