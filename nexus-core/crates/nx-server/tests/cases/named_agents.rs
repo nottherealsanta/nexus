@@ -570,6 +570,104 @@ async fn confirmations_are_separate_between_nex_and_annie() {
 }
 
 #[tokio::test]
+async fn conversation_search_is_own_agent_only_and_not_crowded_out() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    write_agent(
+        "annie",
+        "---\nname: Annie\ndescription: Everyday things: where you are, cabs, food, meetings, questions\ntoolboxes: [sessions, web, browser, connections, meetings, location]\n---\nYou are Annie: warm, sassy and quick.\n",
+    );
+    let provider = Scripted::new(|request| {
+        if last_role(request) == Some(Role::Tool) {
+            return text_events("Searched.");
+        }
+        let user = last_user_text(request);
+        let query = if user.contains("probe annie") {
+            Some("garden")
+        } else if user.contains("probe nex") {
+            Some("meadow")
+        } else if user.contains("probe crowd") {
+            Some("orchard")
+        } else {
+            None
+        };
+        if let Some(query) = query {
+            return tool_call_events(vec![("search_conversations", json!({"query": query}))]);
+        }
+        let reply = if request.instructions.contains("You are Annie") { "Annie noted." } else { "Nex noted." };
+        text_events(reply)
+    });
+    install_provider(&env, provider);
+    let annie = ensure_session(&env.app, "annie", false).await;
+    let nex = ensure_session(&env.app, "nex", false).await;
+    let (annie_id, nex_id) = (
+        annie["id"].as_str().unwrap().to_owned(),
+        nex["id"].as_str().unwrap().to_owned(),
+    );
+
+    prompt(&env.app, &annie_id, "ANNIE_ONLY_WORD garden; orchard ANNIE_OWN_MARKER").await;
+    wait_text(&env, &annie_id, "Annie noted.").await;
+    prompt(&env.app, &nex_id, "NEX_ONLY_WORD meadow").await;
+    wait_text(&env, &nex_id, "Nex noted.").await;
+
+    let leak = env.store.db().search("garden", None, "include", 10, "manager").unwrap();
+    assert!(
+        leak.iter().any(|hit| hit["session_id"] == json!(annie_id)
+            && hit["snippet"].as_str().unwrap_or("").contains("ANNIE_ONLY_WORD")),
+        "fixture would not expose the leak: {leak:?}"
+    );
+    let leak_reverse = env.store.db().search("meadow", None, "include", 10, "manager").unwrap();
+    assert!(
+        leak_reverse.iter().any(|hit| hit["session_id"] == json!(nex_id)
+            && hit["snippet"].as_str().unwrap_or("").contains("NEX_ONLY_WORD")),
+        "fixture would not expose the reverse leak: {leak_reverse:?}"
+    );
+    prompt(&env.app, &nex_id, "probe annie").await;
+    wait_text(&env, &nex_id, "Searched.").await;
+    let nex_outputs = tool_outputs(&env, &nex_id).join("\n");
+    assert!(!nex_outputs.contains("ANNIE_ONLY_WORD"), "Annie's words reached Nex's tool result: {nex_outputs}");
+
+    prompt(&env.app, &annie_id, "probe nex").await;
+    wait_text(&env, &annie_id, "Searched.").await;
+    let annie_outputs = tool_outputs(&env, &annie_id).join("\n");
+    assert!(!annie_outputs.contains("NEX_ONLY_WORD"), "Nex's words reached Annie's tool result: {annie_outputs}");
+
+    // Fifty newer matches owned by Nex must not crowd out Annie's own older conversation.
+    let project = env.store.db().project(&annie["project_id"].as_str().unwrap_or("")).unwrap().unwrap_or_else(|| {
+        env.store.db().project_for_path(&home().to_string_lossy(), Some("Manager"), true).unwrap().0
+    });
+    for i in 0..50 {
+        let mut new = nx_store::NewSession::new(format!("orchard newer {i}"), "manager");
+        new.model = "codex/manager_demo".into();
+        new.kind = "manager".into();
+        new.snapshot = Some(json!({
+            "agent": {"id": "nex", "name": "manager"},
+            "system_prompt": "x",
+            "tools": [],
+            "tool_definitions": {},
+        }));
+        new.directory = Some(home().to_string_lossy().into_owned());
+        let session = env.store.db().create_session(&project, new).unwrap();
+        let message = nx_types::Message::new(
+            Role::User,
+            vec![nx_types::Part::Text(Text::new("orchard ".repeat(8)))],
+        );
+        env.store.db().append_message(&session.id, &message, Some("typed"), &[]).unwrap();
+    }
+    let raw = env.store.db().search("orchard", None, "include", 10, "manager").unwrap();
+    assert!(!raw.iter().any(|hit| hit["session_id"] == json!(annie_id)), "fixture did not crowd out Annie: {raw:?}");
+    let own = env.store.db().search_agent("orchard", None, "include", 10, "manager", "annie").unwrap();
+    assert_eq!(own.first().and_then(|hit| hit["session_id"].as_str()), Some(annie_id.as_str()));
+    prompt(&env.app, &annie_id, "probe crowd").await;
+    wait_text(&env, &annie_id, "Searched.").await;
+    let own_outputs = tool_outputs(&env, &annie_id).join("\n");
+    assert!(own_outputs.contains("ANNIE_OWN_MARKER"), "Annie's own conversation was crowded out: {own_outputs}");
+    remove_agent("annie");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
 async fn episodes_recaps_preferences_and_restart_are_per_agent() {
     let _lock = settings_lock().lock().await;
     let env = env();

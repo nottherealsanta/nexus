@@ -1476,7 +1476,11 @@ impl ManagerTools {
         let query = args.get("query").and_then(Value::as_str).map(py_strip).filter(|q| !q.is_empty());
         let Some(query) = query else { return Err(ToolError::new("query must be text")) };
         let since = parse_since(args.get("since"), (svc.clock)())?;
-        let hits = svc.store.db().search(query, None, "include", 10, "manager").unwrap_or_default();
+        let hits = svc
+            .store
+            .db()
+            .search_agent(query, None, "include", 10, "manager", svc.agent_id())
+            .unwrap_or_default();
         let mut lines = Vec::new();
         for hit in hits {
             let Some(id) = hit.get("session_id").and_then(Value::as_str) else { continue };
