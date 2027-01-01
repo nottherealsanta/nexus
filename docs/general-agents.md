@@ -109,9 +109,9 @@ to agents with the `sessions` toolbox.
 
 ## Peers
 
-Every agent's frozen prompt lists the other usable agents as `Name (id): description`, followed by: "If something
-belongs to one of them, ask them with ask_agent rather than saying you cannot, and tell the user who did it. Ask for
-a result, in full sentences; they do not see this conversation." Knuth stays out of the list until his service runs
+Every agent's frozen prompt lists the other usable agents as `Name (id): description`, followed by: "They remember
+things you do not: what the user told them stays with them. Before you say you do not know something about the user
+or what they said, ask the agent who most likely heard it." Knuth stays out of the list until his service runs
 (`PEERS_HIDDEN` in `nx-manager/src/prompt.rs`); with no peers there is no section. For Nex the section is appended
 after the unchanged `prompt.txt`. Adding an agent shows it from the next conversation, never in a running one.
 
@@ -133,16 +133,41 @@ with something for you. An asked turn has authority exactly when the asking turn
 utterance of the asked agent: it neither advances the utterance counter nor confirms or clears pending confirmations
 there.
 
-A risky call stopped by the gate in an asked turn stays stored with the asked agent. The asking agent gets
-`needs_confirmation` with its own confirmation id and the stored call's Core description, asks the user, and only the
-user's clear yes in that conversation (same rules: later utterance, stale after three, a bare yes cannot choose
-between several) runs the exact stored call in the asked agent's service once, if its toolboxes still allow it.
-A no drops both. A yes in the asked agent's conversation, a quoted or forwarded yes, a removed toolbox, a removed
-agent or a Core restart never run anything else; the asking service gets a refusal saying so. `ask_agent` waits up
-to 120 s (test seam `set_ask_timeout_seconds`), then returns `still_working`; the late result is kept and given once
-at the start of the asking agent's next turn in a fenced block. Interrupting the asking turn does not stop the asked
-turn. Audit records one `ask_agent` row with both agents and `chain`; rows of asked turns and confirmed calls carry
-the chain.
+A risky call stopped by the gate in an asked turn stays stored with the asked agent; every stopped call in that
+turn (at most five, in order, each with its own id) is passed back to the asking agent, and extra calls are dropped
+and reported. A stopped call in an asked turn can never be confirmed in the asked agent's own conversation. Nested
+asks pass the confirmation back step by step (user → A → B → C), so the user's yes in the asking conversation runs
+exactly C's stored call once. The asking agent gets `needs_confirmation` with its own confirmation id and the stored
+call's Core description (the complete command up to 1,500 characters, and every path and size for `write`, `edit`
+and `patch`), asks the user, and only the user's clear yes in that conversation (same rules: later utterance, stale
+after three, a bare yes cannot choose between several) runs the exact stored call in the asked agent's service once,
+if its toolboxes still allow it. If the asked agent is busy with another turn at the yes, Core waits up to the
+normal ask wait, then runs; if the wait runs out, the confirmation stays usable and the refusal says so. A no drops
+both. A yes in the asked agent's conversation, a quoted or forwarded yes, a removed toolbox, a removed agent or a
+Core restart never run anything else; the asking service gets a refusal saying so. `ask_agent` waits up to 120 s
+(test seam `set_ask_timeout_seconds`), then returns `still_working`; the late result is bound to the conversation
+that asked, kept (at most five, clipped at 4,000 characters with a notice) and given once at the start of that
+conversation's next turn in a fenced block; after a rollover it is dropped with one audit line. A confirmation can
+only be confirmed by an utterance from a turn after the turn in which its question was given to the asking agent,
+and that turn ended; a late result's question counts from the turn that delivered it. Interrupting the asking turn
+does not stop the asked turn. Audit records one `ask_agent` row with both agents and `chain`; rows of asked turns
+and confirmed calls carry the chain.
+
+### Outside text and taint
+
+Core marks a General agent's conversation as tainted as soon as it receives text from outside, from what was
+delivered, never from the model: the result of any tool except the explicit non-tainting list in
+`nx-manager/src/taint.rs` (unknown tools taint, including `web_search`, `web_fetch`, `browser_exec`,
+`browser_screenshot`, `mcp_call`, `read_session`, `search_conversations` and other session or chat text readers), a
+forwarded or quoted message, a request from a tainted conversation, or an answer or late result from a tainted
+conversation. `ask_agent` alone is decided by the answer's source. The mark lasts for the life of the conversation,
+is stored durably in the existing preference table, and a rollover recap carries it to the next conversation.
+
+From a tainted conversation, `ask_agent` to an agent with the `computer`, `sessions` or `connections` toolbox does
+not start. Core stores it as a pending confirmation of the asking agent and returns `needs_confirmation` with
+`<Agent> will be asked to: "<the complete request>"`. Only the user's later clear yes runs exactly that ask once
+through `run_confirmed`; a risky call stopped inside it still needs its own yes. An untainted conversation asks as
+before, and an ask to an agent without those toolboxes needs no such yes.
 
 ## Shared and per-agent state
 

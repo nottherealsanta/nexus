@@ -130,11 +130,14 @@ agent's frozen prompt lists its peers, and each asked turn runs in the asked age
 original user words and the neutralised request, origin set to the asking agent id, and nothing else from the
 asking agent. Turns carry an audience (`owner` for General agents, `others` for chat sessions) and a chain; both
 ends enforce `owner`, limit the chain to two asks, and the registry's wait graph refuses circles. The asked turn has
-authority only when the asking turn had it and never counts as a user utterance at the asked agent. A risky call
-stopped there is confirmed by an id of the asking agent's own and runs the stored call in the asked agent's service
-only on the user's clear yes in the asking conversation; a no drops both. `ask_agent` waits up to 120 s, then
-returns `still_working` and delivers the late result once at the next turn in a fenced block. Audit rows carry
-`chain` for asked turns and asks. Details in [general-agents.md](general-agents.md#peers).
+authority only when the asking turn had it and never counts as a user utterance at the asked agent. Stopped calls in
+an asked turn (at most five, in order) are passed back to the asking agent, nested asks step by step; the user's
+clear yes in the asking conversation runs the stored call once, waiting for a busy asked turn up to the normal ask
+wait and keeping the confirmation usable if that runs out. Late results are bound to the asking conversation, at
+most five and clipped at 4,000 characters, and dropped with an audit line after a rollover. A tainted conversation
+(after any outside text, stored durably and carried by a rollover recap) must have the user confirm an ask to an
+agent with `computer`, `sessions` or `connections`. Audit rows carry `chain` for asked turns and asks. Details in
+[general-agents.md](general-agents.md#peers).
 
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`), `manager.fallback_model` (default `codex/gpt-6-luna`, `""` for none) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn, including in an open episode. The fallback is skipped when it equals the primary, when its provider is not signed in or the catalog does not list the model, or when the Manager's privacy notice for that provider is not accepted; a missing fallback consent never blocks a call or a turn. Each turn tries the primary first and continues on the fallback only when the primary fails before any response; the existing `model_fallback` event records the switch, the fallback lasts that turn only, and if the fallback fails too the error names both models. The episode's snapshot `model_fallbacks` record is refreshed with the settings without changing the frozen prompt or tool catalog.
 
@@ -463,7 +466,10 @@ All new workspace calls, nested `code` calls, `browser_exec` and `mcp_call` pass
 args)`, before execution. The gate combines `risk::assess` with the runtime's approval decision, before running
 anything or opening any prompt. Risk assessment is a pattern check, not a sandbox: shell parsing handles quotes,
 compound commands, wrappers and command substitutions, but it cannot evaluate variables, aliases, scripts or
-arbitrary programs, and it cannot see inside script files. A deny permission rule still denies. Any other outcome
+arbitrary programs, and it cannot see inside script files. Downloaded or decoded text fed to an interpreter, and
+writes or edits to shell start-up files, launch agents, cron jobs, git hooks, SSH keys or authorized_keys, and
+Nexus configuration, agents, general, automations and hooks are risky for every agent. A deny permission rule still
+denies. Any other outcome
 that would open the permission prompt for a Manager session (a config `ask` rule, an automation action, or a
 write into an automations folder) is converted to the same confirmation path, with the rule or check as the plain
 reason; the user's own browser stays allowed without asking. The Manager never opens `permission.asked` or
@@ -473,9 +479,12 @@ question, then stop. Sessions the Manager starts keep their ordinary permission 
 When the gate stops a call, it stores the exact call in the episode's in-memory `Confirmations` and returns an
 error saying the action has not run, what it would do, its risk kind and reason, the confirmation id, and: "Ask
 the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this
-id." The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
+id." Descriptions give a complete command up to 1,500 characters (longer ones show beginning and end with the
+number left out and say part of the command is not shown), and for `write`, `edit` and `patch` every path and its
+size. The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
 once, never changed arguments, and only when `TurnState.authority` is true, a later user utterance has arrived
-since the request, and that utterance's own `TurnState.heard` has a clear yes and no negation under
+since the request (and after the turn that gave its description ended), and that utterance's own `TurnState.heard`
+has a clear yes and no negation under
 `decide_approval`'s rule, never `voice_hint` or a transcript. The utterance counter counts typed or speech user
 utterances (wakes excluded) and never restarts while Core runs, so a confirmation asked in one call can be answered
 in the next; `Confirmations.take` is stale after three later utterances. Asking again for an identical call returns
