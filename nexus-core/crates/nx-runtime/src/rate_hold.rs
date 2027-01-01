@@ -18,6 +18,10 @@ pub(crate) const NOTICE: &str = "[Nexus notice: rate limit] The provider limit t
 const REASON: &str = "rate_limit";
 const TWELVE_HOURS: f64 = 12.0 * 3600.0;
 const ONE_DAY: f64 = 24.0 * 3600.0;
+/// Retry pause after a failed hold release or resume turn; never spins on a busy or full database.
+const RETRY_PAUSE: f64 = 30.0;
+/// The timer sleeps in chunks so computer sleep cannot push a due resume hours late.
+const CHECK_INTERVAL: f64 = 60.0;
 
 fn env_number(name: &str, default: f64) -> f64 {
     std::env::var(name)
@@ -140,9 +144,24 @@ impl Runtime {
             tracing::warn!("recording the rate hold of {session_id} failed: {error}");
             return;
         }
-        self.state().rate_holds.insert(session_id.to_owned(), hold);
+        {
+            let mut state = self.state();
+            state.rate_holds.insert(session_id.to_owned(), hold.clone());
+            state.rate_hold_retry_at.remove(session_id);
+        }
         drop(_gate);
+        self.publish_rate_hold(session_id, true, Some(&hold));
         self.rate_hold_wake.notify_one();
+    }
+
+    fn publish_rate_hold(&self, session_id: &str, held: bool, hold: Option<&Hold>) {
+        let data = json!({
+            "held": held,
+            "until": if held { hold.and_then(|hold| hold.due) } else { None },
+            "model": hold.map(|hold| hold.model.as_str()).unwrap_or_default(),
+            "reason": hold.map(|hold| hold.reason.as_str()).unwrap_or_default(),
+        });
+        self.publish_session(session_id, "session.rate_hold", data);
     }
 
     /// Children whose finished reports wait on this session, in arrival order.
@@ -193,7 +212,9 @@ impl Runtime {
         let claimed = self.rate_holds.claim(session_id, &reports, at, due_by)?;
         match claimed {
             Claim::Missing => {
-                self.state().rate_holds.remove(session_id);
+                let mut state = self.state();
+                state.rate_holds.remove(session_id);
+                state.rate_hold_retry_at.remove(session_id);
                 Ok(None)
             }
             Claim::NotDue => Ok(None),
@@ -201,6 +222,7 @@ impl Runtime {
                 {
                     let mut state = self.state();
                     state.rate_holds.remove(session_id);
+                    state.rate_hold_retry_at.remove(session_id);
                     state.deferred_reports.remove(session_id);
                     for report in &reports {
                         state.notify.shift_remove(&report.child_id);
@@ -218,6 +240,7 @@ impl Runtime {
 
     /// Announce appended held reports and their finished-child notices.
     fn publish_released(&self, session_id: &str, released: &Released) {
+        self.publish_rate_hold(session_id, false, Some(&released.hold));
         for (notification, stored) in released.notifications.iter().zip(&released.stored) {
             let mut data = json!({"from": notification.child_id, "text": notification.text});
             if let Some(meta) = &notification.meta {
@@ -261,7 +284,12 @@ impl Runtime {
                 state
                     .rate_holds
                     .values()
-                    .filter_map(|hold| hold.due)
+                    .filter_map(|hold| {
+                        hold.due.map(|due| {
+                            let retry = state.rate_hold_retry_at.get(&hold.session_id).copied().unwrap_or(0.0);
+                            due.max(retry)
+                        })
+                    })
                     .fold(None, |current: Option<f64>, due| Some(current.map_or(due, |current| current.min(due))))
             };
             let Some(due) = next else {
@@ -276,9 +304,10 @@ impl Runtime {
                 self.resume_due_rate_holds(now).await;
                 continue;
             }
+            let sleep_for = wait.min(CHECK_INTERVAL);
             tokio::select! {
                 () = cancel.cancelled() => break,
-                () = tokio::time::sleep(Duration::from_secs_f64(wait)) => {
+                () = tokio::time::sleep(Duration::from_secs_f64(sleep_for)) => {
                     let now = self.rate_hold_now();
                     self.resume_due_rate_holds(now).await;
                 }
@@ -287,29 +316,75 @@ impl Runtime {
         }
     }
 
+    /// Put a hold back when its resume turn could not start; same first failure time and attempts.
+    fn restore_rate_hold(&self, hold: &Hold, now: f64) {
+        if let Err(error) = self.rate_holds.set(hold) {
+            tracing::warn!("restoring the rate hold of {} failed: {error}", hold.session_id);
+            return;
+        }
+        {
+            let mut state = self.state();
+            state.rate_holds.insert(hold.session_id.clone(), hold.clone());
+            state.rate_hold_carry.remove(&hold.session_id);
+        }
+        self.publish_rate_hold(&hold.session_id, true, Some(hold));
+        self.state().rate_hold_retry_at.insert(hold.session_id.clone(), now + RETRY_PAUSE);
+    }
+
     async fn resume_due_rate_holds(&self, now: f64) {
         let due: Vec<String> = {
             let state = self.state();
             state
                 .rate_holds
                 .values()
-                .filter(|hold| hold.due.is_some_and(|due| due <= now))
+                .filter(|hold| {
+                    hold.due.is_some_and(|due| due <= now)
+                        && state.rate_hold_retry_at.get(&hold.session_id).is_none_or(|retry| *retry <= now)
+                })
                 .map(|hold| hold.session_id.clone())
                 .collect()
         };
         for session_id in due {
+            #[cfg(test)]
+            {
+                *self.state().rate_hold_attempts.entry(session_id.clone()).or_default() += 1;
+            }
             let _lock = self.report_lock.lock().await;
             let released = match self.release_rate_hold(&session_id, Some(now), true) {
                 Ok(Some(released)) => released,
-                Ok(None) => continue,
+                Ok(None) => {
+                    let still_due = self
+                        .state()
+                        .rate_holds
+                        .get(&session_id)
+                        .is_some_and(|hold| hold.due.is_some_and(|due| due <= now));
+                    if still_due {
+                        self.state().rate_hold_retry_at.insert(session_id.clone(), now + RETRY_PAUSE);
+                    }
+                    continue;
+                }
                 Err(error) => {
                     tracing::warn!("releasing the rate hold of {session_id} failed: {error}");
+                    self.state().rate_hold_retry_at.insert(session_id.clone(), now + RETRY_PAUSE);
                     continue;
                 }
             };
             self.publish_released(&session_id, &released);
-            if let Err(error) = self.prompt_notice(&session_id, NOTICE, Vec::new()) {
-                tracing::warn!("resuming rate-held session {session_id} failed: {error}");
+            match self.prompt_notice(&session_id, NOTICE, Vec::new()) {
+                Ok(_) => {
+                    self.state().rate_hold_retry_at.remove(&session_id);
+                }
+                Err(error) => {
+                    tracing::warn!("resuming rate-held session {session_id} failed: {error}");
+                    if self
+                        .read_db(|db| db.session(&session_id))
+                        .ok()
+                        .flatten()
+                        .is_some_and(|session| session.archived == 0)
+                    {
+                        self.restore_rate_hold(&released.hold, now);
+                    }
+                }
             }
         }
     }

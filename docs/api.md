@@ -197,6 +197,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/draft/agent` | `?project=` | `{agent}`: the agent last selected for a root session (a session created with `agent`, an agent switch on a root session, or `POST /api/model/last`), in any project; `""` when none was or it cannot run a root session in the project. What a new-session draft starts with. |
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}`; each agent has `builtin`, `customized`, `outdated` and `custom_path` ([agents.md](agents.md#where-agents-come-from)) |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
+| (session JSON) | | | also optional `rate_hold: {until, model, reason}` present only while a provider rate-limit hold is active (`until` is the due epoch or `null`) ([Rate-limit holds](#provider-rate-limit-holds)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
 | POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?, session?}` or `{source, scope, …, session?}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder. `session` (optional) is the session `/learn` ran in; after a successful install Core sends that session one user-context notice naming the installed skills, through the ordinary notice path (queued while a turn runs, otherwise it starts a turn). Other sessions, children and installs without `session` get none ([tools.md](tools.md#learn-installing-skills), [daemon.md](daemon.md#turns)) |
 | POST | `/api/skill/preview` | `{source, scope, project?}` | `{fetch_id, source, scope, requested, problems, found: [{name, description, installed, warnings}]}`; the fetch is kept 10 minutes ([tools.md](tools.md#learn-installing-skills)) |
@@ -989,6 +990,28 @@ question, and a daemon restart never resumes a pending retry. A settings change
 waits for the next logical request; `self.request()` is unchanged across a
 retry, so a retried attempt cannot silently change contents.
 
+#### Provider rate-limit holds
+
+A root session (`parent_id` null, kind `user`, launched by `user`) whose turn
+fails with provider HTTP 429 is held until the limit resets: its timer starts
+one resume turn at the due time with the visible notice `[Nexus notice: rate
+limit] The provider limit that stopped the last turn should be over. Continue
+the task; reports that arrived meanwhile are above.` Sub agent reports that
+finish meanwhile are appended as messages in arrival order, before the notice,
+and no report starts a turn while held. If that resume turn fails with 429 again
+the hold is taken again with the next backoff. Due comes from `Retry-After` when
+at least 60 s (plus 30 s), else the latest `resets_at` of a used-up usage window
+(`used_percent >= 99`, plus 30 s; the snapshot is refreshed once when older than
+5 minutes), else the unknown backoff 2, 5, 10, 20, then 30 minutes by attempts.
+A due over 12 h away, or 24 h after the first failure, is `null`: held, but no
+automatic resume. A user message clears the hold and appends the held reports
+before running the message as one turn; Stop, archive, delete and `/compact`
+clear it the same way without starting a turn. Changing the model alone does
+nothing. `session.rate_hold` `{held, until, model, reason}` is published on every
+change, and session JSON has optional `rate_hold` `{until, model, reason}` only
+while held. Children, forks, the Manager, automation runs and scheduled sends
+keep their existing behavior.
+
 #### Consistent snapshot
 
 `GET /api/snapshot?session=<id>&message_limit=<1..1000>` returns state at one
@@ -1372,6 +1395,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `session.snapshot` | a snapshot summary, emitted once when an old session is lazily reconstructed |
 | `session.deleted` | `{id}`: a global tombstone stored without the session's history |
 | `session.archived` / `session.unarchived` | `{root, sessions: [ids], archived, revisions: {id: revision}}`: one transition for a whole tree, stored in the root's event log; it bumps each session's revision, and `revisions` carries the new values |
+| `session.rate_hold` | `{held, until, model, reason}`: a root session's provider rate-limit hold was taken (`held: true`, `until` the due epoch or `null`), changed or released (`held: false`, `until: null`), stored in that session's log |
 | `session.seen` | `{session, root}`, live only (never stored): a client showed the session, so every client drops its unread mark for it and its root |
 | `session.attention` | `{id, attention}`: a root's [attention](#attention) changed (`null` when nothing is needed) |
 | `session.status` | `{status: "busy" or "idle", turn_id?, origin?: "prompt" or "continuation", continuation?, reconciled?, turn_finished?}` before and after each turn and when child activity changes the parent's status. A parent remains busy while a child runs; `turn_finished: true` marks its own turn ending while its status remains busy. A recovered turn's idle also carries `reason` and `turn_id` |

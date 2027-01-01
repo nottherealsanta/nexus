@@ -189,7 +189,7 @@ contract is in
 - **Storage.** SQLite at `~/.nexus/nexus.db` (WAL). Tables: `project`,
   `session`, `session_snapshot`, `message`, `event`, `turn`,
   `turn_request`, `turn_tool`, `turn_attempt`, `session_usage`, `mutation`,
-  `preference`, `log`, `event_body` and `storage_metrics`.
+  `preference`, `log`, `event_body`, `rate_hold` and `storage_metrics`.
   `session_snapshot` is
   the JSON configuration frozen for one session (its `version` column changes on every write, so the sessions
   list reuses a parsed snapshot without reading it again; Core is the only writer); `event` is the durable event
@@ -203,7 +203,8 @@ contract is in
   lifecycle ([Crash recovery](#crash-recovery)) and, with `session_usage`, the
   turn summaries ([Turn summaries](#turn-summaries-and-the-spend-ledger));
   `preference` holds machine-wide name/value settings (`Store.preference`,
-  `set_preference`).
+  `set_preference`); `rate_hold` is a root session's active provider rate-limit
+  hold (`session_id`, `due`, `reason`, `model`, `attempts`, `created`).
   The file's `PRAGMA user_version` is the schema version (`store.SCHEMA_VERSION`).
   A file with another version (an earlier release, no version at all,
   or an unreadable file) is renamed with its `-wal` and `-shm` files to
@@ -503,6 +504,41 @@ live partial and checkpoint cleared, and the retry is a `retry_scheduled` event
 with `phase: "retry_response"` and `discarded: true` (2 s, then 10 s). Completed
 tools are never replayed automatically, and other partial streams stay
 diagnostic. `GET /api/info` reports the active policy.
+
+**Provider rate-limit holds.** A root user session (`parent_id` null, kind
+`user`, launched by `user`) whose turn fails with provider HTTP 429 gets a
+durable hold in `rate_hold` and in memory. Children, forks, the Manager,
+automation runs and scheduled sends behave as before. While held, finished
+child reports stay on their durable `report_to` route (`deferred_reports`, like
+a handoff) and notices already in the failed turn's inbox are saved as messages
+without waking; no notice starts a turn. The due time is the error's
+`Retry-After` when at least 60 s, else the latest `resets_at` among usage windows
+of the failing provider/account with `used_percent >= 99` (the usage snapshot is
+refreshed once when older than 5 minutes), else the unknown backoff 2, 5, 10,
+20, then 30 minutes by attempts; a known reset gets 30 s added. A due more than
+12 h away, or 24 h after the hold's first failure, becomes `null` (reports stay
+held, nothing resumes by itself). `NEXUS_RATE_HOLD_MIN_SECONDS`,
+`NEXUS_RATE_HOLD_RETRY_AFTER_MIN` and `NEXUS_RATE_HOLD_GRACE_SECONDS` inject the
+minimum, threshold and grace for tests.
+
+One timer task for all holds sleeps in chunks of at most 60 s and compares the
+wall clock again, so computer sleep cannot delay a due resume by hours. At due it
+claims the row under the report lock, deletes it, appends the held reports as
+messages without waking, all in one store transaction, then starts one turn with
+the visible notice `[Nexus notice: rate limit] The provider limit that stopped
+the last turn should be over. Continue the task; reports that arrived meanwhile
+are above.` A 429 on that turn holds again with `attempts + 1` and the original
+`created`. A failed release or resume waits 30 s before retrying that hold (per
+session, in memory); if `prompt_notice` fails after the row was deleted, the
+hold row is restored with the same `created` and `attempts`.
+
+A user message ends the hold: the row is cleared, held reports are appended
+first, then the user's message runs as one turn with no extra notice. Stop,
+archive, delete and `/compact` clear it the same way (reports appended without
+waking, nothing starts). Changing the model alone does nothing. Each change
+publishes `session.rate_hold` (`{held, until, model, reason}`), and session JSON
+carries an optional `rate_hold` key (`{until, model, reason}`) only while held.
+The error body is never stored or logged.
 
 ## Session archiving
 
@@ -926,7 +962,10 @@ Busy state itself is in memory (`Runtime.turns`) and is not the recovery
 authority; the durable turn and request rows are. `_session_busy` checks the whole
 subtree, not just direct children. Pending background report routes
 (`report_to`/`report_pending`) are rebuilt into `Runtime.notify` on startup and
-delivered once by `Runtime.recover()`.
+delivered once by `Runtime.recover()`. Rate-hold rows are loaded before that
+delivery, so a held root keeps its finished children's reports instead of being
+woken at startup; the one hold timer starts with `start_maintenance`, never in
+recovery, and a due time already past resumes once then.
 
 **What recovery does.**
 - If the loop ended the turn before the crash (the turn's `ended` record) but the

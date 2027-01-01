@@ -50,6 +50,11 @@ pub struct State {
     pub hold_clock: Option<f64>,
     /// The one timer task that wakes at the nearest due hold.
     pub rate_hold_timer: Option<(CancellationToken, tokio::task::JoinHandle<()>)>,
+    /// Session id -> epoch before which the timer must not retry a failed release or resume.
+    pub rate_hold_retry_at: HashMap<String, f64>,
+    /// Tests count timer release attempts per session.
+    #[cfg(test)]
+    pub rate_hold_attempts: HashMap<String, usize>,
     /// Session handing off -> finished shells whose notice waits.
     pub deferred_jobs: HashMap<String, Vec<Arc<nx_tools::bash_jobs::Job>>>,
     /// Child id -> blocks it reported, until its parent's report carries them.

@@ -1237,6 +1237,7 @@ impl TurnRun {
         interrupted: bool,
         start: &TurnStart,
         cancel: &CancellationToken,
+        rate_hold: Option<(Option<f64>, String)>,
     ) {
         let runtime = &self.runtime;
         let id = self.turn_id.as_str();
@@ -1290,6 +1291,10 @@ impl TurnRun {
         runtime.state().turns.remove(sid);
         runtime.state().cache_blocked.insert(sid.to_owned(), false);
         runtime.cache_waiting(sid).await;
+        // Taken only after the turn is gone, so a due timer or a user message can start the next turn at once.
+        if let Some((retry_after, model)) = rate_hold {
+            runtime.enter_rate_hold(sid, model, retry_after).await;
+        }
         // A reserved input whose first message did not commit remains pending.
         if let Some(input_id) = input_id {
             tolerate(id, "releasing the input", runtime.inputs.unclaim(&input_id));
@@ -1465,10 +1470,10 @@ async fn run_turn(run: Arc<TurnRun>, start: TurnStart, cancel: CancellationToken
     if let Ok(result) = recorded {
         (completed, interrupted, closed) = result;
     }
-    if let Some((retry_after, model)) = rate_hold {
-        run.runtime.enter_rate_hold(&run.session_id, model, retry_after).await;
-    }
-    if AssertUnwindSafe(run.finish(closed, completed, interrupted, &start, &turn_cancel)).catch_unwind().await.is_err()
+    if AssertUnwindSafe(run.finish(closed, completed, interrupted, &start, &turn_cancel, rate_hold))
+        .catch_unwind()
+        .await
+        .is_err()
     {
         // Last resort: the turn must not stay running.
         let error = json!({"kind": "internal", "message": "the turn ended without a recorded outcome"});

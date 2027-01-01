@@ -448,6 +448,11 @@ impl Runtime {
             let unknown = worker.as_ref().is_some_and(|w| w.get("usage").is_none_or(Value::is_null));
             put("tokens", if unknown { Value::Null } else { json!(self.tokens_spent(&s.id)?) });
         }
+        drop(put);
+        // Present only while a provider rate-limit hold is active.
+        if let Some(hold) = self.state().rate_holds.get(&s.id) {
+            out.insert("rate_hold".into(), crate::rate_hold::hold_json(hold));
+        }
         Ok(Value::Object(out))
     }
 
