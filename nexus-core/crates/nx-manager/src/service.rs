@@ -2163,7 +2163,7 @@ impl ManagerService {
         let tools = self.tools.clone();
         let mut built = Vec::with_capacity(ManagerTools::specs(mcp).len());
         for spec in ManagerTools::specs(mcp) {
-            if !self.allowed_tool(&spec.name) && self.agent.id() != "nex" {
+            if !self.allowed_tool(&spec.name) {
                 continue;
             }
             let (weak, tools, name) = (weak.clone(), tools.clone(), spec.name.clone());

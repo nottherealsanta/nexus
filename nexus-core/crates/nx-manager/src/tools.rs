@@ -2681,6 +2681,21 @@ impl ManagerTools {
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("{message}; risk kind: {risk_name}"))?;
             return Err(ToolError::new(message));
         };
+        if !svc.allowed_tool(&pending.tool) {
+            let allowed =
+                if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") };
+            let message = format!(
+                "{} is not in this agent's toolboxes ({allowed}); the stored call was dropped and nothing ran",
+                pending.tool
+            );
+            {
+                let mut state = lock_state(svc);
+                state.confirmations.remove(id);
+                state.confirmation_order.retain(|key| key != id);
+            }
+            Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+            return Err(ToolError::new(message));
+        }
         if !Self::clear_yes(&turn.heard) {
             let message = "the user's last words do not clearly say yes. Nothing ran; ask the user one short question and wait";
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;

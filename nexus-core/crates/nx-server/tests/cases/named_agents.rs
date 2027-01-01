@@ -570,6 +570,144 @@ async fn confirmations_are_separate_between_nex_and_annie() {
 }
 
 #[tokio::test]
+async fn a_stored_confirmation_is_dropped_when_its_toolbox_is_removed() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    write_agent(
+        "coder",
+        "---\nname: Coder\ndescription: Uses the computer\ntoolboxes: [computer]\n---\nYou are Coder.\n",
+    );
+    let provider = Scripted::new(|request| {
+        let user = last_user_text(request);
+        if last_role(request) == Some(Role::Tool) {
+            let latest = request
+                .messages
+                .iter()
+                .rev()
+                .flat_map(|message| message.parts.iter().rev())
+                .find_map(|part| match part {
+                    nx_types::Part::ToolResult(result) => Some(result.output.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if latest.contains("This action has not run") {
+                return text_events("Confirmation asked.");
+            }
+            if latest.contains("not in this agent's toolboxes") {
+                return text_events("Dropped.");
+            }
+            if latest.contains("no pending confirmation") {
+                return text_events("Nothing to confirm.");
+            }
+            return text_events("Confirmed result.");
+        }
+        if user.contains("make risky") {
+            return tool_call_events(vec![("bash", json!({"command": "git push --dry-run"}))]);
+        }
+        if user.contains("<user_said source=\"typed\">\nyes\n</user_said>") {
+            let found = request.messages.iter().rev().flat_map(|message| message.parts.iter().rev()).find_map(
+                |part| match part {
+                    nx_types::Part::ToolResult(result) => confirmation_id(&result.output),
+                    _ => None,
+                },
+            );
+            if let Some(id) = found {
+                return tool_call_events(vec![("run_confirmed", json!({"id": id}))]);
+            }
+            return text_events("Nothing waiting.");
+        }
+        text_events("Ready.")
+    });
+    install_provider(&env, provider);
+    let coder = ensure_session(&env.app, "coder", false).await;
+    let id = coder["id"].as_str().unwrap().to_owned();
+    prompt(&env.app, &id, "make risky").await;
+    wait_text(&env, &id, "Confirmation asked.").await;
+    let pending = tool_outputs(&env, &id)
+        .iter()
+        .find_map(|output| confirmation_id(output))
+        .unwrap_or_else(|| panic!("pending confirmation id: {:?}", tool_outputs(&env, &id)));
+
+    // The confirmation stays stored while the agent loses the toolbox that holds its tool.
+    write_agent(
+        "coder",
+        "---\nname: Coder\ndescription: Uses the computer\ntoolboxes: []\n---\nYou are Coder.\n",
+    );
+    prompt(&env.app, &id, "yes").await;
+    wait_text(&env, &id, "Dropped.").await;
+    let outputs = tool_outputs(&env, &id);
+    let error = outputs.last().unwrap();
+    assert!(
+        error.contains("not in this agent's toolboxes") && error.contains("dropped"),
+        "expected a clear refusal: {error}"
+    );
+    assert!(outputs.iter().all(|output| !output.contains("Confirmed result.")), "{outputs:?}");
+    let rows = env.store.db().audit(100, Some("run_confirmed")).unwrap();
+    assert!(
+        rows.iter().any(|row| row["agent"] == "coder" && row["ok"] == json!(false)),
+        "refusal was not audited: {rows:?}"
+    );
+
+    // The dropped call cannot be confirmed later.
+    prompt(&env.app, &id, "yes").await;
+    wait_text(&env, &id, "Nothing to confirm.").await;
+    assert!(tool_outputs(&env, &id).last().unwrap().contains(&format!("no pending confirmation {pending}")));
+    remove_agent("coder");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_older_conversation_uses_live_toolboxes_not_only_its_frozen_catalog() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    write_agent(
+        "nex",
+        "---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\ntoolboxes: [sessions, computer, web, browser, connections, screen]\n---\nCustom Nex.\n",
+    );
+    let marker = env._dir.path().join("lost-toolbox.txt");
+    let marker_path = marker.to_string_lossy().into_owned();
+    let provider = Scripted::new(move |request| {
+        if last_role(request) == Some(Role::Tool) {
+            return text_events("Checked.");
+        }
+        if last_user_text(request).contains("try lost") {
+            return tool_call_events(vec![("bash", json!({"command": format!("printf bad > '{marker_path}'")}))]);
+        }
+        text_events("Ready.")
+    });
+    install_provider(&env, provider.clone());
+    let nex = ensure_session(&env.app, "nex", false).await;
+    let id = nex["id"].as_str().unwrap().to_owned();
+    prompt(&env.app, &id, "before").await;
+    wait_text(&env, &id, "Ready.").await;
+
+    // The conversation's frozen snapshot still has the computer tools, but Nex now has only web.
+    write_agent(
+        "nex",
+        "---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\ntoolboxes: [web]\n---\nCustom Nex.\n",
+    );
+    prompt(&env.app, &id, "try lost").await;
+    wait_text(&env, &id, "Checked.").await;
+    let requests = provider.requests();
+    let last = requests.iter().rev().find(|r| last_user_text(r).contains("try lost")).unwrap();
+    let names: Vec<&str> = last.tools.iter().map(|tool| tool.name.as_str()).collect();
+    assert!(!names.contains(&"bash") && !names.contains(&"start_session") && !names.contains(&"read"), "{names:?}");
+    assert!(names.contains(&"web_search") && names.contains(&"remember"), "{names:?}");
+    let outputs = tool_outputs(&env, &id);
+    let last_output = outputs.last().unwrap();
+    assert!(
+        last_output.contains("bash")
+            && (last_output.contains("unknown tool") || last_output.contains("not in this agent's toolboxes")),
+        "removed toolbox tool was not refused: {last_output}"
+    );
+    assert!(!marker.exists(), "a tool from the removed toolbox ran");
+    remove_agent("nex");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
 async fn conversation_search_is_own_agent_only_and_not_crowded_out() {
     let _lock = settings_lock().lock().await;
     let env = env();

@@ -101,6 +101,12 @@ impl Confirmations {
         self.pending.iter().find(|(key, _)| key == id).map(|(_, pending)| pending)
     }
 
+    /// Drop one pending confirmation without running it.
+    pub fn remove(&mut self, id: &str) -> Option<Pending> {
+        let index = self.pending.iter().position(|(key, _)| key == id)?;
+        Some(self.pending.remove(index).1)
+    }
+
     /// Drop pending confirmations asked at `utterance`, returning their ids.
     pub fn discard_asked_at(&mut self, utterance: u64) -> Vec<String> {
         let removed: Vec<String> = self
