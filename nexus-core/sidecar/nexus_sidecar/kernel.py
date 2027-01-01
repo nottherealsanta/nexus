@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import base64
 import contextlib
 import itertools
 import json
@@ -29,6 +28,8 @@ FAILURES = (MontyError, OSError, ValueError, RuntimeError, TypeError)
 
 MAX_SHARED_BYTES = 16 * 1024 * 1024
 MAX_SHARED_NAME = 100
+MAX_PENDING_COPIES = 256
+MAX_PENDING_COPY_BYTES = 256 * 1024 * 1024
 SHARED_MISSING = object()
 
 
@@ -282,6 +283,7 @@ class Host:
         self.pool_lock = asyncio.Lock()
         self.kernels: dict[str, Kernel] = {}
         self.stores: dict[str, TreeStore] = {}
+        self.pending_copies: dict[str, bytes] = {}
         self.running: dict[int, asyncio.Task[None]] = {}
         self.replies: dict[int, asyncio.Future[Any]] = {}
         self.numbers = itertools.count(1)
@@ -292,6 +294,21 @@ class Host:
 
     def store_for(self, root: str) -> TreeStore:
         return self.stores.setdefault(root, TreeStore())
+
+    def trim_pending_copies(self, max_bytes: int) -> list[str]:
+        dropped: list[str] = []
+        while len(self.pending_copies) > MAX_PENDING_COPIES:
+            oldest = next(iter(self.pending_copies))
+            del self.pending_copies[oldest]
+            dropped.append(oldest)
+        while self.pending_copies:
+            distinct = {id(snapshot): len(snapshot) for snapshot in self.pending_copies.values()}
+            if sum(distinct.values()) <= max_bytes:
+                break
+            oldest = next(iter(self.pending_copies))
+            del self.pending_copies[oldest]
+            dropped.append(oldest)
+        return dropped
 
     def share_binding(self, kernel: Kernel) -> Any:
         def share(name: Any, value: Any) -> None:
@@ -356,6 +373,15 @@ class Host:
 
     async def handle(self, request: dict[str, Any]) -> dict[str, Any]:
         op = request["op"]
+        if op == "copy_stats":
+            distinct: dict[int, int] = {}
+            for snapshot in self.pending_copies.values():
+                distinct[id(snapshot)] = len(snapshot)
+            return {"entries": len(self.pending_copies), "bytes": sum(distinct.values())}
+        if op == "copy_drop":
+            for child in request.get("children", []):
+                self.pending_copies.pop(child, None)
+            return {}
         if op == "shared_list":
             root = request["root"]
             return self.stores[root].payload(root) if root in self.stores else TreeStore().payload(root)
@@ -371,14 +397,29 @@ class Host:
         if op == "restore":
             self.limits = request["limits"]
             kernel = self.kernels.setdefault(key, Kernel(key))
-            if request.get("snapshot") is not None:
-                kernel.snapshot = base64.b64decode(request["snapshot"])
+            loaded = False
+            copy_key = request.get("copy")
+            if copy_key is not None:
+                snapshot = self.pending_copies.pop(copy_key, None)
+                if snapshot is not None:
+                    kernel.snapshot = snapshot
+                    loaded = True
             await self.restore(key)
-            return {}
+            return {"copy": loaded}
         if op == "close":
             if kernel := self.kernels.pop(key, None):
                 await self.release(kernel)
             return {}
+        if op == "copy":
+            kernel = self.kernels.get(key)
+            if kernel is None or kernel.snapshot is None:
+                return {"version": None, "dropped": []}
+            child = request["child"]
+            max_bytes = int(request.get("max_bytes", MAX_PENDING_COPY_BYTES))
+            self.pending_copies.pop(child, None)
+            self.pending_copies[child] = kernel.snapshot
+            dropped = self.trim_pending_copies(max_bytes)
+            return {"version": kernel.snapshot_version, "dropped": dropped}
         kernel = self.kernels[key]
         if op == "checkpoint":
             # Restore a finished heap, never replay source or side-effecting tool calls.
@@ -386,11 +427,6 @@ class Host:
             kernel.snapshot_version += 1
             await self.release(kernel)
             return {"version": kernel.snapshot_version}
-        if op == "snapshot":
-            return {
-                "snapshot": None if kernel.snapshot is None else base64.b64encode(kernel.snapshot).decode("ascii"),
-                "version": kernel.snapshot_version,
-            }
         if op == "feed":
             return await self.feed(kernel, request)
         if op == "set":

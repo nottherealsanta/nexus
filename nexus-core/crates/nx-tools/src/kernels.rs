@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use base64::Engine as _;
 use futures::future::BoxFuture;
 use nx_types::{CancellationToken, StoredRef, Tool, ToolCall, ToolContext, ToolError, ToolOutput, clip};
 use serde_json::{Map, Value, json};
@@ -24,7 +23,7 @@ use crate::{py, sidecar};
 pub const MAX_KERNELS: usize = 256; // registered kernels; idle ones are heap snapshots holding no process
 pub const MAX_WORKERS: usize = 16; // Monty worker processes held at once; further cells wait for one
 pub const MAX_SHARED_BYTES: usize = 16 * 1024 * 1024;
-const MAX_PENDING_COPIES: usize = 256;
+const MAX_PENDING_COPY_BYTES: usize = 256 * 1024 * 1024;
 const MAX_RECLAIMED: usize = 1024; // remembered ids of evicted kernels, for a clear error
 pub const MAX_CALLS: usize = 64;
 const STORE_WAIT: Duration = Duration::from_secs(2); // how long `store_output` waits for a busy kernel
@@ -89,8 +88,8 @@ struct State {
     version: u64,
     /// Heap metadata as of the last checkpoint; copied to a child at launch without locking the cell.
     committed: HeapState,
-    /// A launched child's snapshot bytes, loaded on its first cell.
-    initial_snapshot: Option<Vec<u8>>,
+    /// The sidecar pending-copy key a launched child loads on its first cell.
+    copy_key: Option<String>,
     last_used: f64,
     last_used_at: f64,
     /// The sidecar process holding this kernel's heap, once it has one.
@@ -127,7 +126,6 @@ impl State {
 }
 
 struct PendingCopy {
-    snapshot: Vec<u8>,
     heap: HeapState,
 }
 
@@ -188,6 +186,7 @@ struct Registry {
     pending: VecDeque<(String, PendingCopy)>,
     /// Latched shared store root -> sidecar generation, to detect a sidecar restart.
     store_gens: HashMap<String, u64>,
+    pending_copy_limit: Option<usize>,
 }
 
 impl Registry {
@@ -328,7 +327,7 @@ impl Kernels {
         if let Some(copy) = pending {
             state.set_heap(copy.heap);
             state.committed = state.heap();
-            state.initial_snapshot = Some(copy.snapshot);
+            state.copy_key = Some(root.to_owned());
         }
         let kernel = Arc::new(Kernel {
             id: nx_base::ids::new_id("krn"),
@@ -398,7 +397,7 @@ impl Kernels {
             Some(self.0.workers.clone().acquire_owned().await.map_err(|e| ToolError(e.to_string()))?)
         };
         let generation = self.0.host.generation()?;
-        let initial = {
+        let copy_key = {
             let mut state = locked(&kernel.state);
             if state.generation.is_some_and(|g| g != generation) {
                 drop(state);
@@ -410,13 +409,23 @@ impl Kernels {
                 )));
             }
             state.generation = Some(generation);
-            state.initial_snapshot.take()
+            state.copy_key.take()
         };
         let mut message = json!({"op": "restore", "limits": limits()});
-        if let Some(snapshot) = initial {
-            message["snapshot"] = json!(base64::engine::general_purpose::STANDARD.encode(snapshot));
+        if let Some(key) = &copy_key {
+            message["copy"] = json!(key);
         }
-        self.request(kernel, message).await.map_err(|f| ToolError(f.message))?;
+        let reply = self.request(kernel, message).await.map_err(|f| ToolError(f.message))?;
+        if let Some(key) = copy_key
+            && reply["copy"] != true
+        {
+            let mut state = locked(&kernel.state);
+            state.set_heap(HeapState::default());
+            state.committed = state.heap();
+            tracing::warn!(
+                "launch copy for child {key} was lost or dropped before its first cell; starting with an empty kernel"
+            );
+        }
         if let Some(slot) = slot {
             locked(&kernel.state).slot = Some(slot);
         }
@@ -491,10 +500,22 @@ impl Kernels {
             registry.store_gens.remove(root);
         }
         self.send_shared(json!({"op": "shared_drop", "root": root}));
+        let children: Vec<&String> = sessions.iter().collect();
+        self.send_shared(json!({"op": "copy_drop", "children": children}));
     }
 
     pub fn drop_tree(&self, root: &str, sessions: &HashSet<String>) {
         self.drop_shared(root, sessions);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_pending_copy_bytes_limit(&self, bytes: usize) {
+        locked(&self.0.registry).pending_copy_limit = Some(bytes);
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn pending_copy_stats(&self) -> Value {
+        self.shared_request(json!({"op": "copy_stats"})).await.unwrap_or_else(|| json!({"entries": 0, "bytes": 0}))
     }
 
     /// Copy `parent_kernel`'s committed heap for `child` to load on its first cell. Never waits for the parent's
@@ -505,24 +526,75 @@ impl Kernels {
         }
     }
 
+    fn apply_dropped_copies(&self, dropped: &Value) {
+        let Some(list) = dropped.as_array() else { return };
+        let ids: HashSet<String> = list.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let kernels = {
+            let mut registry = locked(&self.0.registry);
+            registry.pending.retain(|(id, _)| {
+                if ids.contains(id) {
+                    tracing::warn!(
+                        "launch copy for child {id} was dropped by the pending-copy bounds; it will start with an empty kernel"
+                    );
+                    false
+                } else {
+                    true
+                }
+            });
+            registry.items.clone()
+        };
+        for kernel in kernels {
+            let mut state = locked(&kernel.state);
+            if state.copy_key.as_ref().is_some_and(|key| ids.contains(key)) {
+                let key = state.copy_key.take().unwrap_or_default();
+                state.set_heap(HeapState::default());
+                state.committed = state.heap();
+                tracing::warn!(
+                    "launch copy for child {key} was dropped by the pending-copy bounds; it will start with an empty kernel"
+                );
+            }
+        }
+    }
+
     async fn copy_to_child_inner(&self, parent_kernel: &str, child: &str) -> Result<(), ToolError> {
         let Some(kernel) = locked(&self.0.registry).find(parent_kernel) else { return Ok(()) };
         if locked(&kernel.state).generation.is_none() {
             return Ok(());
         }
+        let max_bytes = locked(&self.0.registry).pending_copy_limit.unwrap_or(MAX_PENDING_COPY_BYTES);
         for attempt in 0..=5 {
-            let Ok(reply) = self.request(&kernel, json!({"op": "snapshot"})).await else { return Ok(()) };
-            let Some(encoded) = reply["snapshot"].as_str() else { return Ok(()) };
-            let version = reply["version"].as_u64().unwrap_or(0);
-            let snapshot = base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .map_err(|e| ToolError(format!("invalid snapshot: {e}")))?;
+            let Ok(reply) = self
+                .request(&kernel, json!({"op": "copy", "child": child, "max_bytes": max_bytes}))
+                .await
+            else {
+                return Ok(());
+            };
+            let Some(version) = reply["version"].as_u64() else {
+                self.apply_dropped_copies(&reply["dropped"]);
+                return Ok(());
+            };
+            if reply["dropped"].as_array().is_some_and(|dropped| dropped.iter().any(|id| id.as_str() == Some(child))) {
+                self.apply_dropped_copies(&reply["dropped"]);
+                tracing::warn!(
+                    "launch copy for child {child} was dropped by the pending-copy bounds; it will start with an empty kernel"
+                );
+                return Ok(());
+            }
+            self.apply_dropped_copies(&reply["dropped"]);
             let heap = locked(&kernel.state).committed.clone();
             if heap.version != version {
                 if attempt < 5 {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                     continue;
                 }
+                {
+                    let mut registry = locked(&self.0.registry);
+                    registry.pending.retain(|(id, _)| id != child);
+                }
+                self.send_shared(json!({"op": "copy_drop", "children": [child]}));
                 tracing::warn!(
                     "copying kernel {parent_kernel} for child {child} failed: checkpoint version stayed mismatched; child will start empty"
                 );
@@ -530,10 +602,7 @@ impl Kernels {
             }
             let mut registry = locked(&self.0.registry);
             registry.pending.retain(|(id, _)| id != child);
-            registry.pending.push_back((child.to_owned(), PendingCopy { snapshot, heap }));
-            while registry.pending.len() > MAX_PENDING_COPIES {
-                registry.pending.pop_front();
-            }
+            registry.pending.push_back((child.to_owned(), PendingCopy { heap }));
             return Ok(());
         }
         Ok(())

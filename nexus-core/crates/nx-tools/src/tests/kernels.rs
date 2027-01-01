@@ -754,6 +754,84 @@ async fn launch_copies_racing_parent_checkpoints_match_heap_and_metadata() {
 }
 
 #[tokio::test]
+async fn unused_child_copy_is_dropped_from_the_sidecar_with_its_tree() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    assert!(Cell::new(&ctx, "x = 1\nx").run(&kernels).await.contains("Out [1]: 1"));
+    let parent = kernels.main("root").unwrap();
+    kernels.copy_to_child(&parent, "child").await;
+    let stats = kernels.pending_copy_stats().await;
+    assert_eq!(stats["entries"], json!(1), "{stats}");
+    assert!(stats["bytes"].as_u64().unwrap() > 0, "{stats}");
+    kernels.drop_tree("root", &HashSet::from(["root".to_owned(), "child".to_owned()]));
+    let stats = kernels.pending_copy_stats().await;
+    assert_eq!(stats["entries"], json!(0), "{stats}");
+    assert_eq!(stats["bytes"], json!(0), "{stats}");
+    let out = Cell::new(&ctx, "x").session("child").tree("root").run(&kernels).await;
+    assert!(out.contains("NameError"), "{out}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn launch_copy_byte_cap_drops_the_oldest_copy_and_its_metadata() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let first = Cell::new(&ctx, "x = 1\nprint('y' * 20000)").run(&kernels).await;
+    assert!(first.contains("In [1]"), "{first}");
+    let parent = kernels.main("root").unwrap();
+    kernels.copy_to_child(&parent, "first").await;
+    let one = kernels.pending_copy_stats().await;
+    let size = one["bytes"].as_u64().unwrap();
+    assert!(size > 0 && one["entries"] == json!(1), "{one}");
+    kernels.copy_to_child(&parent, "sibling").await;
+    let shared = kernels.pending_copy_stats().await;
+    assert_eq!(shared["entries"], json!(2), "{shared}");
+    assert_eq!(shared["bytes"].as_u64().unwrap(), size, "siblings should share one snapshot object");
+    kernels.drop_tree("root", &HashSet::from(["sibling".to_owned()]));
+
+    assert!(Cell::new(&ctx, "x = 2\nx").run(&kernels).await.contains("Out [2]: 2"));
+    kernels.copy_to_child(&parent, "second").await;
+    let two = kernels.pending_copy_stats().await;
+    let both = two["bytes"].as_u64().unwrap();
+    assert!(both > size, "a new checkpoint should be a new snapshot object: {two}");
+    let cap = both + both / 4;
+    kernels.set_pending_copy_bytes_limit(cap as usize);
+    assert!(Cell::new(&ctx, "x = 3\nx").run(&kernels).await.contains("Out [3]: 3"));
+    kernels.copy_to_child(&parent, "third").await;
+    let stats = kernels.pending_copy_stats().await;
+    assert_eq!(stats["entries"], json!(2), "{stats}");
+    assert!(stats["bytes"].as_u64().unwrap() <= cap, "{stats}");
+    let oldest = Cell::new(&ctx, "x").session("first").tree("root").run(&kernels).await;
+    assert!(oldest.contains("NameError"), "{oldest}");
+    let second = Cell::new(&ctx, "x").session("second").tree("root").run(&kernels).await;
+    assert!(second.contains("Out [1]: 2"), "{second}");
+    let newest = Cell::new(&ctx, "x").session("third").tree("root").run(&kernels).await;
+    assert!(newest.contains("Out [1]: 3"), "{newest}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn launch_copy_after_sidecar_restart_starts_empty_without_error() {
+    let (dir, ctx) = temp();
+    let real = nx_base::sidecar::sidecar_python().unwrap();
+    let pid = dir.path().join("sidecar.pid");
+    let wrapper = format!("#!/bin/sh\necho $$ > '{}'\nexec '{}' \"$@\"\n", pid.display(), real.display());
+    let kernels = Kernels::with_python(None, Some(script(dir.path(), "python", &wrapper)));
+    assert!(Cell::new(&ctx, "x = 41\nx").run(&kernels).await.contains("Out [1]: 41"));
+    let parent = kernels.main("root").unwrap();
+    kernels.copy_to_child(&parent, "child").await;
+    let pid_text = std::fs::read_to_string(&pid).unwrap();
+    let _ = std::process::Command::new("kill").args(["-9", pid_text.trim()]).status();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let code = "print('ok')\ntry:\n    print(x)\nexcept NameError:\n    print('empty')";
+    let out = Cell::new(&ctx, code).session("child").tree("root").run(&kernels).await;
+    assert!(!out.starts_with("error:") && out.contains("ok") && out.contains("empty"), "{out}");
+    let again = Cell::new(&ctx, "print('again')").session("child").tree("root").run(&kernels).await;
+    assert!(!again.starts_with("error:") && again.contains("again"), "{again}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
 async fn unused_child_copies_are_lazy_bounded_and_hold_no_worker() {
     let (_dir, ctx) = temp();
     let kernels = Kernels::new(None);
