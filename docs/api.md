@@ -298,7 +298,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
 | POST | `/api/project/{id}/mcp/{name}/restart` | | close and reconnect a project server; returns the row |
-| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include`; `?kind=manager` for Manager episodes | `[Session]`; defaults to user sessions |
+| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include`; `?kind=user\|manager\|chat` | `[Session]`; defaults to user sessions; `kind=chat` lists channel chats and cannot be combined with `project` or `directory` |
 | POST | `/api/session` | `{project` or `directory` or `parent, agent?, title?, model?, permission?, effort?, disabled_tools?, worktree?}` | `Session`; with `parent`, a child in the parent's directory (`launched_by: "user"`); `worktree: true` asks the agent to start in a new worktree ([below](#starting-in-a-worktree)) |
 | GET | `/api/session/{id}` | | `Session` |
 | PATCH | `/api/session/{id}` | `{agent?, title?, model?, permission?, effort?, disabled_tools?, expected_revision?}` (`""` clears model or effort; `If-Match` also accepted) | `Session`; a stale revision is 409 |
@@ -366,6 +366,9 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/manager/say` | `{stream_id, text, source: "typed" or "speech"}` | 202 `{turn_id}`; the answer arrives as `manager.*` events |
 | POST | `/api/manager/message` | `{origin: "whatsapp", message_id, text, quoted?: {text, from_user}, forwarded?}` | 202 `{message_id, turn_id, status: "queued"}`; accepts one local-process message into the current unarchived Manager episode (creating one if needed) without a voice call or client stream. `origin` only `"whatsapp"`; `message_id` 1–200 characters; `text` non-blank and at most 4,000 characters; `quoted.text` over 4,000 characters is clipped and says so. The same `(origin, message_id)` returns the existing in-memory record with its current status and never starts a second turn, also concurrently. A normal message is source `typed` with full authority; `forwarded: true` is source `forwarded` (cannot act, confirm or clear a confirmation and does not count as a user utterance); quoted text is a neutralised data block and never part of the heard words. Invalid input and Manager disabled / missing consent use the same statuses and error shapes as `typed_session` (400 invalid; 409 `manager_disabled` or `consent_required`) |
 | GET | `/api/manager/message` | `?origin=whatsapp&message_id=&wait=0..30` | 200 `{message_id, turn_id, status, text, error}`: `status` is `queued`, `running`, `completed`, `failed` or `interrupted`; `text` is the last assistant message of that turn that has text (its text parts joined, as stored; no reasoning, tool output or earlier step), `error` is `{code, message, fix}` or null, and both are null when absent. `wait` defaults to 0 and returns as soon as the status is final or at the timeout. 404 for an unknown id: records live in memory only and keep the last 256 finished ones, bounded, never dropping an unfinished one. Invalid query is 400. Every accepted message reaches a final status; dropped, cancelled, stopped or failed turns are `failed`/`interrupted` |
+| POST | `/api/channel/message` | `{origin: "whatsapp", chat: {id, name, kind}, message_id, sender: {id, name, role}, text, at, answer, quoted?: {text, sender_name, from_nexus}}` | 202 `{message_id, session_id, status}` with `status` `stored` or `queued`; stores a WhatsApp group or approved direct message in the chat's `chat` session, or starts one answer turn when `answer: true` (Manager enabled and provider consent required; `other` asking for an answer is 422). Duplicates of `(origin, chat.id, message_id)` are deduped concurrently and, for stored messages, after a restart. Invalid input is 400 ([channels.md](channels.md)) |
+| GET | `/api/channel/message` | `?origin=whatsapp&chat_id=&message_id=&wait=0..30` | 200 `{message_id, session_id, status, text, error}`: `status` is `stored`, `queued`, `running`, `completed`, `failed` or `interrupted`; `text` and `error` are null when absent; `wait` defaults to 0; 404 unknown; 400 bad query |
+| GET | `/api/channel/chats` | `?origin=whatsapp` | 200 `{chats: [{chat_id, name, kind, session_id, messages, answers_today, last_at}]}` |
 | POST | `/api/manager/cancel` | `{stream_id}` | `{cancelled, muted, dropped, reason?}`: barge-in |
 | POST | `/api/manager/activity` | `{stream_id, listening, speaking}` | 204 |
 | POST | `/api/manager/card/dismiss` | `{card_id, stream_id?}` | 204; closes the card and keeps it as `last_card` for reopen; a stale card id changes nothing; `stream_id` when given must be the holder |
@@ -1892,6 +1895,22 @@ user it could not confirm the move.
 **Hidden sessions.** `/api/session`, `/api/project`, `/api/snapshot` and `/api/search` never list a Manager
 episode or its project. The snapshot's raw `sessions` rows now include `kind` (`"user"`), `topic` (a one-sentence
 description once written, else `null`) and `topic_seq`.
+
+Channel chats (`kind: "chat"`) are hidden from the default `kind=user` session list, the project rail and the
+snapshot's `sessions` list. They belong to a hidden `Channels` project under the Nexus home and one is created per
+WhatsApp chat. `GET /api/session?kind=chat` lists them; `GET /api/session/{id}`, `/message`, `/event`, `/snapshot` and
+`/export` read them. The Manager's `find_sessions` and `read_session` find and read them marked `WhatsApp chat`; every
+Manager act on a chat session is refused (see [channels.md](channels.md)).
+
+### Channel chats
+
+Full description: [channels.md](channels.md). `POST /api/channel/message` stores every WhatsApp group or approved
+direct message as a fenced `user` message (`origin: "whatsapp"`) and can answer the user or an approved sender with
+one sequential turn per chat (at most 30 answers per chat per local day); `GET /api/channel/message` waits for one
+message's status and `GET /api/channel/chats` lists the chats with their current session and today's answer count.
+Messages arriving while a turn runs are stored after it in arrival order. A chat session has only `web_search` and
+`web_fetch`, cannot be prompted from a client or changed by a client, and rolls over to a continuation session after
+more than 400 messages or about 60,000 tokens.
 
 ## Performance
 

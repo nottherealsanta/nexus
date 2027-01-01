@@ -1,0 +1,109 @@
+# Channel chats (WhatsApp)
+
+Channel chats are restricted Nexus sessions for WhatsApp group chats and approved direct chats. A separate WhatsApp
+bridge process posts messages to Core; Core does not connect to WhatsApp, does not start the bridge and never sends a
+message on its own. The direct chat with the user stays on the Manager (`/api/manager/message`, [manager.md](manager.md));
+the channel API serves every other chat (`plans/98-whatsapp.md` has the product design).
+
+## Endpoints
+
+| Route | Input | Result |
+| --- | --- | --- |
+| `POST /api/channel/message` | `{origin: "whatsapp", chat: {id, name, kind}, message_id, sender: {id, name, role}, text, at, answer, quoted?: {text, sender_name, from_nexus}}` | 202 `{message_id, session_id, status}`; `status` is `stored` or `queued` |
+| `GET /api/channel/message` | `?origin=whatsapp&chat_id=&message_id=&wait=0..30` | 200 `{message_id, session_id, status, text, error}`; 404 unknown; 400 bad query |
+| `GET /api/channel/chats` | `?origin=whatsapp` | 200 `{chats: [{chat_id, name, kind, session_id, messages, answers_today, last_at}]}` |
+
+`GET /api/channel/message` waits at most `wait` seconds (default 0) for a final status. `status` is one of `stored`
+(kept without a turn), `queued`, `running`, `completed`, `failed` or `interrupted`. `text` is the last assistant
+message of the turn that has text, or null; `error` is an object with `code` and `message` (and `fix` for provider
+errors), or null. Answer records live in memory and keep the last 256 finished ones, bounded; never dropping an
+unfinished record. A stored message stays readable after a restart from its durable record, while completed answers do
+not.
+
+### Validation and message shape
+
+`chat.kind` is `group` or `direct`; `sender.role` is `owner`, `approved` or `other`. `chat.id`, `message_id` and
+`sender.id` are strings of 1–200 characters. `text` is non-blank and at most 4,000 characters; `at` is a finite
+number; `answer` is a boolean. `quoted.from_nexus` is a boolean. Names (`chat.name`, `sender.name`,
+`quoted.sender_name`) are collapsed to one line, control characters removed and clipped to 60 characters. Quoted text
+over 1,000 characters is clipped with a note saying how many characters were omitted.
+
+`answer: true` from `sender.role == "other"` is refused with 422 before anything is stored or run. An answer also needs
+the same Manager checks as `/api/manager/message`: Manager enabled (`409 manager_disabled`) and provider consent
+(`409 consent_required`, with the same `consent` payload). Storing a message (`answer: false`) needs neither.
+
+Each message is stored as a `user` message with `origin: "whatsapp"`, fenced as:
+
+```
+<whatsapp_message sender="…" role="owner|approved|other" time="…" answer="true|false">
+…body…
+<whatsapp_quoted sender="…" from_nexus="true|false">
+…quoted body…
+</whatsapp_quoted>
+</whatsapp_message>
+```
+
+Names and attributes are neutralised and escaped (`&`, `"`, `<`, `>`); bodies and quoted text are neutralised with
+`nx_manager::context::neutralize` (which covers `whatsapp_message` and `whatsapp_quoted`) and cannot forge
+`role="…"`, `sender="…"` attributes or a closing tag.
+
+### Dedupe, storage and ordering
+
+The key is `(origin, chat.id, message_id)`. A duplicate returns the existing accepted record (202) and never stores or
+runs it twice; duplicates arriving concurrently share one store or turn. A stored message (`answer: false`) is
+deduped from the preference table as well, so a duplicate after a Core restart returns the same session and status
+`stored` without storing it again. Answer records are not replayed after a restart.
+
+`answer: false` stores the message without starting a turn and publishes the ordinary `message.added` event. While a
+turn is running for that chat, messages wait in arrival order and are stored after the turn ends, including after a
+failed or interrupted turn; they are never inserted between a tool call and its tool result. Answer turns run one at
+a time per chat. Different chats and the Manager are independent: a slow or blocked turn in one does not hold up
+another chat or a Manager message.
+
+## Chat sessions
+
+Channel messages for a chat share one current session per `(origin, chat.id)`, stored as a `chat` session and mapped
+in the `preference` table (`channel.whatsapp.chats`), with no schema migration. Its title is the chat name and follows
+it when a later message reports a new name. The session belongs to a hidden `Channels` project at
+`$NEXUS10_HOME/channels` and has its own empty, owner-only (`0700`) `chat-<hex>` directory; that directory is never
+registered as a project.
+
+A chat session has a frozen snapshot with exactly two tools, `web_search` and `web_fetch`, and the fixed prompt in
+`nx-manager/src/channel_prompt.txt`. It has no MCP servers, skills, workspace controls, subagents, questions, memory,
+soul, `AGENTS.md`, project files, workspace path, environment or user name. The model, effort and fallback come from
+the Manager settings; there are no channel settings. The live tools are bound from the two-tool list, and any other
+tool call is refused as an unknown tool at run time.
+
+`web_fetch` refuses loopback, private and link-local addresses, and checks every redirect hop. `web_search` uses the
+configured local search service.
+
+Chat sessions are read-only outside the channel worker:
+
+* `POST /api/session/{id}/prompt` (409 `chat_read_only`), `/continue`, `/fork`, model/agent/directory updates and
+  `workspace-tools` are refused; the shell route and directory changes are refused too.
+* The Manager's `find_sessions` finds them and marks the project `WhatsApp chat`, and `read_session` reads them with
+  their handle suffixed `(WhatsApp chat)` inside the usual `<session_data>` block. Every Manager act on a chat
+  (`send_to_session`, `interrupt_session`, `answer_question`, `decide_approval`, `archive_session`,
+  `unarchive_session`, and starting a session in the hidden project) is refused; the Manager's prompt and tool
+  definitions are unchanged.
+* Ordinary `GET /api/session` lists (`kind=user`, the default) do not include chats. `GET /api/session?kind=chat`
+  lists them (`kind: "chat"`); `kind=chat` cannot be combined with `project` or `directory`. `GET /api/session/{id}`,
+  `/message`, `/event` and `/snapshot` stay readable. Project rails and snapshot lists omit the hidden channel
+  project and chat sessions.
+
+### Daily answers and rollover
+
+Each chat has at most 30 answers per local calendar day, counted from the stored answer messages across its
+`continued_from` chain (copied handoff messages are skipped, so the count survives a Core restart). A 31st answer is
+stored as a message and its message record ends `failed` with `error.code: "daily_limit"`; no model call is made.
+`answers_today` in `/api/channel/chats` reports this count.
+
+Only between turns, a chat session with more than 400 messages or about 60,000 estimated tokens rolls over. A new
+`chat` session is created with `continued_from` set to the old one, the latest 50 messages copied as handoff messages
+and a leading notice saying how many earlier messages were left out and how many follow. The old session stays
+readable and the chat mapping now points at the new session.
+
+## Not here
+
+The bridge process, enabling groups, triggers and @mention handling, approval of people, images and voice notes,
+unsolicited messages and client UI are outside Core. No Core setting starts the bridge.

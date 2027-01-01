@@ -28,6 +28,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | [layout.md](layout.md) | Tabs, groups and splits in the TUI and NSH: layout tree, tab kinds, open/split/join/drag/close, restore, narrow widths, keys |
 | [inspector.md](inspector.md) | The session inspector web page: four levels of detail down to raw events |
 | [manager.md](manager.md) | The Manager: a voice agent above all sessions; hidden episodes, tools, authority guards, retrieval, cards, navigation, the scripted model |
+| [channels.md](channels.md) | Channel chats: WhatsApp group and approved direct chats as restricted `chat` sessions; endpoints, storage, limits, rollover and Manager read-only access |
 | [api.md](api.md) | The HTTP API every surface speaks, and its event stream |
 | [git.md](git.md) | Git control-plane API for Rune's Source Control view: status, history, blame, stash, partial staging, conflicts, actions and output log |
 | [files.md](files.md) | Host-scoped file routes, the trusted-local rule, caps, stat and project detection, fuzzy file search, recent files |
@@ -70,4 +71,5 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | A daemon restart, interrupted turns, partial output, lost kernels or jobs after a crash | [daemon.md](daemon.md#crash-recovery), [api.md](api.md#crash-recovery) |
 | An endpoint, the event stream, a new client | [api.md](api.md) |
 | The Manager (General sessions, its tools and guards, finding sessions, cards, moving the user's screen) | [manager.md](manager.md), [api.md](api.md#the-manager) |
+| WhatsApp group or approved direct chats, channel messages and their limits | [channels.md](channels.md), [api.md](api.md#channel-chats) |
 | Starting or finding the daemon, projects, sessions, storage, interrupts | [daemon.md](daemon.md) |
