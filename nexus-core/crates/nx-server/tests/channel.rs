@@ -573,14 +573,17 @@ async fn daily_limit_survives_restart_and_rollover_keeps_last_50() {
     });
     install_provider(&env, provider.clone());
     configure_manager(&env.app, "codex/primary").await;
+    let now = nx_base::time::now();
 
     let chat_id = "1203@g.us";
     for i in 0..30 {
         let id = format!("ans{i}");
+        let mut body = message_body(chat_id, "Family", "group", &id, "Ravi", "owner", format!("question {i}"), true);
+        body["at"] = json!(now);
         let (status, accepted) = post(
             &env.app,
             "/api/channel/message",
-            message_body(chat_id, "Family", "group", &id, "Ravi", "owner", format!("question {i}"), true),
+            body,
         )
         .await;
         assert_eq!(status, 202, "{accepted}");
@@ -596,13 +599,15 @@ async fn daily_limit_survives_restart_and_rollover_keeps_last_50() {
     assert_eq!(row["answers_today"], json!(30), "{row}");
     assert_eq!(row["name"], json!("Family"), "{row}");
     assert_eq!(row["kind"], json!("group"), "{row}");
-    assert_eq!(row["last_at"].as_f64(), Some(1798813696.0), "{row}");
+    assert_eq!(row["last_at"].as_f64(), Some(now), "{row}");
     assert!(row["messages"].as_u64().unwrap() >= 60, "{row}");
 
+    let mut body = message_body(chat_id, "Family", "group", "ans30", "Ravi", "owner", "one more", true);
+    body["at"] = json!(now);
     let (status, accepted) = post(
         &env.app,
         "/api/channel/message",
-        message_body(chat_id, "Family", "group", "ans30", "Ravi", "owner", "one more", true),
+        body,
     )
     .await;
     assert_eq!(status, 202, "{accepted}");
@@ -629,10 +634,12 @@ async fn daily_limit_survives_restart_and_rollover_keeps_last_50() {
         text_reply("should not run")
     });
     install_provider(&env, provider);
+    let mut body = message_body(chat_id, "Family", "group", "ans31", "Ravi", "owner", "after restart", true);
+    body["at"] = json!(now);
     let (status, accepted) = post(
         &env.app,
         "/api/channel/message",
-        message_body(chat_id, "Family", "group", "ans31", "Ravi", "owner", "after restart", true),
+        body,
     )
     .await;
     assert_eq!(status, 202, "{accepted}");
@@ -1443,8 +1450,10 @@ async fn daily_limit_serializes_concurrent_answers_and_ignores_yesterday() {
     let row = listed["chats"].as_array().unwrap().iter().find(|row| row["chat_id"] == chat_id).unwrap();
     assert_eq!(row["answers_today"], json!(29), "{row}");
 
-    let first = message_body(chat_id, "Limit", "group", "two-a", "Ravi", "owner", "first of two", true);
-    let second = message_body(chat_id, "Limit", "group", "two-b", "Ravi", "owner", "second of two", true);
+    let mut first = message_body(chat_id, "Limit", "group", "two-a", "Ravi", "owner", "first of two", true);
+    let mut second = message_body(chat_id, "Limit", "group", "two-b", "Ravi", "owner", "second of two", true);
+    first["at"] = json!(now);
+    second["at"] = json!(now);
     let (a, b) = tokio::join!(
         post(&env.app, "/api/channel/message", first),
         post(&env.app, "/api/channel/message", second)
