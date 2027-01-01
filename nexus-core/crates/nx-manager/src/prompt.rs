@@ -55,7 +55,7 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
 /// Agents whose service has not been used yet stay out of the peers list until their first run.
 pub const PEERS_HIDDEN: [&str; 1] = ["knuth"];
 
-const PEERS_RULE: &str = "If something belongs to one of them, ask them with ask_agent rather than saying you cannot, and tell the user who did it. Ask for a result, in full sentences; they do not see this conversation.";
+const PEERS_RULE: &str = "They remember things you do not: what the user told them stays with them. Before you say you do not know something about the user or what they said, ask the agent who most likely heard it.";
 
 /// The short peers section of an agent's prompt, or empty when there are no other usable agents.
 pub fn peers_section(agent: &GeneralAgent, peers: &[GeneralAgent]) -> String {

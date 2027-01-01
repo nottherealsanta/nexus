@@ -94,6 +94,8 @@ pub struct TurnState {
     pub via: Option<String>,
     pub quoted: Option<crate::service::QuotedMessage>,
     pub message: Option<crate::service::MessageKey>,
+    /// The ask that started this turn came from a tainted conversation.
+    pub source_tainted: bool,
 }
 
 impl TurnState {

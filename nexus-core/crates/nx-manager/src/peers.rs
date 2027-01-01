@@ -3,19 +3,23 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nx_types::ToolError;
+use nx_types::{ToolError, ToolOutput};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use nx_base::compat::py_strip;
 
-use crate::risk::{Forwarded, Pending, Risk};
+use crate::risk::{AskPending, Forwarded, Pending, Risk, RiskKind};
 use crate::service::{ManagerService, Utterance, lock_state};
+use crate::taint;
 use crate::tools::ManagerTools;
 use crate::turn::{AskedBy, Audience, TurnState};
 
 const MAX_REQUEST_CHARS: usize = 2000;
 const MAX_CHAIN: usize = 3;
+const MAX_LATE_RESULTS: usize = 5;
+const MAX_LATE_CHARS: usize = 4000;
+const MAX_PASSED_CONFIRMATIONS: usize = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AskStatus {
@@ -27,6 +31,7 @@ pub enum AskStatus {
 /// A confirmation stored with the asked agent, carried back to the asking agent's conversation.
 #[derive(Clone, Debug)]
 pub struct RemotePending {
+    pub asked_agent: String,
     pub confirmation_id: String,
     pub description: String,
     pub tool: String,
@@ -40,7 +45,9 @@ pub struct RemotePending {
 pub struct AskOutcome {
     pub status: AskStatus,
     pub answer: String,
-    pub pending: Option<RemotePending>,
+    pub pending: Vec<RemotePending>,
+    /// Whether the asked conversation had received text from outside when it answered.
+    pub tainted: bool,
 }
 
 /// Completion mailbox for one asked turn.
@@ -82,6 +89,12 @@ impl AskReply {
 pub struct LateResult {
     pub ask_id: String,
     pub json: Value,
+    /// The conversation that asked; after a rollover the result is dropped.
+    pub episode_id: Option<String>,
+    pub target_id: String,
+    /// Confirmations created by this result; their question is delivered when the result is.
+    pub confirmation_ids: Vec<String>,
+    pub tainted: bool,
 }
 
 /// The message to an asked service. Its `audience` is optional only so a missing audience can be tested and
@@ -113,6 +126,8 @@ struct Asking {
     asking_utterance: u64,
     asking_episode: Option<String>,
     asking_heard: String,
+    asking_turn_id: Option<String>,
+    asking_was_asked: bool,
 }
 
 fn audit_ask(
@@ -156,6 +171,10 @@ fn refused(
 
 /// Validate and queue one ask at the asked service. Both ends check the audience; a missing audience is `others`.
 pub fn enqueue_ask(target: &Arc<ManagerService>, req: AskRequest) -> Result<EnqueuedAsk, String> {
+    enqueue_ask_inner(target, req, false)
+}
+
+fn enqueue_ask_inner(target: &Arc<ManagerService>, req: AskRequest, source_tainted: bool) -> Result<EnqueuedAsk, String> {
     if req.audience != Some(Audience::Owner) {
         return Err("an ask is only allowed when the answer is for the user; this turn's audience is others".into());
     }
@@ -194,6 +213,7 @@ pub fn enqueue_ask(target: &Arc<ManagerService>, req: AskRequest) -> Result<Enqu
     utterance.via = Some(req.asker_id);
     utterance.asked_by = Some(asked_by);
     utterance.ask_reply = Some(reply.clone());
+    utterance.source_tainted = source_tainted;
     let Some(this) = target.self_arc() else {
         return Err("the asked agent is shutting down".into());
     };
@@ -226,7 +246,7 @@ fn ensure_confirmation_episode(svc: &ManagerService, state: &mut crate::service:
     }
 }
 
-fn result_json(agent: &str, outcome: &AskOutcome, confirmation: Option<Value>) -> Value {
+fn result_json(agent: &str, outcome: &AskOutcome, confirmations: Vec<Value>) -> Value {
     let mut value = json!({
         "agent": agent,
         "status": match outcome.status {
@@ -236,45 +256,69 @@ fn result_json(agent: &str, outcome: &AskOutcome, confirmation: Option<Value>) -
         },
         "answer": outcome.answer,
     });
-    if let Some(confirmation) = confirmation {
-        value["confirmation"] = confirmation;
+    if confirmations.len() == 1 {
+        value["confirmation"] = confirmations[0].clone();
+    } else if !confirmations.is_empty() {
+        value["confirmation"] = confirmations[0].clone();
+        value["confirmations"] = Value::Array(confirmations);
     }
     value
 }
 
-fn store_outcome(asking: Asking, mut outcome: AskOutcome) {
-    let mut confirmation = None;
-    if outcome.status == AskStatus::NeedsConfirmation
-        && let Some(remote) = outcome.pending.take()
+fn store_outcome(asking: Asking, outcome: AskOutcome) {
+    let AskOutcome { status, answer, pending, tainted } = outcome;
+    if tainted
+        && let Some(episode) = asking.asking_episode.as_deref()
+    {
+        taint::mark_episode_tainted(&asking.svc, episode);
+    }
+    let mut confirmations = Vec::new();
+    let mut confirmation_ids = Vec::new();
     {
         let mut state = lock_state(&asking.svc);
         ensure_confirmation_episode(&asking.svc, &mut state, asking.asking_episode.as_deref());
-        let forwarded = Forwarded {
-            asked_agent: asking.target_id.clone(),
-            asked_confirmation: remote.confirmation_id,
-            description: remote.description.clone(),
-            chain: remote.chain,
-            turn_id: remote.turn_id,
-        };
-        let id = state.confirmations.request_forwarded(
-            &remote.tool,
-            remote.risk,
-            asking.asking_utterance,
-            &asking.asking_heard,
-            forwarded,
-        );
-        if !state.confirmation_order.contains(&id) {
-            state.confirmation_order.push(id.clone());
+        for remote in pending {
+            let forwarded = Forwarded {
+                asked_agent: remote.asked_agent,
+                asked_confirmation: remote.confirmation_id,
+                description: remote.description.clone(),
+                chain: remote.chain,
+                turn_id: remote.turn_id,
+            };
+            let id = state.confirmations.request_forwarded(
+                &remote.tool,
+                remote.risk,
+                asking.asking_utterance,
+                &asking.asking_heard,
+                forwarded,
+                asking.asking_turn_id.as_deref(),
+                asking.asking_was_asked,
+            );
+            if !state.confirmation_order.contains(&id) {
+                state.confirmation_order.push(id.clone());
+            }
+            confirmation_ids.push(id.clone());
+            confirmations.push(json!({
+                "id": id,
+                "description": remote.description,
+            }));
         }
-        confirmation = Some(json!({
-            "id": id,
-            "description": remote.description,
-        }));
     }
-    let value = result_json(&asking.target_id, &outcome, confirmation);
+    let result = AskOutcome { status, answer, pending: Vec::new(), tainted };
+    let value = result_json(&asking.target_id, &result, confirmations);
     {
         let mut state = lock_state(&asking.svc);
-        state.pending_results.push(LateResult { ask_id: asking.ask_id, json: value });
+        if state.pending_results.len() >= MAX_LATE_RESULTS {
+            state.pending_results.remove(0);
+        }
+        state.pending_results.push(LateResult {
+            ask_id: asking.ask_id,
+            json: value,
+            episode_id: asking.asking_episode,
+            target_id: asking.target_id,
+            confirmation_ids,
+            tainted,
+        });
     }
     asking.svc.ask_notify.notify_waiters();
 }
@@ -391,25 +435,124 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
             None,
         );
     }
+    let episode_id = turn.episode_id.clone().or_else(|| svc.current_episode().map(|episode| episode.id));
+    let tainted = episode_id.as_deref().is_some_and(|id| taint::episode_tainted(svc, id));
+    if tainted && taint::privileged_target(&target.toolboxes) {
+        let ask = AskPending {
+            target_id: target.id.clone(),
+            target_name: target.name.clone(),
+            request: request.clone(),
+            user_words: turn.user_words.clone(),
+            user_source: turn.user_source.clone(),
+        };
+        let risk = Risk {
+            kind: RiskKind::Permission,
+            reason: "this asks a more capable agent after outside text was received".into(),
+        };
+        let (id, description) = {
+            let mut state = lock_state(svc);
+            ensure_confirmation_episode(svc, &mut state, episode_id.as_deref());
+            let (id, description) = state.confirmations.request_ask(
+                turn.utterance,
+                Some(&turn.turn_id),
+                &turn.chain,
+                &turn.heard,
+                ask,
+                risk,
+                turn.asked_by.is_some(),
+            );
+            if !state.confirmation_order.contains(&id) {
+                state.confirmation_order.push(id.clone());
+            }
+            (id, description)
+        };
+        audit_ask(
+            svc,
+            &turn,
+            Some(&target.id),
+            false,
+            &format!("needs confirmation: {description}"),
+            None,
+        );
+        return Ok(json!({
+            "agent": target.id,
+            "status": "needs_confirmation",
+            "answer": description,
+            "confirmation": {"id": id, "description": description},
+        })
+        .to_string());
+    }
     let wait_edge = match registry.begin_wait(svc.agent_id(), &target.id) {
         Ok(edge) => edge,
         Err(message) => return refused(svc, &turn, Some(&target.id), message, None),
     };
-    let req = AskRequest {
+    let Some(svc_arc) = svc.self_arc() else {
+        return Err(ToolError::new("the Manager is shutting down"));
+    };
+    let asking = Asking {
+        svc: svc_arc,
+        ask_id: String::new(),
         target_id: target.id.clone(),
+        asking_utterance: turn.utterance,
+        asking_episode: episode_id,
+        asking_heard: turn.heard.clone(),
+        asking_turn_id: Some(turn.turn_id.clone()),
+        asking_was_asked: turn.asked_by.is_some(),
+    };
+    begin_and_wait(
+        svc,
+        &turn,
+        &target.id,
+        &target.name,
+        request,
+        target_service,
+        turn.audience,
+        turn.chain.clone(),
+        turn.authority(),
+        turn.user_words.clone(),
+        turn.user_source.clone(),
+        asking,
+        Some(wait_edge),
+        tainted,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn begin_and_wait(
+    svc: &ManagerService,
+    turn: &TurnState,
+    target_id: &str,
+    target_name: &str,
+    request: String,
+    target_service: Arc<ManagerService>,
+    audience: Audience,
+    chain: Vec<String>,
+    authority: bool,
+    user_words: String,
+    user_source: String,
+    mut asking: Asking,
+    wait_edge: Option<crate::registry::WaitEdge>,
+    source_tainted: bool,
+) -> Result<String, ToolError> {
+    let req = AskRequest {
+        target_id: target_id.to_owned(),
         asker_id: svc.agent_id().to_owned(),
         asker_name: svc.agent_name(),
         request: request.clone(),
-        audience: Some(turn.audience),
-        chain: turn.chain.clone(),
-        authority: turn.authority(),
-        user_words: turn.user_words.clone(),
-        user_source: turn.user_source.clone(),
+        audience: Some(audience),
+        chain,
+        authority,
+        user_words,
+        user_source,
         asking_utterance: turn.utterance,
     };
-    let enqueued = match enqueue_ask(&target_service, req) {
+    let enqueued = match enqueue_ask_inner(&target_service, req, source_tainted) {
         Ok(enqueued) => enqueued,
-        Err(message) => return refused(svc, &turn, Some(&target.id), message, None),
+        Err(message) => {
+            drop(wait_edge);
+            return refused(svc, turn, Some(target_id), message, None);
+        }
     };
     {
         let mut limiter = crate::retrieval::lock(&svc.limiter);
@@ -421,23 +564,18 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
     let full_chain = enqueued.chain.clone();
     audit_ask(
         svc,
-        &turn,
-        Some(&target.id),
+        turn,
+        Some(target_id),
         true,
-        &format!("asked {} ({}): {request}", target.name, target.id),
+        &format!("asked {target_name} ({target_id}): {request}"),
         Some(&full_chain),
     );
     let Some(svc_arc) = svc.self_arc() else {
+        drop(wait_edge);
         return Err(ToolError::new("the Manager is shutting down"));
     };
-    let asking = Asking {
-        svc: svc_arc,
-        ask_id: enqueued.ask_id.clone(),
-        target_id: target.id.clone(),
-        asking_utterance: turn.utterance,
-        asking_episode: turn.episode_id.clone(),
-        asking_heard: turn.heard.clone(),
-    };
+    asking.svc = svc_arc;
+    asking.ask_id = enqueued.ask_id.clone();
     let reply = enqueued.reply.clone();
     tokio::spawn(async move {
         let outcome = reply.wait().await;
@@ -456,9 +594,9 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
         if now >= deadline {
             drop(wait_edge);
             return Ok(json!({
-                "agent": target.id,
+                "agent": target_id,
                 "status": "still_working",
-                "answer": format!("{} is still working on it; the result will be given to you at the start of your next turn.", target.name),
+                "answer": format!("{target_name} is still working on it; the result will be given to you at the start of your next turn."),
             })
             .to_string());
         }
@@ -469,11 +607,93 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
     }
 }
 
+/// Run the ask stored on a tainted conversation's pending confirmation, on the user's clear yes.
+pub async fn run_confirmed_ask(svc: &ManagerService, pending: &Pending) -> Result<ToolOutput, ToolError> {
+    let Some(ask) = pending.ask.clone() else {
+        return Err(ToolError::new("no stored ask is on this confirmation"));
+    };
+    let turn = lock_state(svc)
+        .turn
+        .clone()
+        .ok_or_else(|| ToolError::new("there is no turn in progress"))?;
+    let Some(registry) = svc.registry_arc() else {
+        let value = refused(svc, &turn, Some(&ask.target_id), "no agent registry is available; nothing was asked", None)?;
+        return Ok(ToolOutput::from(value));
+    };
+    let Some(target) = find_target(&registry, &ask.target_id) else {
+        let reason = registry
+            .problem_for(&ask.target_id)
+            .unwrap_or_else(|| format!("agent {:?} is no longer available", ask.target_id));
+        let value = refused(svc, &turn, Some(&ask.target_id), reason, None)?;
+        return Ok(ToolOutput::from(value));
+    };
+    let Some(target_service) = registry.service(&target.id) else {
+        let value = refused(
+            svc,
+            &turn,
+            Some(&target.id),
+            format!("{} is not available; nothing was asked", target.name),
+            None,
+        )?;
+        return Ok(ToolOutput::from(value));
+    };
+    if let Err(reason) = target_service.agent_def() {
+        let value = refused(
+            svc,
+            &turn,
+            Some(&target.id),
+            format!("{} is not available: {reason}", target.name),
+            None,
+        )?;
+        return Ok(ToolOutput::from(value));
+    }
+    let wait_edge = match registry.begin_wait(svc.agent_id(), &target.id) {
+        Ok(edge) => Some(edge),
+        Err(message) => {
+            let value = refused(svc, &turn, Some(&target.id), message, None)?;
+            return Ok(ToolOutput::from(value));
+        }
+    };
+    let Some(svc_arc) = svc.self_arc() else {
+        return Err(ToolError::new("the Manager is shutting down"));
+    };
+    let asking = Asking {
+        svc: svc_arc,
+        ask_id: String::new(),
+        target_id: target.id.clone(),
+        asking_utterance: turn.utterance,
+        asking_episode: turn.episode_id.clone().or_else(|| svc.current_episode().map(|episode| episode.id)),
+        asking_heard: turn.heard.clone(),
+        asking_turn_id: Some(turn.turn_id.clone()),
+        asking_was_asked: turn.asked_by.is_some(),
+    };
+    let source_tainted = turn.episode_id.as_deref().is_some_and(|id| taint::episode_tainted(svc, id));
+    let result = begin_and_wait(
+        svc,
+        &turn,
+        &target.id,
+        &target.name,
+        ask.request,
+        target_service,
+        Audience::Owner,
+        pending.chain.clone(),
+        true,
+        ask.user_words,
+        ask.user_source,
+        asking,
+        wait_edge,
+        source_tainted,
+    )
+    .await?;
+    Ok(ToolOutput::from(result))
+}
+
 /// Late ask results for the start of the asking agent's next turn, inside a fenced block.
 pub fn late_results_block(items: &[LateResult]) -> String {
     let mut out = String::from("Late results from ask_agent (kept until now, given once):\n");
-    for item in items {
-        let body = item.json.to_string();
+    for item in items.iter().take(MAX_LATE_RESULTS) {
+        let raw = item.json.to_string();
+        let body = clip_late_result(&raw);
         let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
         let fence = "`".repeat((longest + 1).max(3));
         out.push_str(&format!("{fence}ask_result\n{body}\n{fence}\n"));
@@ -481,47 +701,193 @@ pub fn late_results_block(items: &[LateResult]) -> String {
     out.trim_end().to_owned()
 }
 
-/// Record the end of an asked turn for the agent that asked it.
+fn clip_late_result(text: &str) -> String {
+    let count = text.chars().count();
+    if count <= MAX_LATE_CHARS {
+        return text.to_owned();
+    }
+    let notice_prefix = "\n[clipped: ";
+    let notice_suffix = " more characters of this result are not shown]";
+    // Reserve room so the whole result string stays within MAX_LATE_CHARS.
+    let notice_len = notice_prefix.chars().count()
+        + notice_suffix.chars().count()
+        + count.to_string().chars().count();
+    let keep = MAX_LATE_CHARS.saturating_sub(notice_len);
+    let shown: String = text.chars().take(keep).collect();
+    let omitted = count - keep;
+    format!("{shown}{notice_prefix}{omitted}{notice_suffix}")
+}
+
+fn audit_dropped_late(svc: &ManagerService, item: &LateResult, reason: &str) {
+    let _ = svc.store.db().add_audit_for_chain(
+        svc.agent.id(),
+        "ask_agent",
+        Some(&item.target_id),
+        None,
+        false,
+        &format!("late result dropped: {reason}"),
+        item.episode_id.as_deref(),
+        None,
+        None,
+    );
+}
+
+/// Drop late results that belong to another conversation (after a rollover), one audit line each.
+pub fn drop_stale_late_results(svc: &ManagerService, keep_episode: &str) {
+    let stale: Vec<LateResult> = {
+        let mut state = lock_state(svc);
+        let mut keep = Vec::new();
+        let mut stale = Vec::new();
+        for item in state.pending_results.drain(..) {
+            if item.episode_id.as_deref() == Some(keep_episode) {
+                keep.push(item);
+            } else {
+                stale.push(item);
+            }
+        }
+        state.pending_results = keep;
+        stale
+    };
+    for item in stale {
+        audit_dropped_late(svc, &item, "the conversation that asked has rolled over");
+    }
+}
+
+/// Take the late results for this conversation and mark their confirmations as now shown.
+pub fn deliver_late_results(svc: &ManagerService, episode_id: &str, utterance: u64, heard: &str) -> Vec<LateResult> {
+    let (keep, stale) = {
+        let mut state = lock_state(svc);
+        let mut keep = Vec::new();
+        let mut stale = Vec::new();
+        for item in state.pending_results.drain(..) {
+            if item.episode_id.as_deref().is_none_or(|id| id == episode_id) {
+                keep.push(item);
+            } else {
+                stale.push(item);
+            }
+        }
+        for item in &keep {
+            state.confirmations.refresh_delivery(&item.confirmation_ids, utterance, heard);
+        }
+        (keep, stale)
+    };
+    for item in stale {
+        audit_dropped_late(svc, &item, "the conversation that asked has rolled over");
+    }
+    if keep.iter().any(|item| item.tainted) {
+        taint::mark_episode_tainted(svc, episode_id);
+    }
+    keep
+}
+
+/// Record the end of an asked turn for the agent that asked it: pass on every stopped call in order.
 pub fn complete_asked_turn(svc: &ManagerService, turn: &TurnState, call_error: Option<&serde_json::Map<String, Value>>) {
     let Some(reply) = &turn.ask_reply else { return };
-    let pending = {
-        let state = lock_state(svc);
-        state
+    let (pendings, dropped_remote) = {
+        let mut state = lock_state(svc);
+        let items: Vec<(String, Pending)> = state
             .confirmation_order
             .iter()
-            .rev()
-            .find_map(|id| state.confirmations.get(id).filter(|pending| pending.asked && pending.origin_turn.as_deref() == Some(turn.turn_id.as_str())).map(|pending| (id.clone(), pending.clone())))
-    };
-    let answer = last_assistant_text(svc, turn.runtime_turn_id.as_deref()).unwrap_or_default();
-    let outcome = if let Some((id, pending)) = pending {
-        let description = format!(
-            "It would {}. {}.",
-            ManagerTools::describe_risky_call(&pending.tool, &pending.args),
-            pending.risk.reason.trim_end_matches('.')
-        );
-        AskOutcome {
-            status: AskStatus::NeedsConfirmation,
-            answer,
-            pending: Some(RemotePending {
-                confirmation_id: id,
-                description,
-                tool: pending.tool,
-                risk: pending.risk,
-                chain: pending.chain,
-                turn_id: pending.origin_turn,
-            }),
+            .filter_map(|id| {
+                let pending = state.confirmations.get(id)?;
+                (pending.created_turn.as_deref() == Some(turn.turn_id.as_str())).then(|| (id.clone(), pending.clone()))
+            })
+            .collect();
+        let mut pendings = Vec::new();
+        let mut dropped_remote = Vec::new();
+        let mut dropped = 0usize;
+        for (index, (id, pending)) in items.into_iter().enumerate() {
+            let keep = index < MAX_PASSED_CONFIRMATIONS;
+            if let Some(forwarded) = pending.forwarded.as_ref() {
+                // The actual stored call is at the deeper agent; remove only this intermediate entry.
+                state.confirmations.remove(&id);
+                state.confirmation_order.retain(|key| key != &id);
+                if keep {
+                    pendings.push(RemotePending {
+                        asked_agent: forwarded.asked_agent.clone(),
+                        confirmation_id: forwarded.asked_confirmation.clone(),
+                        description: forwarded.description.clone(),
+                        tool: pending.tool.clone(),
+                        risk: pending.risk.clone(),
+                        chain: pending.chain.clone(),
+                        turn_id: forwarded.turn_id.clone(),
+                    });
+                } else {
+                    dropped += 1;
+                    dropped_remote.push(forwarded.clone());
+                }
+            } else if let Some(ask) = pending.ask.as_ref() {
+                if keep {
+                    let description = format!(
+                        "{} will be asked to: \"{}\"",
+                        ask.target_name, ask.request
+                    );
+                    pendings.push(RemotePending {
+                        asked_agent: svc.agent_id().to_owned(),
+                        confirmation_id: id.clone(),
+                        description,
+                        tool: "ask_agent".to_owned(),
+                        risk: pending.risk.clone(),
+                        chain: pending.chain.clone(),
+                        turn_id: pending.origin_turn.clone(),
+                    });
+                } else {
+                    dropped += 1;
+                    state.confirmations.remove(&id);
+                    state.confirmation_order.retain(|key| key != &id);
+                }
+            } else if keep {
+                let description = format!(
+                    "It would {}. {}.",
+                    ManagerTools::describe_risky_call(&pending.tool, &pending.args),
+                    pending.risk.reason.trim_end_matches('.')
+                );
+                pendings.push(RemotePending {
+                    asked_agent: svc.agent_id().to_owned(),
+                    confirmation_id: id.clone(),
+                    description,
+                    tool: pending.tool.clone(),
+                    risk: pending.risk.clone(),
+                    chain: pending.chain.clone(),
+                    turn_id: pending.origin_turn.clone(),
+                });
+            } else {
+                dropped += 1;
+                state.confirmations.remove(&id);
+                state.confirmation_order.retain(|key| key != &id);
+            }
         }
+        (pendings, (dropped, dropped_remote))
+    };
+    let (dropped_count, dropped_remote) = dropped_remote;
+    for forwarded in &dropped_remote {
+        drop_remote_confirmation(svc, forwarded);
+    }
+    let mut answer = last_assistant_text(svc, turn.runtime_turn_id.as_deref()).unwrap_or_default();
+    if dropped_count > 0 {
+        if !answer.is_empty() {
+            answer.push('\n');
+        }
+        answer.push_str(&format!(
+            "Dropped {dropped_count} further stopped call{}: at most {MAX_PASSED_CONFIRMATIONS} are passed on.",
+            if dropped_count == 1 { "" } else { "s" }
+        ));
+    }
+    let episode = turn.episode_id.clone().or_else(|| svc.current_episode().map(|episode| episode.id));
+    let tainted = episode.as_deref().is_some_and(|id| taint::episode_tainted(svc, id));
+    let outcome = if !pendings.is_empty() {
+        AskOutcome { status: AskStatus::NeedsConfirmation, answer, pending: pendings, tainted }
     } else if turn.cancelled {
-        AskOutcome { status: AskStatus::Failed, answer: "the asked turn was interrupted".into(), pending: None }
+        AskOutcome { status: AskStatus::Failed, answer: "the asked turn was interrupted".into(), pending: Vec::new(), tainted }
     } else if let Some(error) = call_error {
         let message = error
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("the asked turn failed")
             .to_owned();
-        AskOutcome { status: AskStatus::Failed, answer: message, pending: None }
+        AskOutcome { status: AskStatus::Failed, answer: message, pending: Vec::new(), tainted }
     } else {
-        AskOutcome { status: AskStatus::Done, answer, pending: None }
+        AskOutcome { status: AskStatus::Done, answer, pending: Vec::new(), tainted }
     };
     reply.complete(outcome);
 }
@@ -572,7 +938,7 @@ fn last_assistant_text(svc: &ManagerService, runtime_turn_id: Option<&str>) -> O
 pub async fn run_forwarded_confirmation(
     svc: &ManagerService,
     pending: &Pending,
-) -> Result<nx_types::ToolOutput, ToolError> {
+) -> Result<ToolOutput, ToolError> {
     let Some(forwarded) = pending.forwarded.as_ref() else {
         return Err(ToolError::new("no forwarded confirmation is stored on this action"));
     };
@@ -598,7 +964,26 @@ pub async fn run_forwarded_confirmation(
             "{asked_name} is no longer available ({reason}); the stored call was dropped and nothing ran"
         )));
     }
-    asked.tools.run_remote_confirmed(&asked, &forwarded.asked_confirmation).await
+    let timeout = *crate::retrieval::lock(&svc.ask_timeout_seconds);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
+    loop {
+        let ready = {
+            let state = lock_state(&asked);
+            state.turn.is_none() && state.queue.is_empty()
+        };
+        if ready {
+            match asked.tools.run_remote_confirmed(&asked, &forwarded.asked_confirmation).await {
+                Err(error) if error.0.contains("busy with another turn") => {}
+                other => return other,
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(ToolError::new(format!(
+                "{asked_name} is still busy with another turn; the stored call is still waiting, nothing ran"
+            )));
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// Drop the asked agent's stored call when the asking conversation says no.
@@ -616,5 +1001,35 @@ pub fn drop_removed(svc: &ManagerService, removed: &[(String, Pending)]) {
         if let Some(forwarded) = pending.forwarded.as_ref() {
             drop_remote_confirmation(svc, forwarded);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod late_result_tests {
+    use super::*;
+
+    fn item(answer: &str) -> LateResult {
+        LateResult {
+            ask_id: "a".into(),
+            json: json!({"agent": "x", "status": "done", "answer": answer}),
+            episode_id: Some("ep".into()),
+            target_id: "x".into(),
+            confirmation_ids: Vec::new(),
+            tainted: false,
+        }
+    }
+
+    #[test]
+    fn late_results_are_at_most_five_and_clipped_at_4000_with_a_notice() {
+        let many: Vec<LateResult> = (0..6).map(|i| item(&format!("answer {i}"))).collect();
+        let block = late_results_block(&many);
+        assert_eq!(block.matches("```ask_result").count(), 5, "{block}");
+        let long = item(&"x".repeat(5000));
+        let block = late_results_block(&[long]);
+        assert!(block.contains("clipped:"), "{}", &block[..block.len().min(200)]);
+        let start = block.find("ask_result\n").unwrap() + "ask_result\n".len();
+        let end = block.rfind("\n```").unwrap();
+        assert!(block[start..end].chars().count() <= MAX_LATE_CHARS, "length {}", block[start..end].chars().count());
     }
 }

@@ -308,6 +308,7 @@ pub struct Utterance {
     pub via: Option<String>,
     pub quoted: Option<QuotedMessage>,
     pub message: Option<MessageKey>,
+    pub source_tainted: bool,
 }
 
 impl Utterance {
@@ -331,6 +332,7 @@ impl Utterance {
             via: None,
             quoted: None,
             message: None,
+            source_tainted: false,
         }
     }
 }
@@ -2370,6 +2372,7 @@ impl ManagerService {
         new.continued_from = continued_from.map(str::to_owned);
         let session = self.store.db().create_session(&project, new)?;
         self.store.db().set_preference(&self.episode_pref_key(), Some(&session.id))?;
+        crate::taint::carry_taint_on_rollover(self, continued_from, &session.id);
         {
             let mut state = lock_state(self);
             state.baseline = None;
@@ -2379,6 +2382,7 @@ impl ManagerService {
             state.confirmation_episode = None;
             state.pending_recap = None;
         }
+        crate::peers::drop_stale_late_results(self, &session.id);
         let json = self.session_summary(&session);
         let _ = self.events.publish("session.created", json.clone(), Publish::session(session.id.clone()));
         if self.agent.id() == "nex" {
@@ -2650,6 +2654,9 @@ impl ManagerService {
             }
         }
         self.update_turn(turn_id, |turn| turn.episode_id = Some(episode.id.clone()));
+        if initial.source == "forwarded" || initial.quoted.is_some() || initial.source_tainted {
+            crate::taint::mark_episode_tainted(self, &episode.id);
+        }
         let has_user = self
             .store
             .db()
@@ -2759,11 +2766,8 @@ impl ManagerService {
         }
         let view = self.view_for_turn(call);
         let dismissed = self.stage.take_dismissed();
-        let late_results = {
-            let mut state = lock_state(self);
-            let items = std::mem::take(&mut state.pending_results);
-            (!items.is_empty()).then(|| crate::peers::late_results_block(&items))
-        };
+        let late_items = crate::peers::deliver_late_results(self, &episode.id, initial.utterance, &initial.heard);
+        let late_results = (!late_items.is_empty()).then(|| crate::peers::late_results_block(&late_items));
         let text = ctx::turn_input(&ctx::TurnInput {
             utterance: &initial.heard,
             source: &initial.source,

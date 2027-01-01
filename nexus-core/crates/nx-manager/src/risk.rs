@@ -21,6 +21,8 @@ pub enum RiskKind {
     Money,
     Publish,
     Security,
+    /// Downloaded or decoded text would be run by an interpreter.
+    Execute,
     /// A permission rule or unconditional built-in check would ask the user.
     Permission,
 }
@@ -49,6 +51,16 @@ pub struct Forwarded {
     pub turn_id: Option<String>,
 }
 
+/// A stored ask that a tainted conversation must have the user confirm before it starts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AskPending {
+    pub target_id: String,
+    pub target_name: String,
+    pub request: String,
+    pub user_words: String,
+    pub user_source: String,
+}
+
 /// A risky call waiting for the user's confirmation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
@@ -58,12 +70,16 @@ pub struct Pending {
     pub utterance: u64,
     /// The turn that stored this call (asked turns bridge back to the asker).
     pub origin_turn: Option<String>,
+    /// The local turn in which this pending entry was created.
+    pub created_turn: Option<String>,
     /// The request path when an asked turn stored this call.
     pub chain: Vec<String>,
     /// True when a risky call was stopped in an asked turn; only the asking conversation may confirm it.
     pub asked: bool,
     /// Present on the asking agent's own pending entry for a confirmation asked by another agent.
     pub forwarded: Option<Forwarded>,
+    /// Present on the asking agent's own pending entry for an ask from a tainted conversation.
+    pub ask: Option<AskPending>,
     pub heard: String,
 }
 
@@ -73,7 +89,7 @@ pub fn assess(tool: &str, args: &Value, ctx: &RiskContext) -> Option<Risk> {
         "bash" => args.get("command").and_then(Value::as_str).and_then(|command| assess_shell(command, ctx, 0)),
         "write" => assess_write(args, ctx),
         "patch" => assess_patch(args, ctx),
-        "edit" => None,
+        "edit" => assess_edit(args, ctx),
         "mcp_call" => assess_mcp(args),
         "browser_exec" => assess_browser(args),
         _ => None,
@@ -144,9 +160,11 @@ impl Confirmations {
                 risk,
                 utterance,
                 origin_turn: turn_id.map(str::to_owned),
+                created_turn: turn_id.map(str::to_owned),
                 chain: chain.to_vec(),
                 asked,
                 forwarded: None,
+                ask: None,
                 heard: heard.to_owned(),
             },
         ));
@@ -154,6 +172,7 @@ impl Confirmations {
     }
 
     /// Register the asking agent's own pending entry for a confirmation asked by another agent.
+    #[allow(clippy::too_many_arguments)]
     pub fn request_forwarded(
         &mut self,
         tool: &str,
@@ -161,6 +180,8 @@ impl Confirmations {
         utterance: u64,
         heard: &str,
         forwarded: Forwarded,
+        created_turn: Option<&str>,
+        asked: bool,
     ) -> String {
         let base = short_id(
             "ask_agent",
@@ -181,13 +202,67 @@ impl Confirmations {
                 risk,
                 utterance,
                 origin_turn: forwarded.turn_id.clone(),
+                created_turn: created_turn.map(str::to_owned),
                 chain,
-                asked: false,
+                asked,
                 forwarded: Some(forwarded),
+                ask: None,
                 heard: heard.to_owned(),
             },
         ));
         id
+    }
+
+    /// Register the asking agent's pending confirmation for an ask from a tainted conversation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_ask(
+        &mut self,
+        utterance: u64,
+        turn_id: Option<&str>,
+        chain: &[String],
+        heard: &str,
+        ask: AskPending,
+        risk: Risk,
+        asked: bool,
+    ) -> (String, String) {
+        let args = serde_json::json!({"agent": ask.target_id, "request": ask.request});
+        let base = short_id("ask_agent", &args);
+        let mut id = base.clone();
+        let mut n = 1;
+        while self.pending.iter().any(|(existing, _)| *existing == id) {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        let description = format!("{} will be asked to: \"{}\"", ask.target_name, ask.request);
+        self.pending.push((
+            id.clone(),
+            Pending {
+                tool: "ask_agent".to_owned(),
+                args,
+                risk,
+                utterance,
+                origin_turn: turn_id.map(str::to_owned),
+                created_turn: turn_id.map(str::to_owned),
+                chain: chain.to_vec(),
+                asked,
+                forwarded: None,
+                ask: Some(ask),
+                heard: heard.to_owned(),
+            },
+        ));
+        (id, description)
+    }
+
+    /// Update the utterance a confirmation counts from when its question is actually delivered to the asking agent.
+    pub fn refresh_delivery(&mut self, ids: &[String], utterance: u64, heard: &str) {
+        for id in ids {
+            if let Some((_, pending)) = self.pending.iter_mut().find(|(key, _)| key == id) {
+                pending.utterance = utterance;
+                if !heard.is_empty() {
+                    pending.heard = heard.to_owned();
+                }
+            }
+        }
     }
 
     pub fn get(&self, id: &str) -> Option<&Pending> {
@@ -379,20 +454,152 @@ fn is_clean_tracked(path: &Path, ctx: &RiskContext) -> bool {
     status.is_ok_and(|out| out.status.success() && out.stdout.is_empty())
 }
 
+fn sensitive_path(path: &Path, ctx: &RiskContext) -> Option<&'static str> {
+    let path = normalize_path(path);
+    let home = normalize_path(ctx.home);
+    let file = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let text = path.to_string_lossy();
+
+    let startup_names = [
+        ".bashrc",
+        ".bash_profile",
+        ".bash_login",
+        ".bash_logout",
+        ".profile",
+        ".bash_aliases",
+        ".inputrc",
+        ".zshrc",
+        ".zprofile",
+        ".zshenv",
+        ".zlogin",
+        ".zlogout",
+        ".cshrc",
+        ".tcshrc",
+        ".kshrc",
+    ];
+    if path.parent() == Some(home.as_path()) && startup_names.contains(&file) {
+        return Some("a shell start-up file");
+    }
+    if path == home.join(".config/fish/config.fish")
+        || matches!(
+            text.as_ref(),
+            "/etc/profile"
+                | "/etc/bashrc"
+                | "/etc/bash.bashrc"
+                | "/etc/zshrc"
+                | "/etc/zprofile"
+                | "/etc/zshenv"
+                | "/etc/zlogin"
+                | "/etc/environment"
+                | "/etc/csh.cshrc"
+                | "/etc/csh.login"
+        )
+    {
+        return Some("a shell start-up file");
+    }
+    if path.starts_with("/etc/profile.d") || path.starts_with("/etc/zsh") {
+        return Some("a shell start-up file");
+    }
+    if path.starts_with(home.join("Library/LaunchAgents"))
+        || path.starts_with("/Library/LaunchAgents")
+        || path.starts_with("/Library/LaunchDaemons")
+        || path.starts_with("/System/Library/LaunchAgents")
+        || path.starts_with("/System/Library/LaunchDaemons")
+        || path == home.join(".config/autostart")
+        || path.starts_with(home.join(".config/autostart"))
+        || path.starts_with(home.join(".config/systemd/user"))
+        || path.starts_with("/etc/systemd/system")
+        || path.starts_with("/etc/systemd/user")
+    {
+        return Some("a launch agent or auto-start file");
+    }
+    if path == Path::new("/etc/crontab")
+        || text.starts_with("/etc/cron")
+        || text.starts_with("/var/spool/cron")
+        || text.starts_with("/var/at/tabs")
+        || text.starts_with("/usr/lib/cron/tabs")
+    {
+        return Some("a cron job");
+    }
+    let components: Vec<String> =
+        path.components().filter_map(|c| c.as_os_str().to_str().map(str::to_owned)).collect();
+    if components.windows(2).any(|w| w[0] == ".git" && w[1] == "hooks") {
+        return Some("a git hook");
+    }
+    if path.starts_with(home.join(".ssh"))
+        || path.starts_with("/root/.ssh")
+        || file == "authorized_keys"
+        || file == "authorized_keys2"
+        || file == "sshd_config"
+    {
+        return Some("an SSH key, config or authorized_keys file");
+    }
+    let mut nexus_homes: Vec<PathBuf> = Vec::new();
+    if let Ok(value) = std::env::var("NEXUS10_HOME")
+        && !value.is_empty()
+    {
+        nexus_homes.push(normalize_path(&nx_base::paths::expand_user(&value)));
+    }
+    nexus_homes.push(normalize_path(&home.join(".nexus")));
+    if let Ok(actual) = nx_base::paths::home() {
+        nexus_homes.push(normalize_path(&actual));
+    }
+    for nexus in nexus_homes {
+        if let Ok(rel) = path.strip_prefix(&nexus) {
+            let first = rel.components().next().and_then(|c| c.as_os_str().to_str()).unwrap_or("");
+            if first == "config"
+                || first.starts_with("config.")
+                || matches!(first, "agents" | "general" | "automations" | "hooks")
+            {
+                return Some("Nexus configuration, agents, general, automations or hooks");
+            }
+        }
+    }
+    None
+}
+
 fn assess_write(args: &Value, ctx: &RiskContext) -> Option<Risk> {
     let path = args.get("path").and_then(Value::as_str)?;
-    if path.is_empty() || is_null_or_temp(path, ctx) {
+    if path.is_empty() {
         return None;
     }
     let resolved = resolve_path(ctx, path);
+    if let Some(reason) = sensitive_path(&resolved, ctx) {
+        return Some(risk(RiskKind::Overwrite, format!("this writes {reason}: {path}")));
+    }
+    if is_null_or_temp(path, ctx) {
+        return None;
+    }
     if !non_empty_file(&resolved) || is_clean_tracked(&resolved, ctx) {
         return None;
     }
     Some(risk(RiskKind::Overwrite, format!("this overwrites {path}")))
 }
 
+fn assess_edit(args: &Value, ctx: &RiskContext) -> Option<Risk> {
+    let path = args.get("path").and_then(Value::as_str)?;
+    if path.is_empty() {
+        return None;
+    }
+    let resolved = resolve_path(ctx, path);
+    sensitive_path(&resolved, ctx)
+        .map(|reason| risk(RiskKind::Overwrite, format!("this edits {reason}: {path}")))
+}
+
 fn assess_patch(args: &Value, ctx: &RiskContext) -> Option<Risk> {
     let text = args.get("patch").or_else(|| args.get("input")).and_then(Value::as_str)?;
+    for line in text.lines() {
+        let path = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
+            .iter()
+            .find_map(|prefix| line.strip_prefix(prefix).map(str::trim));
+        let Some(path) = path else { continue };
+        if path.is_empty() || is_null_or_temp(path, ctx) {
+            continue;
+        }
+        if let Some(reason) = sensitive_path(&resolve_path(ctx, path), ctx) {
+            return Some(risk(RiskKind::Overwrite, format!("this edits {reason}: {path}")));
+        }
+    }
     for line in text.lines() {
         let Some(raw) = line.strip_prefix("*** Delete File: ") else {
             continue;
@@ -406,6 +613,163 @@ fn assess_patch(args: &Value, ctx: &RiskContext) -> Option<Risk> {
             continue;
         }
         return Some(risk(RiskKind::Delete, format!("this deletes {path}")));
+    }
+    None
+}
+
+fn shell_path(raw: &str, ctx: &RiskContext) -> Option<PathBuf> {
+    if let Some(path) = literal_path(raw, ctx.cwd, ctx.home) {
+        return Some(path);
+    }
+    let trimmed = raw.trim_matches(|c| c == '"' || c == '\'');
+    if trimmed.is_empty() { None } else { Some(resolve_path(ctx, trimmed)) }
+}
+
+fn sensitive_command_risk(words: &[String], name: &str, cmd: &SimpleCommand, ctx: &RiskContext) -> Option<Risk> {
+    let check = |raw: &str, verb: &str| -> Option<Risk> {
+        let path = shell_path(raw, ctx)?;
+        sensitive_path(&path, ctx).map(|reason| risk(RiskKind::Overwrite, format!("this {verb} {reason}: {path:?}")))
+    };
+    for (_, target) in &cmd.redirects {
+        if let Some(found) = check(target, "writes") {
+            return Some(found);
+        }
+    }
+    match name {
+        "cp" | "mv" | "install" => {
+            let args = &words[1..];
+            let mut target_dir: Option<String> = None;
+            let mut positionals = Vec::new();
+            let mut i = 0;
+            while i < args.len() {
+                let arg = &args[i];
+                if arg == "--" {
+                    positionals.extend(args[i + 1..].iter().cloned());
+                    break;
+                }
+                if let Some(dir) = arg.strip_prefix("--target-directory=") {
+                    target_dir = Some(dir.to_owned());
+                } else if arg == "-t" || arg == "--target-directory" {
+                    if i + 1 < args.len() {
+                        target_dir = Some(args[i + 1].clone());
+                        i += 2;
+                        continue;
+                    }
+                } else if arg.starts_with('-') && arg.len() > 1 {
+                    if matches!(arg.as_str(), "-S" | "--suffix" | "-m" | "--mode" | "-o" | "--owner" | "-g" | "--group")
+                    {
+                        i += 2;
+                        continue;
+                    }
+                } else {
+                    positionals.push(arg.clone());
+                }
+                i += 1;
+            }
+            if let Some(dir) = target_dir {
+                if let Some(found) = check(&dir, "writes") {
+                    return Some(found);
+                }
+                for source in &positionals {
+                    if let Some(file) = Path::new(source).file_name() {
+                        let dest = Path::new(&dir).join(file);
+                        if let Some(found) = check(&dest.to_string_lossy(), "writes") {
+                            return Some(found);
+                        }
+                    }
+                }
+            } else if positionals.len() >= 2
+                && let Some(dest) = positionals.last()
+                && let Some(found) = check(dest, "writes")
+            {
+                return Some(found);
+            }
+        }
+        "tee" => {
+            for target in operands(&words[1..], &[]) {
+                if let Some(found) = check(&target, "writes") {
+                    return Some(found);
+                }
+            }
+        }
+        "dd" => {
+            for arg in &words[1..] {
+                if let Some(target) = arg.strip_prefix("of=")
+                    && let Some(found) = check(target, "writes")
+                {
+                    return Some(found);
+                }
+            }
+        }
+        "truncate" => {
+            for target in operands(&words[1..], &["-s", "--size", "-r", "--reference"]) {
+                if let Some(found) = check(&target, "writes") {
+                    return Some(found);
+                }
+            }
+        }
+        "touch" => {
+            for target in operands(&words[1..], &["-r", "--reference", "-t", "--date", "-d"]) {
+                if let Some(found) = check(&target, "writes") {
+                    return Some(found);
+                }
+            }
+        }
+        "sed" => {
+            let in_place = words[1..].iter().any(|arg| {
+                arg == "--in-place" || (arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('i'))
+            });
+            if in_place {
+                for target in operands(&words[1..], &["-e", "--expression", "-f", "--file"]) {
+                    if let Some(found) = check(&target, "edits") {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        "curl" => {
+            let mut i = 1;
+            while i < words.len() {
+                if matches!(words[i].as_str(), "-o" | "--output") && i + 1 < words.len() {
+                    if let Some(found) = check(&words[i + 1], "writes") {
+                        return Some(found);
+                    }
+                    i += 2;
+                    continue;
+                }
+                if let Some(target) = words[i].strip_prefix("--output=")
+                    && let Some(found) = check(target, "writes")
+                {
+                    return Some(found);
+                }
+                i += 1;
+            }
+        }
+        "wget" => {
+            let mut i = 1;
+            while i < words.len() {
+                if matches!(words[i].as_str(), "-O" | "--output-document") && i + 1 < words.len() {
+                    if let Some(found) = check(&words[i + 1], "writes") {
+                        return Some(found);
+                    }
+                    i += 2;
+                    continue;
+                }
+                if let Some(target) = words[i].strip_prefix("--output-document=")
+                    && let Some(found) = check(target, "writes")
+                {
+                    return Some(found);
+                }
+                i += 1;
+            }
+        }
+        "crontab" => {
+            let list_only = words[1..].iter().any(|arg| arg == "-l");
+            if !list_only {
+                return Some(risk(RiskKind::Overwrite, "this edits or installs a cron job"));
+            }
+        }
+        _ => {}
     }
     None
 }
@@ -937,12 +1301,17 @@ fn extract_backtick(chars: &[char], start: usize) -> Result<(String, usize), ()>
 struct ShellState {
     cwd: PathBuf,
     unknown: bool,
+    downloaded: HashSet<PathBuf>,
 }
 
 fn assess_shell(command: &str, ctx: &RiskContext, depth: usize) -> Option<Risk> {
     match parse_script(command, depth) {
         Ok(nodes) => {
-            let mut state = ShellState { cwd: normalize_path(ctx.cwd), unknown: false };
+            let mut state = ShellState {
+                cwd: normalize_path(ctx.cwd),
+                unknown: false,
+                downloaded: HashSet::new(),
+            };
             assess_nodes(&nodes, ctx.home, &mut state, depth)
         }
         Err(()) => fallback_risk(command),
@@ -950,28 +1319,265 @@ fn assess_shell(command: &str, ctx: &RiskContext, depth: usize) -> Option<Risk> 
 }
 
 fn assess_nodes(nodes: &[ShellNode], home: &Path, state: &mut ShellState, depth: usize) -> Option<Risk> {
+    let mut pipeline_untrusted = false;
     for node in nodes {
         match node {
             ShellNode::Command(cmd) => {
-                {
-                    let ctx = RiskContext { cwd: &state.cwd, home };
-                    if let Some(found) = assess_command(cmd, &ctx, state.unknown, depth) {
-                        return Some(found);
-                    }
+                let cwd = state.cwd.clone();
+                let ctx = RiskContext { cwd: &cwd, home };
+                let substitution_untrusted = cmd
+                    .substitutions
+                    .iter()
+                    .any(|script| shell_source_untrusted(script, &ctx, depth + 1));
+                let input_untrusted = pipeline_untrusted || substitution_untrusted;
+                if interpreter_runs_untrusted(cmd, input_untrusted, state, &ctx, depth) {
+                    return Some(risk(
+                        RiskKind::Execute,
+                        "this runs downloaded or decoded text in an interpreter",
+                    ));
+                }
+                let output_untrusted = command_output_untrusted(cmd, input_untrusted, substitution_untrusted);
+                if output_untrusted {
+                    record_downloaded(cmd, state, &ctx);
+                }
+                if let Some(found) = assess_command(cmd, &ctx, state.unknown, depth) {
+                    return Some(found);
                 }
                 if let Some(next) = cd_effect(cmd, state, home) {
+                    let downloaded = std::mem::take(&mut state.downloaded);
                     *state = next;
+                    state.downloaded = downloaded;
                 }
+                pipeline_untrusted = cmd.pipe_out && output_untrusted;
             }
             ShellNode::Group(inner) => {
                 let mut inner_state = state.clone();
                 if let Some(found) = assess_nodes(inner, home, &mut inner_state, depth) {
                     return Some(found);
                 }
+                pipeline_untrusted = false;
             }
         }
     }
     None
+}
+
+fn command_name(cmd: &SimpleCommand) -> (String, Vec<String>) {
+    let words = strip_wrappers(&cmd.words);
+    let name = words.first().map(|w| base_name(w).to_ascii_lowercase()).unwrap_or_default();
+    (name, words)
+}
+
+fn is_network_client(name: &str) -> bool {
+    matches!(
+        name,
+        "curl" | "wget" | "http" | "https" | "xh" | "nc" | "ncat" | "netcat" | "socat" | "ftp" | "tftp" | "fetch"
+            | "aria2c" | "lftp"
+    )
+}
+
+fn is_decoder(name: &str, words: &[String]) -> bool {
+    match name {
+        "base64" | "base32" => words[1..].iter().any(|w| {
+            w == "-d" || w == "-D" || w == "--decode" || (w.starts_with('-') && !w.starts_with("--") && w.contains('d'))
+        }),
+        "xxd" => words[1..].iter().any(|w| w == "-r" || w == "-revert"),
+        "uudecode" | "zcat" | "gunzip" => true,
+        "gpg" | "gpg2" => words[1..].iter().any(|w| w == "-d" || w == "--decrypt"),
+        "openssl" => words.get(1).is_some_and(|w| w == "enc") && words.iter().any(|w| w == "-d"),
+        "bzip2" | "xz" => words[1..].iter().any(|w| w.starts_with('-') && w.contains('d') && w.contains('c')),
+        _ => false,
+    }
+}
+
+fn is_interpreter(name: &str) -> bool {
+    matches!(
+        name,
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" | "python" | "python2" | "python3" | "pypy3" | "node"
+            | "nodejs" | "perl" | "ruby" | "php" | "lua" | "eval" | "source" | "."
+    )
+}
+
+fn command_output_untrusted(cmd: &SimpleCommand, input_untrusted: bool, substitution_untrusted: bool) -> bool {
+    let (name, words) = command_name(cmd);
+    if is_network_client(&name) || is_decoder(&name, &words) {
+        return true;
+    }
+    if substitution_untrusted
+        && matches!(name.as_str(), "echo" | "printf" | "cat" | "tee" | "head" | "tail")
+    {
+        return true;
+    }
+    if input_untrusted {
+        return matches!(
+            name.as_str(),
+            "cat" | "tee" | "head" | "tail" | "sed" | "awk" | "grep" | "egrep" | "fgrep" | "tr" | "cut" | "sort"
+                | "uniq" | "jq" | "xxd" | "base64" | "base32" | "gzip" | "gunzip" | "zcat" | "bzip2" | "xz"
+                | "rev" | "fold" | "fmt" | "column" | "od" | "hexdump" | "nl" | "tac"
+        );
+    }
+    false
+}
+
+fn shell_source_untrusted(script: &str, _ctx: &RiskContext, depth: usize) -> bool {
+    if depth > 12 {
+        return false;
+    }
+    match parse_script(script, depth) {
+        Ok(nodes) => nodes.iter().any(|node| match node {
+            ShellNode::Command(cmd) => {
+                let (name, words) = command_name(cmd);
+                is_network_client(&name)
+                    || is_decoder(&name, &words)
+                    || cmd.substitutions.iter().any(|inner| shell_source_untrusted(inner, _ctx, depth + 1))
+            }
+            ShellNode::Group(inner) => inner.iter().any(|node| match node {
+                ShellNode::Command(cmd) => {
+                    let (name, words) = command_name(cmd);
+                    is_network_client(&name) || is_decoder(&name, &words)
+                }
+                _ => false,
+            }),
+        }),
+        Err(()) => {
+            let lower = script.to_ascii_lowercase();
+            ["curl", "wget", "base64", "xxd", "http://", "https://"].iter().any(|needle| lower.contains(needle))
+        }
+    }
+}
+
+fn interpreter_reads_input(name: &str, words: &[String]) -> bool {
+    match name {
+        "eval" => true,
+        "source" | "." => words.len() >= 2,
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" => {
+            if shell_c_script(&words[1..]).is_some() {
+                return false;
+            }
+            // A script file argument executes that file, not stdin; a placeholder from a process
+            // substitution is handled separately as untrusted script text.
+            !words[1..].iter().any(|w| !w.starts_with('-') && !w.starts_with('+') && !w.contains("$()"))
+        }
+        "python" | "python2" | "python3" | "pypy3" | "node" | "nodejs" | "perl" | "ruby" | "php" | "lua" => {
+            let code_flag = matches!(name, "python" | "python2" | "python3" | "pypy3")
+                && flag_code(&words[1..], &["-c"]).is_some()
+                || matches!(name, "node" | "nodejs") && flag_code(&words[1..], &["--eval", "-e"]).is_some()
+                || name == "perl" && flag_code(&words[1..], &["-e", "-E"]).is_some()
+                || name == "ruby" && flag_code(&words[1..], &["-e"]).is_some();
+            if code_flag {
+                return false;
+            }
+            words[1..].iter().all(|w| w.starts_with('-') || w == "--")
+                || words[1..].iter().any(|w| w == "-")
+        }
+        _ => false,
+    }
+}
+
+fn interpreter_runs_untrusted(
+    cmd: &SimpleCommand,
+    input_untrusted: bool,
+    state: &ShellState,
+    ctx: &RiskContext,
+    depth: usize,
+) -> bool {
+    let (name, words) = command_name(cmd);
+    if !is_interpreter(&name) {
+        return false;
+    }
+    let script_from_substitution = words[1..].iter().any(|w| w.contains("$()"));
+    if script_from_substitution && input_untrusted {
+        return true;
+    }
+    if name == "eval" {
+        return input_untrusted
+            || cmd.substitutions.iter().any(|script| shell_source_untrusted(script, ctx, depth + 1));
+    }
+    // A script file that was decoded or downloaded and is now executed.
+    for arg in &words[1..] {
+        if arg.starts_with('-') || arg.contains("$()") {
+            continue;
+        }
+        if let Some(path) = literal_path(arg, ctx.cwd, ctx.home)
+            && state.downloaded.contains(&path)
+        {
+            return true;
+        }
+    }
+    // Code passed with -c/-e from a substitution is untrusted script text.
+    let code_arg = if matches!(name.as_str(), "python" | "python2" | "python3" | "pypy3") {
+        flag_code(&words[1..], &["-c"])
+    } else if matches!(name.as_str(), "node" | "nodejs") {
+        flag_code(&words[1..], &["--eval", "-e"])
+    } else if name == "perl" {
+        flag_code(&words[1..], &["-e", "-E"])
+    } else if name == "ruby" {
+        flag_code(&words[1..], &["-e"])
+    } else if matches!(name.as_str(), "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish") {
+        shell_c_script(&words[1..])
+    } else {
+        None
+    };
+    if code_arg.is_some_and(|code| code.contains("$()")) && input_untrusted {
+        return true;
+    }
+    if interpreter_reads_input(&name, &words) && input_untrusted {
+        return true;
+    }
+    false
+}
+
+fn record_downloaded(cmd: &SimpleCommand, state: &mut ShellState, ctx: &RiskContext) {
+    let (name, words) = command_name(cmd);
+    for (_, target) in &cmd.redirects {
+        if let Some(path) = literal_path(target, ctx.cwd, ctx.home) {
+            state.downloaded.insert(path);
+        }
+    }
+    if name == "tee" || name == "cat" {
+        for target in operands(&words[1..], &[]) {
+            if let Some(path) = literal_path(&target, ctx.cwd, ctx.home) {
+                state.downloaded.insert(path);
+            }
+        }
+    }
+    if name == "curl" {
+        let mut i = 1;
+        while i < words.len() {
+            if matches!(words[i].as_str(), "-o" | "--output") && i + 1 < words.len() {
+                if let Some(path) = literal_path(&words[i + 1], ctx.cwd, ctx.home) {
+                    state.downloaded.insert(path);
+                }
+                i += 2;
+                continue;
+            }
+            if let Some(target) = words[i].strip_prefix("--output=").or_else(|| words[i].strip_prefix("-o"))
+                && !target.is_empty()
+                && let Some(path) = literal_path(target, ctx.cwd, ctx.home)
+            {
+                state.downloaded.insert(path);
+            }
+            i += 1;
+        }
+    }
+    if name == "wget" {
+        let mut i = 1;
+        while i < words.len() {
+            if matches!(words[i].as_str(), "-O" | "--output-document") && i + 1 < words.len() {
+                if let Some(path) = literal_path(&words[i + 1], ctx.cwd, ctx.home) {
+                    state.downloaded.insert(path);
+                }
+                i += 2;
+                continue;
+            }
+            if let Some(target) = words[i].strip_prefix("--output-document=")
+                && let Some(path) = literal_path(target, ctx.cwd, ctx.home)
+            {
+                state.downloaded.insert(path);
+            }
+            i += 1;
+        }
+    }
 }
 
 fn literal_path(raw: &str, current: &Path, home: &Path) -> Option<PathBuf> {
@@ -990,6 +1596,20 @@ fn literal_path(raw: &str, current: &Path, home: &Path) -> Option<PathBuf> {
     }
     if let Some(rest) = trimmed.strip_prefix("$HOME/").or_else(|| trimmed.strip_prefix("${HOME}/")) {
         return Some(normalize_path(&home.join(rest)));
+    }
+    if let Ok(nexus) = std::env::var("NEXUS10_HOME")
+        && !nexus.is_empty()
+    {
+        let nexus = normalize_path(&nx_base::paths::expand_user(&nexus));
+        if trimmed == "$NEXUS10_HOME" || trimmed == "${NEXUS10_HOME}" {
+            return Some(nexus);
+        }
+        if let Some(rest) = trimmed
+            .strip_prefix("$NEXUS10_HOME/")
+            .or_else(|| trimmed.strip_prefix("${NEXUS10_HOME}/"))
+        {
+            return Some(normalize_path(&nexus.join(rest)));
+        }
     }
     if trimmed.starts_with('~')
         || trimmed.contains('$')
@@ -1013,13 +1633,13 @@ fn cd_effect(cmd: &SimpleCommand, state: &ShellState, home: &Path) -> Option<She
     let target = words[1..].iter().find(|arg| !matches!(arg.as_str(), "-L" | "-P" | "--"));
     let Some(target) = target else {
         return Some(if name == "cd" {
-            ShellState { cwd: normalize_path(home), unknown: false }
+            ShellState { cwd: normalize_path(home), unknown: false, downloaded: state.downloaded.clone() }
         } else {
-            ShellState { cwd: state.cwd.clone(), unknown: true }
+            ShellState { cwd: state.cwd.clone(), unknown: true, downloaded: state.downloaded.clone() }
         });
     };
     if target == "-" {
-        return Some(ShellState { cwd: state.cwd.clone(), unknown: true });
+        return Some(ShellState { cwd: state.cwd.clone(), unknown: true, downloaded: state.downloaded.clone() });
     }
     let absolute = target.starts_with('/')
         || target == "~"
@@ -1029,9 +1649,9 @@ fn cd_effect(cmd: &SimpleCommand, state: &ShellState, home: &Path) -> Option<She
         || target.starts_with("$HOME/")
         || target.starts_with("${HOME}/");
     match literal_path(target, &state.cwd, home) {
-        Some(path) if absolute || !state.unknown => Some(ShellState { cwd: path, unknown: false }),
-        Some(path) => Some(ShellState { cwd: path, unknown: true }),
-        None => Some(ShellState { cwd: state.cwd.clone(), unknown: true }),
+        Some(path) if absolute || !state.unknown => Some(ShellState { cwd: path, unknown: false, downloaded: state.downloaded.clone() }),
+        Some(path) => Some(ShellState { cwd: path, unknown: true, downloaded: state.downloaded.clone() }),
+        None => Some(ShellState { cwd: state.cwd.clone(), unknown: true, downloaded: state.downloaded.clone() }),
     }
 }
 
@@ -1052,6 +1672,9 @@ fn assess_command(cmd: &SimpleCommand, ctx: &RiskContext, unknown_cwd: bool, dep
         return None;
     }
     let name = base_name(&words[0]).to_ascii_lowercase();
+    if let Some(found) = sensitive_command_risk(&words, &name, cmd, ctx) {
+        return Some(found);
+    }
     if matches!(name.as_str(), "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish") {
         if let Some(script) = shell_c_script(&words[1..]) {
             return assess_shell(script, ctx, depth + 1);

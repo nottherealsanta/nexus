@@ -18,6 +18,7 @@ pub mod retrieval;
 pub mod risk;
 pub mod service;
 pub mod stage;
+pub mod taint;
 pub mod state;
 pub mod topics;
 pub mod toolboxes;

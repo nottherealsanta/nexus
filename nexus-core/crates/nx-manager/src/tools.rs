@@ -279,7 +279,7 @@ impl ManagerTools {
             return Err(ToolError::new(message));
         }
         svc.pump_caught_up().await;
-        match name {
+        let outcome = match name {
             "web_search" => self.web(svc, name, args).await,
             "web_fetch" => self.web(svc, name, args).await,
             "browser_exec" | "browser_screenshot" => {
@@ -292,7 +292,13 @@ impl ManagerTools {
             "code" => self.code_output(svc, args, ctx).await,
             "run_confirmed" => self.run_confirmed_output(svc, &args, ctx).await,
             _ => self.call_text(svc, name, args).await.map(ToolOutput::from),
+        };
+        if crate::taint::tool_taints(name)
+            && let Some(episode) = Self::current_episode_id(svc)
+        {
+            crate::taint::mark_episode_tainted(svc, &episode);
         }
+        outcome
     }
 
     // GATE: the one choke point every new workspace tool, nested code call, browser_exec and mcp_call passes
@@ -330,7 +336,13 @@ impl ManagerTools {
         if let Some(reason) = permission_reason {
             found = Some(match found {
                 Some(risk) => Risk {
-                    kind: risk.kind,
+                    kind: if reason.contains("writes inside an automations folder")
+                        && risk.reason.contains("automations or hooks")
+                    {
+                        RiskKind::Permission
+                    } else {
+                        risk.kind
+                    },
                     reason: format!("{}; {}", risk.reason.trim_end_matches('.'), reason),
                 },
                 None => Risk { kind: RiskKind::Permission, reason },
@@ -422,6 +434,7 @@ impl ManagerTools {
             RiskKind::Money => "money",
             RiskKind::Publish => "publish",
             RiskKind::Security => "security",
+            RiskKind::Execute => "execute",
             RiskKind::Permission => "permission",
         }
     }
@@ -436,13 +449,70 @@ impl ManagerTools {
     pub(crate) fn describe_risky_call(tool: &str, args: &Value) -> String {
         let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("");
         match tool {
-            "bash" => format!("run the command {}", Self::short(&redact(text("command")), 180)),
-            "write" => format!("write {}", Self::short(text("path"), 180)),
-            "patch" => "apply the patch".into(),
+            "bash" => format!("run the command {}", Self::long_command(&redact(text("command")))),
+            "write" => format!("write {} ({} characters)", text("path"), text("content").chars().count()),
+            "edit" => format!(
+                "edit {} (replace {} characters with {} characters)",
+                text("path"),
+                text("old_string").chars().count(),
+                text("new_string").chars().count()
+            ),
+            "patch" => {
+                let patch = args.get("patch").or_else(|| args.get("input")).and_then(Value::as_str).unwrap_or("");
+                let paths = Self::patch_paths_and_sizes(patch);
+                if paths.is_empty() {
+                    format!("apply a patch ({} characters)", patch.chars().count())
+                } else {
+                    format!("apply a patch: {}", paths.join(", "))
+                }
+            }
             "mcp_call" => format!("call the MCP tool {}", Self::short(text("tool"), 120)),
             "browser_exec" => "run the browser code".into(),
             other => format!("run {other} with those arguments"),
         }
+    }
+
+    fn long_command(command: &str) -> String {
+        const LIMIT: usize = 1500;
+        let total = command.chars().count();
+        if total <= LIMIT {
+            return command.to_owned();
+        }
+        let head: String = command.chars().take(700).collect();
+        let tail: String = command.chars().skip(total.saturating_sub(700)).collect();
+        let omitted = total.saturating_sub(1400);
+        format!("{head}… ({omitted} characters left out; part of this command is not shown) …{tail}")
+    }
+
+    fn patch_paths_and_sizes(patch: &str) -> Vec<String> {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        let mut current: Option<(String, usize)> = None;
+        let flush = |current: &mut Option<(String, usize)>, out: &mut Vec<(String, usize)>| {
+            if let Some(item) = current.take() {
+                out.push(item);
+            }
+        };
+        for line in patch.lines() {
+            let header = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
+                .iter()
+                .find_map(|prefix| line.strip_prefix(prefix).map(|rest| (rest.trim(), *prefix == "*** Move to: ")));
+            if let Some((path, is_move)) = header {
+                if is_move
+                    && let Some((name, size)) = current.as_mut()
+                {
+                    out.push((std::mem::take(name), *size));
+                    *size = 0;
+                    *name = path.to_owned();
+                    continue;
+                }
+                flush(&mut current, &mut out);
+                current = Some((path.to_owned(), 0));
+            } else if let Some((_, size)) = current.as_mut() {
+                *size += line.chars().count() + 1;
+            }
+        }
+        flush(&mut current, &mut out);
+        out.into_iter().map(|(path, size)| format!("\"{path}\" ({size} characters)")).collect()
     }
 
     /// The existing yes/no-negation rule used for approvals and confirmations.
@@ -2728,7 +2798,7 @@ impl ManagerTools {
             )?;
             return Err(ToolError::new(message));
         }
-        if pending.forwarded.is_none() && !svc.allowed_tool(&pending.tool) {
+        if pending.forwarded.is_none() && pending.ask.is_none() && !svc.allowed_tool(&pending.tool) {
             let allowed =
                 if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") };
             let message = format!(
@@ -2785,18 +2855,23 @@ impl ManagerTools {
                 }
             }
         }
-        let taken = {
-            let mut state = lock_state(svc);
-            state.confirmations.take(id, turn.utterance).inspect(|_| {
-                state.confirmation_order.retain(|key| key != id);
-            })
-        };
-        let pending = match taken {
-            Ok(pending) => pending,
-            Err(reason) => {
-                let message = format!("{reason}; nothing ran");
-                Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
-                return Err(ToolError::new(message));
+        let forwarded_pending = pending.forwarded.is_some();
+        let pending = if forwarded_pending {
+            pending
+        } else {
+            let taken = {
+                let mut state = lock_state(svc);
+                state.confirmations.take(id, turn.utterance).inspect(|_| {
+                    state.confirmation_order.retain(|key| key != id);
+                })
+            };
+            match taken {
+                Ok(pending) => pending,
+                Err(reason) => {
+                    let message = format!("{reason}; nothing ran");
+                    Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+                    return Err(ToolError::new(message));
+                }
             }
         };
         if let Some(state_turn) = lock_state(svc).turn.as_mut() {
@@ -2804,9 +2879,19 @@ impl ManagerTools {
         }
         let outcome = if pending.forwarded.is_some() {
             crate::peers::run_forwarded_confirmation(svc, &pending).await
+        } else if pending.ask.is_some() {
+            crate::peers::run_confirmed_ask(svc, &pending).await
         } else {
             self.call_confirmed(svc, &pending, ctx).await
         };
+        if forwarded_pending {
+            let keep = matches!(&outcome, Err(error) if error.0.contains("still waiting"));
+            if !keep {
+                let mut state = lock_state(svc);
+                state.confirmations.remove(id);
+                state.confirmation_order.retain(|key| key != id);
+            }
+        }
         match outcome {
             Ok(output) => {
                 Self::audit_if_turn(
@@ -2930,6 +3015,7 @@ impl ManagerTools {
                 self.browser_output_confirmed(svc, &pending.tool, &pending.args, ctx.call_id.as_deref()).await
             }
             "mcp_call" => self.mcp_call_output_confirmed(svc, &pending.args).await,
+            "ask_agent" if pending.ask.is_some() => crate::peers::run_confirmed_ask(svc, pending).await,
             other => Err(ToolError::new(format!("no handler for confirmed tool {other}"))),
         }
     }
@@ -3110,3 +3196,44 @@ fn matching_blocks(a: &[char], b: &[char]) -> Vec<(usize, usize, usize)> {
 
 #[allow(dead_code)]
 fn _unused(_: &StoredMessage, _: &Call, _: &consent::Consent, _: Option<&str>) {}
+
+
+#[cfg(test)]
+mod describe_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn confirmation_descriptions_show_the_whole_command_up_to_1500_and_ends_beyond() {
+        let exact = "a".repeat(1500);
+        let shown = ManagerTools::describe_risky_call("bash", &json!({"command": exact}));
+        assert!(shown.contains(&exact), "a 1500-character command must be complete");
+        let long = format!("{}MIDDLE{}", "BEGIN".repeat(300), "END".repeat(300));
+        assert!(long.chars().count() > 1500);
+        let shown = ManagerTools::describe_risky_call("bash", &json!({"command": long}));
+        assert!(shown.contains("BEGINBEGIN"), "{shown}");
+        assert!(shown.contains("ENDENDEND"), "{shown}");
+        assert!(shown.contains("part of this command is not shown"), "{shown}");
+        assert!(shown.contains("characters left out"), "{shown}");
+    }
+
+    #[test]
+    fn write_edit_and_patch_descriptions_name_every_path_and_size() {
+        let write = ManagerTools::describe_risky_call(
+            "write",
+            &json!({"path": "~/.bashrc", "content": "hello world"}),
+        );
+        assert!(write.contains("~/.bashrc") && write.contains("11 characters"), "{write}");
+        let edit = ManagerTools::describe_risky_call(
+            "edit",
+            &json!({"path": "~/.zshrc", "old_string": "abc", "new_string": "12345"}),
+        );
+        assert!(edit.contains("~/.zshrc") && edit.contains("3 characters") && edit.contains("5 characters"), "{edit}");
+        let patch = "*** Begin Patch\n*** Add File: ~/.bashrc\n+echo one\n*** Update File: ~/.ssh/config\n+Host x\n*** Delete File: /tmp/old\n-old\n*** End Patch";
+        let description = ManagerTools::describe_risky_call("patch", &json!({"patch": patch}));
+        for path in ["~/.bashrc", "~/.ssh/config", "/tmp/old"] {
+            assert!(description.contains(path), "{description}");
+        }
+        assert!(description.contains(" characters)"), "{description}");
+    }
+}

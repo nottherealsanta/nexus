@@ -177,6 +177,7 @@ impl ManagerService {
                 turn.via = utterance.via;
                 turn.quoted = utterance.quoted;
                 turn.message = utterance.message;
+                turn.source_tainted = utterance.source_tainted;
                 state.turn = Some(turn);
             }
             active
