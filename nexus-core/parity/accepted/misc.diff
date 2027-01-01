@@ -816,8 +816,8 @@
 @@ -2868 +3045,3 @@
 -    ⏎ \", \"directory\": \"<TMP>/home/manager\"}",
 +    ⏎ \\n# Other agents\\nAnnie (annie): Everyday things: where you are, cabs, food, meetings, questions\\n
-+    ⏎ \\nIf something belongs to one of them, ask them with ask_agent rather than saying you cannot, and tell the user who did it. Ask for a result, in full sentences; they do not see this conversatio
-+    ⏎ n.\", \"directory\": \"<TMP>/user\", \"model_fallbacks\": {\"primary\": \"copilot/gpt-6-luna\", \"models\": [], \"skipped\": [\"codex/gpt-6-luna\"]}}",
++    ⏎ \\nThey remember things you do not: what the user told them stays with them. Before you say you do not know something about the user or what they said, ask the agent who most likely heard it.\",
++    ⏎  \"directory\": \"<TMP>/user\", \"model_fallbacks\": {\"primary\": \"copilot/gpt-6-luna\", \"models\": [], \"skipped\": [\"codex/gpt-6-luna\"]}}",
 @@ -2876 +3055 @@
 -     "event_count": 22,
 +     "event_count": 23,
