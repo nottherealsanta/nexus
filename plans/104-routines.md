@@ -15,8 +15,8 @@ checks, and writes only when it will rain.
 2. **A routine is one way to use automations**, not a second system.
 3. Food is left out for now. The umbrella is the first example.
 
-Read as agreed, to be confirmed: the user's own request is enough to add a line to a routine, with no second approval. This
-is an exception to "creating an automation always asks" ([automations](../docs/automations.md#creating-and-changing-automations)).
+4. **The user's own request is enough** to add a line to a routine; no second approval. This is an exception to "creating an
+   automation always asks" ([automations](../docs/automations.md#creating-and-changing-automations)).
 
 ## One system: automations
 
@@ -64,8 +64,10 @@ flowchart LR
   such a turn: a forwarded WhatsApp message can neither act nor confirm. This is stricter than project automations, which
   run with permission `allow`.
 - **A failed check is said, not swallowed.** Otherwise "no rain" and "could not check" look the same.
-- **Late runs:** when the Mac slept through 7 pm, the routine runs on waking if that is within 3 hours. Otherwise it is
-  skipped, and its history says so. (Today a missed automation runs once, however late.)
+- **Late runs:** Core must be running at 7 pm. The user's Mac mini is set never to sleep by itself (`pmset` `sleep 0`,
+  checked 2027-01-01; only its display sleeps), so this is for a restart, a power cut or a Mac put to sleep by hand: the
+  routine runs once Core is back if that is within 3 hours (proposed). Otherwise it is skipped, and its history says so.
+  (Today a missed automation runs once, however late.)
 - **Each run is its own session**, so quiet evenings do not fill Annie's conversation. Only the message she sends is added
   to her conversation, labelled `via Automation`, so the user can simply answer it.
 
@@ -111,5 +113,4 @@ meaning of "will rain" in the line or the instructions. No new tool unless that 
 
 ## Open
 
-1. Confirm: a request in the user's own words adds the line without a second approval.
-2. Is "within 3 hours" right for late runs?
+1. Is "within 3 hours" right for late runs?
