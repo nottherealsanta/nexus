@@ -25,7 +25,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | [loop.md](loop.md) | The agent loop: steps, tool execution, errors, approval |
 | [development.md](development.md) | uv, tests, ruff, repo layout, docs rules |
 | [agents.md](agents.md) | Agent files: frontmatter, where they load from, session snapshots and `AGENTS.md` |
-| [general-agents.md](general-agents.md) | General agents on disk: built-ins Nex, Annie and Knuth, toolboxes, migration and the read-only API |
+| [general-agents.md](general-agents.md) | General agents on disk: built-ins Nex, Annie and Knuth, toolboxes, per-agent services, migration and the API |
 | [layout.md](layout.md) | Tabs, groups and splits in the TUI and NSH: layout tree, tab kinds, open/split/join/drag/close, restore, narrow widths, keys |
 | [inspector.md](inspector.md) | The session inspector web page: four levels of detail down to raw events |
 | [manager.md](manager.md) | The Manager: a voice agent above all sessions; hidden episodes, tools, authority guards, retrieval, cards, navigation, the scripted model |

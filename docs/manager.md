@@ -1,6 +1,6 @@
 # The Manager
 
-The Concierge gives the Manager a voice: self-hosted AmphionLive or GPT-Live handles conversation. The Manager is an agent above all sessions: one per daemon, across every project. It finds, reads, starts,
+The Concierge gives the Manager a voice: self-hosted AmphionLive or GPT-Live handles conversation. The Manager is an agent above all sessions: one service per General agent, with Nex as the voice Manager across every project. It finds, reads, starts,
 steers and answers sessions, shows things to the user (cards), moves the user's screen, and handles small jobs
 itself: it looks things up, clones and sets up a repository, runs commands and edits a few files with the ordinary
 session tools, and starts a session for real coding or long work. This page describes the code as it is.
@@ -107,6 +107,22 @@ endpoints include them. Manager episodes are archived by the ordinary idle sweep
 (the configurable `[sessions] auto_archive_idle_seconds`); the next Manager turn after the archive starts a new
 episode. `POST /api/session/{id}/prompt` sends typed text to the selected unarchived Manager session, even without
 an audio call.
+
+Several General agents run at once (step 2 of [plan 103](../plans/103-named-agents.md)): the registry in
+`nx-manager/src/registry.rs` builds one `ManagerService` per agent under `general/<id>/`, each with its own
+conversation, queue, worker, turn, confirmations, baselines, revisions, rate limits and recap. Config, provider
+consent, stores, events, MCP, search, audit (each row carries the agent id) and WhatsApp channel services are
+shared. Voice stays Nex's; every `/api/manager/*` route means Nex unchanged, and `/api/general/agents/{id}/session`,
+`/memory` and `/character` handle other agents ([general-agents.md](general-agents.md)). Session ownership is the
+snapshot's `agent.id` (old sessions are Nex's), so each agent's current episode, episode preference
+(`manager.episode.<id>`, Nex keeps `manager.episode`), recap and archive rollover only see its own sessions.
+
+An agent's frozen catalog contains only the tools of its toolboxes plus the basics, enforced again on every runtime
+call (including nested `code`); `nx-manager/src/toolboxes.rs` maps every tool to one toolbox or `basics`. The prompt
+is split into common rules and one part per toolbox, so Nex's joined toolboxes equal its old prompt byte for byte
+and other agents get only their own parts. Non-Nex agents use `model` and `effort` from their `agent.md` when set
+(otherwise `[manager]` settings); the fallback model stays `[manager] fallback_model`. Character edits apply to the
+next conversation for non-Nex agents; Nex keeps its dynamic `<soul>`.
 
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`), `manager.fallback_model` (default `codex/gpt-6-luna`, `""` for none) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn, including in an open episode. The fallback is skipped when it equals the primary, when its provider is not signed in or the catalog does not list the model, or when the Manager's privacy notice for that provider is not accepted; a missing fallback consent never blocks a call or a turn. Each turn tries the primary first and continues on the fallback only when the primary fails before any response; the existing `model_fallback` event records the switch, the fallback lasts that turn only, and if the fallback fails too the error names both models. The episode's snapshot `model_fallbacks` record is refreshed with the settings without changing the frozen prompt or tool catalog.
 
