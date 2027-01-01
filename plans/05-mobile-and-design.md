@@ -60,6 +60,8 @@ Approved (2026-12-27, plan 95): the phone's look is **Ledger**, dense and close 
 unsent text is kept in the phone browser's storage, per Core and at most 256 KB, so a reload or update does not lose it. It is
 removed when sent, when its session is deleted, or when Core rejects the phone. Web only; the iOS app does not store it. The
 failure line also shows warnings and other notices that are not good news.
+Approved (2027-01-01, plan 102): a fourth tab, **Board**, lists tickets and opens one as a page to answer, accept, start, continue
+and comment; new tickets can be written there ([102](102-tickets.md#phone)).
 
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 

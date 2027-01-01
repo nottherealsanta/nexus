@@ -25,9 +25,12 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 26 | [Release 0.26: the Core in Rust](26_release/README.md) | Merged and released `v0.26.0` (2026-12-27) | Daily use for some days ([not verified](26_release/status.md#not-verified)), then remove the Python Core (step 7) |
 | 25 | [Release 0.25.0: Nexus as an IDE and Rune UI/UX](25-release/README.md) | Released `v0.25.0` (2026-12-25) | Make GitHub CI green; device checks (12); follow-ups of 19, 23 and 25 |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
-| 98 | [Nexus on WhatsApp](98-whatsapp.md) | The user's direct chat is on `main`; not yet used on the real account | Restart Core, switch the bridge over and try it; then start it with Nexus, and groups |
+| 102 | [Tickets: a board for work that outlives a session](102-tickets.md) | Approved; being built | Steps 1–5 (phone tab included), then a week of real use (≥ 2027-01-08) before automatic starts or voice |
+| 98 | [Nexus on WhatsApp](98-whatsapp.md) | The user's direct chat works on the real account against a separate test Nexus; groups being built on a branch | Use it for some days; finish groups; join the real Nexus only after plan 101 is approved |
 | 99 | [Harness reliability: what past sessions lose time to](99-harness-reliability.md) | On `main` (2027-01-01), not released | Use it for a week, then run its "Measure afterwards" queries (≥ 2027-01-08) |
 | 100 | [A phone for Nexus](100-phone.md) | Research done, design proposed; nothing approved to build | The user names the tasks and apps, and decides on the kind of phone |
+| 101 | [Nexus as one assistant for everything](101-connections.md) | Proposal for discussion: one Manager, many doors (WhatsApp, voice, desktop), many areas (coding, food, money) | The user agrees or changes it; then try one area by hand |
+| 103 | [Named agents in General](103-named-agents.md) | Direction approved: Nex, Annie, Knuth and agents the user adds; General rail entry being built; voice being researched | Step 1: agents on disk |
 | 97 | [Desktop light mode review](97-light-mode/index.html) | Standalone mockup only; open the HTML locally | Review the macOS and web layouts before implementation |
 | 96 | [Turn changes: a diff of what this agent changed in this turn](96-turn-changes.md) | Planning, deferred by the user (2026-12-28) | On the user's go-ahead: step 1, measure how often commands of different sessions overlap |
 | 95 | [Phone: the Ledger look, reliability and smoothness](95-phone-ledger-redesign.md) | Landed, not released | The user tries it on the iPhone |

@@ -1,7 +1,8 @@
 # 98 — Nexus on WhatsApp
 
 State: linked to a real account on 2027-01-01; A1 has two checks left. The user's direct chat (A2 and the first half of
-A3) is on `main` and passed against a scratch Core; not yet used on the real account. Nexus gets its own WhatsApp account: the
+A3) is on `main` and works on the real account against a **separate test Nexus** (`~/.nexus-wa-test`, port 4757). The user
+wants it really good before it joins the Nexus they use (2027-01-01). Nexus gets its own WhatsApp account: the
 user texts it, adds it to group chats, and it can talk with people there. The phone that Nexus operates is a separate
 plan, [100](100-phone.md).
 
@@ -81,13 +82,18 @@ user may reach it, and its answers never go to a group.
 
 ### Group behaviour
 
-- **Enable:** a group works only if the user added the number, or enabled the group from Nexus. Otherwise the bridge
-  stays silent there.
+- **Enable:** a group works only if the user turned it on: by adding the number or creating the group with it, by
+  sending `/enable` in the group, or from the direct chat (`/groups`, `/enable 2`). `/disable` turns it off. Otherwise
+  the bridge stays silent there and passes nothing on.
+- **Approve:** the user replies to a person's message with `/approve` or `/remove`, or uses the direct chat.
+- **Introduction:** when a group is turned on, the bridge itself (not the model) says that this is an AI, that it reads
+  the group's messages, and who it answers.
 - **Trigger:** it answers only when the user or an approved person @mentions it or replies to its message.
-- **Context:** every message in an enabled group since its last answer, labelled by sender and as the user, approved or
-  not approved, capped with clipping announced. Text from people who are not approved is data, never a request. Its
-  first message in a group says that it is an AI, that it reads the group's messages, and who it answers.
-- **Limits:** turns per group per day, so others cannot run up the user's model usage.
+- **Context:** every message in an enabled group, labelled by sender and as the user, approved or not approved. Text
+  from people who are not approved is data, never a request. When the session grows too long it continues in a new one
+  with the latest messages, and says what was left out.
+- **Limits:** 30 answers per chat per day, so others cannot run up the user's model usage.
+- **The user can ask about it:** the Manager can find and read these chats, but not write to them.
 - WhatsApp cannot add a third party to an existing one-to-one chat; that needs a new group of three.
 
 ### Seams in Core
@@ -95,8 +101,9 @@ user may reach it, and its answers never go to a group.
 - `POST /api/manager/message` takes the user's words with the WhatsApp message id, uses the current Manager episode or
   creates one, and never runs the same id twice. `GET` on the same path waits for the complete answer to that message.
   The bridge uses these, not `manager.speech`, which comes sentence by sentence and has no end marker.
-- Groups need a way to add messages to a session without starting a turn. Core has none today.
-- Core has no daily limit on turns or tokens; the group limit is new work.
+- Groups and approved people use `/api/channel/message` ([101](101-connections.md)): a message is stored without a turn,
+  or asks for an answer. Each chat is a session of kind `chat` with its own fixed prompt and two tools, built the way
+  the Manager builds its episodes, and Core keeps the daily limit.
 - One timeline: WhatsApp turns appear in the Manager episode or the group's session, labelled `via WhatsApp`.
 - The Manager is pull-only ([docs/manager.md](../docs/manager.md)), so "text me when it is done" is **not** in this
   plan; it needs its own decision.
@@ -115,13 +122,16 @@ user may reach it, and its answers never go to a group.
 - [x] A2. Core: the message API above with a `whatsapp` origin. Tests: forwarded and quoted text cannot act or confirm.
       Done 2027-01-01 (`43bd0f5d`). The turn input tells the Manager to write the answer out, because its cards cannot
       be seen on WhatsApp.
-- [ ] A3. Bridge: the user's direct chat end to end, text only. Built 2027-01-01 (`nexus-whatsapp` `0994803`, local
-      only): answers in order, retried until sent, never posted twice, and a plain sentence when something failed. Its
-      ignored `real_core` test ran against a scratch Core. Left: move the state to `$NEXUS10_HOME/whatsapp`, restart
-      Core, and try it on the real account. Then `nexus whatsapp link|status|unlink`, start with Nexus and restart
-      after a crash, and `nexus-whatsapp` as a component, which needs a GitHub repository.
-- [ ] A4. Groups: the restricted session kind, adding messages without a turn, enable, trigger, context, limits. Tests:
-      a stranger or group member never reaches the Manager; the chat agent cannot call any other tool.
+- [ ] A3. Bridge: the user's direct chat end to end, text only. Built 2027-01-01 (`nexus-whatsapp` `0994803`, private
+      GitHub repository): answers in order, retried until sent, never posted twice, and a plain sentence when something failed. Its
+      ignored `real_core` test ran against a scratch Core. The user's first
+      messages were answered in 3.5 s and 7.3 s on the test Nexus. Left, on hold until [101](101-connections.md) is
+      approved: move the state to `$NEXUS10_HOME/whatsapp`, `nexus whatsapp link|status|unlink`, start with Nexus and
+      restart after a crash, and `nexus-whatsapp` as a component.
+- [ ] A4. Groups and approved people, as above. Tests: a stranger or group member never reaches the Manager; the chat
+      agent cannot call any other tool. Being built on the branch `feat/whatsapp-groups` and `nexus-whatsapp`
+      `feat/groups`; used on the test Nexus only, and not merged until the user approves
+      [101](101-connections.md).
 - [ ] A5. Message someone first: the user sees the exact recipient and text, and approves that one message.
 - [ ] A6. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
 
