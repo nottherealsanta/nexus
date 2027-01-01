@@ -112,10 +112,13 @@ The user asking in a group gets the same limit, because others read the answer. 
 ## Steps
 
 - [ ] 0. General on the rail, and WhatsApp chats visible in Rune. In progress (`nexus-rune` `feat/whatsapp-chats`).
-- [ ] 1. Agents on disk: load, check, migrate the Manager's soul and memory to Nex. Still one agent running. Behaviour
-      unchanged, apart from the name.
+- [x] 1. Agents on disk: load, check, migrate the Manager's soul and memory to Nex. Still one agent running. Behaviour
+      unchanged, apart from the name and his character. Built on `feat/named-agents` (2027-01-01), not on `main`: it
+      waits for Tickets and for use on the test Nexus.
 - [ ] 2. Several agents: conversation, queue, turn, confirmations, model and audit per agent. Voice stays one call at a
-      time. Annie can be written to in General.
+      time. Annie can be written to in General. Being built, as one Manager service per agent, so that nothing can mix;
+      toolboxes take effect here. An agent's toolboxes divide the work; they are not a sandbox (`browser_exec` runs
+      Python).
 - [ ] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core.
 - [ ] 4. Hearing back: an agent reports when something the user asked for is done or needs a yes.
 - [ ] 5. Knuth answers the user's WhatsApp chat; in groups he has his character and nothing else. Passing a friend's
