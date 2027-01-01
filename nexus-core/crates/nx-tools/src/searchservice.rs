@@ -18,6 +18,7 @@ use crate::web_fetch::split_url;
 
 pub const SERVICE_ID: &str = "search";
 pub const LABEL: &str = "Web search";
+/// The default home's container; see [`container_name`].
 const CONTAINER_NAME: &str = "nexus-search";
 const DEFAULT_IMAGE: &str =
     "docker.io/searxng/searxng@sha256:eb2a404db174d33a04cd9f2e519bcae2ca722a58923510652cc1314be94e8e63";
@@ -110,6 +111,18 @@ pub fn configure(url: impl Fn() -> String + Send + Sync + 'static) -> Arc<Servic
     let service = Arc::new(Service::new(url));
     *locked(&SERVICE) = Some(service.clone());
     service
+}
+
+/// Containers are shared by the whole machine, so each Nexus home has its own: a scratch Core must not replace the
+/// one the user's Core started.
+pub(crate) fn container_name(folder: &Path) -> String {
+    use sha2::Digest;
+    if folder == nx_base::paths::default_home().join("search") {
+        return CONTAINER_NAME.to_owned();
+    }
+    let digest = sha2::Sha256::digest(folder.as_os_str().as_encoded_bytes());
+    let id: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+    format!("{CONTAINER_NAME}-{id}")
 }
 
 fn which(name: &str, path: Option<&std::ffi::OsString>) -> Option<PathBuf> {
@@ -214,11 +227,12 @@ impl Service {
 
     async fn exists(&self, kind: &str) -> bool {
         let timeout = Duration::from_secs(30);
+        let Ok(name) = self.directory().map(|folder| container_name(&folder)) else { return false };
         if kind == "container" {
-            let step = self.run(&["container", "inspect", CONTAINER_NAME], timeout).await;
+            let step = self.run(&["container", "inspect", &name], timeout).await;
             return step.is_ok_and(|s| !matches!(s.stdout.trim(), "" | "[]"));
         }
-        self.run(&["docker", "container", "inspect", CONTAINER_NAME], timeout).await.is_ok_and(|s| s.ok)
+        self.run(&["docker", "container", "inspect", &name], timeout).await.is_ok_and(|s| s.ok)
     }
 
     /// `state`: running, starting, stopped (set up, not answering), absent (never set up), or unavailable.
@@ -419,9 +433,10 @@ impl Service {
     }
 
     async fn last_log(&self) -> Option<String> {
+        let name = container_name(&self.directory().ok()?);
         let args: &[&str] = match self.runtime()? {
-            "container" => &["container", "logs", CONTAINER_NAME],
-            _ => &["docker", "logs", "--tail", "20", CONTAINER_NAME],
+            "container" => &["container", "logs", &name],
+            _ => &["docker", "logs", "--tail", "20", &name],
         };
         let step = self.run(args, Duration::from_secs(10)).await.ok()?;
         let text = step.stdout + &step.stderr;
@@ -470,9 +485,10 @@ impl Service {
 
     /// A container keeps the mount path and published port it was created with; either may have changed since.
     async fn stale(&self, kind: &str, folder: &Path, port: u16) -> bool {
+        let name = container_name(folder);
         let args: &[&str] = match kind {
-            "container" => &["container", "inspect", CONTAINER_NAME],
-            _ => &["docker", "container", "inspect", CONTAINER_NAME],
+            "container" => &["container", "inspect", &name],
+            _ => &["docker", "container", "inspect", &name],
         };
         let Ok(step) = self.run(args, Duration::from_secs(30)).await else { return false };
         let Ok(data) = serde_json::from_str::<Value>(&step.stdout) else { return false };
@@ -501,6 +517,7 @@ impl Service {
 
     async fn launch(&self, kind: &str) -> Result<(), String> {
         let folder = self.ensure_config()?;
+        let name = container_name(&folder);
         Self::secret(&folder)?;
         let env = std::fs::read_to_string(folder.join(".env")).map_err(|e| e.to_string())?;
         let image = Self::env_value(&env, "SEARXNG_IMAGE=").unwrap_or_else(|| DEFAULT_IMAGE.into());
@@ -529,15 +546,15 @@ impl Service {
         if exists && self.stale(kind, &folder, port).await {
             self.set_step("replacing the container (its configuration moved)");
             let args: &[&str] = match kind {
-                "container" => &["container", "delete", "--force", CONTAINER_NAME],
-                _ => &["docker", "rm", "--force", CONTAINER_NAME],
+                "container" => &["container", "delete", "--force", &name],
+                _ => &["docker", "rm", "--force", &name],
             };
             check(self.run(args, medium).await?)?;
             exists = false;
         }
         if exists {
             self.set_step("starting the container");
-            return check(self.run(&[kind, "start", CONTAINER_NAME], COMMAND_TIMEOUT).await?);
+            return check(self.run(&[kind, "start", &name], COMMAND_TIMEOUT).await?);
         }
         let present = self.run(&[kind, "image", "inspect", &image], Duration::from_secs(30)).await.is_ok_and(|s| s.ok);
         if !present {
@@ -553,7 +570,7 @@ impl Service {
         let env_file = folder.join(".env").display().to_string();
         let base = format!("SEARXNG_BASE_URL=http://127.0.0.1:{port}/");
         let volume = format!("{}:/etc/searxng", folder.join("searxng").display());
-        let mut args = vec![kind, "run", "--detach", "--name", CONTAINER_NAME, "--publish", &publish];
+        let mut args = vec![kind, "run", "--detach", "--name", &name, "--publish", &publish];
         args.extend(["--env-file", &env_file, "--env", &base, "--volume", &volume]);
         if kind == "docker" {
             args.extend(["--restart", "unless-stopped"]);

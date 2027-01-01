@@ -1,13 +1,13 @@
 # 96 · Turn changes: a diff of what this agent changed in this turn
 
-State: **planning only, deferred by the user (2026-12-28)**. Nothing here has landed. Do not start without the user's
-go-ahead.
+State: **planning only, deferred by the user (2026-12-28)**. Only step 0 has landed (2027-01-01). Do not start the rest
+without the user's go-ahead.
 
 ## Why
 
-The reply's footer lists recorded checks (`cargo check failed · cargo test failed · +9 · code changed since`) and its
-details popover prints every command. The user finds it messy, and it misleads: runs in the wrong folder, corrected
-seconds later, stay red. The user does not want pass or fail results there (step 0).
+The reply's footer listed recorded checks (`cargo check failed · cargo test failed · +9 · code changed since`) and its
+details popover printed every command. The user found it messy, and it misled: runs in the wrong folder, corrected
+seconds later, stayed red. The user does not want pass or fail results there (step 0).
 
 What the user wants instead: one item, for example `3 files changed`, that opens a diff of **exactly what that turn
 changed**. If it cannot be exact, it must not pretend to be.
@@ -95,12 +95,8 @@ proof: say "changed during this turn", not "written by".
 
 ## Steps
 
-0. **Remove checks from the footer and Turn details** in Rune and the TUI; Core keeps recording them. Can land on its own.
-   Prepared but not merged, on the local branch `footer-no-checks` of each client: Rune `016882f`, TUI `d11076c` (their
-   worktrees were removed on 2027-01-01; the branches remain). The TUI's full suite passed. Rune's
-   library tests had one failure, a scroll test that also fails intermittently on `origin/main`; its integration tests have
-   not been run to the end. When it lands, update `docs/api.md`, `docs/tools.md`, the porting ledger's checks row and
-   [25 daily use, section 5](25-release/25-daily-use-improvements.md), and bump both pins together.
+0. **Done (2027-01-01): checks removed from the footer and Turn details** in Rune and the TUI; Core keeps recording them.
+   Turn details keeps one line, `Code changed since checks ran`, at the user's request.
 1. **Measure, no UI.** From existing data: how often do *commands* (not turns) of different sessions overlap in one folder, and
    how much of the changes come from edit tools versus commands? Time snapshots on a dirty tree under load.
    **Gate:** if overlapping commands leave more than about 5% of changed files shared, prefer option 5 and stop here.

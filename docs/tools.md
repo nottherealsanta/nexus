@@ -943,7 +943,7 @@ package progress rows are summarized; warnings, errors and test results are not 
 job id and pipeline warning. Nonzero exit is not a tool failure.
 
 Core also records which commands were tests, linters, type checks or builds and how they ended (foreground,
-background and inside `code`), for the turn footer; see [api.md](api.md#checks). It changes no tool output or schema.
+background and inside `code`), for the API and the `Code changed since checks ran` line in Turn details; see [api.md](api.md#checks). It changes no tool output or schema.
 
 ## Background bash jobs
 
