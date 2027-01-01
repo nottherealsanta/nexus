@@ -1,7 +1,7 @@
 # Share `code` data between root and sub agents
 
-Status 2027-01-02: **Core in progress** on `feat/shared-code-data`; decisions taken by the user on 2026-12-10. This was split
-from [plan 72](complete/72-code-tool-usage.md), which covers the fixes found by reviewing past sessions. It is built in the
+Status 2027-01-02: **complete** (steps 1–5), not released; decisions taken by the user on 2026-12-10. This was split
+from [plan 72](72-code-tool-usage.md), which covers the fixes found by reviewing past sessions. It is built in the
 Rust Core: `nexus-core/crates/nx-tools/src/kernels.rs`, `nexus-core/sidecar/nexus_sidecar/kernel.py` (Monty kernels,
 `pydantic-monty==1.1.0`) and the child launch in `nexus-core/crates/nx-runtime/src/children.rs`. File names of the old
 Python Core below are from before the port.
@@ -42,7 +42,7 @@ has three costs:
   - After a Core restart, `shared(name)` raises a clear "lost in a Core restart" error, and the child's text report is
     the fallback.
   - The store is dropped when the root session is deleted or archived.
-  - Revisit durable storage with [plan 89 §6](89-token-efficiency.md) (sub agents surviving a handoff).
+  - Revisit durable storage with [plan 89 §6](../89-token-efficiency.md) (sub agents surviving a handoff).
 - **Inspector.** The inspector lists the tree's store (names, writer, size, preview) so users can see it.
 - **Explicit `kernel_id` sharing stays** as an advanced option (user, 2026-12-10). The `code` description mentions it in
   one sentence after `share` and `shared`.
@@ -53,9 +53,19 @@ has three costs:
   `shared` are ordinary calls without `await` (probed with `pydantic-monty` 1.1.0) and are not tool calls.
 - A parent that is busy in a cell gives the child its state from before that cell; a launch never waits for it.
 - A copy that the child never uses is not listed as a kernel and takes no worker.
-- When a root session hands off, its store moves to the successor.
+- When a root session hands off, its store moves to the successor. Carried sub agents find it through `carried_to`; their
+  `parent_id` is not changed. If that successor is deleted, they can still run code, without the shared values.
+- Copies stay in the sidecar by reference: at most 256 unused ones and 256 MB of distinct bytes, oldest dropped first.
+  Copying a heap of about 40 MB at launch takes 0.2 ms.
 - `GET /api/session/{id}/shared` lists the store for the inspector. The view is a new capability, so Rune only
-  ([client rule](25-release/README.md#client-rule-user-2026-12-22)).
+  ([client rule](../25-release/README.md#client-rule-user-2026-12-22)).
+
+### Not verified
+
+- Use by a real model: whether agents choose `share` and the launch copy by themselves, and what that saves. Measure with
+  `scripts/code-usage-report` after a week of use.
+- `nexus check` in one pass: two tests of the old Python Core hit its event-loop timer on a busy machine and passed when
+  rerun; every other stage passed.
 
 ## Steps
 

@@ -3,7 +3,7 @@
 Status 2026-12-12: **implemented with follow-up** (see verification below). This plan comes from a read-only analysis of `~/.nexus/nexus.db` covering
 2026-11-23 to 2026-12-10: about 88,900 direct tool calls, whose text results total 264 MB, plus 650 MB of read images
 and 256 MB of screenshots. Four sub agents did the analysis, one per tool group. The `code` tool is covered separately
-in [plan 72](72-code-tool-usage.md) and [plan 73](../73-code-shared-tree-data.md).
+in [plan 72](72-code-tool-usage.md) and [plan 73](73-code-shared-tree-data.md).
 
 Every change keeps the frozen request prefix. A tool description or agent prompt is fixed when a session is created,
 so description and prompt changes apply to new sessions only. Behavior changes inside a tool apply at once and must

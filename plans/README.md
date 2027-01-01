@@ -52,7 +52,6 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 78 | [Interaction quality](78-interaction-quality.md) | Planning | Capture paired Rune/TUI baselines and test three journeys |
 | 79 | [Trust and recovery](79-trust-and-recovery.md) | Planning | Audit dispatch and crash cases; no change to defaults |
 | 80 | [Workload trials](80-workload-trials.md) | Planning | Start with disposable repository, sources and local app |
-| 73 | [Share `code` data between root and sub agents](73-code-shared-tree-data.md) | Core being built on `feat/shared-code-data` (2027-01-02) | Review and land Core, then the view in Rune |
 | 71 | [Core loop and store-lock stalls](71-core-loop-stalls.md) | In progress; 2026-12-25 round (retention, session creation, scans) on `main` | Measure on the real Core, then the ordered publish path after 0.25 |
 | 68 | [Three browser modes, shared control, Agentation-style comments](68-browser-modes.md) | All steps landed | Live checks: comment gestures in Rune, and attaching to each real browser |
 | 67 | [CEF browser engine, launched by Core](67-cef-browser.md) | In progress: steps 1–6 and 8 done on macOS | Step 7 (Linux and Windows builds); real-hardware checks |
@@ -72,6 +71,7 @@ In `plans/complete/`. Moving a plan does not certify unchecked work complete.
 | # | File | Follow-ups still open |
 | --- | --- | --- |
 | 94 | [Response speed metrics](complete/94-response-speed-metrics.md) | Paired screenshots |
+| 73 | [Share `code` data between root and sub agents](complete/73-code-shared-tree-data.md) | See whether agents use `share` and the launch copy (`scripts/code-usage-report`, ≥ 2027-01-09) |
 | 91 | [Cascade Manager voice: Core STT/TTS with MiniCPM5 on hamming](complete/91-cascade-manager-voice.md) | Slow turns to first audio not re-measured end to end with MiniCPM5; planned latency mitigations |
 | 85 | [LFM handles simple Manager actions locally (tier 1)](complete/85-lfm-tier1-manager.md) | Real-Luna check of two mishearings skipped (no scratch-home Copilot credential; user accepts mishearings going to Luna); 4 pre-existing `nexus check` failures (launcher and background-bash tests) |
 | 74 | [Tool improvements from session history](complete/74-tool-usage-improvements.md) | Rerun `scripts/tool-usage-report` after 2026-12-26 and compare; item 9 (reread suppression) deferred by the user, now tracked in [89](89-token-efficiency.md) §7; full gate stopped at pre-existing TUI `cargo fmt` differences |
