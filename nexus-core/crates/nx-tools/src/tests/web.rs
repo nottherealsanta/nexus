@@ -302,10 +302,10 @@ impl Runtime {
              \"system status\"|\"info \") [ ! -f {d}/down ];;\n\
              \"system start\") /bin/rm -f {d}/down;;\n\
              \"image inspect\") exit 1;;\n\
-             \"inspect nexus-search\"|\"container inspect\") [ -f {d}/inspect ] && [ ! -f {d}/down ] && /bin/cat {d}/inspect;;\n\
+             \"inspect nexus-search\"*|\"container inspect\") [ -f {d}/inspect ] && [ ! -f {d}/down ] && /bin/cat {d}/inspect;;\n\
              \"run --detach\") while [ -f {d}/hold ]; do /bin/sleep 0.01; done\n\
                 [ -f {d}/fail ] && {{ echo 'no space left' >&2; exit 1; }}; : > {d}/up;;\n\
-             \"start nexus-search\") : > {d}/up;;\n\
+             \"start nexus-search\"*) : > {d}/up;;\n\
              *) exit 0;;\nesac\n"
         );
         for name in names {
@@ -410,6 +410,26 @@ async fn existing_containers_are_reused_or_replaced() {
     docker.service().start().await.unwrap();
     let (rm, run) = (docker.find("docker rm"), docker.find("docker run"));
     assert!(rm.is_some() && rm < run, "{:?}", docker.calls());
+}
+
+/// Two Cores on one machine: starting, or replacing a stale container, never names another home's.
+#[tokio::test]
+async fn each_home_has_its_own_container() {
+    let mut names = Vec::new();
+    for _ in 0..2 {
+        let runtime = Runtime::new(&["container"]).await;
+        runtime.container("/old/place/searxng", runtime.port);
+        runtime.service().start().await.unwrap();
+        let calls = runtime.calls();
+        let delete = &calls[runtime.find("container delete").unwrap()];
+        let name = delete.rsplit(' ').next().unwrap().to_owned();
+        assert!(name.starts_with("nexus-search-"), "{calls:?}");
+        assert!(calls[runtime.find("container run").unwrap()].contains(&format!("--name {name} ")), "{calls:?}");
+        names.push(name);
+    }
+    assert_ne!(names[0], names[1]);
+    let home = nx_base::paths::default_home().join("search");
+    assert_eq!(crate::searchservice::container_name(&home), "nexus-search");
 }
 
 #[tokio::test]

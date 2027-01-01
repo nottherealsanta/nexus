@@ -19,7 +19,8 @@ Core also owns the start and status of the local SearXNG behind `web_search` (`n
 runs, it starts the local service in the background (if it is not already answering) and health-checks it, without
 holding up Core startup; the task is cancelled on shutdown. A non-local `[web] search_url` is the user's own server, so
 nothing is launched. It starts a container with Apple `container` when installed, else Docker, using a pinned image,
-packaged settings in `$NEXUS10_HOME/search/` and a loopback-only port. Settings › Tools, `nexus search start` and the
+packaged settings in `$NEXUS10_HOME/search/` and a loopback-only port. The default home's container is `nexus-search`;
+any other `$NEXUS10_HOME` uses `nexus-search-<hash>`, so a scratch Core never replaces the user's. Settings › Tools, `nexus search start` and the
 first-run tour can also ask it to start. Status is polled, so its runtime probe (`container system status` or
 `docker info`) and container check are reused for 5 s and shared by concurrent pollers. Whether it answers is checked
 every time, and a start clears the probes. A failed start is logged and reported in the service status; `web_search`
