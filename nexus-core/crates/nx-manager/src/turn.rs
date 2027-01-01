@@ -96,6 +96,8 @@ pub struct TurnState {
     pub message: Option<crate::service::MessageKey>,
     /// The ask that started this turn came from a tainted conversation.
     pub source_tainted: bool,
+    /// The ask was let through without a yes only because the target had no privileged toolbox then.
+    pub taint_bypass: bool,
 }
 
 impl TurnState {

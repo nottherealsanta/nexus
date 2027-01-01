@@ -178,6 +178,7 @@ impl ManagerService {
                 turn.quoted = utterance.quoted;
                 turn.message = utterance.message;
                 turn.source_tainted = utterance.source_tainted;
+                turn.taint_bypass = utterance.taint_bypass;
                 state.turn = Some(turn);
             }
             active
@@ -188,6 +189,32 @@ impl ManagerService {
         if !active {
             if let Some(key) = &message_key {
                 self.finish_message(key, "interrupted", None, None);
+            }
+            return;
+        }
+        let raced = {
+            let mut state = lock_state(self);
+            let raced = state
+                .turn
+                .as_ref()
+                .is_some_and(|turn| {
+                    turn.asked_by.is_some()
+                        && turn.taint_bypass
+                        && crate::taint::privileged_target(&self.toolboxes())
+                });
+            if raced { state.turn.take() } else { None }
+        };
+        if let Some(turn) = raced {
+            let name = self.agent_name();
+            if let Some(reply) = &turn.ask_reply {
+                reply.complete(crate::peers::AskOutcome {
+                    status: crate::peers::AskStatus::Failed,
+                    answer: format!(
+                        "{name} now has computer, sessions or connections access, and this ask came from a tainted conversation and was let through without the user's confirmation only because {name} did not have those toolboxes then; nothing ran. Ask the user again from the user's conversation."
+                    ),
+                    pending: Vec::new(),
+                    tainted: true,
+                });
             }
             return;
         }

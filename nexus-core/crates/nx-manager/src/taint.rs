@@ -3,7 +3,20 @@
 //! Core decides this from what was delivered, never from the model. The mark lasts for the life of the
 //! conversation and is stored in the existing preference table, so it survives a restart without a migration.
 
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
+
 use crate::service::ManagerService;
+
+static MEMORY_MARK: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+fn memory_tainted(episode_id: &str) -> bool {
+    MEMORY_MARK.lock().unwrap_or_else(|e| e.into_inner()).contains(episode_id)
+}
+
+fn remember_in_memory(episode_id: &str) {
+    MEMORY_MARK.lock().unwrap_or_else(|e| e.into_inner()).insert(episode_id.to_owned());
+}
 
 /// Tools whose result never carries text from outside a General agent's conversation. Everything not listed
 /// here taints, including unknown tools. `ask_agent` is separate: it taints only when the answer came from a
@@ -49,15 +62,33 @@ fn key(episode_id: &str) -> String {
     format!("manager.tainted.{episode_id}")
 }
 
-/// Whether this conversation has received text from outside.
+/// Whether this conversation has received text from outside. A failed read fails closed; a mark kept in
+/// memory after a failed write lasts for the life of the process.
 pub fn episode_tainted(svc: &ManagerService, episode_id: &str) -> bool {
-    svc.store.db().preference(&key(episode_id)).ok().flatten().is_some_and(|value| value == "1")
+    if memory_tainted(episode_id) {
+        return true;
+    }
+    match svc.store.db().preference(&key(episode_id)) {
+        Ok(Some(value)) => value == "1",
+        Ok(None) => false,
+        Err(error) => {
+            tracing::warn!(episode_id, %error, "could not read the taint mark; treating the conversation as tainted");
+            remember_in_memory(episode_id);
+            true
+        }
+    }
 }
 
-/// Mark a conversation as tainted for the rest of its life. Idempotent and durable.
+/// Mark a conversation as tainted for the rest of its life. Idempotent and durable; a failed write keeps
+/// the mark in memory and logs a warning.
 pub fn mark_episode_tainted(svc: &ManagerService, episode_id: &str) {
-    if !episode_id.is_empty() && !episode_tainted(svc, episode_id) {
-        let _ = svc.store.db().set_preference(&key(episode_id), Some("1"));
+    if episode_id.is_empty() {
+        return;
+    }
+    remember_in_memory(episode_id);
+    let already = matches!(svc.store.db().preference(&key(episode_id)), Ok(Some(value)) if value == "1");
+    if !already && let Err(error) = svc.store.db().set_preference(&key(episode_id), Some("1")) {
+        tracing::warn!(episode_id, %error, "could not write the taint mark; keeping it in memory");
     }
 }
 

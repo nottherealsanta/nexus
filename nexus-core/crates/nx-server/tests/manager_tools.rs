@@ -659,7 +659,19 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
 
     let push_yes = "yes, push it";
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_push_yes", "typed", push_yes, 23));
+        state.turn = Some(turn(&episode.id, "mt_push_stale", "typed", push_yes, 23));
+    });
+    let stale_push = service.tools.call(&service, "run_confirmed", json!({"id": push_id}), None).await.unwrap_err();
+    assert!(stale_push.0.contains("stale"), "{}", stale_push.0);
+    assert_eq!(git(&push_bare, &["rev-parse", "refs/heads/main"]), pushed_head);
+
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_push_ask2", "typed", "push the branch again", 24));
+    });
+    let push_error = service.tools.call(&service, "bash", json!({"command": push_command}), None).await.unwrap_err();
+    let push_id = confirmation_id(&push_error.0);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_push_yes", "typed", push_yes, 25));
     });
     // Extra arguments cannot change the stored call: it runs the exact push that was requested.
     service
@@ -702,12 +714,12 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     let nested_id = confirmation_id(&nested_output.text);
     assert_eq!(git(&push_bare, &["rev-parse", "refs/heads/main"]), remote_before_nested);
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_wake_confirm", "wake", "a notification arrived", 31));
+        state.turn = Some(turn(&episode.id, "mt_wake_confirm", "wake", "a notification arrived", 30));
     });
     let wake_confirm = service.tools.call(&service, "run_confirmed", json!({"id": nested_id}), None).await.unwrap_err();
     assert!(wake_confirm.0.contains("needs the user's own words"), "{}", wake_confirm.0);
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_nested_yes", "typed", "yes, go ahead and push it", 32));
+        state.turn = Some(turn(&episode.id, "mt_nested_yes", "typed", "yes, go ahead and push it", 31));
     });
     service.tools.call(&service, "run_confirmed", json!({"id": nested_id}), None).await.unwrap();
     assert_eq!(git(&push_bare, &["rev-parse", "refs/heads/main"]), nested_head);
@@ -814,7 +826,19 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     assert!(!permission_file.exists());
     let permission_yes = "yes, run it";
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_permission_yes", "typed", permission_yes, 52));
+        state.turn = Some(turn(&episode.id, "mt_permission_stale", "typed", permission_yes, 52));
+    });
+    let permission_stale =
+        service.tools.call(&service, "run_confirmed", json!({"id": permission_id}), None).await.unwrap_err();
+    assert!(permission_stale.0.contains("stale"), "{}", permission_stale.0);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_permission_ask2", "typed", permission_heard, 53));
+    });
+    let permission_error =
+        service.tools.call(&service, "bash", json!({"command": permission_command}), None).await.unwrap_err();
+    let permission_id = confirmation_id(&permission_error.0);
+    service.with_state(|state| {
+        state.turn = Some(turn(&episode.id, "mt_permission_yes", "typed", permission_yes, 54));
     });
     service.tools.call(&service, "run_confirmed", json!({"id": permission_id}), None).await.unwrap();
     assert_eq!(fs::read_to_string(&permission_file).unwrap(), "permission ran");
@@ -830,7 +854,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     // Background bash under the same ask rule also waits for spoken confirmation, then starts as usual.
     let background_file = home.join("background-permission.txt");
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_bg_permission", "typed", "start a background check", 53));
+        state.turn = Some(turn(&episode.id, "mt_bg_permission", "typed", "start a background check", 55));
     });
     let background_error = service
         .tools
@@ -847,7 +871,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     assert!(!observed.lock().unwrap().iter().any(|(kind, _)| kind == "bash.started"));
     let background_id = confirmation_id(&background_error.0);
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_bg_permission_yes", "typed", "yes, start it", 54));
+        state.turn = Some(turn(&episode.id, "mt_bg_permission_yes", "typed", "yes, start it", 56));
     });
     let background_started =
         service.tools.call(&service, "run_confirmed", json!({"id": background_id}), None).await.unwrap();
@@ -862,7 +886,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     // A nested bash call inside code asks the same way; the stored nested call runs after yes.
     let nested_permission_file = home.join("nested-permission.txt");
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_nested_permission", "typed", "run code that calls bash", 55));
+        state.turn = Some(turn(&episode.id, "mt_nested_permission", "typed", "run code that calls bash", 57));
     });
     let nested_permission_command = format!("printf 'nested perm' > '{}'", nested_permission_file.display());
     let nested_permission_code = format!(
@@ -879,7 +903,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     assert!(!nested_permission_file.exists());
     let nested_permission_id = confirmation_id(&nested_permission_output.text);
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_nested_permission_yes", "typed", "yes, run that bash", 56));
+        state.turn = Some(turn(&episode.id, "mt_nested_permission_yes", "typed", "yes, run that bash", 58));
     });
     service.tools.call(&service, "run_confirmed", json!({"id": nested_permission_id}), None).await.unwrap();
     assert_eq!(fs::read_to_string(&nested_permission_file).unwrap(), "nested perm");
@@ -888,7 +912,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     let automation_file = nexus_home.join("automations/note.md");
     fs::create_dir_all(nexus_home.join("automations")).unwrap();
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_automation_write", "typed", "write an automation note", 57));
+        state.turn = Some(turn(&episode.id, "mt_automation_write", "typed", "write an automation note", 59));
     });
     let automation_error = service
         .tools
@@ -905,7 +929,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     assert!(!automation_file.exists());
     let automation_id = confirmation_id(&automation_error.0);
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_automation_yes", "typed", "yes, write it", 58));
+        state.turn = Some(turn(&episode.id, "mt_automation_yes", "typed", "yes, write it", 60));
     });
     service.tools.call(&service, "run_confirmed", json!({"id": automation_id}), None).await.unwrap();
     assert_eq!(fs::read_to_string(&automation_file).unwrap(), "automation body");
@@ -914,7 +938,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     fs::write(&config, "[tools.permission]\nbash = \"deny\"\n").unwrap();
     let deny_file = home.join("deny-ran.txt");
     service.with_state(|state| {
-        state.turn = Some(turn(&episode.id, "mt_deny", "typed", "run the denied command", 59));
+        state.turn = Some(turn(&episode.id, "mt_deny", "typed", "run the denied command", 61));
     });
     let deny_error = service
         .tools
@@ -937,7 +961,7 @@ async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pul
     // Confirmations belong to one episode: a new episode clears what the old one left pending.
     let next_episode = service.new_episode("mock/manager_demo", Some(&episode.id)).unwrap();
     service.with_state(|state| {
-        state.turn = Some(turn(&next_episode.id, "mt_next_episode", "typed", "yes", 60));
+        state.turn = Some(turn(&next_episode.id, "mt_next_episode", "typed", "yes", 62));
     });
     let cleared = service.tools.call(&service, "run_confirmed", json!({"id": id_a}), None).await.unwrap_err();
     assert!(cleared.0.contains("no pending confirmation"), "{}", cleared.0);

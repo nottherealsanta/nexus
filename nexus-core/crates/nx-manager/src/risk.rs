@@ -96,6 +96,14 @@ pub fn assess(tool: &str, args: &Value, ctx: &RiskContext) -> Option<Risk> {
     }
 }
 
+/// Assess one `mcp_call` with the runtime's read-only annotation, when it has one.
+pub fn assess_mcp_call(args: &Value, read_only: bool) -> Option<Risk> {
+    if read_only {
+        return None;
+    }
+    assess_mcp(args)
+}
+
 fn risk(kind: RiskKind, reason: impl Into<String>) -> Risk {
     Risk { kind, reason: reason.into() }
 }
@@ -295,8 +303,35 @@ impl Confirmations {
         removed
     }
 
-    /// Consume a pending confirmation. It needs at least one later utterance and is stale after three.
+    /// Confirmations still open whose question was created or delivered in `utterance`.
+    pub fn for_utterance(&self, utterance: u64) -> Vec<(String, Pending)> {
+        self.pending
+            .iter()
+            .filter(|(_, pending)| pending.utterance == utterance)
+            .map(|(id, pending)| (id.clone(), pending.clone()))
+            .collect()
+    }
+
+    /// How many later utterances may confirm a pending call. Ask confirmations and every confirmation in a
+    /// tainted conversation need the very next utterance; others may be answered up to three later.
+    pub fn stale_after(&self, id: &str, tainted: bool) -> u64 {
+        let strict = tainted
+            || self.pending.iter().find(|(key, _)| key == id).is_some_and(|(_, pending)| {
+                pending.ask.is_some()
+                    || pending.forwarded.is_some()
+                    || pending.asked
+                    || pending.tool == "ask_agent"
+            });
+        if strict { 1 } else { 3 }
+    }
+
+    /// Consume a pending confirmation with the ordinary three-utterance lifetime.
     pub fn take(&mut self, id: &str, utterance: u64) -> Result<Pending, String> {
+        self.take_within(id, utterance, 3)
+    }
+
+    /// Consume a pending confirmation. It needs at least one later utterance and is stale after `max_later`.
+    pub fn take_within(&mut self, id: &str, utterance: u64, max_later: u64) -> Result<Pending, String> {
         let Some(index) = self.pending.iter().position(|(key, _)| key == id) else {
             return Err(format!("no pending confirmation {id}"));
         };
@@ -304,7 +339,7 @@ impl Confirmations {
         if utterance <= asked {
             return Err("no later utterance has happened since the request".into());
         }
-        if utterance - asked > 3 {
+        if utterance - asked > max_later {
             return Err("the confirmation is stale".into());
         }
         Ok(self.pending.remove(index).1)
@@ -779,11 +814,8 @@ fn sensitive_command_risk(words: &[String], name: &str, cmd: &SimpleCommand, ctx
 
 fn assess_mcp(args: &Value) -> Option<Risk> {
     let tool = args.get("tool").and_then(Value::as_str).unwrap_or("");
-    let mut text = tool.to_owned();
-    if let Some(arguments) = args.get("arguments") {
-        collect_json_text(arguments, &mut text);
-    }
-    let words = split_words(&text);
+    let name = tool.rsplit_once('/').map_or(tool, |(_, name)| name);
+    let words = split_words(name);
     if words.iter().any(|w| {
         matches!(w.as_str(), "delete" | "remove" | "rm" | "erase" | "destroy" | "drop" | "trash" | "shred" | "clear")
     }) {
@@ -802,16 +834,37 @@ fn assess_mcp(args: &Value) -> Option<Risk> {
                 | "purchase"
                 | "purchases"
                 | "buy"
+                | "place"
+                | "charge"
+                | "refund"
         )
     }) {
         return Some(risk(RiskKind::Money, "this makes a payment or transfer"));
     }
-    if words.iter().any(|w| matches!(w.as_str(), "publish" | "deploy" | "release")) {
+    if words.iter().any(|w| matches!(w.as_str(), "publish" | "deploy" | "release" | "share")) {
         return Some(risk(RiskKind::Publish, "this publishes content"));
     }
-    if words.iter().any(|w| matches!(w.as_str(), "send" | "post" | "message" | "email" | "mail" | "comment" | "tweet"))
-    {
-        return Some(risk(RiskKind::Message, "this sends a message"));
+    if words.iter().any(|w| {
+        matches!(
+            w.as_str(),
+            "send"
+                | "post"
+                | "create"
+                | "update"
+                | "edit"
+                | "write"
+                | "add"
+                | "insert"
+                | "upload"
+                | "reply"
+                | "comment"
+                | "tweet"
+                | "forward"
+                | "invite"
+                | "notify"
+        )
+    }) {
+        return Some(risk(RiskKind::Message, "this sends or creates something outside Nexus"));
     }
     if words
         .iter()
@@ -820,30 +873,6 @@ fn assess_mcp(args: &Value) -> Option<Risk> {
         return Some(risk(RiskKind::Security, "this controls a security device"));
     }
     None
-}
-
-fn collect_json_text(value: &Value, out: &mut String) {
-    match value {
-        Value::Object(map) => {
-            for (key, item) in map {
-                out.push(' ');
-                out.push_str(key);
-                out.push(' ');
-                collect_json_text(item, out);
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                out.push(' ');
-                collect_json_text(item, out);
-            }
-        }
-        Value::String(text) => {
-            out.push(' ');
-            out.push_str(text);
-        }
-        _ => {}
-    }
 }
 
 fn assess_browser(args: &Value) -> Option<Risk> {

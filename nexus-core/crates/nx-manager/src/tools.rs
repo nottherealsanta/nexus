@@ -11,17 +11,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nx_base::compat::{is_py_space, py_repr, py_strip};
-use nx_types::{Session, StoredMessage, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolSpec};
+use nx_types::{Part, Role, Session, StoredMessage, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolSpec};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::consent;
 use crate::context as ctx;
 use crate::files::{memory as memory_mod, soul as soul_mod};
-use crate::menu::{AFFIRMATIVE, FILLER, NEGATIVE};
+use crate::menu::{AFFIRMATIVE, FILLER, NEGATIVE, YES_TRAILERS};
 use crate::redact::redact;
 use crate::retrieval::{RankingContext, RetrievalError, tokens};
 use crate::risk::{self, Confirmations, Pending, Risk, RiskContext, RiskKind};
@@ -329,8 +329,13 @@ impl ManagerTools {
             .map(|session| PathBuf::from(session.directory))
             .unwrap_or_else(nx_base::paths::user_home);
         let context = RiskContext { cwd: &cwd, home: &nx_base::paths::user_home() };
-        let mut found = risk::assess(tool, args, &context);
-        if found.is_none() && tool == "mcp_call" && Self::mcp_destructive(svc, args) {
+        let mcp_read_only = tool == "mcp_call"
+            && args
+                .get("tool")
+                .and_then(Value::as_str)
+                .is_some_and(|target| Self::mcp_read_only(svc, target));
+        let mut found = if mcp_read_only { None } else { risk::assess(tool, args, &context) };
+        if found.is_none() && tool == "mcp_call" && !mcp_read_only && Self::mcp_destructive(svc, args) {
             found = Some(Risk { kind: RiskKind::Delete, reason: "this MCP tool declares destructive actions".into() });
         }
         if let Some(reason) = permission_reason {
@@ -349,6 +354,17 @@ impl ManagerTools {
             });
         }
         let Some(risk) = found else { return Ok(()) };
+        self.stop_for_confirmation(svc, tool, args, risk)
+    }
+
+    fn stop_for_confirmation(
+        &self,
+        svc: &ManagerService,
+        tool: &str,
+        args: &Value,
+        risk: Risk,
+    ) -> Result<(), ToolError> {
+        let episode_id = Self::current_episode_id(svc);
         let current_turn = lock_state(svc).turn.clone();
         let utterance = current_turn.as_ref().map_or(0, |turn| turn.utterance);
         let turn_id = current_turn.as_ref().map(|turn| turn.turn_id.clone());
@@ -466,10 +482,66 @@ impl ManagerTools {
                     format!("apply a patch: {}", paths.join(", "))
                 }
             }
+            "remember" => format!("remember {}", text("text")),
+            "edit_soul" => format!("replace the soul with {}", text("text")),
             "mcp_call" => format!("call the MCP tool {}", Self::short(text("tool"), 120)),
             "browser_exec" => "run the browser code".into(),
             other => format!("run {other} with those arguments"),
         }
+    }
+
+    /// The safe block Core puts at the end of a user-facing answer that ended with pending confirmations.
+    pub(crate) fn confirmation_block(entries: &[String]) -> String {
+        if entries.is_empty() {
+            return String::new();
+        }
+        let mut lines = vec!["To confirm:".to_owned()];
+        let numbered = entries.len() > 1;
+        for (index, entry) in entries.iter().enumerate() {
+            let prefix = if numbered { format!("  {}. ", index + 1) } else { "  ".to_owned() };
+            let continuation = " ".repeat(prefix.chars().count());
+            let escaped = Self::safe_confirmation_text(entry);
+            let mut parts = escaped.split('\n');
+            if let Some(first) = parts.next() {
+                lines.push(format!("{prefix}{first}"));
+            }
+            for line in parts {
+                lines.push(format!("{continuation}{line}"));
+            }
+        }
+        lines.join("\n")
+    }
+
+    fn safe_confirmation_text(text: &str) -> String {
+        let text = text.replace("\r\n", "\n");
+        let mut out = String::with_capacity(text.len());
+        for ch in text.chars() {
+            if ch == '\n' {
+                out.push('\n');
+                continue;
+            }
+            if ch.is_control() || Self::invisible_or_bidi(ch) {
+                out.push_str(&format!("\\u{{{:x}}}", ch as u32));
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    }
+
+    fn invisible_or_bidi(ch: char) -> bool {
+        matches!(
+            ch as u32,
+            0x00AD
+                | 0x061C
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x2028
+                | 0x2029
+                | 0x202A..=0x202E
+                | 0x2060..=0x206F
+                | 0xFEFF
+        )
     }
 
     fn long_command(command: &str) -> String {
@@ -515,13 +587,68 @@ impl ManagerTools {
         out.into_iter().map(|(path, size)| format!("\"{path}\" ({size} characters)")).collect()
     }
 
-    /// The existing yes/no-negation rule used for approvals and confirmations.
+    /// The existing yes/no-negation rule used for approvals and confirmations. A yes inside a longer
+    /// answer counts only at its start or when the answer is just the yes phrase.
     fn clear_yes(heard: &str) -> bool {
-        let heard: HashSet<String> = tokens(Some(heard)).into_iter().collect();
-        let says_yes = heard.iter().any(|w| AFFIRMATIVE.contains(&w.as_str()))
-            || (heard.contains("do") && heard.contains("it"));
-        let negative = heard.iter().any(|w| NEGATIVE.contains(&w.as_str()));
-        says_yes && !negative
+        let words = tokens(Some(heard));
+        if words.is_empty() || words.iter().any(|w| NEGATIVE.contains(&w.as_str())) {
+            return false;
+        }
+        let has_yes = words.iter().any(|w| AFFIRMATIVE.contains(&w.as_str()))
+            || (words.iter().any(|w| w == "do") && words.iter().any(|w| w == "it"));
+        if !has_yes {
+            return false;
+        }
+        let starts_yes = AFFIRMATIVE.contains(&words[0].as_str())
+            || words.first().is_some_and(|w| w == "do") && words.get(1).is_some_and(|w| w == "it");
+        let tail: Vec<&String> = words.iter().skip(if words[0] == "do" { 2 } else { 1 }).collect();
+        if starts_yes
+            && (tail.iter().all(|word| Self::yes_tail(word))
+                || (tail.len() > 1 && tail.iter().any(|word| Self::yes_trigger(word))))
+        {
+            return true;
+        }
+        words.iter().all(|word| Self::yes_tail(word))
+    }
+
+    fn yes_tail(word: &str) -> bool {
+        FILLER.contains(&word) || YES_TRAILERS.contains(&word) || AFFIRMATIVE.contains(&word) || word == "s"
+    }
+
+    fn yes_trigger(word: &str) -> bool {
+        matches!(
+            word,
+            "delete"
+                | "remove"
+                | "run"
+                | "push"
+                | "send"
+                | "write"
+                | "edit"
+                | "start"
+                | "stop"
+                | "open"
+                | "close"
+                | "place"
+                | "pay"
+                | "buy"
+                | "book"
+                | "order"
+                | "create"
+                | "update"
+                | "share"
+                | "publish"
+                | "deploy"
+                | "call"
+                | "schedule"
+                | "set"
+                | "change"
+        ) || (Self::yes_tail(word)
+            && !matches!(
+                word,
+                "please" | "thanks" | "thank" | "you" | "i" | "can" | "say" | "said" | "so" | "well" | "uh" | "um"
+                    | "a" | "the" | "to"
+            ))
     }
 
     /// A clear no under the same rule, without a clear yes.
@@ -533,7 +660,110 @@ impl ManagerTools {
 
     fn bare_yes(heard: &str) -> bool {
         let words = tokens(Some(heard));
-        !words.is_empty() && words.iter().all(|w| FILLER.contains(&w.as_str()) || w == "s")
+        !words.is_empty() && words.iter().all(|w| Self::yes_tail(w))
+    }
+
+    fn memory_matches_user_words(svc: &ManagerService, episode_id: &str, text: &str) -> bool {
+        static SOURCE: LazyLock<Option<Regex>> =
+            LazyLock::new(|| Regex::new(r#"<user_said source="([^"]*)">"#).ok());
+        let mut user_text = String::new();
+        if let Ok(messages) = svc.store.db().messages(episode_id) {
+            for stored in messages {
+                if stored.message.role != Role::User {
+                    continue;
+                }
+                let body: String = stored
+                    .message
+                    .parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        Part::Text(text) => Some(text.text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                if body.contains("<asked_by") {
+                    continue;
+                }
+                let source = SOURCE
+                    .as_ref()
+                    .and_then(|re| re.captures(&body))
+                    .map(|caps| caps[1].to_owned())
+                    .unwrap_or_default();
+                if !matches!(source.as_str(), "typed" | "speech") {
+                    continue;
+                }
+                if let Some(said) = ctx::utterance_of(&body) {
+                    user_text.push_str(&said);
+                    user_text.push('\n');
+                }
+            }
+        }
+        if let Ok(turn) = Self::turn(svc)
+            && turn.asked_by.is_none()
+            && matches!(turn.source.as_str(), "typed" | "speech")
+        {
+            user_text.push_str(&turn.heard);
+        }
+        let wanted = Self::memory_content_stems(text);
+        if wanted.is_empty() {
+            return true;
+        }
+        let said: HashSet<String> = Self::memory_content_stems(&user_text).into_iter().collect();
+        let matched = wanted.iter().filter(|word| said.contains(*word)).count();
+        matched * 5 >= wanted.len() * 4
+    }
+
+    fn memory_content_stems(text: &str) -> Vec<String> {
+        const STOP: &[&str] = &[
+            "a", "an", "and", "any", "are", "as", "at", "be", "been", "being", "both", "but", "by", "can",
+            "could", "did", "do", "does", "done", "each", "few", "for", "from", "further", "had", "has", "have",
+            "having", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its",
+            "just", "may", "me", "might", "more", "most", "must", "my", "mine", "no", "nor", "not", "of", "off",
+            "on", "once", "only", "or", "other", "our", "ours", "out", "over", "own", "please", "s", "same", "she",
+            "should", "so", "some", "such", "t", "than", "that", "the", "their", "theirs", "them", "then", "there",
+            "these", "they", "this", "those", "through", "to", "too", "under", "up", "user", "users", "very", "was",
+            "we", "well", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "with",
+            "would", "you", "your", "yours", "remember", "remembered", "memory", "memories",
+        ];
+        tokens(Some(text))
+            .into_iter()
+            .filter(|word| word.chars().count() > 1 && !STOP.contains(&word.as_str()))
+            .map(|word| Self::memory_stem(&word))
+            .filter(|word| !word.is_empty())
+            .collect()
+    }
+
+    fn memory_stem(word: &str) -> String {
+        let mut stem = word.to_owned();
+        if stem.len() > 3 && stem.ends_with("ies") {
+            stem.truncate(stem.len() - 3);
+            stem.push('y');
+        } else if stem.len() > 4 && stem.ends_with("ing") {
+            stem.truncate(stem.len() - 3);
+            Self::drop_double_end(&mut stem);
+        } else if stem.len() > 3 && stem.ends_with("ed") {
+            stem.truncate(stem.len() - 2);
+            Self::drop_double_end(&mut stem);
+        } else if stem.len() > 4
+            && ["ses", "xes", "zes", "ches", "shes"].iter().any(|suffix| stem.ends_with(suffix))
+        {
+            stem.truncate(stem.len() - 2);
+        } else if stem.len() > 2 && stem.ends_with('s') && !stem.ends_with("ss") {
+            stem.truncate(stem.len() - 1);
+        } else if stem.len() > 4 && stem.ends_with("er") {
+            stem.truncate(stem.len() - 2);
+        }
+        if stem.len() > 3 && stem.ends_with('e') {
+            stem.pop();
+        }
+        stem
+    }
+
+    fn drop_double_end(stem: &mut String) {
+        let bytes = stem.as_bytes();
+        if bytes.len() > 2 && bytes[bytes.len() - 1] == bytes[bytes.len() - 2] {
+            stem.pop();
+        }
     }
 
     fn mutating_workspace(name: &str) -> bool {
@@ -2471,6 +2701,23 @@ impl ManagerTools {
     pub async fn remember(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty()).map(str::to_owned);
         let Some(text) = text else { return Err(ToolError::new("text must be non-empty text about the user")) };
+        if let Some(episode) = self.episode_id(svc)
+            && crate::taint::episode_tainted(svc, &episode)
+            && !Self::memory_matches_user_words(svc, &episode, &text)
+        {
+            let risk = Risk {
+                kind: RiskKind::Permission,
+                reason: "this saves a memory that does not come from the user's own words in this conversation"
+                    .into(),
+            };
+            self.stop_for_confirmation(svc, "remember", args, risk)?;
+        }
+        self.remember_now(svc, args).await
+    }
+
+    async fn remember_now(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty()).map(str::to_owned);
+        let Some(text) = text else { return Err(ToolError::new("text must be non-empty text about the user")) };
         let args = args.clone();
         self.act(svc, "remember", "remember", &args, false, async {
             let episode_id = {
@@ -2526,6 +2773,22 @@ impl ManagerTools {
     }
 
     pub async fn edit_soul(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        if args.get("text").and_then(Value::as_str).is_none() {
+            return Err(ToolError::new("text must be the full new soul.md content"));
+        }
+        if let Some(episode) = self.episode_id(svc)
+            && crate::taint::episode_tainted(svc, &episode)
+        {
+            let risk = Risk {
+                kind: RiskKind::Permission,
+                reason: "this changes the agent's character after outside text was received".into(),
+            };
+            self.stop_for_confirmation(svc, "edit_soul", args, risk)?;
+        }
+        self.edit_soul_now(svc, args).await
+    }
+
+    async fn edit_soul_now(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let Some(text) = args.get("text").and_then(Value::as_str).map(str::to_owned) else {
             return Err(ToolError::new("text must be the full new soul.md content"));
         };
@@ -2597,12 +2860,7 @@ impl ManagerTools {
     }
 
     fn mcp_read_only(svc: &ManagerService, target: &str) -> bool {
-        let mcp = svc.runtime.mcp();
-        let server = target.split('/').next().unwrap_or("");
-        mcp.approval(target).map(|(_, read_only)| read_only).unwrap_or(false) || {
-            let _ = server;
-            false
-        }
+        svc.runtime.mcp().approval(target).map(|(_, read_only)| read_only).unwrap_or(false)
     }
 
     pub async fn mcp_call(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
@@ -2823,6 +3081,16 @@ impl ManagerTools {
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
             return Err(ToolError::new(message));
         }
+        let max_later = {
+            let state = lock_state(svc);
+            let tainted = episode_id.as_deref().is_some_and(|episode| crate::taint::episode_tainted(svc, episode));
+            state.confirmations.stale_after(id, tainted)
+        };
+        if turn.utterance - pending.utterance > max_later {
+            let message = "the confirmation is stale; nothing ran";
+            Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+            return Err(ToolError::new(message));
+        }
         if Self::bare_yes(&turn.heard) {
             let open: Vec<(String, Pending)> = {
                 let state = lock_state(svc);
@@ -2861,7 +3129,7 @@ impl ManagerTools {
         } else {
             let taken = {
                 let mut state = lock_state(svc);
-                state.confirmations.take(id, turn.utterance).inspect(|_| {
+                state.confirmations.take_within(id, turn.utterance, max_later).inspect(|_| {
                     state.confirmation_order.retain(|key| key != id);
                 })
             };
@@ -2890,6 +3158,9 @@ impl ManagerTools {
                 let mut state = lock_state(svc);
                 state.confirmations.remove(id);
                 state.confirmation_order.retain(|key| key != id);
+            } else {
+                let mut state = lock_state(svc);
+                state.confirmations.refresh_delivery(&[id.to_owned()], turn.utterance, &turn.heard);
             }
         }
         match outcome {
@@ -3015,6 +3286,8 @@ impl ManagerTools {
                 self.browser_output_confirmed(svc, &pending.tool, &pending.args, ctx.call_id.as_deref()).await
             }
             "mcp_call" => self.mcp_call_output_confirmed(svc, &pending.args).await,
+            "remember" => self.remember_now(svc, &pending.args).await.map(ToolOutput::from),
+            "edit_soul" => self.edit_soul_now(svc, &pending.args).await.map(ToolOutput::from),
             "ask_agent" if pending.ask.is_some() => crate::peers::run_confirmed_ask(svc, pending).await,
             other => Err(ToolError::new(format!("no handler for confirmed tool {other}"))),
         }
@@ -3235,5 +3508,61 @@ mod describe_tests {
             assert!(description.contains(path), "{description}");
         }
         assert!(description.contains(" characters)"), "{description}");
+    }
+
+    #[test]
+    fn confirmation_block_escapes_invisible_text_and_indents_every_line() {
+        let single = ManagerTools::confirmation_block(&[
+            "Nex will be asked to: \"first line\nsecond \u{202e}line \u{200b}\u{1b}\"".to_owned(),
+        ]);
+        assert!(single.starts_with("To confirm:\n  Nex will be asked to: \"first line\n  second"), "{single}");
+        assert!(single.contains("\\u{202e}") && single.contains("\\u{200b}") && single.contains("\\u{1b}"), "{single}");
+        assert!(!single.contains('\u{202e}') && !single.contains('\u{200b}') && !single.contains('\u{1b}'), "{single}");
+        let both = ManagerTools::confirmation_block(&[
+            "run the command rm -rf /tmp/x".to_owned(),
+            "write ~/.bashrc (12 characters)".to_owned(),
+        ]);
+        assert_eq!(
+            both,
+            "To confirm:\n  1. run the command rm -rf /tmp/x\n  2. write ~/.bashrc (12 characters)"
+        );
+    }
+
+    #[test]
+    fn yes_table_counts_only_a_starting_or_standalone_yes() {
+        let yes = [
+            "yes",
+            "YES PLEASE",
+            "ja, mach das",
+            "ok do it",
+            "do it",
+            "yes, thanks",
+            "si, por favor",
+            "oui, fais-le",
+            "tak, prosze",
+            "да, сделай это",
+        ];
+        for said in yes {
+            assert!(ManagerTools::clear_yes(said), "must be a clear yes: {said:?}");
+        }
+        let no = [
+            "Yes, London",
+            "yes, London",
+            "yes, London please",
+            "no",
+            "no thanks",
+            "yes, no",
+            "yes, I would like tea",
+            "please",
+            "I would like tea",
+            "ja, aber nein",
+            "non merci",
+            "nein danke",
+            "нет",
+            "いいえ",
+        ];
+        for said in no {
+            assert!(!ManagerTools::clear_yes(said), "must not be a clear yes: {said:?}");
+        }
     }
 }

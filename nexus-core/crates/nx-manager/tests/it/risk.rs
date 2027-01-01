@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use nx_manager::risk::{Confirmations, Risk, RiskContext, RiskKind, assess};
+use nx_manager::risk::{AskPending, Confirmations, Risk, RiskContext, RiskKind, assess, assess_mcp_call};
 use serde_json::{Value, json};
 
 struct Fixture {
@@ -402,11 +402,56 @@ fn mcp_call_rules() {
         (json!({"tool": "home/read_sensor", "arguments": {"entity": "sensor.temp"}}), None),
         (json!({"tool": "weather/get_weather", "arguments": {"city": "Paris"}}), None),
         (json!({"tool": "search/query", "arguments": {"text": "light switch"}}), None),
+        (json!({"tool": "mail/search_email", "arguments": {"query": "invoice"}}), None),
+        (
+            json!({"tool": "mail/search_email", "arguments": {"query": "send email delete pay place order"}}),
+            None,
+        ),
+        (json!({"tool": "calendar/create_event", "arguments": {}}), Some(RiskKind::Message)),
+        (json!({"tool": "shop/place_order", "arguments": {}}), Some(RiskKind::Money)),
+        (json!({"tool": "mail/send_email", "arguments": {"to": "x"}}), Some(RiskKind::Message)),
     ];
     for (args, expected) in cases {
         let actual = assess("mcp_call", &args, &ctx);
         assert_eq!(actual.map(|r| r.kind), expected, "mcp_call {args}");
     }
+    let send = json!({"tool": "mail/send_email", "arguments": {"to": "x"}});
+    assert!(assess_mcp_call(&send, true).is_none(), "readOnlyHint makes even a send tool non-risky");
+    assert_eq!(assess_mcp_call(&send, false).map(|r| r.kind), Some(RiskKind::Message));
+}
+
+#[test]
+fn ask_and_tainted_confirmations_are_stale_after_the_next_utterance() {
+    let mut confirmations = Confirmations::new();
+    let args = json!({"command": "rm -rf /data"});
+    let risk = Risk { kind: RiskKind::Delete, reason: "this deletes files".into() };
+    let ordinary = confirmations.request("bash", &args, risk.clone(), 10);
+    let ask = confirmations.request_ask(
+        10,
+        Some("mt_1"),
+        &[],
+        "ask nex",
+        AskPending {
+            target_id: "nex".into(),
+            target_name: "Nex".into(),
+            request: "run it".into(),
+            user_words: "ask nex".into(),
+            user_source: "typed".into(),
+        },
+        Risk { kind: RiskKind::Permission, reason: "tainted".into() },
+        false,
+    )
+    .0;
+    assert_eq!(confirmations.stale_after(&ordinary, false), 3);
+    assert_eq!(confirmations.stale_after(&ask, false), 1);
+    assert_eq!(confirmations.stale_after(&ordinary, true), 1);
+    assert!(confirmations.take_within(&ordinary.clone(), 11, 1).is_ok());
+    let ordinary2 = confirmations.request("write", &json!({"path": "x", "content": "y"}), risk.clone(), 20);
+    assert!(confirmations.take_within(&ordinary2, 22, 1).is_err());
+    assert!(confirmations.take_within(&ask, 12, 1).is_err());
+    assert!(confirmations.take(&ask, 11).is_ok());
+    let three = confirmations.request("bash", &json!({"command": "rm -rf /three"}), risk, 30);
+    assert!(confirmations.take(&three, 33).is_ok());
 }
 
 #[test]
@@ -584,4 +629,26 @@ fn downloaded_decoded_and_startup_file_table() {
         let actual = assess(tool, args, &ctx);
         assert_eq!(actual.as_ref().map(|r| r.kind), *expected, "{tool} {args}: {actual:?}");
     }
+}
+
+#[test]
+fn a_failed_taint_read_fails_closed_and_a_failed_write_stays_in_memory() {
+    use nx_manager::taint::{episode_tainted, mark_episode_tainted};
+    use crate::support::TestRig;
+    let rig = TestRig::new();
+    let conn = rusqlite::Connection::open(rig._dir.path().join("nexus.db")).unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    conn.execute_batch("alter table preference rename to preference_unreadable").unwrap();
+    let read_episode = "ses_taint_failed_read";
+    assert!(episode_tainted(&rig.service, read_episode), "a failed read counts as tainted");
+    conn.execute_batch("alter table preference_unreadable rename to preference").unwrap();
+    conn.execute_batch(
+        "create trigger refuse_taint_write before insert on preference \
+         when new.name like 'manager.tainted.%' begin select raise(abort, 'disk full'); end",
+    )
+    .unwrap();
+    let write_episode = "ses_taint_failed_write";
+    mark_episode_tainted(&rig.service, write_episode);
+    assert!(episode_tainted(&rig.service, write_episode), "a failed write keeps the mark in memory");
+    assert_eq!(rig.store.db().preference(&format!("manager.tainted.{write_episode}")).unwrap(), None);
 }

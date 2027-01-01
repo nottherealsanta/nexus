@@ -171,10 +171,15 @@ fn refused(
 
 /// Validate and queue one ask at the asked service. Both ends check the audience; a missing audience is `others`.
 pub fn enqueue_ask(target: &Arc<ManagerService>, req: AskRequest) -> Result<EnqueuedAsk, String> {
-    enqueue_ask_inner(target, req, false)
+    enqueue_ask_inner(target, req, false, false)
 }
 
-fn enqueue_ask_inner(target: &Arc<ManagerService>, req: AskRequest, source_tainted: bool) -> Result<EnqueuedAsk, String> {
+fn enqueue_ask_inner(
+    target: &Arc<ManagerService>,
+    req: AskRequest,
+    source_tainted: bool,
+    taint_bypass: bool,
+) -> Result<EnqueuedAsk, String> {
     if req.audience != Some(Audience::Owner) {
         return Err("an ask is only allowed when the answer is for the user; this turn's audience is others".into());
     }
@@ -214,6 +219,7 @@ fn enqueue_ask_inner(target: &Arc<ManagerService>, req: AskRequest, source_taint
     utterance.asked_by = Some(asked_by);
     utterance.ask_reply = Some(reply.clone());
     utterance.source_tainted = source_tainted;
+    utterance.taint_bypass = taint_bypass;
     let Some(this) = target.self_arc() else {
         return Err("the asked agent is shutting down".into());
     };
@@ -514,6 +520,7 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
         asking,
         Some(wait_edge),
         tainted,
+        tainted,
     )
     .await
 }
@@ -534,6 +541,7 @@ async fn begin_and_wait(
     mut asking: Asking,
     wait_edge: Option<crate::registry::WaitEdge>,
     source_tainted: bool,
+    taint_bypass: bool,
 ) -> Result<String, ToolError> {
     let req = AskRequest {
         target_id: target_id.to_owned(),
@@ -547,7 +555,7 @@ async fn begin_and_wait(
         user_source,
         asking_utterance: turn.utterance,
     };
-    let enqueued = match enqueue_ask_inner(&target_service, req, source_tainted) {
+    let enqueued = match enqueue_ask_inner(&target_service, req, source_tainted, taint_bypass) {
         Ok(enqueued) => enqueued,
         Err(message) => {
             drop(wait_edge);
@@ -683,6 +691,7 @@ pub async fn run_confirmed_ask(svc: &ManagerService, pending: &Pending) -> Resul
         asking,
         wait_edge,
         source_tainted,
+        false,
     )
     .await?;
     Ok(ToolOutput::from(result))
@@ -837,11 +846,7 @@ pub fn complete_asked_turn(svc: &ManagerService, turn: &TurnState, call_error: O
                     state.confirmation_order.retain(|key| key != &id);
                 }
             } else if keep {
-                let description = format!(
-                    "It would {}. {}.",
-                    ManagerTools::describe_risky_call(&pending.tool, &pending.args),
-                    pending.risk.reason.trim_end_matches('.')
-                );
+                let description = ManagerTools::describe_risky_call(&pending.tool, &pending.args);
                 pendings.push(RemotePending {
                     asked_agent: svc.agent_id().to_owned(),
                     confirmation_id: id.clone(),

@@ -309,6 +309,8 @@ pub struct Utterance {
     pub quoted: Option<QuotedMessage>,
     pub message: Option<MessageKey>,
     pub source_tainted: bool,
+    /// A tainted ask let through only because the target then had no privileged toolbox.
+    pub taint_bypass: bool,
 }
 
 impl Utterance {
@@ -333,6 +335,7 @@ impl Utterance {
             quoted: None,
             message: None,
             source_tainted: false,
+            taint_bypass: false,
         }
     }
 }
@@ -2848,6 +2851,12 @@ impl ManagerService {
                     }
                 }
                 Some("completed") => {
+                    if let Some(turn) = self.turn_of(turn_id)
+                        && let Some(block) = self.confirmation_block(&turn)
+                        && self.append_confirmation_block(runtime_turn_id.as_deref(), &block).is_none()
+                    {
+                        tracing::warn!("could not append the confirmation block to the Manager's final answer");
+                    }
                     let updated = {
                         let mut state = lock_state(self);
                         match state.call.as_mut().filter(|c| c.call_id == call.call_id) {
@@ -2877,16 +2886,46 @@ impl ManagerService {
         Ok(())
     }
 
-    /// The last assistant message of a runtime turn that has text: its text parts joined as stored.
-    fn turn_last_text(&self, turn_id: &str) -> Option<String> {
+    /// The pending confirmations created or delivered in this user-facing turn, as the safe block the
+    /// user reads and the model keeps in its context.
+    fn confirmation_block(&self, turn: &TurnState) -> Option<String> {
+        if turn.asked_by.is_some() {
+            return None;
+        }
+        let user_facing = matches!(turn.source.as_str(), "typed" | "speech") || turn.via.as_deref() == Some("whatsapp");
+        if !user_facing {
+            return None;
+        }
+        let entries: Vec<String> = {
+            let state = lock_state(self);
+            state
+                .confirmation_order
+                .iter()
+                .filter_map(|id| state.confirmations.get(id))
+                .filter(|pending| pending.utterance == turn.utterance)
+                .map(|pending| {
+                    if let Some(forwarded) = &pending.forwarded {
+                        forwarded.description.clone()
+                    } else if let Some(ask) = &pending.ask {
+                        format!("{} will be asked to: \"{}\"", ask.target_name, ask.request)
+                    } else {
+                        crate::tools::ManagerTools::describe_risky_call(&pending.tool, &pending.args)
+                    }
+                })
+                .collect()
+        };
+        (!entries.is_empty()).then(|| crate::tools::ManagerTools::confirmation_block(&entries))
+    }
+
+    fn runtime_turn_messages(&self, turn_id: &str) -> Option<(String, Vec<nx_types::StoredMessage>)> {
         let turn = self.store.db().turn(turn_id).ok().flatten()?;
-        let session_id = turn.get("session_id").and_then(Value::as_str)?;
+        let session_id = turn.get("session_id").and_then(Value::as_str)?.to_owned();
         let start_seq = turn.get("start_seq").and_then(Value::as_i64)?;
         let started = turn.get("started").and_then(Value::as_f64).unwrap_or(0.0);
         let through = self
             .store
             .db()
-            .turns_for_session(session_id)
+            .turns_for_session(&session_id)
             .ok()?
             .into_iter()
             .filter_map(|other| {
@@ -2896,12 +2935,51 @@ impl ManagerService {
                     .then(|| other.get("start_seq").and_then(Value::as_i64))?
             })
             .min();
-        let messages = self.store.db().messages(session_id).ok()?;
+        let messages = self
+            .store
+            .db()
+            .messages(&session_id)
+            .ok()?
+            .into_iter()
+            .filter(|stored| stored.seq > start_seq && !through.is_some_and(|through| stored.seq > through))
+            .collect();
+        Some((session_id, messages))
+    }
+
+    fn append_confirmation_block(&self, runtime_turn_id: Option<&str>, block: &str) -> Option<String> {
+        let turn_id = runtime_turn_id?;
+        let (session_id, messages) = self.runtime_turn_messages(turn_id)?;
+        let final_text = messages.iter().rev().find(|stored| {
+            stored.message.role == nx_types::Role::Assistant
+                && stored.message.parts.iter().any(|part| match part {
+                    nx_types::Part::Text(text) => !py_strip(&text.text).is_empty(),
+                    _ => false,
+                })
+        });
+        if let Some(stored) = final_text {
+            let part = nx_types::Part::Text(nx_types::Text::new(format!("\n\n{block}")));
+            if let Err(error) = self.store.db().append_message_part(&stored.id, &part) {
+                tracing::warn!(%error, "appending the confirmation block failed");
+                return None;
+            }
+        } else {
+            let message = nx_types::Message::new(
+                nx_types::Role::Assistant,
+                vec![nx_types::Part::Text(nx_types::Text::new(block))],
+            );
+            if let Err(error) = self.store.db().append_message(&session_id, &message, None, &[]) {
+                tracing::warn!(%error, "storing the confirmation block answer failed");
+                return None;
+            }
+        }
+        self.turn_last_text(turn_id)
+    }
+
+    /// The last assistant message of a runtime turn that has text: its text parts joined as stored.
+    fn turn_last_text(&self, turn_id: &str) -> Option<String> {
+        let (_, messages) = self.runtime_turn_messages(turn_id)?;
         for stored in messages.into_iter().rev() {
             if stored.message.role != nx_types::Role::Assistant {
-                continue;
-            }
-            if stored.seq <= start_seq || through.is_some_and(|through| stored.seq > through) {
                 continue;
             }
             let joined: String = stored

@@ -228,3 +228,34 @@ async fn quoted_text_is_clipped_and_labels_someone_else_while_forwarded_is_worde
     assert!(forwarded.contains("started by a forwarded message"), "{forwarded}");
     assert!(!forwarded.contains("started by a notification"), "{forwarded}");
 }
+
+#[tokio::test]
+async fn a_turn_without_assistant_text_gets_the_confirmation_block_alone() {
+    let rig = TestRig::new();
+    rig.use_plan(plan_ready(|_said, step, _messages| {
+        if step == 0 {
+            vec![PlanItem::call("bash", json!({"command": "rm -rf /data/no-text"}))]
+        } else {
+            Vec::new()
+        }
+    }));
+    let accepted = send(&rig, "no-text", "delete it").await;
+    assert_eq!(accepted["status"], "queued");
+    let result = wait(&rig, "no-text").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+    assert_eq!(result["text"], json!("To confirm:\n  run the command rm -rf /data/no-text"), "{result}");
+    let episode = rig.service.current_episode().unwrap();
+    let stored = rig.store.db().messages(&episode.id).unwrap();
+    let last = stored.last().expect("a stored message");
+    assert_eq!(last.message.role, Role::Assistant);
+    let texts: Vec<&str> = last
+        .message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            nx_types::Part::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, vec!["To confirm:\n  run the command rm -rf /data/no-text"], "block alone");
+}

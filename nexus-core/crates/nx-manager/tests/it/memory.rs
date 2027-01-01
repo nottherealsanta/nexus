@@ -411,3 +411,101 @@ async fn turn_within_the_hour_reuses_the_episode_and_after_the_sweep_rolls_over_
     assert!(!old_tools.contains("remember"));
     clear_home_files();
 }
+
+fn confirmation_id_in(messages: &[nx_types::Message]) -> String {
+    for message in messages.iter().rev() {
+        for part in message.parts.iter().rev() {
+            if let nx_types::Part::ToolResult(result) = part
+                && let Some((_, rest)) = result.output.split_once("Confirmation id ")
+            {
+                let id: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                    .collect();
+                if !id.is_empty() {
+                    return id;
+                }
+            }
+        }
+    }
+    panic!("no confirmation id in messages");
+}
+
+fn last_tool_result(messages: &[nx_types::Message]) -> String {
+    for message in messages.iter().rev() {
+        for part in message.parts.iter().rev() {
+            if let nx_types::Part::ToolResult(result) = part {
+                return result.output.clone();
+            }
+        }
+    }
+    String::new()
+}
+
+#[tokio::test]
+async fn tainted_remember_needs_complete_user_sourced_text_and_edit_soul_always_confirms() {
+    let _home = lock_home().await;
+    clear_home_files();
+    write_soul_body("Original character.");
+    let rig = TestRig::new();
+    let new_soul = soul_file_text("A carefully rewritten soul.");
+    let new_soul_text = new_soul.clone();
+    let plan = plan_ready(move |said, step, messages| {
+        if step > 0 {
+            return vec![PlanItem::text("Done.")];
+        }
+        if said.contains("remember Berlin") {
+            vec![PlanItem::call("remember", json!({"text": "The user lives in Berlin"}))]
+        } else if said.contains("forget") {
+            vec![PlanItem::call("forget", json!({"text": "red boat"}))]
+        } else if said.contains("boat") {
+            vec![PlanItem::call("remember", json!({"text": "The user owns a red boat"}))]
+        } else if said.contains("change your soul") {
+            vec![PlanItem::call("edit_soul", json!({"text": new_soul_text.clone()}))]
+        } else if said.starts_with("yes") {
+            vec![PlanItem::call("run_confirmed", json!({"id": confirmation_id_in(&messages)}))]
+        } else {
+            vec![PlanItem::text("Ready.")]
+        }
+    });
+    rig.use_plan(plan);
+    rig.start().await.unwrap();
+    rig.say("I live in Berlin").await;
+    let episode = rig.service.current_episode().unwrap();
+    nx_manager::taint::mark_episode_tainted(&rig.service, &episode.id);
+
+    rig.say("remember Berlin").await;
+    assert!(
+        std::fs::read_to_string(home_memory_path()).unwrap().contains("The user lives in Berlin"),
+        "memory from the user's own earlier utterance runs at once"
+    );
+    rig.say("I bought a red boat").await;
+    let messages: Vec<nx_types::Message> =
+        rig.store.db().messages(&episode.id).unwrap().into_iter().map(|stored| stored.message).collect();
+    let blocked = last_tool_result(&messages);
+    assert!(blocked.contains("Confirmation id"), "{blocked}");
+    assert!(blocked.contains("The user owns a red boat"), "complete text shown: {blocked}");
+    assert!(!std::fs::read_to_string(home_memory_path()).unwrap().contains("red boat"));
+    rig.say("yes run it").await;
+    assert!(std::fs::read_to_string(home_memory_path()).unwrap().contains("The user owns a red boat"));
+
+    let soul_before = std::fs::read_to_string(home_soul_path()).unwrap();
+    rig.say("change your soul").await;
+    let messages: Vec<nx_types::Message> =
+        rig.store.db().messages(&episode.id).unwrap().into_iter().map(|stored| stored.message).collect();
+    let blocked = last_tool_result(&messages);
+    assert!(blocked.contains("Confirmation id"), "{blocked}");
+    assert!(blocked.contains("A carefully rewritten soul."), "complete new soul shown: {blocked}");
+    assert_eq!(std::fs::read_to_string(home_soul_path()).unwrap(), soul_before);
+    rig.say("yes do it").await;
+    assert!(std::fs::read_to_string(home_soul_path()).unwrap().contains("A carefully rewritten soul."));
+
+    rig.say("forget the boat").await;
+    let messages: Vec<nx_types::Message> =
+        rig.store.db().messages(&episode.id).unwrap().into_iter().map(|stored| stored.message).collect();
+    let forgot = last_tool_result(&messages);
+    assert!(forgot.contains("Forgot:"), "{forgot}");
+    assert!(!forgot.contains("Confirmation id"), "{forgot}");
+    assert!(!std::fs::read_to_string(home_memory_path()).unwrap().contains("red boat"));
+    clear_home_files();
+}
