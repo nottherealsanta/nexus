@@ -1,6 +1,7 @@
 # 98 — Nexus on WhatsApp
 
-State: linked to a real account on 2027-01-01; A1 has two checks left. Nexus gets its own WhatsApp account: the
+State: linked to a real account on 2027-01-01; A1 has two checks left; A2 and A3 (the user's direct chat) are being
+built. Nexus gets its own WhatsApp account: the
 user texts it, adds it to group chats, and it can talk with people there. The phone that Nexus operates is a separate
 plan, [100](100-phone.md).
 
@@ -61,7 +62,7 @@ user may reach it, and its answers never go to a group.
 | Chat | Agent | Tools and context |
 | --- | --- | --- |
 | Direct chat with the user | the Manager | everything it has today |
-| Group the user enabled | a separate chat agent, one session per group | web search, web fetch, weather; that group's messages only |
+| Group the user enabled | a separate chat agent, one session per group | web search, web fetch; that group's messages only |
 | Direct chat with a person the user approved | a separate chat agent, one session per chat | as in a group |
 | Anyone not approved, in any chat | none | ignored silently |
 
@@ -70,9 +71,11 @@ user may reach it, and its answers never go to a group.
 - Approval is per person and starts empty. Only the user approves or removes people, from the direct chat or from
   Nexus; being in a group, or being a group admin, approves nobody.
 - The chat agent has no shell, files, code, browser, phone, MCP, skills, memory, soul or session tools. Enforced in
-  Core by its frozen catalog, not by the prompt.
+  Core, not by the prompt. An agent `tools` list is not enough: Core also gives every session workspace controls, MCP
+  servers, skills, `AGENTS.md` and the workspace path (checked 2027-01-01), so this needs its own restricted session
+  kind, checked again when a call runs.
 - Direct messages count as the user's typed words (`TurnState.authority`). Forwarded and quoted text is data, never
-  authority. The existing confirmation for risky calls works by texting "yes" ([97](97-manager-full-tools.md)).
+  authority: the bridge sends both separately, and a forwarded message starts a turn that may not act. The existing confirmation for risky calls works by texting "yes" ([97](97-manager-full-tools.md)).
 - The user is matched by WhatsApp's account identity, not display name. Groups may report a linked id instead of a
   phone number; A1 must show both resolve to the same person.
 
@@ -89,10 +92,11 @@ user may reach it, and its answers never go to a group.
 
 ### Seams in Core
 
-- `ManagerService::typed_session` (`nexus-core/crates/nx-manager/src/service.rs`) already queues typed words without a
-  voice call, but needs an episode id. Add an entry that finds or creates the current episode and carries a
-  `whatsapp` origin.
-- Replies return only to the chat that asked, as text (not `manager.speech` sentence by sentence).
+- `POST /api/manager/message` takes the user's words with the WhatsApp message id, uses the current Manager episode or
+  creates one, and never runs the same id twice. `GET` on the same path waits for the complete answer to that message.
+  The bridge uses these, not `manager.speech`, which comes sentence by sentence and has no end marker.
+- Groups need a way to add messages to a session without starting a turn. Core has none today.
+- Core has no daily limit on turns or tokens; the group limit is new work.
 - One timeline: WhatsApp turns appear in the Manager episode or the group's session, labelled `via WhatsApp`.
 - The Manager is pull-only ([docs/manager.md](../docs/manager.md)), so "text me when it is done" is **not** in this
   plan; it needs its own decision.
@@ -108,11 +112,13 @@ user may reach it, and its answers never go to a group.
       Left: (1) a reply to its message without a mention has not been seen arriving; the log now shows whether a
       message quotes another. (2) Creating a group with the number in it was not logged, because only `Add` was
       handled; `Create` now is, not yet seen live.
-- [ ] A2. Core: Manager entry with `whatsapp` origin, and the chat agent with its frozen catalog. Tests: a stranger, a
-      group member and forwarded text never reach the Manager; the chat agent cannot call any other tool.
-- [ ] A3. Bridge: direct chat end to end, `nexus whatsapp link|status|unlink`, text only.
-- [ ] A4. Groups: enable, trigger, context, limits.
-- [ ] A5. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
+- [ ] A2. Core: the message API above with a `whatsapp` origin. Tests: forwarded and quoted text cannot act or confirm.
+- [ ] A3. Bridge: the user's direct chat end to end, text only. Then `nexus whatsapp link|status|unlink`, start with
+      Nexus and restart after a crash, and `nexus-whatsapp` as a component.
+- [ ] A4. Groups: the restricted session kind, adding messages without a turn, enable, trigger, context, limits. Tests:
+      a stranger or group member never reaches the Manager; the chat agent cannot call any other tool.
+- [ ] A5. Message someone first: the user sees the exact recipient and text, and approves that one message.
+- [ ] A6. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
 
 ## Open questions
 
