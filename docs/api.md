@@ -2083,7 +2083,9 @@ A summary is `{id, title, project_id, project_name, status, needs_you, now, chec
 busy, archived} | null, worktree, branch, plan, agent, model, effort, run_in, created, updated, done_at, revision, error}`.
 `needs_you` is `{kind, question, options, recommended, images, asked}` or `null`; `kind` is `decision`, `review`,
 `blocked`, or the derived `session` while the current session waits on a question or approval. A broken file is listed
-with its `id` and `error`.
+with its `id`, `error`, project from its readable `project:` line or its file-name key through `index.json` (`null`
+only for `GEN` or an unknown key), and its title and status from before it broke (else its id and `todo`); it is
+included in `?project=<id>` for that project.
 
 The detail adds `goal`, `done_when: [{text, done}]`, `decisions: [{date, text}]`, `log: [{time, by, text, images}]`
 (oldest first), `sessions: [{id, title, busy, archived, created}]`, `path` and `other` (unknown sections as Markdown).
@@ -2092,7 +2094,7 @@ Limits are refused with a message naming the limit. Order within a column: In pr
 waiting on top), then busy, then latest update; To do is newest first; Done is latest first.
 
 Event (no session): `ticket.updated {ids}` after any change, including a hand edit, a deletion and a change of the
-linked current session's state.
+linked current session's state. After a turn it is published only once the turn is over and the session is idle.
 
 ### Scheduled sends
 

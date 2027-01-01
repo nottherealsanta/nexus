@@ -1419,6 +1419,9 @@ impl TurnRun {
         if completed {
             tolerate(id, "checking the ticket notice", crate::ticket_notice::after_turn(runtime, sid));
         }
+        if let Some(services) = runtime.services() {
+            services.turn_settled(sid);
+        }
         let session = tolerate(id, "reading the session", db().session(sid)).flatten();
         if let Some(parent) = session.and_then(|s| s.parent_id)
             && let Some(parent) = tolerate(id, "reading the parent", db().session(&parent)).flatten()

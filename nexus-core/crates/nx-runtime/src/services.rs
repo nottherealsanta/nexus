@@ -44,6 +44,8 @@ pub trait Services: Send + Sync {
     fn run_failed(&self, _session_id: &str, _error: &serde_json::Value) {}
     /// `manager.after_turn`: a turn of this session completed.
     fn after_turn(&self, _session_id: &str) {}
+    /// The turn of this session ended (completed, failed or interrupted) and no turn of it is running.
+    fn turn_settled(&self, _session_id: &str) {}
     /// The provider plan usage snapshot, refreshed once when its `fetched` is older than `max_age` seconds.
     /// `None` when no usage cache is wired; the rate hold then falls back to its own backoff.
     async fn usage_snapshot(&self, _max_age: f64) -> Option<serde_json::Value> {

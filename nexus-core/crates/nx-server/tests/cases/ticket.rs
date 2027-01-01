@@ -117,9 +117,78 @@ impl Provider for HoldProvider {
     }
 }
 
+struct TurnEndProvider {
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
+impl Provider for TurnEndProvider {
+    fn name(&self) -> &str {
+        "turn-end"
+    }
+
+    fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+        Ok(json!({}))
+    }
+
+    fn stream(&self, request: Request) -> ProviderEvents {
+        let prompt = request.messages.last().filter(|m| m.role == Role::User).map(|m| {
+            m.parts
+                .iter()
+                .filter_map(|p| match p {
+                    Part::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect::<String>()
+        });
+        let fail = prompt.as_deref().is_some_and(|text| text.contains("fail"));
+        let (entered, release) = (self.entered.clone(), self.release.clone());
+        let wait = async move {
+            entered.notify_one();
+            release.notified().await;
+            futures::stream::iter(if fail {
+                vec![Err(ProviderError { status: Some(400), ..ProviderError::new("failed turn") })]
+            } else {
+                quick_events("done")
+            })
+        };
+        Box::pin(futures::stream::once(wait).flatten())
+    }
+}
+
 fn set_quick_provider(env: &Env) {
     let installed: Arc<dyn Provider> = Arc::new(QuickProvider);
     env.runtime.set_providers(Arc::new(move |_| Some((installed.clone(), "m".to_owned()))));
+}
+
+async fn wait_fetch(seen: &Arc<std::sync::Mutex<Vec<bool>>>, before: usize) -> bool {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(busy) = seen.lock().unwrap().get(before).copied() {
+                return busy;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("a ticket.updated fetch after the turn (wanted {before}, have {:?})", seen.lock().unwrap()))
+}
+
+async fn wait_idle_fetch(seen: &Arc<std::sync::Mutex<Vec<bool>>>, after: usize) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let idle = {
+                let values = seen.lock().unwrap();
+                values.len() > after && values.last() == Some(&false)
+            };
+            if idle {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no idle ticket.updated fetch after {after}, have {:?}", seen.lock().unwrap()));
 }
 
 fn message_texts(env: &Env, session: &str) -> Vec<String> {
@@ -468,7 +537,12 @@ async fn ticket_start_continue_and_answer_over_http_with_a_new_session_after_arc
     wait_no_turn(&env.runtime, &new_sid).await;
     let fresh = message_texts(&env, &new_sid);
     assert!(fresh[0].contains(&format!("Sessions: {sid}")), "{}", fresh[0]);
-    assert!(fresh[0].contains(&format!("## Answer\nAnswer to {id}:\nafter archive")), "{}", fresh[0]);
+    assert!(!fresh[0].contains("Needs you (decision):"), "{}", fresh[0]);
+    assert!(
+        fresh[0].contains(&format!("## Answer\nAfter archive?\n1. A\n2. B\nAnswer to {id}:\nafter archive")),
+        "{}",
+        fresh[0]
+    );
     let sessions: Vec<&str> = answered["ticket"]["sessions"]
         .as_array()
         .unwrap()
@@ -695,4 +769,100 @@ async fn a_turn_that_calls_the_ticket_tool_at_once_finds_it_and_a_new_question_s
     };
     assert_eq!(detail["needs_you"]["question"], "Asked in answer?", "{detail}");
     assert_eq!(detail["needs_you"]["kind"], "decision");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ticket_updated_at_turn_end_is_followed_by_an_idle_fetch_for_every_turn_outcome() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let project_dir = env._dir.path().join("turn-end-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let (status, project) = send(app, "POST", "/api/project", json!({"path": project_dir.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{project}");
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (status, created) =
+        send(app, "POST", "/api/ticket", json!({"title": "Turn end", "project": project_id})).await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let provider = Arc::new(TurnEndProvider { entered: entered.clone(), release: release.clone() });
+    let installed: Arc<dyn Provider> = provider;
+    env.runtime.set_providers(Arc::new(move |_| Some((installed.clone(), "m".to_owned()))));
+    let project = env.runtime.project(&project_id).unwrap();
+    let session = env
+        .runtime
+        .create_session(
+            &project,
+            &nx_types::NewSession {
+                title: Some("Worker".into()),
+                model: Some("claude/m".into()),
+                ..nx_types::NewSession::default()
+            },
+            None,
+            None,
+        )
+        .unwrap();
+    let sid = session.id.clone();
+    let path = home().join("tickets").join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("sessions: []", &format!("sessions: [{sid}]"))).unwrap();
+    let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+    assert_eq!(response.status, 200);
+
+    let fetched: Arc<std::sync::Mutex<Vec<bool>>> = Arc::new(std::sync::Mutex::default());
+    let app_task = app.clone();
+    let id_task = id.clone();
+    let fetched_task = fetched.clone();
+    let mut stream = env.runtime.bus.subscribe();
+    let reader = tokio::spawn(async move {
+        while let Some(event) = stream.next().await {
+            let mine = event["type"] == "ticket.updated"
+                && event["data"]["ids"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|v| v.as_str() == Some(id_task.as_str())));
+            if !mine {
+                continue;
+            }
+            let response = call(&app_task, "GET", &format!("/api/ticket/{id_task}"), auth(), Vec::new()).await;
+            let detail = json_body(&response);
+            fetched_task.lock().unwrap().push(detail["session"]["busy"].as_bool().unwrap_or(true));
+        }
+    });
+
+    let prompt = |text: &'static str| {
+        let app = app.clone();
+        let sid = sid.clone();
+        async move {
+            let response =
+                call(&app, "POST", &format!("/api/session/{sid}/prompt"), auth(), body(json!({"text": text}))).await;
+            assert_eq!(response.status, 202, "{}", json_body(&response));
+        }
+    };
+
+    for text in ["complete", "fail"] {
+        let start = fetched.lock().unwrap().len();
+        prompt(text).await;
+        tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.expect("the provider was entered");
+        let (status, updated) =
+            send(app, "PATCH", &format!("/api/session/{sid}"), json!({"title": format!("Worker {text}")})).await;
+        assert_eq!(status, 200, "{updated}");
+        assert!(wait_fetch(&fetched, start).await, "the running card is published");
+        release.notify_one();
+        wait_no_turn(&env.runtime, &sid).await;
+        wait_idle_fetch(&fetched, start).await;
+    }
+
+    let start = fetched.lock().unwrap().len();
+    prompt("interrupt").await;
+    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.expect("the provider was entered");
+    let (status, updated) =
+        send(app, "PATCH", &format!("/api/session/{sid}"), json!({"title": "Worker interrupt"})).await;
+    assert_eq!(status, 200, "{updated}");
+    assert!(wait_fetch(&fetched, start).await, "the running card is published");
+    env.runtime.interrupt(&sid, None).await.unwrap();
+    wait_no_turn(&env.runtime, &sid).await;
+    wait_idle_fetch(&fetched, start).await;
+    reader.abort();
 }

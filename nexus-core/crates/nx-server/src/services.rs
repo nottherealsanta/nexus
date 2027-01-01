@@ -125,6 +125,10 @@ impl Services for ServerServices {
         self.manager.after_turn(session_id);
     }
 
+    fn turn_settled(&self, session_id: &str) {
+        self.tickets.session_turn_ended(session_id);
+    }
+
     async fn usage_snapshot(&self, max_age: f64) -> Option<Value> {
         let snapshot = self.usage.snapshot();
         let fetched = snapshot["fetched"].as_f64().unwrap_or(0.0);

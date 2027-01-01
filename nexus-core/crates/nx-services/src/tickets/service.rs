@@ -48,6 +48,7 @@ impl Default for Index {
 struct Discovery {
     stamps: Option<Vec<(PathBuf, u128, u64)>>,
     found: files::Found,
+    known: HashMap<String, (String, String)>,
 }
 
 struct Inner {
@@ -107,8 +108,36 @@ fn stamps(root: &Path) -> Vec<(PathBuf, u128, u64)> {
     out
 }
 
-fn load(root: &Path) -> files::Found {
+fn project_from_text(text: &str) -> Option<Option<String>> {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let rest = normalized.strip_prefix("---\n")?;
+    for line in rest.lines() {
+        if line.trim_end() == "---" {
+            break;
+        }
+        let Some(value) = line.strip_prefix("project:") else { continue };
+        let value = value.trim();
+        if value.is_empty() || matches!(value, "null" | "Null" | "NULL" | "~") {
+            return Some(None);
+        }
+        let value = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
+        let value = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')).unwrap_or(value);
+        return Some((!value.is_empty()).then(|| value.to_owned()));
+    }
+    None
+}
+
+fn project_from_index(index: &Index, id: &str) -> Option<String> {
+    let (key, _) = files::parse_id(id)?;
+    if key == "GEN" || key == index.global.key {
+        return None;
+    }
+    index.projects.iter().find(|(_, entry)| entry.key == key).map(|(pid, _)| pid.clone())
+}
+
+fn load(root: &Path, known: &HashMap<String, (String, String)>) -> files::Found {
     let mut found = files::Found::default();
+    let index = TicketService::load_index(root);
     for path in markdown(root) {
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         match files::parse_file(&path, &stem) {
@@ -118,10 +147,17 @@ fn load(root: &Path) -> files::Found {
             Err(error) => {
                 let error = error.lines().next().unwrap_or("error").to_owned();
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let project =
+                    project_from_text(&text).unwrap_or_else(|| project_from_index(&index, &stem));
+                let (title, status) =
+                    known.get(&stem).cloned().unwrap_or_else(|| (stem.clone(), "todo".into()));
                 found.problems.insert(
                     stem.clone(),
                     Problem {
                         id: stem,
+                        title,
+                        project,
+                        status,
                         path: path.to_string_lossy().into_owned(),
                         error,
                         revision: files::revision_of(&text),
@@ -195,23 +231,8 @@ impl TicketService {
                 .or_else(|| data["id"].as_str().filter(|_| kind.starts_with("session.")))
                 .or_else(|| data["session"].as_str());
             let Some(sid) = sid else { return };
-            let tickets: Vec<Ticket> = {
-                let discovery = lock(&this.0.discovery);
-                discovery.found.tickets.values().filter(|t| t.current_session() == Some(sid)).cloned().collect()
-            };
-            let mut ids = Vec::new();
-            for ticket in tickets {
-                let visible = this.session_visible(&ticket);
-                let mut state = lock(&this.0.session_state);
-                let changed = match state.get(&ticket.id) {
-                    Some(old) => *old != visible,
-                    None => false,
-                };
-                state.insert(ticket.id.clone(), visible);
-                if changed {
-                    ids.push(ticket.id);
-                }
-            }
+            let tickets = this.tickets_for_session(sid);
+            let ids = this.record_visible(&tickets);
             if !ids.is_empty() {
                 this.publish_ids(ids);
             }
@@ -285,17 +306,76 @@ impl TicketService {
         })
     }
 
-    fn sync_session_state(&self, found: &files::Found) {
+    fn tickets_for_session(&self, session_id: &str) -> Vec<Ticket> {
+        let discovery = lock(&self.0.discovery);
+        discovery.found.tickets.values().filter(|t| t.current_session() == Some(session_id)).cloned().collect()
+    }
+
+    fn record_visible(&self, tickets: &[Ticket]) -> Vec<String> {
+        let mut ids = Vec::new();
+        for ticket in tickets {
+            let visible = self.session_visible(ticket);
+            let mut state = lock(&self.0.session_state);
+            match state.get(&ticket.id) {
+                Some(old) => {
+                    if *old != visible {
+                        state.insert(ticket.id.clone(), visible);
+                        ids.push(ticket.id.clone());
+                    }
+                }
+                None => {
+                    state.insert(ticket.id.clone(), visible);
+                }
+            }
+        }
+        ids
+    }
+
+    pub fn session_turn_ended(&self, session_id: &str) {
+        let tickets = self.tickets_for_session(session_id);
+        let ids = self.record_visible(&tickets);
+        if !ids.is_empty() {
+            self.publish_ids(ids);
+        }
+    }
+
+    fn check_current_sessions(&self) -> Vec<String> {
+        let tickets: Vec<Ticket> = {
+            let discovery = lock(&self.0.discovery);
+            discovery
+                .found
+                .tickets
+                .values()
+                .filter(|ticket| ticket.current_session().is_some())
+                .cloned()
+                .collect()
+        };
+        self.record_visible(&tickets)
+    }
+
+    fn sync_session_state(&self, found: &files::Found) -> Vec<String> {
         let mut state = lock(&self.0.session_state);
         state.retain(|id, _| found.tickets.contains_key(id));
+        let mut changed = Vec::new();
         for ticket in found.tickets.values() {
             if ticket.current_session().is_some() {
                 let visible = self.session_visible(ticket);
-                state.insert(ticket.id.clone(), visible);
+                match state.get(&ticket.id) {
+                    Some(old) => {
+                        if *old != visible {
+                            state.insert(ticket.id.clone(), visible);
+                            changed.push(ticket.id.clone());
+                        }
+                    }
+                    None => {
+                        state.insert(ticket.id.clone(), visible);
+                    }
+                }
             } else {
                 state.remove(&ticket.id);
             }
         }
+        changed
     }
 
     /// Re-read ticket files now and then every tick, off the async executor's threads.
@@ -317,7 +397,15 @@ impl TicketService {
                     _ = tokio::time::sleep(Duration::from_secs_f64(every)) => {}
                 }
                 let this = this.clone();
-                let result = tokio::task::spawn_blocking(move || this.reload(false)).await;
+                let result = tokio::task::spawn_blocking(move || {
+                    let reloaded = this.reload(false);
+                    let changed = this.check_current_sessions();
+                    if !changed.is_empty() {
+                        this.publish_ids(changed);
+                    }
+                    reloaded
+                })
+                .await;
                 match result {
                     Ok(Ok(_)) => {}
                     Ok(Err(error)) => tracing::error!("ticket reload failed: {error}"),
@@ -348,11 +436,18 @@ impl TicketService {
         }
         let first = discovery.stamps.is_none();
         let old = discovery.found.clone();
+        for ticket in old.tickets.values() {
+            discovery.known.insert(ticket.id.clone(), (ticket.title.clone(), ticket.status.clone()));
+        }
         discovery.stamps = Some(stamps);
-        discovery.found = load(&root);
+        let loaded = load(&root, &discovery.known);
+        discovery.found = loaded;
         let new = discovery.found.clone();
+        discovery
+            .known
+            .retain(|id, _| new.tickets.contains_key(id) || new.problems.contains_key(id));
         drop(discovery);
-        self.sync_session_state(&new);
+        let session_changed = self.sync_session_state(&new);
         if !first {
             let mut ids = HashSet::new();
             for id in old.tickets.keys().chain(old.problems.keys()) {
@@ -372,6 +467,7 @@ impl TicketService {
                     ids.insert(id.clone());
                 }
             }
+            ids.extend(session_changed);
             self.publish_ids(ids.into_iter().collect());
         }
         Ok(true)
@@ -444,12 +540,13 @@ impl TicketService {
     }
 
     fn problem_summary(&self, problem: &Problem) -> Value {
+        let project_name = problem.project.as_ref().and_then(|id| self.projects().get(id).cloned());
         json!({
             "id": problem.id,
-            "title": "",
-            "project_id": null,
-            "project_name": null,
-            "status": "todo",
+            "title": problem.title,
+            "project_id": problem.project,
+            "project_name": project_name,
+            "status": problem.status,
             "needs_you": null,
             "now": "",
             "checks": {"done": 0, "total": 0},
@@ -522,9 +619,13 @@ impl TicketService {
                 out.push(self.summary_value(ticket));
             }
         }
-        let keep_problems = matches!(project, None | Some("global"));
-        if keep_problems {
-            for problem in found.problems.values() {
+        for problem in found.problems.values() {
+            let keep = match project {
+                None => true,
+                Some("global") => problem.project.is_none(),
+                Some(id) => problem.project.as_deref() == Some(id),
+            };
+            if keep {
                 out.push(self.problem_summary(problem));
             }
         }
@@ -856,7 +957,7 @@ impl TicketService {
             None => None,
         };
         let mut index = Self::load_index(&root);
-        let found = load(&root);
+        let found = load(&root, &HashMap::new());
         Self::bump_index(&mut index, &found);
         let mut entry = match &project {
             Some(pid) => Self::ensure_project(&mut index, pid, project_name.as_deref().unwrap_or(""), &found),

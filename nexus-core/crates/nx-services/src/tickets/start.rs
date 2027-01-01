@@ -150,6 +150,24 @@ fn answer_summary(detail: &Value, request: &AnswerRequest) -> String {
     body.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn answer_question(detail: &Value) -> String {
+    let needs = &detail["needs_you"];
+    let mut out = format!("{}\n", text(&needs["question"]));
+    if let Some(options) = needs["options"].as_array().filter(|o| !o.is_empty()) {
+        let recommended = needs["recommended"].as_u64();
+        for (index, option) in options.iter().enumerate() {
+            let mark = if recommended == Some(index as u64 + 1) { " (recommended)" } else { "" };
+            out.push_str(&format!("{}. {}{mark}\n", index + 1, text(option)));
+        }
+    }
+    let images: Vec<&str> =
+        needs["images"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !images.is_empty() {
+        out.push_str(&format!("Images: {}\n", images.join(", ")));
+    }
+    out
+}
+
 struct Planned {
     project: Project,
     fields: NewSession,
@@ -376,8 +394,13 @@ impl TicketService {
         }
         let planned = plan_new_session(self, &detail, None, None, None, None, None).await?;
         let session = core.create_session_ready(&planned.project, planned.fields, None, false).await?;
-        let mut message = render_brief_with_note(&detail, planned.note.as_deref());
-        message.push_str(&format!("\n## Answer\n{answer}\n"));
+        let mut brief = detail.clone();
+        if let Some(map) = brief.as_object_mut() {
+            map.insert("needs_you".into(), Value::Null);
+        }
+        let mut message = render_brief_with_note(&brief, planned.note.as_deref());
+        let question = answer_question(&detail);
+        message.push_str(&format!("\n## Answer\n{question}{answer}\n"));
         let hold = core.hold_turn(&session.id);
         if let Err(error) = core.prompt(&session.id, &message, prompt_options("send")) {
             drop(hold);

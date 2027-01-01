@@ -154,6 +154,9 @@ impl Ticket {
 #[derive(Clone, Debug)]
 pub struct Problem {
     pub id: String,
+    pub title: String,
+    pub project: Option<String>,
+    pub status: String,
     pub path: String,
     pub error: String,
     pub revision: String,

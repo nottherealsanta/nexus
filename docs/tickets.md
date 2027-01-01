@@ -62,7 +62,9 @@ question 800, 5 options of 120, 20 checklist items of 200, 4 pictures per call (
 
 Core is the only program that writes, one write at a time, through a temporary file and a rename. Hand edits are
 noticed by file size and mtime, so they appear in the listing and publish `ticket.updated` without a restart. A file
-that does not parse is listed with its `error` and never overwritten.
+that does not parse is listed with its `error`, its project from a readable `project:` line or else the key in its
+name through `index.json` (null only for `GEN` or an unknown key), its title and status from before it broke (else its
+id and `todo`), and is never overwritten.
 
 ## The `ticket` tool
 
@@ -111,6 +113,8 @@ else `400`.
 
 **Brief.** A new session's first message is the brief (`origin: "ticket"`): the ticket with its last 20 log entries,
 path, earlier session ids and the three rules, followed by the request's `text` or answer under its own heading.
+When answering an archived ticket, the brief leaves out the Needs you section and puts the question and its options
+under `## Answer` before the answer.
 
 **Answer.** `POST /api/ticket/{id}/answer` needs `option` or `text` and a pending question, else `409`; a derived live
 question (`kind: session`) is refused with "answer it in its session". A decision or blocked answer reads
@@ -122,3 +126,6 @@ whose prompt is refused is removed and the ticket stays as it was.
 Log entries by `nexus` read `Started`, `Continued` or `Continued in a new session`. An answer is logged by `user` as
 `Answered: …`, shortened to the log entry limit with the full text in the session. Two simultaneous starts create one
 session; the second gets `409` or the same busy result.
+
+`ticket.updated` for a linked session is published when the turn is really over (completed, failed or interrupted)
+and the session is idle; the periodic tick also publishes a missed session state change.

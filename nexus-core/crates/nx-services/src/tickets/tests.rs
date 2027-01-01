@@ -109,6 +109,46 @@ fn a_broken_file_is_listed_with_error_and_never_overwritten() {
 }
 
 #[test]
+fn a_broken_file_keeps_its_project_title_and_status_and_the_file_is_never_overwritten() {
+    let fix = Fixture::new();
+    let project = fix.project("alpha");
+    let id = fix.service.create(&json!({"title": "Known title", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(id.starts_with("ALP-"), "{id}");
+    fix.service.patch(&id, &json!({"status": "in_progress"})).unwrap();
+    let path = fix.root().join(format!("{id}.md"));
+    let original = std::fs::read_to_string(&path).unwrap();
+
+    let unreadable_status = original.replace("status: in_progress", "status: [broken");
+    std::fs::write(&path, &unreadable_status).unwrap();
+    let row = fix.service.listing(Some(&project.id)).unwrap().into_iter().find(|r| r["id"] == id.as_str()).unwrap();
+    assert_eq!(row["project_id"], project.id, "{row}");
+    assert_eq!(row["project_name"], "alpha", "{row}");
+    assert_eq!(row["title"], "Known title", "{row}");
+    assert_eq!(row["status"], "in_progress", "{row}");
+    assert!(!row["error"].as_str().unwrap().is_empty(), "{row}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), unreadable_status);
+
+    let unclosed = format!("---\nid: {id}\ntitle: whatever\n");
+    std::fs::write(&path, &unclosed).unwrap();
+    let row = fix.service.listing(Some(&project.id)).unwrap().into_iter().find(|r| r["id"] == id.as_str()).unwrap();
+    assert_eq!(row["project_id"], project.id, "{row}");
+    assert_eq!(row["project_name"], "alpha", "{row}");
+    assert_eq!(row["title"], "Known title", "{row}");
+    assert_eq!(row["status"], "in_progress", "{row}");
+    assert!(row["error"].as_str().unwrap().contains("frontmatter"), "{row}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), unclosed);
+
+    std::fs::write(fix.root().join("GEN-1.md"), "---\nid: GEN-1\ntitle: no closing\n").unwrap();
+    let global = fix.service.listing(Some("global")).unwrap().into_iter().find(|r| r["id"] == "GEN-1").unwrap();
+    assert!(global["project_id"].is_null(), "{global}");
+    assert_eq!(global["title"], "GEN-1", "{global}");
+    assert_eq!(global["status"], "todo", "{global}");
+}
+
+#[test]
 fn concurrent_writes_to_one_ticket_both_land() {
     let fix = Fixture::new();
     let id = fix.create("Concurrent");
@@ -400,6 +440,34 @@ async fn a_hand_edit_is_published_by_the_periodic_tick_without_a_listing() {
     }
     fix.service.stop().await;
     assert!(seen, "the tick publishes ticket.updated after a hand edit");
+}
+
+#[tokio::test]
+async fn the_periodic_tick_publishes_a_missed_session_change() {
+    let fix = Fixture::ticked(0.05);
+    let project = fix.project("tick-session");
+    let sid = fix.session(&project, "worker");
+    let id = fix.service.create(&json!({"title": "Tick session", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.core.state.lock().unwrap().running.insert(sid.clone());
+    fix.service.link_session(&id, &sid).unwrap();
+    fix.service.start();
+    let before = fix.events.of_kind("ticket.updated").len();
+    fix.core.state.lock().unwrap().running.remove(&sid);
+    let mut seen = false;
+    for _ in 0..80 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        let events = fix.events.of_kind("ticket.updated");
+        if events.len() > before {
+            assert_eq!(events.last().unwrap()["data"]["ids"], json!([id]));
+            seen = true;
+            break;
+        }
+    }
+    fix.service.stop().await;
+    assert!(seen, "the tick publishes a missed session change");
 }
 
 #[tokio::test]
@@ -1050,11 +1118,32 @@ async fn answer_after_archive_starts_a_new_session_and_sends_the_answer() {
     assert_ne!(new_sid, old);
     let prompt = fix.core.state.lock().unwrap().prompts.last().unwrap().1.clone();
     assert!(prompt.contains(&format!("Sessions: {old}")), "{prompt}");
-    assert!(prompt.contains(&format!("## Answer\nAnswer to {id}: 1. Keep")), "{prompt}");
+    assert!(!prompt.contains("Needs you (decision):"), "{prompt}");
+    assert!(
+        prompt.contains(&format!("## Answer\nKeep?\n1. Keep\nAnswer to {id}: 1. Keep")),
+        "{prompt}"
+    );
     let detail = answered["ticket"].clone();
     assert!(detail["needs_you"].is_null());
     let entry = detail["log"].as_array().unwrap().last().unwrap();
     assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Continued in a new session")));
+}
+
+#[tokio::test]
+async fn start_with_a_pending_question_keeps_the_needs_you_section() {
+    let fix = Fixture::new();
+    let project = fix.project("pending");
+    let id = fix.service.create(&json!({"title": "Pending", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service
+        .set_question(&id, "decision", "Which?", &["A".into(), "B".into()], Some(1), &[])
+        .unwrap();
+    fix.service.start_ticket(&id, &json!({})).await.unwrap();
+    let prompt = fix.core.state.lock().unwrap().prompts.last().unwrap().1.clone();
+    assert!(prompt.contains("\nNeeds you (decision):\nWhich?\n1. A (recommended)\n2. B\n"), "{prompt}");
+    assert!(!prompt.contains("## Answer"), "{prompt}");
 }
 
 #[tokio::test]
