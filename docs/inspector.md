@@ -283,6 +283,11 @@ announced). Conversation nests expandable `code.call` records beneath their
 parent `code` call, including intermediate output the model did not request.
 Code events also appear in Raw. The list updates after cells and deletions.
 
+In Rune, the Kernels popover and the resources dialog also list **Shared data**: what the agents of the session's tree
+stored with `share(name, value)` ([tools.md](tools.md)), with its type and size, who wrote it and when, and a preview of
+up to 500 characters. It is read-only, loads with the kernel list, and is hidden while nothing is shared. The TUI does
+not have it.
+
 Verified with Playwright (Chromium, headless) against a scripted daemon: a
 parallel `read` + `bash` cell with three nested calls (one caught error), a
 finished background bash job with retained output, the kernel and job lists and
