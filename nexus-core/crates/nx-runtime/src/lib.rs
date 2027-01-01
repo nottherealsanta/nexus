@@ -110,6 +110,11 @@ impl retention::RetentionHost for Runtime {
     }
 
     async fn session_compacted(&self, session_id: &str) {
+        if self.is_rate_held(session_id)
+            && let Err(error) = self.end_rate_hold(session_id)
+        {
+            tracing::warn!("clearing the rate hold of {session_id} on compaction failed: {error}");
+        }
         let warmer = self.state().warmers.remove(session_id);
         if let Some(warmer) = warmer {
             warmer.stop().await;

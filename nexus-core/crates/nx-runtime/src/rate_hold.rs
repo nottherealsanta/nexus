@@ -232,6 +232,15 @@ impl Runtime {
         }
     }
 
+    /// End a hold because of an explicit user action (message, Stop, archive, delete, compact): append its held
+    /// reports without waking and start nothing. Returns whether a hold was cleared.
+    pub(crate) fn end_rate_hold(&self, session_id: &str) -> CoreResult<bool> {
+        let Some(released) = self.release_rate_hold(session_id, None, false)? else { return Ok(false) };
+        self.publish_released(session_id, &released);
+        self.rate_hold_wake.notify_one();
+        Ok(true)
+    }
+
     /// Start the one timer task that resumes holds; called with `start_maintenance`, never in recovery.
     pub(crate) fn start_rate_hold_timer(&self) {
         if self.state().rate_hold_timer.as_ref().is_some_and(|(_, task)| !task.is_finished()) {

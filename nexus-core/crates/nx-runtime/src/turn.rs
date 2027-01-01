@@ -1672,6 +1672,13 @@ impl Runtime {
     /// Stop the session's turn and those of every descendant, except that a user interrupt of the
     /// orchestrator stops only its own turn and leaves its sub agents running.
     pub async fn interrupt(&self, session_id: &str, reason: Option<&str>) -> Result<bool, CoreError> {
+        // Stop ends a rate hold: its reports land in the timeline, nothing starts.
+        if reason.is_none()
+            && self.is_rate_held(session_id)
+            && let Err(error) = self.end_rate_hold(session_id)
+        {
+            tracing::warn!("clearing the rate hold of {session_id} failed: {error}");
+        }
         let descendants = self.store.db().descendants(session_id)?;
         let agent = self.store.db().session(session_id)?.map(|session| session.agent).unwrap_or_default();
         let keep = keeps_descendants(&agent, reason);

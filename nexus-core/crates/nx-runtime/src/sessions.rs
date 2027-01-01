@@ -1397,6 +1397,11 @@ impl Runtime {
             return Err(CoreError::conflict("session tree has pending inputs; remove them or set drop_inputs"));
         }
         self.remove_inputs(&pending)?;
+        for id in &ids {
+            if self.is_rate_held(id) {
+                self.end_rate_hold(id)?;
+            }
+        }
         self.close_questions(Some(&ids), "the session was deleted");
         let root = self.session(session_id)?;
         if let Some(runner) = session_end_runner(&root)? {
@@ -1485,6 +1490,13 @@ impl Runtime {
             return Err(CoreError::conflict("session tree has pending inputs; remove them or set drop_inputs"));
         }
         self.remove_inputs(&pending)?;
+        if archived {
+            for id in &ids {
+                if self.is_rate_held(id) {
+                    self.end_rate_hold(id)?;
+                }
+            }
+        }
         let (ids, changed) = self.write_db(|db| db.set_tree_archived(session_id, archived))?;
         if archived && changed {
             self.release_browser(ids.clone());

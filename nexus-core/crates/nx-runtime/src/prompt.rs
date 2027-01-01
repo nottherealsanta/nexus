@@ -218,6 +218,10 @@ impl Runtime {
         let all_parts = |text: &[Text]| -> Vec<Part> {
             text.iter().cloned().map(Part::Text).chain(labelled.iter().cloned()).collect()
         };
+        // A user message ends a rate hold: its held reports go in before the message.
+        if self.is_rate_held(session_id) {
+            self.end_rate_hold(session_id)?;
+        }
         if busy || mode != "send" {
             let parts = all_parts(if has_text { &text_parts } else { &[] });
             let message = Message { role: Role::User, parts };
@@ -390,6 +394,9 @@ impl Runtime {
 
     pub(crate) fn start_input(&self, session_id: &str, item: &Value, queued: bool) -> CoreResult<Value> {
         let session = self.session(session_id)?;
+        if self.is_rate_held(session_id) {
+            self.end_rate_hold(session_id)?;
+        }
         self.check_turn_start(&session, false)?;
         let message = nx_store::inputs::message(item)?;
         let input_id = item["id"].as_str().unwrap_or_default().to_owned();
@@ -549,6 +556,9 @@ impl Runtime {
             return Err(worker_continuation());
         }
         self.check_turn_start(&session, false)?;
+        if self.is_rate_held(session_id) {
+            self.end_rate_hold(session_id)?;
+        }
         self.flush_disk_full_prompt(session_id)?;
         let mut unfinished = self.unfinished_turn(session_id)?;
         if let Some(turn) = unfinished.clone()
