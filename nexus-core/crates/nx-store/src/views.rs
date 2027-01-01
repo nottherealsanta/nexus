@@ -83,6 +83,7 @@ impl Db {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         let mut out = HashMap::new();
+        let mut fallback = HashMap::new();
         for (session_id, parts) in rows {
             if out.contains_key(&session_id) {
                 continue;
@@ -93,9 +94,16 @@ impl Db {
                 .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
                 .filter_map(|part| part.get("text").and_then(Value::as_str))
                 .collect();
-            if let Some(preview) = last_user_message_preview(&text) {
+            let Some(raw) = last_user_message_raw(&text) else { continue };
+            let preview = clip_preview(&raw);
+            if trivial_last_user_message(&raw) {
+                fallback.entry(session_id).or_insert(preview);
+            } else {
                 out.insert(session_id, preview);
             }
+        }
+        for (session_id, preview) in fallback {
+            out.entry(session_id).or_insert(preview);
         }
         Ok(out)
     }
@@ -352,8 +360,8 @@ impl Db {
     }
 }
 
-/// Plain words of a Manager turn's stored user message, one line and at most 80 characters.
-fn last_user_message_preview(text: &str) -> Option<String> {
+/// Plain words of a Manager turn's stored user message, one line.
+fn last_user_message_raw(text: &str) -> Option<String> {
     static SAID: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?s)<user_said\b([^>]*)>(.*?)</user_said>").ok());
     static SOURCE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"source="([^"]*)""#).ok());
@@ -379,19 +387,55 @@ fn last_user_message_preview(text: &str) -> Option<String> {
         text.to_owned()
     };
     let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.is_empty() {
-        return None;
-    }
+    (!flat.is_empty()).then_some(flat)
+}
+
+fn clip_preview(flat: &str) -> String {
     if flat.chars().count() <= 80 {
-        return Some(flat);
+        return flat.to_owned();
     }
     let short: String = flat.chars().take(79).collect();
-    Some(format!("{}…", short.trim_end()))
+    format!("{}…", short.trim_end())
+}
+
+/// A yes, a no or thanks alone says nothing in a session list.
+fn trivial_last_user_message(raw: &str) -> bool {
+    nx_base::confirmation::clear_yes(raw)
+        || nx_base::confirmation::clear_no(raw)
+        || nx_base::confirmation::only_thanks(raw)
+}
+
+/// Plain words of a Manager turn's stored user message, one line and at most 80 characters.
+#[cfg(test)]
+fn last_user_message_preview(text: &str) -> Option<String> {
+    let raw = last_user_message_raw(text)?;
+    Some(clip_preview(&raw))
 }
 
 #[cfg(test)]
 mod preview_tests {
-    use super::last_user_message_preview;
+    use super::{last_user_message_preview, trivial_last_user_message};
+
+    #[test]
+    fn trivial_previews_are_only_yes_no_or_thanks() {
+        for (text, trivial) in [
+            ("yes", true),
+            ("yes please", true),
+            ("ok do it", true),
+            ("no", true),
+            ("no thanks", true),
+            ("nope", true),
+            ("thanks", true),
+            ("Thank you!", true),
+            ("thanks a lot", true),
+            ("Yes, London", false),
+            ("delete the old session", false),
+            ("what happened in the meeting?", false),
+            ("thanks, delete the old session", false),
+        ] {
+            assert_eq!(trivial_last_user_message(text), trivial, "{text:?}");
+        }
+    }
 
     #[test]
     fn preview_uses_only_the_users_own_typed_or_spoken_words_on_one_line() {

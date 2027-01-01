@@ -1,6 +1,7 @@
 //! Paths, Python-compatible JSON and helpers, ids, time formats, safe files and outbound HTTP.
 
 pub mod compat;
+pub mod confirmation;
 pub mod executables;
 pub mod files;
 pub mod ids;
