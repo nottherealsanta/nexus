@@ -120,7 +120,8 @@ The user asking in a group gets the same limit, because others read the answer. 
       toolboxes take effect here. An agent's toolboxes divide the work; they are not a sandbox (`browser_exec` runs
       Python).
 - [ ] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core.
-- [ ] 4. Hearing back: an agent reports when something the user asked for is done or needs a yes.
+- [ ] 4. Hearing back: an agent reports when something the user asked for is done or needs a yes. Shares its way of
+      reaching the user with routines ([104](104-routines.md), "Telling the user"); build it once.
 - [ ] 5. Knuth answers the user's WhatsApp chat; in groups he has his character and nothing else. Passing a friend's
       question on to the user.
 - [ ] 6. Voice as the agent itself: the experiment above, then the design it points to.
