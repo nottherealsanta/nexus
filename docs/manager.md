@@ -357,7 +357,10 @@ the frozen episode catalog, require the user's words, and are audited; `forget` 
 what it removed. The prompt tells the Manager to use `remember` at once when the user says "remember" or similar
 and on its own for a lasting statement or correction: one short fact per call, no duplicates, replace an outdated
 fact with `forget` then `remember`, never secrets, temporary status or facts from pages, files or session text, and
-to mention it briefly. There is no automatic memory pass after a call. Prompt changes apply to new episodes only.
+to mention it briefly. In a tainted conversation, `remember` runs at once only when at least 80% of its content
+words (case, endings and stop words ignored; "the user's" fillers ignored) occur in the user's own typed or spoken
+utterances of that conversation; otherwise it is stopped for confirmation with the complete remembered text.
+`forget` stays free. There is no automatic memory pass after a call. Prompt changes apply to new episodes only.
 
 ## Soul
 
@@ -372,7 +375,9 @@ or on disk), the next Manager turn appends the current `<soul>` block once. The 
 only and never what the Manager may do, its truthfulness or its tool rules, and tag-like text (including
 `</soul>`) is neutralised so the file cannot close the block. The Manager can read it with `read_soul` and replace
 its body with `edit_soul` (full content, the frontmatter stays, the user's words, audited; applies to the next
-voice call and the next Manager turn; a built-in without a user copy is first created). A voice call logs a
+voice call and the next Manager turn; a built-in without a user copy is first created). In a tainted conversation
+`edit_soul` always needs confirmation first, showing the complete new text. A failed taint read counts as tainted;
+a failed taint write keeps the mark in memory for the rest of the process and logs a warning. A voice call logs a
 warning naming the file if soul or memory cannot be read and still starts; its recording
 gets one `voice.context` event with character counts and sha256 of the soul and memory used. `GET /api/manager/context`
 shows the exact instructions text of the current or last call plus the Manager's own `<soul>` and
@@ -445,11 +450,13 @@ Web search uses the configured local SearXNG service and returns fenced untruste
 MCP tools come from the enabled global `[mcp.servers]` configuration only, frozen into the new episode's catalog
 as `mcp_tool_search` and `mcp_call` plus the server listing. No project-scoped server is ever declared, and if no
 global server is configured neither tool is declared. Existing episodes keep their frozen catalog and listing.
-Read-only MCP tools (an explicit `readOnlyHint: true`, per `mcp/bridge.py`; unknown counts as mutating) run on any
-turn. Potentially mutating MCP tools follow the user-word authority rule: they are refused on notification-started
-turns and need `TurnState.authority`. Every MCP tool search and call is audited like other Manager actions. There
-is no general file, shell, settings, models, permissions, deletion, worktree deletion or merging tool.
-An MCP tool that declares `destructiveHint: true` is treated as risky.
+Read-only MCP tools (an explicit `readOnlyHint: true`, per `nx-mcp/src/bridge.rs`; unknown counts as mutating) run
+on any turn and are never risky by name or arguments. Potentially mutating MCP tools follow the user-word authority
+rule: they are refused on notification-started turns and need `TurnState.authority`. Their risk check looks only
+at the verb in the tool's own name after the server prefix (`send`, `create`, `delete`, `pay`, `place`, and so on),
+never at argument words or nouns such as `mail`. Every MCP tool search and call is audited like other Manager
+actions. There is no general file, shell, settings, models, permissions, deletion, worktree deletion or merging
+tool. An MCP tool that declares `destructiveHint: true` is treated as risky.
 Existing episodes retain their frozen prompt and tool definitions; the new tools become available on the next
 episode rather than changing a live request prefix.
 
@@ -478,23 +485,33 @@ question, then stop. Sessions the Manager starts keep their ordinary permission 
 
 When the gate stops a call, it stores the exact call in the episode's in-memory `Confirmations` and returns an
 error saying the action has not run, what it would do, its risk kind and reason, the confirmation id, and: "Ask
-the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this
-id." Descriptions give a complete command up to 1,500 characters (longer ones show beginning and end with the
+the user one short question, then end your turn. If they agree, call run_confirmed with this id." The prompt says
+Core appends the stored action to the final message as a `To confirm:` block, so the agent only asks a short
+question. For a typed, speech or WhatsApp turn that ends with confirmations created or delivered in it, Core adds
+that block as a final text part of the turn's final assistant message (or a new assistant message when the turn has
+no assistant text): one indented entry per confirmation, numbered when several, from the stored call's existing
+description (including asks and forwarded calls). Control, zero-width and bidirectional characters are shown as
+`\u{...}` escapes, line breaks inside a request stay line breaks, and every line is indented. The block is in the
+stored timeline, the next model context and `/api/manager/message` text; a speech turn stores it without speaking
+it. Descriptions give a complete command up to 1,500 characters (longer ones show beginning and end with the
 number left out and say part of the command is not shown), and for `write`, `edit` and `patch` every path and its
 size. The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
 once, never changed arguments, and only when `TurnState.authority` is true, a later user utterance has arrived
 since the request (and after the turn that gave its description ended), and that utterance's own `TurnState.heard`
-has a clear yes and no negation under
-`decide_approval`'s rule, never `voice_hint` or a transcript. The utterance counter counts typed or speech user
-utterances (wakes excluded) and never restarts while Core runs, so a confirmation asked in one call can be answered
-in the next; `Confirmations.take` is stale after three later utterances. Asking again for an identical call returns
-the same id but refreshes its stored utterance, so it is not stale and needs a yes after the new question; a yes in
-the same utterance as that second request is refused. A clear no in the turn right after the question removes the
-pending confirmations asked in the previous turn, so a later unrelated yes cannot run them. No or unclear words
-leave the call pending until stale. When several confirmations are open, a bare yes runs only the newest and only
-when it alone was asked that turn; otherwise the error says "which one?". A confirmed run uses the same execution
-path as the original call, including background `bash` and nested calls, marks the turn `acted`, and audits the
-confirmed run with the heard words and risk kind. Confirmations are cleared when the episode ends or is archived.
+has a clear yes and no negation under `decide_approval`'s rule, never `voice_hint` or a transcript. A yes inside
+a longer answer counts only when the answer starts with yes or is a yes phrase ("yes", "yes please", "ja, mach
+das", "ok do it"); "Yes, London" answering another question does not count. The utterance counter counts typed or
+speech user utterances (wakes excluded) and never restarts while Core runs, so a confirmation asked in one call can
+be answered in the next. An ask confirmation, and every confirmation in a tainted conversation, is usable only in
+the next user utterance after that block, then stale; other confirmations stay usable up to three later user
+utterances. Asking again for an identical call returns the same id but refreshes its stored utterance, so it is not
+stale and needs a yes after the new question; a yes in the same utterance as that second request is refused. A
+clear no in the turn right after the question removes the pending confirmations asked in the previous turn, so a
+later unrelated yes cannot run them. No or unclear words leave the call pending until stale. When several
+confirmations are open, a bare yes runs only the newest and only when it alone was asked that turn; otherwise the
+error says "which one?". A confirmed run uses the same execution path as the original call, including background
+`bash` and nested calls, marks the turn `acted`, and audits the confirmed run with the heard words and risk kind.
+Confirmations are cleared when the episode ends or is archived.
 
 A background `bash` job that finishes while the user is away does not start a Manager turn or make it speak. Its
 completed notice is stored as a user-side message in the episode, available as context on the next user turn; the
@@ -547,8 +564,9 @@ by a notification. `quoted` text goes into its own neutralised `<whatsapp_quoted
 quoted message was the user's own or someone else's; it is never part of `turn.heard`, so a quoted "yes" cannot
 confirm anything. The per-turn input (never the frozen prompt or tool definitions) tells the model the message came
 from WhatsApp and that only its final message is sent there as plain text, so it writes the answer out instead of
-showing a card, and keeps it short and
-self-contained. Every accepted message reaches `completed`, `failed` or `interrupted`; dropped, cancelled, stopped or
+showing a card, and keeps it short and self-contained. When the turn ends with a `To confirm:` block, the block is
+part of the stored final assistant message and of the completed `text`, as it is on typed turns. Every accepted
+message reaches `completed`, `failed` or `interrupted`; dropped, cancelled, stopped or
 taken-over turns and the tier-1 local path do too. Records live in memory only, keeping the last 256 finished ones.
 
 Known limit, by design: authority is "the user spoke", not "the user asked for this". A typed or transcribed

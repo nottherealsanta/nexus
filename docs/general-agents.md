@@ -139,12 +139,16 @@ and reported. A stopped call in an asked turn can never be confirmed in the aske
 asks pass the confirmation back step by step (user → A → B → C), so the user's yes in the asking conversation runs
 exactly C's stored call once. The asking agent gets `needs_confirmation` with its own confirmation id and the stored
 call's Core description (the complete command up to 1,500 characters, and every path and size for `write`, `edit`
-and `patch`), asks the user, and only the user's clear yes in that conversation (same rules: later utterance, stale
-after three, a bare yes cannot choose between several) runs the exact stored call in the asked agent's service once,
-if its toolboxes still allow it. If the asked agent is busy with another turn at the yes, Core waits up to the
-normal ask wait, then runs; if the wait runs out, the confirmation stays usable and the refusal says so. A no drops
-both. A yes in the asked agent's conversation, a quoted or forwarded yes, a removed toolbox, a removed agent or a
-Core restart never run anything else; the asking service gets a refusal saying so. `ask_agent` waits up to 120 s
+and `patch`), asks the user, and only the user's clear yes in that conversation (same rules: later utterance, a bare
+yes cannot choose between several) runs the exact stored call in the asked agent's service once, if its toolboxes
+still allow it. An ask confirmation, and every confirmation in a tainted conversation, is usable only in the next
+user utterance after the block that showed it, then stale; other confirmations stay usable up to three later user
+utterances. A clear yes must start the utterance or be the whole utterance as a yes phrase ("yes", "yes please",
+"ja, mach das", "ok do it"); "Yes, London" answering another question does not count. If the asked agent is busy
+with another turn at the yes, Core waits up to the normal ask wait, then runs; if the wait runs out, the
+confirmation stays usable for its retry and the refusal says so. A no drops both. A yes in the asked agent's
+conversation, a quoted or forwarded yes, a removed toolbox, a removed agent or a Core restart never run anything
+else; the asking service gets a refusal saying so. `ask_agent` waits up to 120 s
 (test seam `set_ask_timeout_seconds`), then returns `still_working`; the late result is bound to the conversation
 that asked, kept (at most five, clipped at 4,000 characters with a notice) and given once at the start of that
 conversation's next turn in a fenced block; after a rollover it is dropped with one audit line. A confirmation can
@@ -167,7 +171,24 @@ From a tainted conversation, `ask_agent` to an agent with the `computer`, `sessi
 not start. Core stores it as a pending confirmation of the asking agent and returns `needs_confirmation` with
 `<Agent> will be asked to: "<the complete request>"`. Only the user's later clear yes runs exactly that ask once
 through `run_confirmed`; a risky call stopped inside it still needs its own yes. An untainted conversation asks as
-before, and an ask to an agent without those toolboxes needs no such yes.
+before, and an ask to an agent without those toolboxes needs no such yes. An ask let through only because the
+target lacked those toolboxes is refused at the start of its asked turn if the target has one now, with the reason
+and nothing run. A failed taint read counts as tainted; a failed write keeps the mark in memory for the rest of the
+process and logs a warning.
+
+In a tainted conversation, `remember` runs at once only when at least 80% of its content words (case, endings and
+stop words ignored; "the user's" fillers ignored) occur in the user's own typed or spoken utterances of that
+conversation; otherwise Core stops it for confirmation with the complete remembered text. `edit_soul` in a tainted
+conversation always needs confirmation with the complete new text. `forget` needs no confirmation. An untainted
+conversation keeps the ordinary `remember` and `edit_soul` behavior.
+
+When a typed, speech or WhatsApp turn ends with confirmations created or delivered in it, Core adds a `To confirm:`
+block as a final text part of the turn's final assistant message: one indented entry per confirmation, numbered
+when there are several, built from the stored call's description (including asks and forwarded calls). Control,
+zero-width and bidirectional characters are shown as escapes; line breaks inside a request stay line breaks and
+every line is indented. The block is in the stored timeline, the next model context and the `/api/manager/message`
+text; a speech turn stores it without speaking it, and a turn with no assistant text stores the block as its own
+assistant message. The prompt tells agents Core adds it, so they ask only a short question.
 
 ## Shared and per-agent state
 
