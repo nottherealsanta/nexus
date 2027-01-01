@@ -712,6 +712,8 @@ impl Runtime {
         if share_kernel {
             let kernel = self.kernels.select(&parent.id, &parent.id, None).map_err(tool_error)?;
             self.kernels.set_main(&child.id, Some(kernel.id.clone()));
+        } else if agent != nx_config::agents::FORK_AGENT {
+            self.copy_kernel_for_child(&parent.id, &child).await;
         }
         let result = async {
             if !wait {
@@ -753,7 +755,7 @@ impl Runtime {
             }
             guard.disarm();
             drop(guard);
-            self.child_report(&current.id).map_err(tool_error)
+            self.child_report_with_shared(&current.id).await.map_err(tool_error)
         }
         .await;
         if share_kernel {
@@ -880,7 +882,79 @@ impl Runtime {
         for item in stored.iter().take(count) {
             self.publish_message(&child.id, item)?;
         }
+        self.copy_kernel_for_child(&parent.id, &child).await;
         Ok(child)
+    }
+
+    /// Give a newly launched child a lazy copy of its launcher's default kernel. Failures only log.
+    pub(crate) async fn copy_kernel_for_child(&self, parent_id: &str, child: &Session) {
+        if self.worker_ref(child).ok().flatten().is_some() {
+            return;
+        }
+        let snapshot = match self.snapshot_for(child) {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                tracing::warn!("copying kernel for child {}: reading its snapshot failed: {error}", child.id);
+                return;
+            }
+        };
+        if !effective_tool_names(&snapshot, child, None).iter().any(|name| name == "code") {
+            return;
+        }
+        let Some(kernel) = self.kernels.main(parent_id) else { return };
+        self.kernels.copy_to_child(&kernel, &child.id).await;
+    }
+
+    /// The report line naming values the child or its descendants shared and that are still in the store.
+    pub(crate) async fn shared_report_line(&self, child_id: &str) -> String {
+        let Ok(child) = self.session(child_id) else { return String::new() };
+        let Ok(root) = self.root(&child) else { return String::new() };
+        let Some(entries) = self.kernels.shared_entries(&root.id).await else { return String::new() };
+        let mut writers = HashSet::from([child_id.to_owned()]);
+        if let Ok(rows) = self.read_db(|db| db.descendants(child_id)) {
+            writers.extend(rows.into_iter().map(|session| session.id));
+        }
+        let filtered: Vec<Value> = entries
+            .into_iter()
+            .filter(|entry| entry["writer"].as_str().is_some_and(|writer| writers.contains(writer)))
+            .collect();
+        if filtered.is_empty() {
+            return String::new();
+        }
+        let total = filtered.len();
+        let mut items: Vec<String> = filtered
+            .iter()
+            .take(20)
+            .map(|entry| {
+                let name = entry["name"].as_str().unwrap_or_default();
+                let kind = entry["type"].as_str().unwrap_or_default();
+                let size = entry["size"].as_u64();
+                let detail = match size {
+                    Some(count) if kind == "str" => {
+                        format!("{kind}, {} characters", comma(count as i64))
+                    }
+                    Some(count) if kind == "list" || kind == "dict" => {
+                        format!("{kind}, {} items", comma(count as i64))
+                    }
+                    _ => kind.to_owned(),
+                };
+                format!("{name} ({detail})")
+            })
+            .collect();
+        if total > 20 {
+            items.push(format!("and {} more", total - 20));
+        }
+        format!("shared: {}", items.join(", "))
+    }
+
+    pub(crate) async fn child_report_with_shared(&self, child_id: &str) -> Result<String, CoreError> {
+        let mut report = self.child_report(child_id)?;
+        let line = self.shared_report_line(child_id).await;
+        if !line.is_empty() {
+            report.push('\n');
+            report.push_str(&line);
+        }
+        Ok(report)
     }
 
     /// How messages from the agent that launched this child are labelled in its timeline.
@@ -1255,8 +1329,8 @@ impl Runtime {
     }
 
     /// Publish a finished child's report to its parent and wake it.
-    pub(crate) fn send_report(&self, child_id: &str, parent_id: &str) -> Result<(), CoreError> {
-        let report = self.child_report(child_id)?;
+    pub(crate) async fn send_report(&self, child_id: &str, parent_id: &str) -> Result<(), CoreError> {
+        let report = self.child_report_with_shared(child_id).await?;
         let notice = Runtime::notice_text(&report);
         let meta = self.child_notice(child_id)?;
         self.bus.publish(
@@ -1321,7 +1395,7 @@ impl Runtime {
                 }
                 empty
             };
-            let report = self.child_report(child_id)?;
+            let report = self.child_report_with_shared(child_id).await?;
             let notice = Runtime::notice_text(&report);
             let meta = self.child_notice(child_id)?;
             self.bus
@@ -1348,7 +1422,7 @@ impl Runtime {
             return Ok(());
         }
         self.cache_waiting(&parent_id).await; // its last notifying child may be gone
-        self.send_report(child_id, &parent_id)
+        self.send_report(child_id, &parent_id).await
     }
 
     /// Deliver reports held while `parent_id` handed off, now following the moved routes.
@@ -1394,7 +1468,16 @@ impl Runtime {
             }
             self.state().notify.shift_remove(&child_id);
             self.store.db().set_report_pending(&child_id, None)?;
-            self.send_report(&child_id, &parent_id)?;
+            let report = self.child_report(&child_id)?;
+            let notice = Runtime::notice_text(&report);
+            let meta = self.child_notice(&child_id)?;
+            self.bus.publish(
+                "session.notified",
+                json!({"from": child_id, "text": notice, "notice": meta}),
+                Publish::session(&parent_id),
+            )?;
+            let metadata = meta.as_object().cloned().into_iter().collect();
+            self.notify_session(&parent_id, &notice, metadata, true)?;
         }
         Ok(())
     }

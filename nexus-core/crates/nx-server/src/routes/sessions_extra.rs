@@ -651,3 +651,10 @@ pub fn session_snapshot_json(app: Arc<App>, ctx: Ctx) -> Reply {
         ok(&app.runtime.snapshot_json(&sid)?)
     })
 }
+
+pub fn shared(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let sid = ctx.param("id").to_owned();
+        ok(&app.runtime.shared_view(&sid).await?)
+    })
+}

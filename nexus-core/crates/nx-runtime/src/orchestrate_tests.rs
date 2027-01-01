@@ -706,3 +706,205 @@ async fn session_directory_child_write_lands_in_directory_end_to_end() {
     assert!(results.iter().any(|o| o.contains("relative.txt")), "{results:?}");
     runtime.shutdown().await;
 }
+
+async fn run_code_direct(runtime: &Runtime, session: &Session, code: &str) -> String {
+    let tree = runtime.root(session).unwrap();
+    let ctx = nx_types::ToolContext::new(std::path::PathBuf::from(&session.directory));
+    let run = nx_tools::kernels::Run {
+        root: session.id.clone(),
+        caller: session.id.clone(),
+        tree: tree.id,
+        tree_created: tree.created,
+        ctx,
+        tools: Vec::new(),
+        approve: Arc::new(|_, _| Box::pin(async { Ok(true) })),
+        publish: Arc::new(|_, _| {}),
+        isolated: false,
+        kernel_tools: Vec::new(),
+    };
+    match runtime.kernels.run(json!({"code": code}), run).await {
+        Ok(output) => output.text,
+        Err(error) => format!("error: {error}"),
+    }
+}
+
+fn has_code_tool(request: &Request) -> bool {
+    request.tools.iter().any(|tool| tool.name == "code")
+}
+
+#[tokio::test]
+async fn fork_gets_a_variable_copy_and_share_kernel_still_borrows() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|request| {
+        if !has_code_tool(request) {
+            return Reply::Text("title".into());
+        }
+        if has_tool_call(request) {
+            return Reply::Text("fork done".into());
+        }
+        Reply::Call { id: "c1".into(), name: "code".into(), arguments: json!({"code": "x + 1"}) }
+    });
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    assert!(run_code_direct(&runtime, &root, "x = 41\nx").await.contains("Out [1]: 41"));
+    let report = runtime
+        .launch(&root.id, &json!({"agent": "fork", "prompt": "read x", "wait": true}), None, true)
+        .await
+        .unwrap();
+    assert!(report.contains("fork done"), "{report}");
+    let child = child_of(&runtime, &root.id).unwrap();
+    let results = tool_results(&runtime, &child.id);
+    assert!(results.iter().any(|output| output.contains("Out [1]: 42")), "{results:?}");
+    let parent = run_code_direct(&runtime, &root, "x").await;
+    assert!(parent.contains("Out [2]: 41"), "{parent}");
+    runtime.shutdown().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|request| {
+        if !has_code_tool(request) {
+            return Reply::Text("title".into());
+        }
+        if has_tool_call(request) {
+            return Reply::Text("shared done".into());
+        }
+        Reply::Call { id: "c1".into(), name: "code".into(), arguments: json!({"code": "x = x + 1\nx"}) }
+    });
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    assert!(run_code_direct(&runtime, &root, "x = 41\nx").await.contains("Out [1]: 41"));
+    let report = runtime
+        .launch(
+            &root.id,
+            &json!({"agent": "build", "prompt": "increment x", "wait": true, "share_kernel": true}),
+            None,
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(report.contains("shared done"), "{report}");
+    let child = child_of(&runtime, &root.id).unwrap();
+    let results = tool_results(&runtime, &child.id);
+    assert!(results.iter().any(|output| output.contains("Out [2]: 42")), "{results:?}");
+    let parent = run_code_direct(&runtime, &root, "x").await;
+    assert!(parent.contains("Out [3]: 42"), "{parent}");
+    assert_eq!(runtime.kernels.list().len(), 1, "share_kernel created a second kernel");
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn child_report_ends_with_shared_names_and_omits_the_line_when_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|request| {
+        if !has_code_tool(request) {
+            return Reply::Text("title".into());
+        }
+        if has_tool_call(request) {
+            return Reply::Text("child done".into());
+        }
+        Reply::Call {
+            id: "c1".into(),
+            name: "code".into(),
+            arguments: json!({"code": "share('call_sites', list(range(42)))\nshare('notes', 'x' * 1204)\nshare('single', 5)"}),
+        }
+    });
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    let report = runtime
+        .launch(&root.id, &json!({"agent": "build", "prompt": "share things", "wait": true}), None, true)
+        .await
+        .unwrap();
+    let line = report.rsplit('\n').next().unwrap();
+    assert!(line.starts_with("shared: "), "{report}");
+    assert!(line.contains("call_sites (list, 42 items)"), "{line}");
+    assert!(line.contains("notes (str, 1,204 characters)"), "{line}");
+    assert!(line.contains("single (int)"), "{line}");
+    runtime.shutdown().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|request| {
+        if has_text(request, "[Notification: sub agent finished]") {
+            return Reply::Text("ack".into());
+        }
+        if !has_code_tool(request) {
+            return Reply::Text("title".into());
+        }
+        if has_tool_call(request) {
+            return Reply::Text("background done".into());
+        }
+        Reply::Call { id: "c1".into(), name: "code".into(), arguments: json!({"code": "share('notes', 'y' * 1204)"}) }
+    });
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    runtime
+        .launch(&root.id, &json!({"agent": "build", "prompt": "share in background", "wait": false}), None, false)
+        .await
+        .unwrap();
+    let reports = until(|| {
+        let reports = report_messages(&runtime, &root.id);
+        (!reports.is_empty()).then_some(reports)
+    })
+    .await;
+    assert!(reports[0].contains("background done"), "{}", reports[0]);
+    assert!(reports[0].contains("shared: notes (str, 1,204 characters)"), "{}", reports[0]);
+    runtime.shutdown().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|request| {
+        if !has_code_tool(request) {
+            return Reply::Text("title".into());
+        }
+        if has_tool_call(request) {
+            return Reply::Text("plain done".into());
+        }
+        Reply::Call { id: "c1".into(), name: "code".into(), arguments: json!({"code": "print('nothing shared')"}) }
+    });
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    let report = runtime
+        .launch(&root.id, &json!({"agent": "build", "prompt": "share nothing", "wait": true}), None, true)
+        .await
+        .unwrap();
+    assert!(report.contains("plain done") && !report.contains("shared:"), "{report}");
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn archive_delete_drop_shared_store_and_root_handoff_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    assert!(!run_code_direct(&runtime, &root, "share('k', {'v': 1})").await.starts_with("error:"));
+    let view = runtime.shared_view(&root.id).await.unwrap();
+    assert_eq!(view["root"], json!(root.id));
+    assert_eq!(view["entries"].as_array().unwrap().len(), 1, "{view}");
+    runtime.archive_session(&root.id, true, false).unwrap();
+    let view = runtime.shared_view(&root.id).await.unwrap();
+    assert!(view["entries"].as_array().unwrap().is_empty() && view["bytes"] == 0, "{view}");
+    runtime.shutdown().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    assert!(!run_code_direct(&runtime, &root, "share('k', 1)").await.starts_with("error:"));
+    runtime.delete_session(&root.id, false).await.unwrap();
+    let payload = runtime.kernels.shared_payload(&root.id).await;
+    assert!(payload["entries"].as_array().unwrap().is_empty(), "{payload}");
+    runtime.shutdown().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    runtime.prompt(&root.id, Prompt { text: "hello".into(), ..Prompt::default() }).unwrap();
+    until(|| (has_assistant(&runtime, &root.id, "done") && !runtime.has_turn(&root.id)).then_some(())).await;
+    assert!(!run_code_direct(&runtime, &root, "share('kept', [1, 2])").await.starts_with("error:"));
+    let result = runtime.handoff(&root.id, "user").await.unwrap();
+    let new_id = result["to"].as_str().unwrap().to_owned();
+    let old = runtime.kernels.shared_payload(&root.id).await;
+    let new = runtime.kernels.shared_payload(&new_id).await;
+    assert!(old["entries"].as_array().unwrap().is_empty(), "{old}");
+    assert_eq!(new["entries"][0]["name"], json!("kept"), "{new}");
+    runtime.shutdown().await;
+}

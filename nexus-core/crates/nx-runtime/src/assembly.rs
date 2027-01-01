@@ -133,9 +133,13 @@ impl Tool for CodeTool {
                 tracing::warn!("publishing {kind} failed: {error}");
             }
         });
+        let session = runtime.session(&self.session_id).map_err(|e| ToolError::new(e.message().to_owned()))?;
+        let tree = runtime.root(&session).map_err(|e| ToolError::new(e.message().to_owned()))?;
         let run = nx_tools::kernels::Run {
             root: self.session_id.clone(),
             caller: self.session_id.clone(),
+            tree: tree.id,
+            tree_created: tree.created,
             ctx,
             tools: self.tools.clone(),
             approve,

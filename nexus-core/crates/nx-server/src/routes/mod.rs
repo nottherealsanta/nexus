@@ -469,6 +469,7 @@ pub fn specs() -> Vec<RouteSpec> {
             wrapped: true,
             handler: sessions::session,
         },
+        RouteSpec { methods: GET, pattern: "/api/session/{id}/shared", wrapped: true, handler: sessions_extra::shared },
         RouteSpec { methods: POST, pattern: "/api/session/{id}/fork", wrapped: true, handler: sessions_extra::fork },
         RouteSpec { methods: POST, pattern: "/api/session/{id}/model", wrapped: true, handler: sessions_extra::model },
         RouteSpec {

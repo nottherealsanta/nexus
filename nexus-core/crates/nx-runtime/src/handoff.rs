@@ -751,6 +751,7 @@ impl Runtime {
         had_candidates: bool,
     ) -> CoreResult<(String, Vec<String>)> {
         if !had_candidates {
+            self.kernels.move_shared(old_id, new_id).await;
             return Ok((String::new(), Vec::new()));
         }
         let candidate_ids: std::collections::HashSet<&str> = listed.iter().map(|item| item.id.as_str()).collect();

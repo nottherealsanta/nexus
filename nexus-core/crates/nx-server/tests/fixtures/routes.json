@@ -924,6 +924,13 @@
  },
  {
   "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "path": "/api/session/{id}/shared"
+ },
+ {
+  "methods": [
    "POST"
   ],
   "path": "/api/session/{id}/fork"

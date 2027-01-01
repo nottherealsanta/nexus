@@ -1382,6 +1382,7 @@ impl Runtime {
         let descendants = self.read_db(|db| db.descendants(session_id))?;
         let mut ids: HashSet<String> = descendants.iter().map(|s| s.id.clone()).collect();
         ids.insert(session_id.to_owned());
+        self.kernels.drop_tree(session_id, &ids);
         let found: Vec<String> = ids.difference(closing).cloned().collect();
         if !found.is_empty() {
             closing.extend(found.iter().cloned());
@@ -1539,6 +1540,12 @@ impl Runtime {
             self.emit("kernel.deleted", data, Some(root))?;
         }
         Ok(())
+    }
+
+    pub async fn shared_view(&self, session_id: &str) -> CoreResult<Value> {
+        let session = self.session(session_id)?;
+        let root = self.root(&session)?;
+        Ok(self.kernels.shared_payload(&root.id).await)
     }
 
     /// A synchronous caller outside a Tokio runtime has no live browser connections to release.
