@@ -126,6 +126,20 @@ The user asking in a group gets the same limit, because others read the answer. 
 
 Steps 1 to 5 are Core, in this order, each on `main` only after it was used on the test Nexus. Step 8 can follow step 2.
 
+## Together with Tickets
+
+[Tickets](102-tickets.md) are built at the same time by another session, land first, and this work is merged after them.
+
+- **Hearing back (step 4) uses tickets; it does not get its own machinery.** A ticket already keeps lasting work, says what
+  needs the user (a decision, a review), and resumes when he answers. Work that outlives one answer becomes a ticket:
+  Nex's coding work in its project, Annie's in no project (`GEN`). What is missing there and comes from here: telling the
+  user through the door he used, and taking his "yes" from WhatsApp as the answer to that one ticket.
+- Quick questions between agents stay `ask_agent` and make no ticket.
+- General agents need the `ticket` tool. Knuth in groups and friends' chats must never have it: to be tested after the
+  merge, because tickets are offered to new sessions by default.
+- In Rune, the Board shows tickets across all projects while General is selected.
+- To agree with that plan before step 4: tickets limit automatic starts and voice until the week of trial is over.
+
 ## Checks that matter
 
 - No file can give an agent a tool outside its toolboxes.
