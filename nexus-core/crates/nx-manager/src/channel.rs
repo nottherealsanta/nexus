@@ -2,9 +2,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
+use futures::FutureExt;
+use regex::Regex;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -64,7 +67,37 @@ struct Chat {
     session_id: Option<String>,
     last_at: f64,
     queue: VecDeque<Queued>,
+    held: VecDeque<Queued>,
     processing: bool,
+}
+
+struct ChatTaskGuard {
+    service: Arc<ChannelService>,
+    chat_id: String,
+    item: Queued,
+    armed: bool,
+}
+
+impl Drop for ChatTaskGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let service = self.service.clone();
+        let chat_id = self.chat_id.clone();
+        service.abort_item(&self.item, true);
+        let more = {
+            let mut state = lock(&service.state);
+            let Some(chat) = state.chats.get_mut(&chat_id) else { return };
+            let more = !chat.queue.is_empty();
+            chat.processing = more;
+            service.save_chats(&state);
+            more
+        };
+        if more && tokio::runtime::Handle::try_current().is_ok() {
+            tokio::spawn(async move { service.run_chat(chat_id).await });
+        }
+    }
 }
 
 #[derive(Default)]
@@ -108,24 +141,59 @@ fn say_to_core(error: SayError) -> CoreError {
 }
 
 fn clean_name(raw: &str) -> String {
-    let one_line: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let cleaned = strip_zero_width(raw);
+    let one_line: String = cleaned.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let collapsed: String = one_line.split_whitespace().collect::<Vec<_>>().join(" ");
     collapsed.chars().take(NAME_CHARS).collect()
 }
 
+fn strip_zero_width(text: &str) -> String {
+    text.chars()
+        .filter(|c| !matches!(c, '\u{00ad}' | '\u{180e}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'))
+        .collect()
+}
+
+fn channel_angles(text: &str) -> String {
+    text.replace('<', "‹")
+        .replace('>', "›")
+        .replace('＜', "‹")
+        .replace('＞', "›")
+        .replace('〈', "‹")
+        .replace('〉', "›")
+}
+
+fn defang_attributes(text: &str) -> String {
+    static ATTRIBUTE: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| {
+        Regex::new(r#"(?i)\b(role|sender)\s*=\s*(["'])"#).ok()
+    });
+    let Some(regex) = ATTRIBUTE.as_ref() else { return text.to_owned() };
+    regex
+        .replace_all(text, |caps: &regex::Captures<'_>| {
+            let quote = if &caps[2] == "'" { "&apos;" } else { "&quot;" };
+            format!("{}={quote}", caps[1].to_ascii_lowercase())
+        })
+        .into_owned()
+}
+
 fn attribute(text: &str) -> String {
-    neutralize(text).replace('&', "&amp;").replace('"', "&quot;").replace('<', "‹").replace('>', "›")
+    let cleaned = strip_zero_width(text);
+    channel_angles(&neutralize(&cleaned))
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace(['\n', '\r'], " ")
 }
 
 fn neutralize_body(text: &str) -> String {
-    neutralize(text)
-        .replace("role=\"", "role=&quot;")
-        .replace("role='", "role=&apos;")
-        .replace("sender=\"", "sender=&quot;")
+    let cleaned = strip_zero_width(text);
+    defang_attributes(&channel_angles(&neutralize(&cleaned)))
 }
 
-fn format_time(at: f64) -> String {
-    if at.fract() == 0.0 && at.abs() < 9e15 { format!("{at:.0}") } else { format!("{at}") }
+fn format_time(at: f64) -> Option<String> {
+    if !at.is_finite() || !(946_684_800.0..=4_102_444_800.0).contains(&at) {
+        return None;
+    }
+    let formatted = nx_base::time::local_strftime("%Y-%m-%d %H:%M", at);
+    (formatted.len() == 16 && !formatted.starts_with("0000")).then_some(formatted)
 }
 
 fn clip_quoted(text: &str) -> String {
@@ -142,11 +210,12 @@ fn clip_quoted(text: &str) -> String {
 }
 
 fn fenced_message(message: &Inbound) -> String {
+    let time = format_time(message.at).map(|value| format!(" time=\"{value}\"")).unwrap_or_default();
     let mut out = format!(
-        "<whatsapp_message sender=\"{}\" role=\"{}\" time=\"{}\" answer=\"{}\">\n{}",
+        "<whatsapp_message sender=\"{}\" role=\"{}\"{} answer=\"{}\">\n{}",
         attribute(&message.sender_name),
         attribute(&message.sender_role),
-        format_time(message.at),
+        time,
         message.answer,
         neutralize_body(&message.text)
     );
@@ -258,6 +327,73 @@ fn parse_message(body: &Value) -> Result<Inbound, CoreError> {
     })
 }
 
+fn inbound_json(message: &Inbound) -> Value {
+    json!({
+        "chat_id": message.chat_id,
+        "chat_name": message.chat_name,
+        "chat_kind": message.chat_kind,
+        "message_id": message.message_id,
+        "sender_name": message.sender_name,
+        "sender_role": message.sender_role,
+        "text": message.text,
+        "quoted": message.quoted.as_ref().map(|quoted| json!({
+            "text": quoted.text,
+            "sender_name": quoted.sender_name,
+            "from_nexus": quoted.from_nexus,
+        })),
+        "at": message.at,
+        "answer": message.answer,
+    })
+}
+
+fn inbound_from_json(value: &Value) -> Option<Inbound> {
+    let object = value.as_object()?;
+    let string = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
+    let quoted = match object.get("quoted") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(quoted)) => Some(QuotedInbound {
+            text: quoted.get("text").and_then(Value::as_str)?.to_owned(),
+            sender_name: quoted.get("sender_name").and_then(Value::as_str)?.to_owned(),
+            from_nexus: quoted.get("from_nexus").and_then(Value::as_bool)?,
+        }),
+        Some(_) => return None,
+    };
+    Some(Inbound {
+        chat_id: string("chat_id")?,
+        chat_name: string("chat_name")?,
+        chat_kind: string("chat_kind")?,
+        message_id: string("message_id")?,
+        sender_name: string("sender_name")?,
+        sender_role: string("sender_role")?,
+        text: string("text")?,
+        quoted,
+        at: object.get("at").and_then(Value::as_f64)?,
+        answer: object.get("answer").and_then(Value::as_bool)?,
+    })
+}
+
+fn queued_json(item: &Queued) -> Value {
+    json!({"message": inbound_json(&item.message), "fenced": item.fenced})
+}
+
+fn queued_from_json(value: &Value) -> Option<Queued> {
+    let message = inbound_from_json(value.get("message")?)?;
+    let fenced = value.get("fenced").and_then(Value::as_str)?.to_owned();
+    let key = MessageKey::channel(&message.chat_id, &message.message_id);
+    Some(Queued { key, message, fenced })
+}
+
+fn parse_fenced_time(text: &str) -> Option<f64> {
+    let first = text.lines().next()?;
+    let rest = first.split_once(" time=\"")?.1;
+    let value = rest.split_once('"')?.0;
+    if let Ok(epoch) = value.parse::<f64>() {
+        return epoch.is_finite().then_some(epoch);
+    }
+    let iso = value.replace(' ', "T");
+    nx_base::time::parse_iso(&iso)
+}
+
 fn message_pref(chat_id: &str, message_id: &str) -> String {
     let mut hash = Sha256::new();
     hash.update(b"whatsapp");
@@ -340,13 +476,117 @@ impl ChannelService {
                 let kind = object.get("kind").and_then(Value::as_str).unwrap_or("group").to_owned();
                 let session_id = object.get("session_id").and_then(Value::as_str).map(str::to_owned);
                 let last_at = object.get("last_at").and_then(Value::as_f64).unwrap_or(0.0);
+                let held = object
+                    .get("held")
+                    .and_then(Value::as_array)
+                    .map(|items| items.iter().filter_map(queued_from_json).collect::<VecDeque<_>>())
+                    .unwrap_or_default();
                 chats.insert(
                     chat_id.clone(),
-                    Chat { chat_id, name, kind, session_id, last_at, queue: VecDeque::new(), processing: false },
+                    Chat {
+                        chat_id,
+                        name,
+                        kind,
+                        session_id,
+                        last_at,
+                        queue: VecDeque::new(),
+                        held,
+                        processing: false,
+                    },
                 );
             }
         }
-        Arc::new(Self { manager, state: Mutex::new(ChannelState { chats, records: MessageTracker::default() }) })
+        let service =
+            Arc::new(Self { manager, state: Mutex::new(ChannelState { chats, records: MessageTracker::default() }) });
+        service.recover();
+        service
+    }
+
+    fn recover(&self) {
+        let mut state = lock(&self.state);
+        let chat_ids: Vec<String> = state.chats.keys().cloned().collect();
+        for chat_id in chat_ids {
+            let Some((name, kind, held)) = state
+                .chats
+                .get(&chat_id)
+                .filter(|chat| !chat.held.is_empty())
+                .map(|chat| (chat.name.clone(), chat.kind.clone(), chat.held.clone()))
+            else {
+                continue;
+            };
+            let session = match self.ensure_session(&mut state, &chat_id, &name, &kind) {
+                Ok(session) => session,
+                Err(error) => {
+                    tracing::warn!(%chat_id, %error, "channel recovery could not open the chat session");
+                    continue;
+                }
+            };
+            let mut stored_texts: Vec<String> = self
+                .manager
+                .store
+                .db()
+                .messages(&session.id)
+                .unwrap_or_default()
+                .iter()
+                .filter(|stored| {
+                    stored.origin.as_deref() == Some("whatsapp")
+                        && stored.message.role == Role::User
+                        && !message_text(stored).is_empty()
+                })
+                .map(message_text)
+                .collect();
+            let mut claimed = vec![false; stored_texts.len()];
+            let mut kept = VecDeque::new();
+            for item in held {
+                let mut present = false;
+                for (index, text) in stored_texts.iter().enumerate() {
+                    if !claimed[index] && *text == item.fenced {
+                        claimed[index] = true;
+                        present = true;
+                        break;
+                    }
+                }
+                if !present {
+                    let message = Message::new(Role::User, vec![Part::Text(Text::new(item.fenced.clone()))]);
+                    match self.manager.store.db().append_message(&session.id, &message, Some("whatsapp"), &[]) {
+                        Ok(stored) => {
+                            let _ = self.manager.runtime.publish_message(&session.id, &stored);
+                            stored_texts.push(item.fenced.clone());
+                            claimed.push(true);
+                        }
+                        Err(error) => {
+                            tracing::warn!(%chat_id, %error, "channel recovery could not store a held message");
+                            kept.push_back(item);
+                            continue;
+                        }
+                    }
+                }
+                if item.message.answer {
+                    self.save_durable(
+                        &item.message.chat_id,
+                        &item.message.message_id,
+                        &session.id,
+                        "interrupted",
+                        None,
+                        None,
+                    );
+                } else {
+                    self.save_durable(
+                        &item.message.chat_id,
+                        &item.message.message_id,
+                        &session.id,
+                        "stored",
+                        None,
+                        None,
+                    );
+                    state.records.insert(MessageRecord::channel(item.key.clone(), session.id.clone(), "stored"));
+                }
+            }
+            if let Some(chat) = state.chats.get_mut(&chat_id) {
+                chat.held = kept;
+            }
+            self.save_chats(&state);
+        }
     }
 
     fn save_chats(&self, state: &ChannelState) {
@@ -361,6 +601,7 @@ impl ChannelService {
                         "kind": chat.kind,
                         "session_id": chat.session_id,
                         "last_at": chat.last_at,
+                        "held": chat.held.iter().map(queued_json).collect::<Vec<_>>(),
                     }),
                 )
             })
@@ -395,6 +636,38 @@ impl ChannelService {
             "error": error,
         });
         let _ = self.manager.store.db().set_preference(&message_pref(chat_id, message_id), Some(&value.to_string()));
+    }
+
+    fn clear_held(&self, chat_id: &str, key: &MessageKey) {
+        let mut state = lock(&self.state);
+        let changed = if let Some(chat) = state.chats.get_mut(chat_id) {
+            let before = chat.held.len();
+            chat.held.retain(|item| item.key != *key);
+            before != chat.held.len()
+        } else {
+            false
+        };
+        if changed {
+            self.save_chats(&state);
+        }
+    }
+
+    fn ensure_fenced_stored(&self, session_id: &str, fenced: &str) {
+        if session_id.is_empty() {
+            return;
+        }
+        let Ok(messages) = self.manager.store.db().messages(session_id) else { return };
+        if messages.iter().any(|stored| {
+            stored.origin.as_deref() == Some("whatsapp")
+                && stored.message.role == Role::User
+                && message_text(stored) == fenced
+        }) {
+            return;
+        }
+        let message = Message::new(Role::User, vec![Part::Text(Text::new(fenced.to_owned()))]);
+        if let Ok(stored) = self.manager.store.db().append_message(session_id, &message, Some("whatsapp"), &[]) {
+            let _ = self.manager.runtime.publish_message(session_id, &stored);
+        }
     }
 
     fn build_snapshot(&self, reference: &str, effort: &str, directory: &str) -> Value {
@@ -507,6 +780,7 @@ impl ChannelService {
             session_id: None,
             last_at: 0.0,
             queue: VecDeque::new(),
+            held: VecDeque::new(),
             processing: false,
         });
         let existing = match chat.session_id.as_deref() {
@@ -591,7 +865,12 @@ impl ChannelService {
                 if !is_answer_message(&message_text(&stored)) {
                     continue;
                 }
-                if nx_base::time::local_strftime("%Y-%m-%d", stored.created) == today {
+                let text = message_text(&stored);
+                let at_day = parse_fenced_time(&text)
+                    .map(|at| nx_base::time::local_strftime("%Y-%m-%d", at))
+                    .unwrap_or_else(|| nx_base::time::local_strftime("%Y-%m-%d", stored.created));
+                let stored_day = nx_base::time::local_strftime("%Y-%m-%d", stored.created);
+                if at_day == today && stored_day == today {
                     count += 1;
                 }
             }
@@ -678,12 +957,12 @@ impl ChannelService {
             }
             if let Some(durable) = self
                 .durable_result(&message.chat_id, &message.message_id)
-                .filter(|durable| durable["status"] == "stored")
             {
+                let status = if durable["status"] == "stored" { "stored" } else { "queued" };
                 return Ok(json!({
                     "message_id": durable["message_id"],
                     "session_id": durable["session_id"],
-                    "status": "stored",
+                    "status": status,
                 }));
             }
             let session = self.ensure_session(&mut state, &message.chat_id, &message.chat_name, &message.chat_kind)?;
@@ -693,6 +972,7 @@ impl ChannelService {
                 chat.name = queued.message.chat_name.clone();
                 chat.kind = queued.message.chat_kind.clone();
                 chat.last_at = queued.message.at;
+                chat.held.push_back(queued.clone());
                 if !queued.message.answer && !chat.processing {
                     ("stored", false, true)
                 } else {
@@ -712,8 +992,8 @@ impl ChannelService {
                 view["status"] = json!(status);
             }
             state.records.insert(record);
-            self.save_durable(&message.chat_id, &message.message_id, &session.id, initial, None, None);
             self.save_chats(&state);
+            self.save_durable(&message.chat_id, &message.message_id, &session.id, initial, None, None);
             if should_spawn {
                 spawn = Some(chat_id.clone());
             }
@@ -734,6 +1014,7 @@ impl ChannelService {
                     None,
                     Some(&error),
                 );
+                self.clear_held(&queued.message.chat_id, &queued.key);
                 view["status"] = json!("failed");
             } else {
                 let session_id = self.durable_session(&queued.message).unwrap_or_default();
@@ -746,6 +1027,7 @@ impl ChannelService {
                     None,
                     None,
                 );
+                self.clear_held(&queued.message.chat_id, &queued.key);
             }
             if let Err(error) = self.maybe_rollover(&chat_id) {
                 tracing::warn!(%chat_id, %error, "channel rollover failed");
@@ -770,11 +1052,51 @@ impl ChannelService {
                 }
             };
             let Some(item) = next else { break };
-            self.process(item).await;
+            let mut guard =
+                ChatTaskGuard { service: self.clone(), chat_id: chat_id.clone(), item: item.clone(), armed: true };
+            let outcome = AssertUnwindSafe(self.process(item.clone())).catch_unwind().await;
+            if outcome.is_err() {
+                self.abort_item(&item, true);
+            } else {
+                let finished = lock(&self.state).records.record(&item.key).is_some_and(MessageRecord::is_final);
+                if !finished {
+                    self.abort_item(&item, false);
+                }
+            }
+            guard.armed = false;
+            drop(guard);
             if let Err(error) = self.maybe_rollover(&chat_id) {
                 tracing::warn!(%chat_id, %error, "channel rollover failed");
             }
         }
+    }
+
+    fn abort_item(&self, item: &Queued, panicked: bool) {
+        let status = if item.message.answer || panicked { "failed" } else { "interrupted" };
+        let error = panicked.then(|| json!({"code": "internal", "message": "the channel worker panicked"}));
+        let session_id = {
+            let mut state = lock(&self.state);
+            let session_id = state
+                .records
+                .record(&item.key)
+                .and_then(|record| record.session_id.clone())
+                .or_else(|| state.chats.get(&item.message.chat_id).and_then(|chat| chat.session_id.clone()))
+                .unwrap_or_default();
+            state.records.finish(&item.key, status, None, error.clone());
+            session_id
+        };
+        if !session_id.is_empty() {
+            self.ensure_fenced_stored(&session_id, &item.fenced);
+        }
+        self.save_durable(
+            &item.message.chat_id,
+            &item.message.message_id,
+            &session_id,
+            status,
+            None,
+            error.as_ref(),
+        );
+        self.clear_held(&item.message.chat_id, &item.key);
     }
 
     async fn process(&self, item: Queued) {
@@ -787,6 +1109,7 @@ impl ChannelService {
                 let session_id = self.durable_session(&item.message).unwrap_or_default();
                 lock(&self.state).records.finish(&item.key, "stored", None, None);
                 self.save_durable(&item.message.chat_id, &item.message.message_id, &session_id, "stored", None, None);
+                self.clear_held(&item.message.chat_id, &item.key);
             }
             Err(error) => {
                 let error = json!({"code": "store_failed", "message": error.message()});
@@ -800,6 +1123,7 @@ impl ChannelService {
                     None,
                     Some(&error),
                 );
+                self.clear_held(&item.message.chat_id, &item.key);
             }
         }
     }
@@ -935,14 +1259,19 @@ impl ChannelService {
     }
 
     fn finish_answer(&self, item: &Queued, status: &str, text: Option<String>, error: Option<Value>) {
-        let mut state = lock(&self.state);
-        state.records.finish(&item.key, status, text.clone(), error.clone());
-        let session_id = state
-            .records
-            .record(&item.key)
-            .and_then(|record| record.session_id.clone())
-            .or_else(|| state.chats.get(&item.message.chat_id).and_then(|chat| chat.session_id.clone()))
-            .unwrap_or_default();
+        let session_id = {
+            let mut state = lock(&self.state);
+            state.records.finish(&item.key, status, text.clone(), error.clone());
+            state
+                .records
+                .record(&item.key)
+                .and_then(|record| record.session_id.clone())
+                .or_else(|| state.chats.get(&item.message.chat_id).and_then(|chat| chat.session_id.clone()))
+                .unwrap_or_default()
+        };
+        if !session_id.is_empty() {
+            self.ensure_fenced_stored(&session_id, &item.fenced);
+        }
         self.save_durable(
             &item.message.chat_id,
             &item.message.message_id,
@@ -951,6 +1280,7 @@ impl ChannelService {
             text.as_deref(),
             error.as_ref(),
         );
+        self.clear_held(&item.message.chat_id, &item.key);
     }
 
     pub async fn message_status(&self, chat_id: &str, message_id: &str, wait: f64) -> Option<Value> {

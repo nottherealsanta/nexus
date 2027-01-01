@@ -35,7 +35,7 @@ the same Manager checks as `/api/manager/message`: Manager enabled (`409 manager
 Each message is stored as a `user` message with `origin: "whatsapp"`, fenced as:
 
 ```
-<whatsapp_message sender="…" role="owner|approved|other" time="…" answer="true|false">
+<whatsapp_message sender="…" role="owner|approved|other" time="YYYY-MM-DD HH:MM" answer="true|false">
 …body…
 <whatsapp_quoted sender="…" from_nexus="true|false">
 …quoted body…
@@ -43,22 +43,30 @@ Each message is stored as a `user` message with `origin: "whatsapp"`, fenced as:
 </whatsapp_message>
 ```
 
-Names and attributes are neutralised and escaped (`&`, `"`, `<`, `>`); bodies and quoted text are neutralised with
-`nx_manager::context::neutralize` (which covers `whatsapp_message` and `whatsapp_quoted`) and cannot forge
-`role="…"`, `sender="…"` attributes or a closing tag.
+`time` is local time `YYYY-MM-DD HH:MM`; a missing or absurd `at` omits the attribute. Names and attributes are
+neutralised and escaped (`&`, `"`, angle brackets, full-width angle brackets and zero-width characters); bodies and
+quoted text are neutralised for the channel's own tags (including mixed case, full-width `＜`/`＞`, zero-width
+characters and newlines inside a tag) and cannot forge `role="…"`, `sender="…"` attributes or a closing tag.
 
 ### Dedupe, storage and ordering
 
 The key is `(origin, chat.id, message_id)`. A duplicate returns the existing accepted record (202) and never stores or
-runs it twice; duplicates arriving concurrently share one store or turn. A stored message (`answer: false`) is
-deduped from the preference table as well, so a duplicate after a Core restart returns the same session and status
-`stored` without storing it again. Answer records are not replayed after a restart.
+runs it twice; duplicates arriving concurrently share one store or turn. An id whose prompt is already in the session
+is never stored or run again, whatever the last written status was; after a restart the preference table returns the
+same session without replaying it. Answer records are not replayed after a restart.
 
 `answer: false` stores the message without starting a turn and publishes the ordinary `message.added` event. While a
 turn is running for that chat, messages wait in arrival order and are stored after the turn ends, including after a
 failed or interrupted turn; they are never inserted between a tool call and its tool result. Answer turns run one at
 a time per chat. Different chats and the Manager are independent: a slow or blocked turn in one does not hold up
 another chat or a Manager message.
+
+Every accepted message's payload is kept durably in the preference table until it is in the session; payloads are
+removed once stored and do not accumulate. At startup recovery stores held messages in arrival order without
+storing one twice if Core died between storing it and clearing the payload. A recovered `answer: false` message is
+`stored`; a recovered `answer: true` message is stored but not run, so asking again could not answer twice, and `GET`
+for it is 404. If the channel worker panics or returns early, the message ends `failed` or `interrupted`, processing
+is cleared, held messages are stored and the next message runs.
 
 ## Chat sessions
 
@@ -94,9 +102,10 @@ Chat sessions are read-only outside the channel worker:
 ### Daily answers and rollover
 
 Each chat has at most 30 answers per local calendar day, counted from the stored answer messages across its
-`continued_from` chain (copied handoff messages are skipped, so the count survives a Core restart). A 31st answer is
-stored as a message and its message record ends `failed` with `error.code: "daily_limit"`; no model call is made.
-`answers_today` in `/api/channel/chats` reports this count.
+`continued_from` chain (copied handoff messages are skipped, so the count survives a Core restart). The day is local
+to the message's `time` and stored time, so answers dated yesterday do not count. Only one answer runs through the
+limit check at a time per chat. A 31st answer is stored as a message and its message record ends `failed` with
+`error.code: "daily_limit"`; no model call is made. `answers_today` in `/api/channel/chats` reports this count.
 
 Only between turns, a chat session with more than 400 messages or about 60,000 estimated tokens rolls over. A new
 `chat` session is created with `continued_from` set to the old one, the latest 50 messages copied as handoff messages

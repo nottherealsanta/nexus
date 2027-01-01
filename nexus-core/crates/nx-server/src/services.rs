@@ -207,3 +207,8 @@ pub(crate) fn of(runtime: &Arc<Runtime>) -> Option<Arc<ServerServices>> {
     let table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     table.get(&key).and_then(Weak::upgrade)
 }
+
+/// The channel service attached to this runtime, for the server routes and tests that plug in channel tools.
+pub fn channel(runtime: &Arc<Runtime>) -> Option<Arc<nx_manager::channel::ChannelService>> {
+    of(runtime).map(|services| services.channel.clone())
+}
