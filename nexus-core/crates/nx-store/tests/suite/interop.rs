@@ -205,9 +205,13 @@ fn a_fresh_database_has_the_python_schema() {
                 && row.get(1).and_then(Value::as_str) == Some("manager_audit")
                 && let Some(sql) = row.get(3).and_then(Value::as_str)
             {
-                let with_agent = sql.replacen("turn_id text,\n  tool text not null", "turn_id text,\n  agent text,\n  tool text not null", 1);
-                assert_ne!(with_agent, sql, "manager_audit schema changed shape: {sql}");
-                row[3] = json!(with_agent);
+                let with_chain = sql.replacen(
+                    "turn_id text,\n  tool text not null",
+                    "turn_id text,\n  agent text,\n  chain text,\n  tool text not null",
+                    1,
+                );
+                assert_ne!(with_chain, sql, "manager_audit schema changed shape: {sql}");
+                row[3] = json!(with_chain);
                 adjusted = true;
             }
         }

@@ -392,7 +392,7 @@ impl Db {
             ),
             ("message", &[("origin", "text"), ("notices", "text")]),
             ("turn_tool", &[("diff", "text"), ("shell", "text")]),
-            ("manager_audit", &[("agent", "text")]),
+            ("manager_audit", &[("agent", "text"), ("chain", "text")]),
         ];
         let added_order = !self.columns("project")?.contains("position");
         self.transaction(|| {

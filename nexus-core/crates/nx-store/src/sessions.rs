@@ -739,10 +739,27 @@ impl Db {
         episode_id: Option<&str>,
         turn_id: Option<&str>,
     ) -> Result<i64> {
+        self.add_audit_for_chain(agent, tool, target, heard, ok, result, episode_id, turn_id, None)
+    }
+
+    /// One row for every Manager act, with the agent that did it and the request path when asked.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_audit_for_chain(
+        &self,
+        agent: &str,
+        tool: &str,
+        target: Option<&str>,
+        heard: Option<&str>,
+        ok: bool,
+        result: &str,
+        episode_id: Option<&str>,
+        turn_id: Option<&str>,
+        chain: Option<&str>,
+    ) -> Result<i64> {
         let result: String = result.chars().take(2000).collect();
         self.exec(
-            "insert into manager_audit (time, episode_id, turn_id, agent, tool, target, heard, ok, result) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (now(), episode_id, turn_id, agent, tool, target, heard, i64::from(ok), result),
+            "insert into manager_audit (time, episode_id, turn_id, agent, chain, tool, target, heard, ok, result) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (now(), episode_id, turn_id, agent, chain, tool, target, heard, i64::from(ok), result),
         )?;
         Ok(self.conn.last_insert_rowid())
     }
