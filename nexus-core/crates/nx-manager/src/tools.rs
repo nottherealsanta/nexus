@@ -977,6 +977,9 @@ impl ManagerTools {
 
     /// The target's timeline learns who did this and on whose words.
     fn acted(svc: &ManagerService, tool: &str, session: &Session, ok: bool, result: &str) {
+        if svc.agent.id() != "nex" {
+            return;
+        }
         let heard = Self::turn(svc).map(|t| t.heard).unwrap_or_default();
         let heard: String = heard.chars().take(500).collect();
         let result: String = result.chars().take(300).collect();
@@ -2073,14 +2076,17 @@ impl ManagerTools {
             target = Some(View { project: project_id, session: session_id, panel });
         }
         let events = svc.events.clone();
+        let manager_events = svc.agent.id() == "nex";
         let call_id = call.call_id.clone();
         let moved = svc
             .holder_view
             .navigate(
                 Some(&call.stream_id),
                 move |mut event| {
-                    event.insert("call_id".into(), call_id.clone().into());
-                    let _ = events.publish("manager.navigate", Value::Object(event), nx_types::Publish::default());
+                    if manager_events {
+                        event.insert("call_id".into(), call_id.clone().into());
+                        let _ = events.publish("manager.navigate", Value::Object(event), nx_types::Publish::default());
+                    }
                 },
                 target,
                 back,

@@ -438,7 +438,16 @@ pub(crate) fn lock_state(service: &ManagerService) -> std::sync::MutexGuard<'_, 
     crate::retrieval::lock(&service.state)
 }
 
-fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut data: Map<String, Value>) {
+fn publish_via(
+    state: &Mutex<State>,
+    events: &dyn EventSink,
+    manager_events: bool,
+    kind: &str,
+    mut data: Map<String, Value>,
+) {
+    if !manager_events {
+        return;
+    }
     let (call_id, live, delegation) = {
         let state = crate::retrieval::lock(state);
         let Some(call) = state.call.as_ref().filter(|c| c.active) else { return };
@@ -480,6 +489,7 @@ fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut dat
 fn preview_via(
     state: &Mutex<State>,
     events: &dyn EventSink,
+    manager_events: bool,
     call_id: &str,
     text: &str,
     source: &str,
@@ -520,7 +530,13 @@ fn preview_via(
         }
     };
     if publish {
-        publish_via(state, events, "manager.preview", Map::from_iter([("preview".to_owned(), preview)]));
+        publish_via(
+            state,
+            events,
+            manager_events,
+            "manager.preview",
+            Map::from_iter([("preview".to_owned(), preview)]),
+        );
     }
 }
 
@@ -550,10 +566,11 @@ impl ManagerService {
         let stage = Stage::new({
             let state = state.clone();
             let events = events.clone();
+            let manager_events = agent.id() == "nex";
             move |card| {
                 let mut data = Map::new();
                 data.insert("card".into(), card.map_or(Value::Null, |c| Value::Object(c.clone())));
-                publish_via(&state, events.as_ref(), "manager.card", data);
+                publish_via(&state, events.as_ref(), manager_events, "manager.card", data);
             }
         });
         let topics = Topics::new(store.clone(), None, None);
@@ -843,7 +860,7 @@ impl ManagerService {
     }
 
     pub fn publish(&self, kind: &str, data: Map<String, Value>) {
-        publish_via(&self.state, self.events.as_ref(), kind, data);
+        publish_via(&self.state, self.events.as_ref(), self.agent.id() == "nex", kind, data);
     }
 
     /// Speak one bounded, redacted interim update on an active unmuted spoken turn.
@@ -2338,7 +2355,10 @@ impl ManagerService {
         }
         let json = self.session_summary(&session);
         let _ = self.events.publish("session.created", json.clone(), Publish::session(session.id.clone()));
-        let _ = self.events.publish("manager.session", json!({"session": json}), Publish::default());
+        if self.agent.id() == "nex" {
+            let _ = self.events.publish("manager.session", json!({"session": json}), Publish::default());
+        }
+        self.publish_agent_state();
         Ok(session)
     }
 
@@ -2540,7 +2560,19 @@ impl ManagerService {
     }
 
     pub(crate) fn publish_state(&self, call: &Call) {
+        if self.agent.id() != "nex" {
+            return;
+        }
         let _ = self.events.publish("manager.state", self.state_data(call), Publish::default());
+    }
+
+    pub fn publish_agent_state(&self) {
+        let session_id = self.current_episode().map(|session| session.id);
+        let _ = self.events.publish(
+            "general.agent",
+            json!({"id": self.agent.id(), "running": self.is_working(), "session_id": session_id}),
+            Publish::default(),
+        );
     }
 
     pub(crate) fn fail(&self, call: &Call, turn_id: &str, code: &str, message: &str, fix: &str) {
@@ -2899,7 +2931,17 @@ impl ManagerService {
 
     /// A bounded debug excerpt, never a conversation/history surface.
     pub fn preview(&self, call_id: &str, text: &str, source: &str, tool: Option<Value>, force: bool) {
-        preview_via(&self.state, self.events.as_ref(), call_id, text, source, tool, force, &self.clock);
+        preview_via(
+            &self.state,
+            self.events.as_ref(),
+            self.agent.id() == "nex",
+            call_id,
+            text,
+            source,
+            tool,
+            force,
+            &self.clock,
+        );
     }
 
     /// Wait until the pump has handled every event published so far. A tool publishes straight to the
@@ -2927,6 +2969,7 @@ impl ManagerService {
         let sink = self.events.clone();
         let state = self.state.clone();
         let clock = self.clock.clone();
+        let manager_events = self.agent.id() == "nex";
         let call_id = call.call_id.clone();
         let stream_id = call.stream_id.clone();
         let mode = self.settings().mode;
@@ -2966,6 +3009,7 @@ impl ManagerService {
                         preview_via(
                             &state,
                             sink.as_ref(),
+                            manager_events,
                             &call_id,
                             &preview_text,
                             &preview_source,
@@ -3006,6 +3050,7 @@ impl ManagerService {
                             preview_via(
                                 &state,
                                 sink.as_ref(),
+                                manager_events,
                                 &call_id,
                                 &output,
                                 "Tool result",
@@ -3017,6 +3062,7 @@ impl ManagerService {
                             preview_via(
                                 &state,
                                 sink.as_ref(),
+                                manager_events,
                                 &call_id,
                                 &preview_text,
                                 &preview_source,
@@ -3031,7 +3077,16 @@ impl ManagerService {
                 if kind == "text_delta" {
                     fed = true;
                     for sentence in splitter.feed(data.get("text").and_then(Value::as_str).unwrap_or("")) {
-                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
+                        emit_sentence(
+                            &state,
+                            sink.as_ref(),
+                            manager_events,
+                            &call_id,
+                            &stream_id,
+                            &mode,
+                            &turn_id,
+                            &sentence,
+                        );
                     }
                 } else if kind == "message.added" && data.get("role").and_then(Value::as_str) == Some("assistant") {
                     let whole: String = data
@@ -3048,15 +3103,43 @@ impl ManagerService {
                         .unwrap_or_default();
                     if !fed {
                         for sentence in splitter.feed(&whole) {
-                            emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
+                            emit_sentence(
+                                &state,
+                                sink.as_ref(),
+                                manager_events,
+                                &call_id,
+                                &stream_id,
+                                &mode,
+                                &turn_id,
+                                &sentence,
+                            );
                         }
                     }
                     for sentence in splitter.flush() {
-                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
+                        emit_sentence(
+                            &state,
+                            sink.as_ref(),
+                            manager_events,
+                            &call_id,
+                            &stream_id,
+                            &mode,
+                            &turn_id,
+                            &sentence,
+                        );
                     }
                     fed = false;
                     let shown = if preview_text.is_empty() { whole } else { preview_text.clone() };
-                    preview_via(&state, sink.as_ref(), &call_id, &shown, &preview_source, None, true, &clock);
+                    preview_via(
+                        &state,
+                        sink.as_ref(),
+                        manager_events,
+                        &call_id,
+                        &shown,
+                        &preview_source,
+                        None,
+                        true,
+                        &clock,
+                    );
                 }
             }
         });
@@ -3092,12 +3175,16 @@ impl ManagerService {
 fn emit_sentence(
     state: &Mutex<State>,
     events: &dyn EventSink,
+    manager_events: bool,
     call_id: &str,
     stream_id: &str,
     mode: &str,
     turn_id: &str,
     sentence: &str,
 ) {
+    if !manager_events {
+        return;
+    }
     let sentence = redact(sentence);
     let (updated, seq) = {
         let mut guard = crate::retrieval::lock(state);
@@ -3131,7 +3218,7 @@ fn emit_sentence(
     payload.insert("seq".into(), seq.into());
     payload.insert("text".into(), sentence.into());
     payload.insert("urgent".into(), false.into());
-    publish_via(state, events, "manager.speech", payload);
+    publish_via(state, events, manager_events, "manager.speech", payload);
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

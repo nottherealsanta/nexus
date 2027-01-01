@@ -81,7 +81,7 @@ impl AgentProblem {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeneralSet {
     pub agents: Vec<GeneralAgent>,
     pub problems: Vec<AgentProblem>,

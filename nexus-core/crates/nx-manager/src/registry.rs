@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use nx_config::ConfigFile;
@@ -63,6 +64,7 @@ pub struct Registry {
     agents: Mutex<GeneralSet>,
     services: Mutex<HashMap<String, Arc<ManagerService>>>,
     refresh_lock: Mutex<()>,
+    initialized: AtomicBool,
 }
 
 impl Registry {
@@ -82,6 +84,7 @@ impl Registry {
             agents: Mutex::new(GeneralSet::default()),
             services: Mutex::new(HashMap::new()),
             refresh_lock: Mutex::new(()),
+            initialized: AtomicBool::new(false),
         });
         registry.refresh();
         Ok(registry)
@@ -99,6 +102,8 @@ impl Registry {
     /// broken one keeps its service (conversations stay readable) but marks it unavailable.
     pub fn refresh(self: &Arc<Self>) -> GeneralSet {
         let _guard = self.refresh_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let first = !self.initialized.swap(true, Ordering::SeqCst);
+        let previous = self.agents.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let loaded = general::load(&self.home);
         let mut services = self.services.lock().unwrap_or_else(|e| e.into_inner());
         for agent in &loaded.agents {
@@ -130,7 +135,11 @@ impl Registry {
                 .unwrap_or_else(|| format!("agent {id:?} is no longer available: its folder was removed"));
             service.agent.set(Err(reason));
         }
+        drop(services);
         *self.agents.lock().unwrap_or_else(|e| e.into_inner()) = loaded.clone();
+        if !first && previous != loaded {
+            let _ = self.shared.events.publish("general.agents", serde_json::json!({}), nx_types::Publish::default());
+        }
         loaded
     }
 

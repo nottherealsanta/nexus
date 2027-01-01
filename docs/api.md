@@ -1827,8 +1827,14 @@ client_attached, pending, counts}`. `style` is the wire route (`codex`), `peer` 
 
 **Events** (`data` shown):
 
+Only Nex publishes `manager.*` events. The other General agents (Annie, Knuth and user-defined agents) publish no
+`manager.*` event at all; their ordinary session events remain session-scoped, and every agent publishes
+`general.agent` and `general.agents` (below).
+
 | Event | Data |
 | --- | --- |
+| `general.agent` | global, durable: `{id, running, session_id}` for one General agent. Published when a turn starts (`running: true`) and ends (`running: false`), and when the agent's conversation changes (its current conversation is created or rolled over). `running` is whether a turn is running for that agent; `session_id` is its current conversation or `null` |
+| `general.agents` | global, durable: `{}`. Published when General agents are added, changed or removed on disk (including a broken or cleared copy). Clients reload `GET /api/general/agents` |
 | `manager.session` | `{session}` current Manager session metadata after episode creation/rollover; no call id because debug navigation also works without a call. Clients reload canonical context only while explicitly viewing the debug session. |
 | `manager.preview` | `{call_id, preview: {source, lines: string[0..3], clipped, text, details_clipped, tool: {name, arguments, clipped, status: "running" or "done" or "failed"} or null}}`. Bounded, redacted current model details: `text` retains up to 12,000 trailing characters (`details_clipped` announces omission), and tool `arguments` are formatted JSON up to 4,096 characters with a `clipped` flag. The legacy three-line excerpt remains. Text updates at most once per 150 ms, tool transitions and final excerpts immediately. Also restored as `call.preview` in status and `preview` in the start response. |
 | `manager.state` | `{call_id, active, phase: "idle" or "thinking" or "replying", holder, mode, working, error: {code, message, fix} or null}`. `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking. `active: false` ends the call. `error.code` is `model_unavailable`, `model_failed` or `manager_error`; it stays until a turn succeeds |

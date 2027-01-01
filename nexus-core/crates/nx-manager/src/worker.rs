@@ -67,6 +67,7 @@ impl Drop for TurnGuard<'_> {
                 self.service.publish_state(&call);
             }
         }
+        self.service.publish_agent_state();
     }
 }
 
@@ -177,6 +178,7 @@ impl ManagerService {
             delegation_id,
             message: message_key.clone(),
         };
+        self.publish_agent_state();
         self.set_phase(&call.call_id, "thinking");
         let message = match AssertUnwindSafe(self.execute(call, &turn_id)).catch_unwind().await {
             Ok(Ok(())) => return,

@@ -38,6 +38,9 @@ and error, and never stops Core or the other agents. A broken user copy of a bui
 built-in and is reported.
 
 Agents are reloaded from disk without a restart whenever `GET /api/general/agents` runs and when a turn starts.
+The global `general.agents` event (`{}`) announces any add, change or removal, and `general.agent {id, running,
+session_id}` announces a turn start/end or a conversation change for one agent. Non-Nex agents publish no `manager.*`
+event; `manager.*` belongs to Nex alone.
 Removed or broken agents take no new messages, with the reason in a 409 (`agent_unavailable`), while their existing
 conversations remain readable. Character edits (`edit_soul` or `PUT /api/general/agents/{id}/character`) apply to
 the next conversation for non-Nex agents, because the character is frozen into the conversation's system prompt;

@@ -296,6 +296,11 @@ async fn ensure_session(app: &Arc<App>, id: &str, new: bool) -> Value {
     body
 }
 
+fn events_after(env: &Env, after: i64) -> Vec<Value> {
+    let head = env.store.db().log_head().unwrap();
+    env.store.db().replay(after, head, 10_000).unwrap()
+}
+
 async fn prompt(app: &Arc<App>, session_id: &str, text: &str) -> Value {
     {
         let mut expected = expected_turns().lock().unwrap();
@@ -1219,5 +1224,156 @@ async fn a_voice_call_with_nex_continues_while_annie_answers_typed() {
     let (_, status) = get_json(&env.app, "/api/manager").await;
     assert_eq!(status["call"]["holder"], json!("tui"));
     assert_eq!(status["call"]["phase"], json!("idle"));
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn annie_turn_publishes_general_agent_events_and_no_manager_events_while_nex_call_is_open() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let provider = Scripted::new(|request| {
+        if request.instructions.contains("You are Annie") {
+            text_events("Annie reply.")
+        } else {
+            text_events("Nex reply.")
+        }
+    });
+    install_provider(&env, provider);
+    let nex = ensure_session(&env.app, "nex", false).await;
+    let nex_id = nex["id"].as_str().unwrap().to_owned();
+    let mut stream = EventStream::open(&env.store, &env.runtime.bus, None, None).unwrap();
+    let stream_id = stream.stream_id.clone();
+    env.app.client_views.attach(&mut stream);
+    let (status, started) = send(
+        &env.app,
+        "POST",
+        "/api/manager/start",
+        json!({"stream_id": stream_id, "client_id": "tui", "audio": false}),
+    )
+    .await;
+    assert_eq!(status, 200, "{started}");
+    let anne = ensure_session(&env.app, "annie", false).await;
+    let anne_id = anne["id"].as_str().unwrap().to_owned();
+    let after = env.store.db().log_head().unwrap();
+    prompt(&env.app, &anne_id, "Annie typed").await;
+    wait_text(&env, &anne_id, "Annie reply.").await;
+    let mut events = Vec::new();
+    for _ in 0..100 {
+        events = events_after(&env, after);
+        if events.iter().filter(|e| e["type"] == "general.agent").count() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let manager_events: Vec<&Value> =
+        events.iter().filter(|e| e["type"].as_str().is_some_and(|kind| kind.starts_with("manager."))).collect();
+    assert!(manager_events.is_empty(), "Annie published Manager events: {manager_events:?}");
+    let agent_events: Vec<Value> =
+        events.iter().filter(|e| e["type"] == "general.agent").map(|e| e["data"].clone()).collect();
+    assert_eq!(
+        agent_events,
+        vec![
+            json!({"id": "annie", "running": true, "session_id": anne_id}),
+            json!({"id": "annie", "running": false, "session_id": anne_id}),
+        ],
+        "{events:?}"
+    );
+    let (_, status) = get_json(&env.app, "/api/manager").await;
+    assert_eq!(status["call"]["holder"], json!("tui"));
+    // The Nex call is still open; Nex can still answer on its own conversation.
+    let (status, said) = send(
+        &env.app,
+        "POST",
+        "/api/manager/say",
+        json!({"stream_id": stream_id, "text": "Nex turn", "source": "typed"}),
+    )
+    .await;
+    assert_eq!(status, 202, "{said}");
+    wait_text(&env, &nex_id, "Nex reply.").await;
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn general_agent_and_agents_events_report_conversations_turns_and_file_changes() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let provider = Scripted::new(|_| text_events("Qa reply."));
+    install_provider(&env, provider);
+
+    write_agent(
+        "qa",
+        "---\nname: Qa\ndescription: Tests the API\ntoolboxes: [web]\n---\nYou are Qa.\n",
+    );
+    let after = env.store.db().log_head().unwrap();
+    let (status, list) = get_json(&env.app, "/api/general/agents").await;
+    assert_eq!(status, 200, "{list}");
+    let added = events_after(&env, after);
+    let added: Vec<Value> =
+        added.iter().filter(|e| e["type"] == "general.agents").map(|e| e["data"].clone()).collect();
+    assert_eq!(added, vec![json!({})], "adding an agent must publish general.agents");
+
+    let after = env.store.db().log_head().unwrap();
+    let qa = ensure_session(&env.app, "qa", false).await;
+    let qa_id = qa["id"].as_str().unwrap().to_owned();
+    let events = events_after(&env, after);
+    let agent_events: Vec<Value> =
+        events.iter().filter(|e| e["type"] == "general.agent").map(|e| e["data"].clone()).collect();
+    assert_eq!(agent_events, vec![json!({"id": "qa", "running": false, "session_id": qa_id})], "{events:?}");
+
+    let after = env.store.db().log_head().unwrap();
+    write_agent(
+        "qa",
+        "---\nname: Qa Two\ndescription: Tests the API\ntoolboxes: [web]\n---\nYou are Qa two.\n",
+    );
+    let (_, list) = get_json(&env.app, "/api/general/agents").await;
+    assert_eq!(list["agents"].as_array().unwrap().iter().find(|a| a["id"] == "qa").unwrap()["name"], json!("Qa Two"));
+    let changed = events_after(&env, after);
+    assert_eq!(
+        changed.iter().filter(|e| e["type"] == "general.agents").map(|e| e["data"].clone()).collect::<Vec<_>>(),
+        vec![json!({})]
+    );
+
+    let after = env.store.db().log_head().unwrap();
+    prompt(&env.app, &qa_id, "hello").await;
+    wait_text(&env, &qa_id, "Qa reply.").await;
+    let mut events = Vec::new();
+    for _ in 0..100 {
+        events = events_after(&env, after);
+        if events.iter().filter(|e| e["type"] == "general.agent").count() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let agent_events: Vec<Value> =
+        events.iter().filter(|e| e["type"] == "general.agent").map(|e| e["data"].clone()).collect();
+    assert_eq!(
+        agent_events,
+        vec![
+            json!({"id": "qa", "running": true, "session_id": qa_id}),
+            json!({"id": "qa", "running": false, "session_id": qa_id}),
+        ],
+        "{events:?}"
+    );
+
+    let after = env.store.db().log_head().unwrap();
+    let qa_new = ensure_session(&env.app, "qa", true).await;
+    let qa_new_id = qa_new["id"].as_str().unwrap().to_owned();
+    assert_ne!(qa_new_id, qa_id);
+    let events = events_after(&env, after);
+    let agent_events: Vec<Value> =
+        events.iter().filter(|e| e["type"] == "general.agent").map(|e| e["data"].clone()).collect();
+    assert_eq!(agent_events, vec![json!({"id": "qa", "running": false, "session_id": qa_new_id})], "{events:?}");
+
+    let after = env.store.db().log_head().unwrap();
+    remove_agent("qa");
+    let (_, list) = get_json(&env.app, "/api/general/agents").await;
+    assert!(list["agents"].as_array().unwrap().iter().all(|a| a["id"] != "qa"));
+    let removed = events_after(&env, after);
+    assert_eq!(
+        removed.iter().filter(|e| e["type"] == "general.agents").map(|e| e["data"].clone()).collect::<Vec<_>>(),
+        vec![json!({})]
+    );
     let _ = env.app.shutdown().await;
 }
