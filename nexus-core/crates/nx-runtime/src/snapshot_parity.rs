@@ -137,6 +137,33 @@ async fn lifecycle(runtime: &std::sync::Arc<Runtime>, work: &Path) {
     let child_fields = NewSession { agent: Some("quick".into()), parent: Some(root.clone()), ..Default::default() };
     let child = runtime.create_session(&project, &child_fields, None, None).expect("child");
 
+    // The ticket tool is frozen for new root sessions (automation runs included), never for children or
+    // reconstructed old sessions; old snapshots keep their tool list.
+    let root_snapshot = runtime.snapshot_for(&root).expect("root snapshot");
+    assert_eq!(root_snapshot["ticket"], true);
+    assert!(root_snapshot["tools"].as_array().unwrap().contains(&serde_json::json!("ticket")));
+    assert!(root_snapshot["tool_definitions"].get("ticket").is_some());
+    let child_snapshot = runtime.snapshot_for(&child).expect("child snapshot");
+    assert!(child_snapshot.get("ticket").is_none());
+    assert!(!child_snapshot["tools"].as_array().unwrap().contains(&serde_json::json!("ticket")));
+    let automation = runtime
+        .create_session(
+            &project,
+            &NewSession { agent: Some("build".into()), launched_by: Some("automation".into()), ..Default::default() },
+            None,
+            None,
+        )
+        .expect("automation root");
+    assert_eq!(runtime.snapshot_for(&automation).expect("automation snapshot")["ticket"], true);
+    runtime.delete_session(&automation.id, false).await.expect("delete automation root");
+    let old = runtime.store.db().create_session(&project, nx_store::NewSession::new("old", "build")).unwrap();
+    let old_snapshot = runtime.snapshot_for(&old).expect("old snapshot");
+    assert!(old_snapshot.get("ticket").is_none());
+    assert!(!old_snapshot["tools"].as_array().unwrap().contains(&serde_json::json!("ticket")));
+    assert!(runtime.session_json(&old).expect("old json")["ticket"].is_null());
+    runtime.delete_session(&old.id, false).await.expect("delete old");
+    assert!(runtime.session_json(&root).expect("root json")["ticket"].is_null());
+
     // A switched-off tool leaves the stored definitions; switching it on restores the same bytes.
     let before = runtime.snapshot_for(&root).expect("snapshot");
     let update = |disabled: &[&str]| SessionUpdate {

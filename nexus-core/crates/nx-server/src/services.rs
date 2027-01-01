@@ -13,7 +13,7 @@ use nx_services::automations::service::{AutomationService, Options as Automation
 use nx_services::scheduled_sends::service::{Options as ScheduledOptions, ScheduledSendService};
 use nx_services::scheduled_sends::store::ScheduledSendStore;
 use nx_services::tickets::service::{Options as TicketOptions, TicketService};
-use nx_types::{CoreApi, CoreError, EventSink, Observer, Publish, Session};
+use nx_types::{CoreApi, CoreError, EventSink, Observer, Publish, Session, ToolError};
 use serde_json::Value;
 
 /// Attention recomputes in a task, as Python's does. A session going busy is noted for the next
@@ -149,6 +149,31 @@ impl Services for ServerServices {
             .validate(scope, name, content, project_id)
             .map(|_| ())
             .map_err(|error| error.message().to_owned())
+    }
+
+    fn ticket_for_session(&self, session_id: &str) -> Option<Value> {
+        self.tickets.ticket_for_session(session_id)
+    }
+
+    async fn ticket_tool(&self, session: &Session, args: &Value) -> Result<String, ToolError> {
+        nx_services::tickets::tool::run(&self.tickets, session, args).await
+    }
+
+    fn ticket_handoff(&self, old_session_id: &str, new_session_id: &str) -> Result<(), CoreError> {
+        self.tickets.handoff_link(old_session_id, new_session_id)
+    }
+
+    fn ticket_archived(&self, session_ids: &[String]) -> Result<(), CoreError> {
+        self.tickets.session_archived(session_ids)
+    }
+
+    fn ticket_directory(
+        &self,
+        session_id: &str,
+        worktree: Option<&str>,
+        branch: Option<&str>,
+    ) -> Result<(), CoreError> {
+        self.tickets.set_directory_fact(session_id, worktree, branch)
     }
 }
 

@@ -14,8 +14,14 @@ async fn send(app: &Arc<App>, method: &str, target: &str, value: Value) -> (u16,
     (status, json)
 }
 
+fn ticket_test_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ticket_routes_create_list_patch_comment_hand_edit_picture_and_delete() {
+    let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
     let project_dir = env._dir.path().join("ticket-project");
@@ -121,4 +127,77 @@ async fn ticket_routes_create_list_patch_comment_hand_edit_picture_and_delete() 
         (response.status, json_body(&response))
     };
     assert_eq!(status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_ticket_is_in_session_json_and_core_updates_worktree_branch_and_archive_log() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let project_dir = env._dir.path().join("facts-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project_dir = project_dir.canonicalize().unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).current_dir(&project_dir).output().expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+    std::fs::write(project_dir.join("a.txt"), "one\n").unwrap();
+    git(&["add", "a.txt"]);
+    git(&["commit", "-q", "-m", "first"]);
+    let worktree = env._dir.path().join("facts-worktree");
+    git(&["worktree", "add", "-q", worktree.to_string_lossy().as_ref(), "-b", "facts-branch"]);
+    let worktree = worktree.canonicalize().unwrap();
+
+    let project = env.runtime.open_project(&project_dir.to_string_lossy(), Some("facts"), false).unwrap();
+    let fields = nx_types::NewSession { agent: Some("build".into()), ..Default::default() };
+    let session = env.runtime.create_session(&project, &fields, None, None).unwrap();
+    let sid = session.id.clone();
+    let (status, created) =
+        send(app, "POST", "/api/ticket", json!({"title": "Facts", "goal": "Keep facts", "project": project.id})).await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let path = home().join("tickets").join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text.replace("sessions: []", &format!("sessions: [{sid}]"));
+    assert!(text.contains(&sid), "{text}");
+    std::fs::write(&path, text).unwrap();
+    let (status, detail) = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        (response.status, json_body(&response))
+    };
+    assert_eq!(status, 200, "{detail}");
+    let json = env.runtime.session_json(&env.runtime.session(&sid).unwrap()).unwrap();
+    assert_eq!(json["ticket"], json!({"id": id, "title": "Facts"}));
+
+    env.runtime
+        .change_directory(&sid, &json!(worktree.to_string_lossy().to_string()), "api")
+        .await
+        .expect("move into worktree");
+    let detail = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        json_body(&response)
+    };
+    assert_eq!(detail["worktree"], json!(worktree.to_string_lossy().to_string()), "{detail}");
+    assert_eq!(detail["branch"], "facts-branch", "{detail}");
+
+    env.runtime
+        .change_directory(&sid, &json!(project_dir.to_string_lossy().to_string()), "api")
+        .await
+        .expect("move back to checkout");
+    let detail = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        json_body(&response)
+    };
+    assert!(detail["worktree"].is_null() && detail["branch"].is_null(), "{detail}");
+
+    env.runtime.archive_session(&sid, true, false).expect("archive");
+    let detail = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        json_body(&response)
+    };
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Session archived")));
 }

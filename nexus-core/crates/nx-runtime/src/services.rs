@@ -60,4 +60,33 @@ pub trait Services: Send + Sync {
         content: &serde_json::Value,
         project_id: Option<&str>,
     ) -> Result<(), String>;
+    /// The ticket whose current session is this one: `{id, title}`.
+    fn ticket_for_session(&self, _session_id: &str) -> Option<serde_json::Value> {
+        None
+    }
+    /// Run the `ticket` tool for one session.
+    async fn ticket_tool(
+        &self,
+        _session: &nx_types::Session,
+        _args: &serde_json::Value,
+    ) -> Result<String, nx_types::ToolError> {
+        Err(nx_types::ToolError::new("tickets are not available"))
+    }
+    /// A handoff moved from one session to another: move the ticket link and log Handed off.
+    fn ticket_handoff(&self, _old_session_id: &str, _new_session_id: &str) -> Result<(), nx_types::CoreError> {
+        Ok(())
+    }
+    /// These sessions were archived: log Session archived on tickets they currently own.
+    fn ticket_archived(&self, _session_ids: &[String]) -> Result<(), nx_types::CoreError> {
+        Ok(())
+    }
+    /// Keep the ticket's worktree and branch in step with its current session's directory.
+    fn ticket_directory(
+        &self,
+        _session_id: &str,
+        _worktree: Option<&str>,
+        _branch: Option<&str>,
+    ) -> Result<(), nx_types::CoreError> {
+        Ok(())
+    }
 }

@@ -2,6 +2,7 @@
 
 pub mod files;
 pub mod service;
+pub mod tool;
 
 #[cfg(test)]
 mod tests;

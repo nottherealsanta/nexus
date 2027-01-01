@@ -820,6 +820,18 @@ impl Runtime {
         let inherited: Vec<StoredMessage> = stored.into_iter().take(settled).collect();
         snapshot["origin"] = "fork".into();
         snapshot["created"] = now().into();
+        // A fork never gets the ticket tool, even when its parent is a new root session with it.
+        if let Some(map) = snapshot.as_object_mut() {
+            map.remove("ticket");
+            for key in ["tools", "tool_order"] {
+                if let Some(Value::Array(items)) = map.get_mut(key) {
+                    items.retain(|item| item.as_str() != Some(nx_config::agents::TICKET_TOOL));
+                }
+            }
+            if let Some(Value::Object(definitions)) = map.get_mut("tool_definitions") {
+                definitions.remove(nx_config::agents::TICKET_TOOL);
+            }
+        }
         let _ = self.session(&parent.id)?;
         if self.state().closing_sessions.contains(&parent.id) {
             return Err(CoreError::conflict("session is being deleted"));

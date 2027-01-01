@@ -281,6 +281,17 @@ impl Runtime {
                         }
                     })
                 }
+                agents_::TICKET_TOOL => {
+                    let (weak, session) = (weak.clone(), session.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session) = (weak.clone(), session.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            runtime.ticket_tool(&session, &args).await
+                        }
+                    })
+                }
                 agents_::NOTIFY_TOOL => {
                     let (weak, session_id) = (weak.clone(), session.id.clone());
                     bound(spec, move |args, _ctx| {
@@ -680,10 +691,7 @@ impl Runtime {
         let settings: Arc<dyn nx_tools::Settings> = Arc::new(ConfigSettings);
         let spec = |name: &str| nx_tools::spec(name).ok_or_else(|| ToolError::new(format!("unknown tool {name}")));
         match tool {
-            "bash" => self
-                .bash_tool(spec("bash")?, &session, &root.id, settings, true, true)
-                .run(args, ctx)
-                .await,
+            "bash" => self.bash_tool(spec("bash")?, &session, &root.id, settings, true, true).run(args, ctx).await,
             "bash_output" => self.bash_output_tool(spec("bash_output")?, &session, &root.id).run(args, ctx).await,
             "bash_kill" => self.bash_kill_tool(spec("bash_kill")?, &root.id).run(args, ctx).await,
             "read" | "grep" | "glob" | "edit" | "patch" | "write" => {

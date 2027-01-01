@@ -497,6 +497,11 @@ impl Runtime {
         // Python does these without yielding; here another thread must not see an idle session with a running handoff.
         self.store.db().update_handoff(handoff_id, "completed", None, Some(now()), Some(new_id), None)?;
         self.state().handoffs.remove(session_id);
+        if let Some(services) = self.services()
+            && let Err(error) = services.ticket_handoff(session_id, new_id)
+        {
+            tracing::warn!("ticket handoff link {session_id} -> {new_id}: {error:?}");
+        }
         // Its running jobs now count on the continuation, so the old row must drop them.
         if self.jobs.running().iter().any(|job| matches!(self.job_session(job), Ok(Some(id)) if id == new_id)) {
             self.publish_running_shells(session_id);

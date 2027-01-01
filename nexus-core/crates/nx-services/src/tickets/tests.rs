@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 use super::files;
 use super::service::{Options, TicketService};
+use super::tool;
 use crate::attention::Attention;
 use crate::testing::{TestClock, TestCore, TestEvents, TestMcp};
 
@@ -59,6 +60,10 @@ impl Fixture {
 
     fn create(&self, title: &str) -> String {
         self.service.create(&json!({"title": title})).expect("create")["id"].as_str().expect("id").to_owned()
+    }
+
+    fn session_row(&self, id: &str) -> nx_types::Session {
+        self.store.peek(|db| db.session(id)).expect("store").expect("session")
     }
 }
 
@@ -480,4 +485,289 @@ fn patching_status_logs_and_done_clears_needs_you() {
     let count = detail["log"].as_array().unwrap().len();
     let detail = fix.service.patch(&c, &json!({"status": "todo"})).unwrap();
     assert_eq!(detail["log"].as_array().unwrap().len(), count);
+}
+
+#[test]
+fn tool_definition_is_short_and_names_every_action_and_field() {
+    let definition = tool::definition();
+    assert_eq!(definition.name, "ticket");
+    for action in tool::ACTIONS {
+        assert!(definition.description.contains(action), "{action} missing");
+        assert!(definition.parameters["properties"]["action"]["enum"].as_array().unwrap().contains(&json!(action)));
+    }
+    for field in [
+        "id",
+        "status",
+        "scope",
+        "title",
+        "goal",
+        "done_when",
+        "now",
+        "log",
+        "decision",
+        "check",
+        "images",
+        "plan",
+        "kind",
+        "question",
+        "options",
+        "recommended",
+    ] {
+        assert!(definition.parameters["properties"].get(field).is_some(), "{field} missing");
+    }
+    assert!(definition.description.contains("ask for a review instead"));
+    assert!(definition.description.chars().count() < 900, "definition is paid for in every session");
+}
+
+#[tokio::test]
+async fn tool_lists_gets_and_creates_tickets() {
+    let fix = Fixture::new();
+    let project = fix.project("Tool");
+    let sid = fix.session(&project, "worker");
+    let session = fix.session_row(&sid);
+    let created = tool::run(
+        &fix.service,
+        &session,
+        &json!({
+            "action": "create", "title": "First", "goal": "Do it", "done_when": ["one", "two"]
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(created.contains("todo"), "{created}");
+    let global = tool::run(
+        &fix.service,
+        &session,
+        &json!({
+            "action": "create", "title": "Global", "goal": "Elsewhere", "scope": "global"
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(global.contains("GEN-1"), "{global}");
+    let detail = fix.service.detail("TOO-1").unwrap();
+    assert_eq!(detail["status"], "todo");
+    assert_eq!(detail["project_id"], project.id);
+    assert!(detail["session"].is_null());
+
+    let line = tool::run(&fix.service, &session, &json!({"action": "list"})).await.unwrap();
+    assert_eq!(line.lines().count(), 1, "{line}");
+    assert!(line.contains("TOO-1") && line.contains("First"), "{line}");
+    let global_line = tool::run(&fix.service, &session, &json!({"action": "list", "scope": "global"})).await.unwrap();
+    assert_eq!(global_line.lines().count(), 1, "{global_line}");
+    assert!(global_line.contains("GEN-1"), "{global_line}");
+    let all =
+        tool::run(&fix.service, &session, &json!({"action": "list", "scope": "all", "status": "todo"})).await.unwrap();
+    assert_eq!(all.lines().count(), 2, "{all}");
+    let done =
+        tool::run(&fix.service, &session, &json!({"action": "list", "scope": "all", "status": "done"})).await.unwrap();
+    assert_eq!(done, "No tickets.");
+
+    // 25 log entries: get shows only the last 20 and the ticket's path and rules.
+    for index in 0..25 {
+        fix.service.append_log("TOO-1", &sid, &format!("entry-{index:02}"), &[]).unwrap();
+    }
+    let brief = tool::run(&fix.service, &session, &json!({"action": "get", "id": "TOO-1"})).await.unwrap();
+    assert_eq!(brief.matches("entry-").count(), 20, "{brief}");
+    assert!(!brief.contains("entry-00") && brief.contains("entry-24"), "{brief}");
+    assert!(brief.contains("Keep Now and the log short and current"), "{brief}");
+    assert!(brief.contains(&fix.root().join("TOO-1.md").to_string_lossy().to_string()), "{brief}");
+    let stored = tool::run(&fix.service, &session, &json!({"action": "get", "id": "TOO-1"})).await.unwrap();
+    assert_eq!(stored, brief);
+}
+
+#[tokio::test]
+async fn tool_take_checks_busy_and_in_progress_conflicts_and_links_the_session() {
+    let fix = Fixture::new();
+    let project = fix.project("Take");
+    let one = fix.session(&project, "one");
+    let two = fix.session(&project, "two");
+    let first = fix.session_row(&one);
+    let second = fix.session_row(&two);
+    let id = fix.service.create(&json!({"title": "Take me", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let took = tool::run(&fix.service, &first, &json!({"action": "take", "id": id})).await.unwrap();
+    assert!(took.contains("in_progress"), "{took}");
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["status"], "in_progress");
+    assert_eq!(detail["sessions"][0]["id"], one);
+    assert_eq!(detail["log"].as_array().unwrap().last().unwrap()["by"], "nexus");
+    assert_eq!(detail["log"].as_array().unwrap().last().unwrap()["text"], "Started");
+    assert_eq!(fix.service.ticket_for_session(&one), Some(json!({"id": id, "title": "Take me"})));
+    assert!(fix.service.ticket_for_session(&two).is_none());
+
+    // Taking the same ticket again from the same session is a no-op.
+    let entries = detail["log"].as_array().unwrap().len();
+    tool::run(&fix.service, &first, &json!({"action": "take", "id": id})).await.unwrap();
+    assert_eq!(fix.service.detail(&id).unwrap()["log"].as_array().unwrap().len(), entries);
+
+    // Another session cannot take it while this one runs.
+    fix.core.state.lock().unwrap().running.insert(one.clone());
+    let busy = tool::run(&fix.service, &second, &json!({"action": "take", "id": id})).await.unwrap_err();
+    assert!(busy.0.contains("busy"), "{}", busy.0);
+    fix.core.state.lock().unwrap().running.remove(&one);
+
+    let moved = tool::run(&fix.service, &second, &json!({"action": "take", "id": id})).await.unwrap();
+    assert!(moved.contains("in_progress"), "{moved}");
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["sessions"].as_array().unwrap().last().unwrap()["id"], two);
+    assert_eq!(fix.service.ticket_for_session(&one), None);
+
+    // A session working on one in-progress ticket cannot take a second one.
+    let other = fix.create("Other");
+    let conflict = tool::run(&fix.service, &second, &json!({"action": "take", "id": other})).await.unwrap_err();
+    assert!(conflict.0.contains("in progress") && conflict.0.contains(&id), "{}", conflict.0);
+}
+
+#[tokio::test]
+async fn tool_updates_atomically_with_real_pictures_and_refuses_done() {
+    let fix = Fixture::new();
+    let project = fix.project("Update");
+    let sid = fix.session(&project, "worker");
+    let session = fix.session_row(&sid);
+    let id = fix
+        .service
+        .create(&json!({
+            "title": "Update me", "project": project.id,
+            "done_when": [{"text": "one", "done": false}, {"text": "two", "done": false}]
+        }))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    tool::run(&fix.service, &session, &json!({"action": "take", "id": id})).await.unwrap();
+
+    let png = b"\x89PNG\r\n\x1a\npicture-bytes";
+    std::fs::write(std::path::Path::new(&project.path).join("shot.png"), png).unwrap();
+    let result = tool::run(
+        &fix.service,
+        &session,
+        &json!({
+            "action": "update", "now": "Next", "log": "Built it", "decision": "Use SQLite",
+            "check": [2], "done_when": ["one", "two", "three"], "images": ["shot.png"]
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(result.contains("Updated"), "{result}");
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["now"], "Next");
+    assert_eq!(detail["done_when"][1]["done"], true);
+    assert_eq!(detail["done_when"].as_array().unwrap().len(), 3);
+    assert_eq!(detail["decisions"][0]["text"], "Use SQLite");
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["by"], sid);
+    assert_eq!(entry["text"], "Built it");
+    assert_eq!(entry["images"], json!(["shot.png"]));
+    assert_eq!(std::fs::read(fix.root().join("files").join(&id).join("shot.png")).unwrap(), png);
+
+    // An invalid picture leaves no copied picture and no ticket change.
+    std::fs::write(std::path::Path::new(&project.path).join("good.png"), png).unwrap();
+    std::fs::write(std::path::Path::new(&project.path).join("bad.png"), b"not a picture").unwrap();
+    let before = fix.service.detail(&id).unwrap();
+    let failed = tool::run(
+        &fix.service,
+        &session,
+        &json!({
+            "action": "update", "now": "Never", "images": ["good.png", "bad.png"]
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(failed.0.contains("PNG"), "{}", failed.0);
+    let after = fix.service.detail(&id).unwrap();
+    assert_eq!(before, after);
+    assert!(!fix.root().join("files").join(&id).join("good.png").exists());
+
+    let done = tool::run(&fix.service, &session, &json!({"action": "update", "status": "done"})).await.unwrap_err();
+    assert!(done.0.contains("ask for a review instead"), "{}", done.0);
+    assert_eq!(fix.service.detail(&id).unwrap()["status"], "in_progress");
+
+    let check =
+        tool::run(&fix.service, &session, &json!({"action": "update", "now": "No", "check": [9]})).await.unwrap_err();
+    assert!(check.0.contains("no checklist item 9"), "{}", check.0);
+    assert_eq!(fix.service.detail(&id).unwrap()["now"], "Next");
+    let long =
+        tool::run(&fix.service, &session, &json!({"action": "update", "log": "l".repeat(281)})).await.unwrap_err();
+    assert!(long.0.contains("280"), "{}", long.0);
+}
+
+#[tokio::test]
+async fn tool_ask_keeps_in_progress_sets_needs_you_and_tells_the_agent_to_end_its_turn() {
+    let fix = Fixture::new();
+    let project = fix.project("Ask");
+    let sid = fix.session(&project, "worker");
+    let session = fix.session_row(&sid);
+    let id = fix.service.create(&json!({"title": "Ask me", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let png = b"\x89PNG\r\n\x1a\npicture-bytes";
+    std::fs::write(std::path::Path::new(&project.path).join("ask.png"), png).unwrap();
+    let result = tool::run(
+        &fix.service,
+        &session,
+        &json!({
+            "action": "ask", "id": id, "kind": "decision", "question": "Keep it?",
+            "options": ["Remove it", "Keep it"], "recommended": 1, "images": ["ask.png"]
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(result.contains("end your turn"), "{result}");
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["status"], "in_progress");
+    assert_eq!(detail["needs_you"]["kind"], "decision");
+    assert_eq!(detail["needs_you"]["question"], "Keep it?");
+    assert_eq!(detail["needs_you"]["recommended"], 1);
+    assert_eq!(detail["needs_you"]["images"], json!(["ask.png"]));
+    assert_eq!(std::fs::read(fix.root().join("files").join(&id).join("ask.png")).unwrap(), png);
+
+    // update and ask without id or a session ticket name take.
+    let fresh_sid = fix.session(&project, "fresh");
+    let fresh = fix.session_row(&fresh_sid);
+    let missing = tool::run(&fix.service, &fresh, &json!({"action": "update", "now": "x"})).await.unwrap_err();
+    assert!(missing.0.contains("take"), "{}", missing.0);
+    let missing = tool::run(&fix.service, &fresh, &json!({"action": "ask", "kind": "question"})).await.unwrap_err();
+    assert!(missing.0.contains("take"), "{}", missing.0);
+}
+
+#[test]
+fn handoff_archive_and_directory_facts_update_the_linked_ticket() {
+    let fix = Fixture::new();
+    let project = fix.project("Facts");
+    let old = fix.session(&project, "old");
+    let new = fix.session(&project, "new");
+    let id = fix.service.create(&json!({"title": "Facts", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service.take(&id, &old).unwrap();
+    fix.service.set_directory_fact(&old, Some("/tmp/wt/one"), Some("feature")).unwrap();
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["worktree"], "/tmp/wt/one");
+    assert_eq!(detail["branch"], "feature");
+
+    fix.service.handoff_link(&old, &new).unwrap();
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["sessions"].as_array().unwrap().last().unwrap()["id"], new);
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Handed off")));
+    assert_eq!(fix.service.ticket_for_session(&old), None);
+    assert_eq!(fix.service.ticket_for_session(&new).unwrap()["id"], id);
+
+    // A directory fact only touches the ticket whose current session is this one.
+    fix.service.set_directory_fact(&old, Some("/tmp/wt/wrong"), Some("wrong")).unwrap();
+    assert_eq!(fix.service.detail(&id).unwrap()["worktree"], "/tmp/wt/one");
+    fix.service.set_directory_fact(&new, None, Some("ignored")).unwrap();
+    let detail = fix.service.detail(&id).unwrap();
+    assert!(detail["worktree"].is_null() && detail["branch"].is_null());
+
+    fix.service.session_archived(std::slice::from_ref(&old)).unwrap();
+    assert_eq!(fix.service.detail(&id).unwrap()["log"].as_array().unwrap().len(), 2);
+    fix.service.session_archived(std::slice::from_ref(&new)).unwrap();
+    let entry = fix.service.detail(&id).unwrap()["log"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Session archived")));
 }

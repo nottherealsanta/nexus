@@ -143,7 +143,7 @@
     {
      "model": "m",
      "instructions_matches_first": true,
-     "tools": 24,
+     "tools": 25,
      "tools_matches_first": true,
      "message_count": 1,
      "last_user": "hello"
@@ -152,7 +152,7 @@
      "model": "m",
      "instructions_matches_first": true,
      "tools": 24,
-     "tools_matches_first": true,
+     "tools_matches_first": false,
      "message_count": 3,
      "last_user": "[Nexus side question] This is a quick side question from the user, answered in a hidden side view that is not part of the main conversation. Only read: make no edits and run no long-running or heavy commands (no builds or full test suites). You have at most 10 tool calls and about two minutes, so be quick, answer fast and be very much to the point. Keep the reply short: answer in a few sentences or a short list, no headings, no preamble, no recap of what you looked at. Give more detail only if the question asks for it.\n\nQuestion: what does the readme say?"
     }
@@ -384,7 +384,7 @@
     {
      "model": "m",
      "instructions_matches_first": true,
-     "tools": 24,
+     "tools": 25,
      "tools_matches_first": true,
      "message_count": 1,
      "last_user": "go"
@@ -392,7 +392,7 @@
     {
      "model": "m",
      "instructions_matches_first": true,
-     "tools": 24,
+     "tools": 25,
      "tools_matches_first": true,
      "message_count": 3,
      "last_user": "The context window of this session is nearly full, so the work continues in a new session that starts from your reply and nothing else. Write that handoff now. Do not call any tool: tools are unavailable for this reply and a call will not be run. Write it so a fresh agent with the same tools and no memory of this conversation can carry on without asking the user to repeat anything. Use these headings, in order, and keep every one even if it is empty (write `None`):\n\n## Goal\nWhat the user wants, in their words where the wording matters, and any constraints or preferences they stated.\n## State\nWhat is done and verified, what is half done, and what failed or was ruled out and why.\n## Decisions\nChoices made with the user and the reason, so they are not reopened.\n## Files and commands\nExact paths touched or still relevant, with one line each on what changed or why it matters; commands that run the build, tests or checks; running jobs.\n## Open questions\nAnything awaiting the user or unresolved.\n## Next steps\nThe next concrete actions, in order, starting with the one to take first.\n\nBe specific: names, paths, error messages and numbers, not descriptions of them. Keep exact paths, commands and IDs verbatim. Say which checks passed and what is still unverified. Do not restate the system prompt or project instruction files, which the new session already has. Omit pleasantries and apologies.\n\nThe last 1 complete turn of this session will follow your summary verbatim, so do not repeat them; summarize only what is needed to carry on."
@@ -400,7 +400,7 @@
     {
      "model": "m",
      "instructions_matches_first": true,
-     "tools": 24,
+     "tools": 25,
      "tools_matches_first": true,
      "message_count": 3,
      "last_user": "go"
@@ -859,7 +859,7 @@
     {
      "model": "m",
      "instructions_matches_first": true,
-     "tools": 24,
+     "tools": 25,
      "tools_matches_first": true,
      "message_count": 1,
      "last_user": "go"
@@ -867,7 +867,7 @@
     {
      "model": "m",
      "instructions_matches_first": true,
-     "tools": 24,
+     "tools": 25,
      "tools_matches_first": true,
      "message_count": 3,
      "last_user": "The context window of this session is nearly full, so the work continues in a new session that starts from your reply and nothing else. Write that handoff now. Do not call any tool: tools are unavailable for this reply and a call will not be run. Write it so a fresh agent with the same tools and no memory of this conversation can carry on without asking the user to repeat anything. Use these headings, in order, and keep every one even if it is empty (write `None`):\n\n## Goal\nWhat the user wants, in their words where the wording matters, and any constraints or preferences they stated.\n## State\nWhat is done and verified, what is half done, and what failed or was ruled out and why.\n## Decisions\nChoices made with the user and the reason, so they are not reopened.\n## Files and commands\nExact paths touched or still relevant, with one line each on what changed or why it matters; commands that run the build, tests or checks; running jobs.\n## Open questions\nAnything awaiting the user or unresolved.\n## Next steps\nThe next concrete actions, in order, starting with the one to take first.\n\nBe specific: names, paths, error messages and numbers, not descriptions of them. Keep exact paths, commands and IDs verbatim. Say which checks passed and what is still unverified. Do not restate the system prompt or project instruction files, which the new session already has. Omit pleasantries and apologies.\n\nThe last 1 complete turn of this session will follow your summary verbatim, so do not repeat them; summarize only what is needed to carry on."

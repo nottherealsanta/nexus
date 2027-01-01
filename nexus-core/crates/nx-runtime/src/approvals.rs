@@ -17,6 +17,7 @@ use nx_types::{Approval, CoreError, EventSink, Part, Publish, ReplyOptions, Sess
 use crate::{Runtime, state::PendingApproval};
 
 const AUTOMATION_TOOL: &str = nx_config::agents::AUTOMATION_TOOL;
+const TICKET_TOOL: &str = nx_config::agents::TICKET_TOOL;
 
 /// Calls which never need approval unless a permission rule says otherwise.
 pub(crate) const AUTO_APPROVED: &[&str] = &[
@@ -37,6 +38,7 @@ pub(crate) const AUTO_APPROVED: &[&str] = &[
     "lsp",
     "escalate",
     "notify",
+    "ticket",
     "code",
     "ask",
     "edit",
@@ -58,6 +60,7 @@ const FORK_REFUSED: &[&str] = &[
     "browser_screenshot",
     "automation",
     "notify",
+    "ticket",
 ];
 
 /// The waiting side of one approval. Dropping it (an interrupted turn) removes the request and says so.
@@ -411,6 +414,10 @@ impl Runtime {
                 denied.reason()
             )));
         }
+        // The ticket tool changes only tickets and starts no agent: it never asks, even under an ask rule.
+        if tool == TICKET_TOOL {
+            return Ok(ApprovalDecision::Allow);
+        }
         if collides && verdict.as_ref().is_some_and(|found| found.action == Action::Allow) {
             // The normalized key is shared with a different target, so this allow rule cannot say which one
             // the user meant. Fall through to the session's permission, an exact target grant, or an approval.
@@ -447,13 +454,7 @@ impl Runtime {
         } else {
             "the session's permissions need the user's confirmation".to_owned()
         };
-        Ok(ApprovalDecision::Ask(AskInfo {
-            grant,
-            chrome,
-            verdict,
-            reason,
-            manager: session.kind == "manager",
-        }))
+        Ok(ApprovalDecision::Ask(AskInfo { grant, chrome, verdict, reason, manager: session.kind == "manager" }))
     }
 
     /// Whether a call would need the approval prompt, without publishing one or waiting: `None` is allowed,

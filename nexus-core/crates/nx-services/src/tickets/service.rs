@@ -135,7 +135,7 @@ fn atomic_write(path: &Path, text: &str) -> Result<()> {
     std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path)).map_err(io)
 }
 
-fn parse_done_when(value: &Value) -> std::result::Result<Vec<Check>, String> {
+pub(super) fn parse_done_when(value: &Value) -> std::result::Result<Vec<Check>, String> {
     let items = value.as_array().ok_or("done_when must be a list")?;
     let mut out = Vec::new();
     for item in items {
@@ -698,6 +698,13 @@ impl TicketService {
         files::parse_file(&path, id).map_err(|e| CoreError::Invalid(format!("ticket {id} has an error: {e}")))
     }
 
+    fn write_ticket_locked(root: &Path, mut ticket: Ticket, now: f64) -> Result<()> {
+        ticket.updated = now;
+        files::validate_ticket(&ticket).map_err(CoreError::Invalid)?;
+        let text = files::render(&ticket);
+        atomic_write(&root.join(format!("{}.md", ticket.id)), &text)
+    }
+
     fn update_ticket<F>(&self, id: &str, f: F) -> Result<()>
     where
         F: FnOnce(&mut Ticket, &Self, f64) -> Result<()>,
@@ -712,6 +719,74 @@ impl TicketService {
         files::validate_ticket(&ticket).map_err(CoreError::Invalid)?;
         let text = files::render(&ticket);
         atomic_write(&path, &text)?;
+        self.reload(true)?;
+        Ok(())
+    }
+
+    /// Validate and apply a ticket edit plus optional copied pictures in one write.
+    ///
+    /// Every ticket rule and picture type/size is checked before any file is copied. Newly copied pictures
+    /// are removed again if the ticket write fails.
+    pub(super) fn edit<F>(&self, id: &str, pictures: &[(String, Vec<u8>)], f: F) -> Result<()>
+    where
+        F: FnOnce(&mut Ticket, &Self, f64, &[String]) -> Result<()>,
+    {
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        files::check_id(id).map_err(CoreError::Invalid)?;
+        let path = root.join(format!("{id}.md"));
+        let mut ticket = Self::read_fresh(&root, id)?;
+        if pictures.len() > files::LIMIT_PICTURES {
+            return Err(CoreError::Invalid(format!("a call has at most {} pictures", files::LIMIT_PICTURES)));
+        }
+        let mut named: Vec<(String, Vec<u8>)> = Vec::new();
+        for (name, bytes) in pictures {
+            let name = files::picture_file_name(name, bytes).map_err(CoreError::Invalid)?;
+            named.push((name, bytes.clone()));
+        }
+        let folder = files::files_dir(&root, id);
+        let existed = folder.exists();
+        let mut existing: HashSet<String> = HashSet::new();
+        if let Ok(entries) = std::fs::read_dir(&folder) {
+            for entry in entries.flatten() {
+                existing.insert(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        let mut names = Vec::new();
+        for (name, _) in &named {
+            let unique = files::unique_name(&existing, name);
+            existing.insert(unique.clone());
+            names.push(unique);
+        }
+        let now = self.now();
+        f(&mut ticket, self, now, &names)?;
+        ticket.updated = now;
+        files::validate_ticket(&ticket).map_err(CoreError::Invalid)?;
+        let text = files::render(&ticket);
+        let cleanup = |written: &[PathBuf]| {
+            for file in written {
+                let _ = std::fs::remove_file(file);
+            }
+            if !existed {
+                let _ = std::fs::remove_dir(&folder);
+            }
+        };
+        let mut written: Vec<PathBuf> = Vec::new();
+        if !named.is_empty() {
+            std::fs::create_dir_all(&folder).map_err(|e| CoreError::Internal(format!("{e}: {}", folder.display())))?;
+            for ((_, bytes), unique) in named.iter().zip(names.iter()) {
+                let target = folder.join(unique);
+                if let Err(error) = file_io_write(&target, bytes) {
+                    cleanup(&written);
+                    return Err(error);
+                }
+                written.push(target);
+            }
+        }
+        if let Err(error) = atomic_write(&path, &text) {
+            cleanup(&written);
+            return Err(error);
+        }
         self.reload(true)?;
         Ok(())
     }
@@ -1098,6 +1173,178 @@ impl TicketService {
             Ok(())
         })?;
         self.detail(id)
+    }
+
+    /// `{id, title}` of the ticket whose current session is `session_id`, if any.
+    pub fn ticket_for_session(&self, session_id: &str) -> Option<Value> {
+        let found = self.found();
+        let mut best: Option<&Ticket> = None;
+        for ticket in found.tickets.values().filter(|t| t.current_session() == Some(session_id)) {
+            let better = match best {
+                None => true,
+                Some(old) => {
+                    let rank = |t: &Ticket| t.status == "in_progress";
+                    rank(ticket) && !rank(old) || rank(ticket) == rank(old) && ticket.updated > old.updated
+                }
+            };
+            if better {
+                best = Some(ticket);
+            }
+        }
+        best.map(|ticket| json!({"id": ticket.id, "title": ticket.title}))
+    }
+
+    /// Link this session as the ticket's current session, move it to In progress and log Started.
+    pub fn take(&self, id: &str, session_id: &str) -> Result<Value> {
+        self.0.core.session(session_id)?;
+        {
+            let _guard = lock(&self.0.write);
+            let root = self.root()?;
+            let mut ticket = Self::read_fresh(&root, id)?;
+            if let Some(current) = ticket.current_session()
+                && current != session_id
+                && self.0.core.is_running(current)
+            {
+                return Err(CoreError::conflict(format!("ticket {id} has a busy session {current}")));
+            }
+            let busy_other = self
+                .found()
+                .tickets
+                .values()
+                .find(|other| {
+                    other.id != ticket.id
+                        && other.current_session() == Some(session_id)
+                        && other.status == "in_progress"
+                })
+                .map(|other| other.id.clone());
+            if let Some(other) = busy_other {
+                return Err(CoreError::conflict(format!(
+                    "session {session_id} already has ticket {other} in progress"
+                )));
+            }
+            if ticket.current_session() != Some(session_id) || ticket.status != "in_progress" {
+                let now = self.now();
+                ticket.sessions.retain(|s| s != session_id);
+                ticket.sessions.push(session_id.to_owned());
+                ticket.status = "in_progress".into();
+                ticket.done_at = None;
+                ticket.log.push(LogEntry {
+                    time: local_strftime("%Y-%m-%d %H:%M", now),
+                    by: "nexus".into(),
+                    text: "Started".into(),
+                    images: Vec::new(),
+                });
+                Self::write_ticket_locked(&root, ticket, now)?;
+                self.reload(true)?;
+            }
+        }
+        self.detail(id)
+    }
+
+    /// A handoff moves the link from the old session to the new one and logs Handed off.
+    pub fn handoff_link(&self, old_session_id: &str, new_session_id: &str) -> Result<()> {
+        self.0.core.session(new_session_id)?;
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        let ids: Vec<String> = self
+            .found()
+            .tickets
+            .values()
+            .filter(|ticket| ticket.current_session() == Some(old_session_id))
+            .map(|ticket| ticket.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let now = self.now();
+        for id in &ids {
+            let mut ticket = Self::read_fresh(&root, id)?;
+            if ticket.current_session() != Some(old_session_id) {
+                continue;
+            }
+            ticket.sessions.retain(|s| s != new_session_id);
+            ticket.sessions.push(new_session_id.to_owned());
+            ticket.log.push(LogEntry {
+                time: local_strftime("%Y-%m-%d %H:%M", now),
+                by: "nexus".into(),
+                text: "Handed off".into(),
+                images: Vec::new(),
+            });
+            Self::write_ticket_locked(&root, ticket, now)?;
+        }
+        self.reload(true)?;
+        Ok(())
+    }
+
+    /// Archiving the current session of a ticket logs Session archived by nexus.
+    pub fn session_archived(&self, session_ids: &[String]) -> Result<()> {
+        let ids: HashSet<&str> = session_ids.iter().map(String::as_str).collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        let tickets: Vec<String> = self
+            .found()
+            .tickets
+            .values()
+            .filter(|ticket| ticket.current_session().is_some_and(|sid| ids.contains(sid)))
+            .map(|ticket| ticket.id.clone())
+            .collect();
+        if tickets.is_empty() {
+            return Ok(());
+        }
+        let now = self.now();
+        for id in &tickets {
+            let mut ticket = Self::read_fresh(&root, id)?;
+            if !ticket.current_session().is_some_and(|sid| ids.contains(sid)) {
+                continue;
+            }
+            ticket.log.push(LogEntry {
+                time: local_strftime("%Y-%m-%d %H:%M", now),
+                by: "nexus".into(),
+                text: "Session archived".into(),
+                images: Vec::new(),
+            });
+            Self::write_ticket_locked(&root, ticket, now)?;
+        }
+        self.reload(true)?;
+        Ok(())
+    }
+
+    /// Keep worktree and branch facts in step with the current session's directory. A project checkout clears
+    /// both; only a ticket whose current session is `session_id` changes.
+    pub fn set_directory_fact(&self, session_id: &str, worktree: Option<&str>, branch: Option<&str>) -> Result<()> {
+        let worktree = worktree.filter(|w| !w.is_empty());
+        let branch = worktree.and(branch.filter(|b| !b.is_empty()));
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        let tickets: Vec<String> = self
+            .found()
+            .tickets
+            .values()
+            .filter(|ticket| ticket.current_session() == Some(session_id))
+            .map(|ticket| ticket.id.clone())
+            .collect();
+        let now = self.now();
+        let mut written = false;
+        for id in tickets {
+            let mut ticket = Self::read_fresh(&root, &id)?;
+            if ticket.current_session() != Some(session_id) {
+                continue;
+            }
+            if ticket.worktree.as_deref() == worktree && ticket.branch.as_deref() == branch {
+                continue;
+            }
+            ticket.worktree = worktree.map(str::to_owned);
+            ticket.branch = branch.map(str::to_owned);
+            Self::write_ticket_locked(&root, ticket, now)?;
+            written = true;
+        }
+        if written {
+            self.reload(true)?;
+        }
+        Ok(())
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {

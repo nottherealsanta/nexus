@@ -63,3 +63,27 @@ question 800, 5 options of 120, 20 checklist items of 200, 4 pictures per call (
 Core is the only program that writes, one write at a time, through a temporary file and a rename. Hand edits are
 noticed by file size and mtime, so they appear in the listing and publish `ticket.updated` without a restart. A file
 that does not parse is listed with its `error` and never overwritten.
+
+## The `ticket` tool
+
+New root sessions of primary agents (including automation runs) freeze the `ticket` control tool in their snapshot;
+sub agents, read-only `fork`s, the Manager and existing sessions never get it. It changes only tickets and starts no
+agent, so it never waits for approval (a deny rule still refuses it).
+
+The actions are `list` (`status?`, `scope?` `project|global|all`), `get` (`id?`: the brief with the ticket's last 20
+log entries, path, sessions and rules), `create` (`title`, `goal`, `done_when?`, `scope?`: a To do ticket that starts
+no work), `take` (`id`: link this session, move to In progress and log Started; refused while another current session
+of the ticket is busy or this session already has another In progress ticket), `update` (`now?`, `log?`, `decision?`,
+`done_when?`, `check?` 1-based item numbers, `images?` paths relative to the session directory or absolute, `plan?`;
+at least one field) and `ask` (`kind`, `question`, `options?`, `recommended?`, `images?`: set Needs you, keep In
+progress, and tell the agent to end its turn). `id` defaults to the session's ticket; an update or ask without one
+asks the agent to take a ticket first. Setting `status: "done"` is refused: the agent asks for a review instead.
+Limits, picture checks and the single write are the same as the file's; pictures are validated before any is copied.
+
+## Sessions
+
+Session JSON has `ticket: {id, title}` or `null`. A session works on at most one ticket and a ticket has one current
+session (the last id in `sessions`). A handoff moves the link to the new session and logs Handed off. Core also logs
+Started when a session takes a ticket and Session archived when the current session is archived. As the current
+session's directory changes, `worktree` and `branch` follow a linked Git worktree and clear again in the project
+checkout. All of these Core facts are logged by `nexus`.
