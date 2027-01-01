@@ -150,6 +150,15 @@ fn answer_summary(detail: &Value, request: &AnswerRequest) -> String {
     body.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn new_session_brief_detail(detail: &Value) -> Value {
+    let mut brief = detail.clone();
+    if let Some(map) = brief.as_object_mut() {
+        map.insert("status".into(), json!("in_progress"));
+        map.insert("done_at".into(), Value::Null);
+    }
+    brief
+}
+
 fn answer_question(detail: &Value) -> String {
     let needs = &detail["needs_you"];
     let mut out = format!("{}\n", text(&needs["question"]));
@@ -314,7 +323,8 @@ impl TicketService {
         )
         .await?;
         let session = core.create_session_ready(&planned.project, planned.fields, None, false).await?;
-        let mut message = render_brief_with_note(&detail, planned.note.as_deref());
+        let brief = new_session_brief_detail(&detail);
+        let mut message = render_brief_with_note(&brief, planned.note.as_deref());
         if let Some(text) = &request.text {
             message.push_str(&format!("\n## Request\n{text}\n"));
         }
@@ -394,7 +404,7 @@ impl TicketService {
         }
         let planned = plan_new_session(self, &detail, None, None, None, None, None).await?;
         let session = core.create_session_ready(&planned.project, planned.fields, None, false).await?;
-        let mut brief = detail.clone();
+        let mut brief = new_session_brief_detail(&detail);
         if let Some(map) = brief.as_object_mut() {
             map.insert("needs_you".into(), Value::Null);
         }

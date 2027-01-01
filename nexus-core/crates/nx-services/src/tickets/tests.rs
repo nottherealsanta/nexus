@@ -874,6 +874,8 @@ async fn start_continues_an_idle_session_or_starts_a_new_one_with_the_ticket_set
     assert_eq!(prompts[0].2.as_deref(), Some("ticket"));
     let brief = &prompts[0].1;
     assert!(brief.starts_with(&format!("# {id}: Work\n")), "{brief}");
+    assert!(brief.contains("Status: in_progress"), "{brief}");
+    assert!(!brief.contains("Status: todo"), "{brief}");
     assert!(brief.contains("Goal:\nDo the work."), "{brief}");
     assert!(brief.contains("Rules:"), "{brief}");
     assert!(!brief.contains("## Request"), "{brief}");
@@ -1118,6 +1120,7 @@ async fn answer_after_archive_starts_a_new_session_and_sends_the_answer() {
     assert_ne!(new_sid, old);
     let prompt = fix.core.state.lock().unwrap().prompts.last().unwrap().1.clone();
     assert!(prompt.contains(&format!("Sessions: {old}")), "{prompt}");
+    assert!(prompt.contains("Status: in_progress"), "{prompt}");
     assert!(!prompt.contains("Needs you (decision):"), "{prompt}");
     assert!(
         prompt.contains(&format!("## Answer\nKeep?\n1. Keep\nAnswer to {id}: 1. Keep")),
