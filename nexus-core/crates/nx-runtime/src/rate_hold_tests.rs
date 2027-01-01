@@ -375,7 +375,7 @@ async fn rate_hold_defers_three_child_reports_until_due_then_one_resume_turn() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nexus.db");
     let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let releases = Arc::new(Mutex::new(Vec::<CancellationToken>::new()));
+    let releases = Arc::new(Mutex::new(Vec::<(usize, CancellationToken)>::new()));
     let (runtime, provider, clock, _services) = scripted_runtime(&path, {
         let (slot, releases) = (slot.clone(), releases.clone());
         move |request| {
@@ -397,7 +397,7 @@ async fn rate_hold_defers_three_child_reports_until_due_then_one_resume_turn() {
             for (n, answer) in [(1, "answer-one"), (2, "answer-two"), (3, "answer-three")] {
                 if text.contains(&format!("work-{n}")) {
                     let token = CancellationToken::new();
-                    releases.lock().unwrap().push(token.clone());
+                    releases.lock().unwrap().push((n, token.clone()));
                     return Reply::Gated { started: Arc::new(Notify::new()), release: token, text: answer.into() };
                 }
             }
@@ -428,19 +428,12 @@ async fn rate_hold_defers_three_child_reports_until_due_then_one_resume_turn() {
     wait_children(&runtime, &root.id, 3).await;
     let children = runtime.store.db().children(&root.id, "include").unwrap();
     until(|| (releases.lock().unwrap().len() == 3).then_some(())).await;
-    // Children finish one by one while held: their reports are held, not delivered.
-    {
-        let tokens = releases.lock().unwrap().clone();
-        for token in tokens {
-            token.cancel();
-            tokio::task::yield_now().await;
-        }
+    // Children finish one by one while held: their reports stay deferred in arrival order.
+    for n in 1..=3 {
+        let token = releases.lock().unwrap().iter().find(|(child, _)| *child == n).unwrap().1.clone();
+        token.cancel();
+        until(|| (runtime.state().deferred_reports.get(&root.id).map(Vec::len) == Some(n)).then_some(())).await;
     }
-    until(|| {
-        let waiting = runtime.state().deferred_reports.get(&root.id).cloned().unwrap_or_default();
-        (waiting.len() == 3).then_some(())
-    })
-    .await;
     let root_turns = turns(&runtime, &root.id);
     let root_requests_before = root_requests(&provider, &root.id).len();
     assert_eq!(root_turns, 1);
