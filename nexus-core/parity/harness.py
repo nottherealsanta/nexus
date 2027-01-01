@@ -53,7 +53,7 @@ def catalog() -> dict:
     return {pid: provider(pid, model) for pid, model in MODELS.items()}
 
 
-def make_home(root: Path) -> tuple[Path, Path, Path]:
+def make_home(root: Path, rust: bool = False) -> tuple[Path, Path, Path]:
     """A scratch HOME, NEXUS10_HOME and workspace with fake credentials and a fresh model catalog."""
     user, home, work = root / "user", root / "home", root / "work"
     for path in (user, home, work, home / "cache"):
@@ -63,8 +63,11 @@ def make_home(root: Path) -> tuple[Path, Path, Path]:
     auth.write_text(json.dumps({"openai": {"api_key": "sk-fake-openai"}, "groq": {"api_key": "gsk-fake-groq"}}))
     auth.chmod(0o600)
     config = home / "config.toml"
-    config.write_text('[context]\ntitle_models = []\n\n[web]\nsearch_url = "http://search.invalid/search"\n\n'
-                      '[usage]\nrefresh_minutes = 1440\n')
+    text = ('[context]\ntitle_models = []\n\n[web]\nsearch_url = "http://search.invalid/search"\n\n'
+            '[usage]\nrefresh_minutes = 1440\n')
+    if rust:  # the ticket tool is Rust-only; keep it out of parity requests
+        text += '\n[tickets]\ntool = false\n'
+    config.write_text(text)
     config.chmod(0o600)
     (home / "cache" / "models.dev.json").write_text(json.dumps(catalog()))
     (work / "hello.txt").write_text("alpha\nbeta\ngamma\n")
@@ -226,7 +229,7 @@ class Ctx:
 
     def __init__(self, command: str, root: Path, extra_env: dict[str, str] | None = None) -> None:
         self.root = root
-        user, home, work = make_home(root)
+        user, home, work = make_home(root, command != "python")
         self.home, self.work = home, work
         self.fake = FakeProvider()
         self.core = Core(command, user, home, work, self.fake, extra_env or {})
@@ -625,6 +628,8 @@ def normalize_machine(value: Any) -> Any:
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for key, item in value.items():
+            if key == "ticket" and item is None:
+                continue  # Rust-only session link, absent from the Python golden; parity runs without the tool
             if value.get("id") == "ripgrep" and key in ("path", "version", "install_command"):
                 out[key] = f"<rg_{key}>"
             elif value.get("kind") == "directory" and key == "size":
@@ -648,5 +653,8 @@ def normalize_machine(value: Any) -> Any:
     if isinstance(value, list):
         return [normalize_machine(item) for item in value]
     if isinstance(value, str):
+        # The Rust-only session link, also inside JSON kept as a string.
+        value = re.sub(r',? ?"ticket": ?null', "", value)
+        value = re.sub(r',? ?\\"ticket\\": ?null', "", value)
         return re.sub(r'("revision": ?")([0-9a-f]{64})(")', r"\1<revision>\3", value)
     return value

@@ -271,6 +271,21 @@ impl Runtime {
                    "frozen_directory": snapshot["directory"], "instructions": git_keys(&record)}),
             Some(session_id),
         )?;
+        let worktree = change["worktree"].as_str().filter(|w| !w.is_empty());
+        let repository = change["repository"].as_str().filter(|r| !r.is_empty());
+        let branch = change["branch"].as_str().filter(|b| !b.is_empty());
+        let (ticket_worktree, ticket_branch) = match (worktree, repository) {
+            (Some(worktree), Some(repository)) if resolved(worktree) != resolved(repository) => {
+                (Some(resolved(worktree)), branch.map(str::to_owned))
+            }
+            _ => (None, None),
+        };
+        if let Some(services) = self.services()
+            && let Err(error) =
+                services.ticket_directory(session_id, ticket_worktree.as_deref(), ticket_branch.as_deref())
+        {
+            tracing::warn!("ticket directory facts for {session_id}: {error:?}");
+        }
         if source == "api" || notice != original {
             self.forward_notice(session_id, &notice)?;
         } else if !self.has_turn(session_id) {

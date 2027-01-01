@@ -2017,6 +2017,7 @@ impl ManagerService {
             "created": session.created, "updated": session.updated,
             "last_user_message_at": session.last_user_message_at,
             "run_started_at": session.run_started_at, "children": [],
+            "ticket": null,
         })
     }
 

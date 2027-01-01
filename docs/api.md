@@ -197,6 +197,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/draft/agent` | `?project=` | `{agent}`: the agent last selected for a root session (a session created with `agent`, an agent switch on a root session, or `POST /api/model/last`), in any project; `""` when none was or it cannot run a root session in the project. What a new-session draft starts with. |
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}`; each agent has `builtin`, `customized`, `outdated` and `custom_path` ([agents.md](agents.md#where-agents-come-from)) |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
+| (session JSON) | | | `ticket: {id, title}` or `null`: the ticket whose current session this is ([tickets.md](tickets.md#sessions)) |
 | (session JSON) | | | also optional `rate_hold: {until, model, reason}` present only while a provider rate-limit hold is active (`until` is the due epoch or `null`) ([Rate-limit holds](#provider-rate-limit-holds)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
 | POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?, session?}` or `{source, scope, …, session?}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder. `session` (optional) is the session `/learn` ran in; after a successful install Core sends that session one user-context notice naming the installed skills, through the ordinary notice path (queued while a turn runs, otherwise it starts a turn). Other sessions, children and installs without `session` get none ([tools.md](tools.md#learn-installing-skills), [daemon.md](daemon.md#turns)) |
@@ -1400,6 +1401,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `session.rate_hold` | `{held, until, model, reason}`: a root session's provider rate-limit hold was taken (`held: true`, `until` the due epoch or `null`), changed or released (`held: false`, `until: null`), stored in that session's log |
 | `session.seen` | `{session, root}`, live only (never stored): a client showed the session, so every client drops its unread mark for it and its root |
 | `session.attention` | `{id, attention}`: a root's [attention](#attention) changed (`null` when nothing is needed) |
+| `ticket.updated` | `{ids}`: a ticket file changed (Core or a hand edit), was deleted, or its linked current session's state changed; global, live only |
 | `session.status` | `{status: "busy" or "idle", turn_id?, origin?: "prompt" or "continuation", continuation?, reconciled?, turn_finished?}` before and after each turn and when child activity changes the parent's status. A parent remains busy while a child runs; `turn_finished: true` marks its own turn ending while its status remains busy. A recovered turn's idle also carries `reason` and `turn_id` |
 | `message.added` | `Message`, once it is saved |
 | `permission.asked` | pending approval |
@@ -2059,6 +2061,40 @@ status, reason, sessions}` when a firing ends, `automation.run_stopped {id, sess
 a limit, and `automation.notified {id, name, firing_id, session, source, level, title, message, created}` when a run's
 `notify` call or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
 for other sessions); its first message has `origin: "automation"`.
+
+### Tickets
+
+Tickets are Markdown files in `~/.nexus/tickets/` (`$NEXUS10_HOME`), not in a project; [tickets.md](tickets.md) describes
+the file, ids, pictures and limits. A ticket id is `<KEY>-<n>` (`GEN-<n>` without a project).
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `GET /api/ticket?project=<id>\|global` | — | `{tickets: [summary]}`; without `project`, every ticket; `project=global` only tickets without a project |
+| `POST /api/ticket` | `{title, goal?, project?, done_when?, agent?, model?, effort?, run_in?}` | `201` with the detail; `400` for a limit or invalid field |
+| `GET /api/ticket/{id}` | — | the detail; a broken file carries `error` |
+| `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in`; `revision?` | the detail; `409` when `revision` is stale; `400` for a limit or a broken file |
+| `DELETE /api/ticket/{id}` | — | `{deleted}`; sessions and worktrees stay; `409` while its current session is busy |
+| `POST /api/ticket/{id}/comment` | `{text}` | the detail; the log gets a `user` entry |
+| `POST /api/ticket/{id}/start` | `{agent?, model?, effort?, run_in?, directory?, text?}` | `{ticket, session, created}`; sends to the idle current session or creates a new one; `409` while its current session is busy; a global ticket that was never started needs `directory` for a new session, otherwise the latest earlier session's project and directory are used |
+| `POST /api/ticket/{id}/answer` | `{option?, text?}` (option from 1) | `{ticket, session, created}`; clears Needs you and continues, queues while busy, or creates a new session when archived; `409` without a pending question or while the question lives in the session (`answer it in its session`) |
+| `GET /api/ticket/{id}/file/{name}` | — | the picture in `tickets/files/<ID>/`; only a plain file name inside that folder is served |
+
+A summary is `{id, title, project_id, project_name, status, needs_you, now, checks: {done, total}, session: {id, title,
+busy, archived} | null, worktree, branch, plan, agent, model, effort, run_in, created, updated, done_at, revision, error}`.
+`needs_you` is `{kind, question, options, recommended, images, asked}` or `null`; `kind` is `decision`, `review`,
+`blocked`, or the derived `session` while the current session waits on a question or approval. A broken file is listed
+with its `id`, `error`, project from its readable `project:` line or its file-name key through `index.json` (`null`
+only for `GEN` or an unknown key), and its title and status from before it broke (else its id and `todo`); it is
+included in `?project=<id>` for that project.
+
+The detail adds `goal`, `done_when: [{text, done}]`, `decisions: [{date, text}]`, `log: [{time, by, text, images}]`
+(oldest first), `sessions: [{id, title, busy, archived, created}]`, `path` and `other` (unknown sections as Markdown).
+`start` and `answer` return the ticket detail, its current session summary and whether a new session was created.
+Limits are refused with a message naming the limit. Order within a column: In progress has Needs you first (longest
+waiting on top), then busy, then latest update; To do is newest first; Done is latest first.
+
+Event (no session): `ticket.updated {ids}` after any change, including a hand edit, a deletion and a change of the
+linked current session's state. After a turn it is published only once the turn is over and the session is idle.
 
 ### Scheduled sends
 

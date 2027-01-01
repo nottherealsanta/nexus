@@ -95,6 +95,9 @@ starts no agent. `id` defaults to the session's ticket.
 
 Setting `done` is refused with "ask for a review instead".
 
+A fork keeps the definition, because its request must repeat its parent's prefix for the prompt cache; calling it there is refused.
+`[tickets] tool = false` leaves the tool out of new sessions.
+
 ## Sessions
 
 - **Link.** A session works on at most one ticket, a ticket has one current session. Session JSON has
@@ -108,7 +111,9 @@ Setting `done` is refused with "ask for a review instead".
 - **The brief** is the first user message of a new session (`origin: "ticket"`), visible in the timeline: the ticket with its
   last 20 log entries, the user's answer, the file's path, the earlier session ids, and three rules: keep Now and the log short and
   current, ask through the ticket and end the turn, ask for a review when done.
-- **Answer.** Clears Needs you, logs the answer, then does what Continue does with the answer as the message.
+- **Answer.** Clears Needs you, logs the answer, then does what Continue does with the answer as the message. While the session is
+  still finishing the turn in which it asked, the answer is queued instead of refused. Nothing is cleared or logged when the
+  message is refused.
 - **Live questions.** While the current session waits on `ask` or an approval, the ticket shows `needs_you` with kind `session`;
   this is derived and never written to the file.
 - **Forgotten update.** When a turn of a ticket's session completes after changing something (an edit, a command, a sub
@@ -153,8 +158,8 @@ first; Done is latest first.
 
 - A centre view, opened by a **Board** entry in the rail and the command `board.open`. A switch at the top picks this project or
   all projects; all projects shows the project's name on each card.
-- Card: title, id, the question when it needs the user (otherwise Now, two lines), checklist progress, whether an agent is
-  running, and for a question how long it has waited. Nothing else.
+- Card: title, id, the question when it needs the user, checklist progress, whether an agent is running, and how long it has
+  waited or since its last update. Nothing else; Now is in the ticket.
 - Opening a card shows a panel at the right: question with options and an answer box, Now, Done when, Goal, Decisions, Log with
   pictures, sessions (open on click), worktree and branch. Its button is **Start**, **Continue**, or for a review **Accept** and
   **Send back**.
@@ -182,17 +187,21 @@ A fourth tab: Sessions, **Board**, Manager, Settings, with a mark when a ticket 
 - One list with sections, not columns: Needs you, Working, To do, Done (latest 5, then **Show all**). The title is the project
   switcher, as in Sessions, with All projects.
 - A ticket opens as a full page with the same content and order as the panel, with Back and the left-edge swipe. The answer box sits
-  at the bottom like the composer; options are full-width rows. Pictures open full screen.
+  at the bottom like the composer; options are full-width rows under the question, so that none is hidden. Pictures open full screen.
 - The user can answer, accept, send back, start, continue, comment, open the session, and write a new ticket (a button above the tab bar).
   Move and Delete are in the page's menu.
 - Worktree and file paths are text only.
 
 ## Steps
 
-- [ ] 1. Core: files, service, HTTP, event, docs, parity scenario.
-- [ ] 2. Core: `ticket` tool, session link, start, answer, brief, forgotten-update notice.
-- [ ] 3. Rune: the board, ticket panel, New ticket.
-- [ ] 4. Rune: the Look section on desktop, and the phone tab.
-- [ ] 5. A real run on a scratch Core: start, ask, answer after the session is archived, review, accept. Then merge and use it.
+- [x] 1. Core: files, service, HTTP, event, docs, Rust server tests (the Python Core has no ticket routes, so no parity scenario).
+- [x] 2. Core: `ticket` tool, session link, start, answer, brief, forgotten-update notice.
+- [x] 3. Rune: the board, ticket panel, New ticket.
+- [x] 4. Rune: the Look section on desktop, and the phone tab.
+- [x] 5. A real run on a scratch Core: start, ask, answer after the session is archived, review, accept (2027-01-01, Rune web on
+  desktop and at phone size, with the mock model). It found seven defects, all fixed.
+
+  Not verified: how well real models keep a ticket short and current; whether a real agent enters the new worktree when
+  asked; a real iPhone; the native macOS window.
 - [ ] 6. After a week of use (≥ 2027-01-08): keep or stop. Keep it if waiting items are answered sooner and new agents continue
   without explanation. Then: automatic starts and the Manager.

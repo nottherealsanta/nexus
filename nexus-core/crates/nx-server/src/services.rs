@@ -12,7 +12,8 @@ use nx_services::autoarchive::AutoArchive;
 use nx_services::automations::service::{AutomationService, Options as AutomationOptions};
 use nx_services::scheduled_sends::service::{Options as ScheduledOptions, ScheduledSendService};
 use nx_services::scheduled_sends::store::ScheduledSendStore;
-use nx_types::{CoreApi, CoreError, EventSink, Observer, Publish, Session};
+use nx_services::tickets::service::{Options as TicketOptions, TicketService};
+use nx_types::{CoreApi, CoreError, EventSink, Observer, Publish, Session, ToolError};
 use serde_json::Value;
 
 /// Attention recomputes in a task, as Python's does. A session going busy is noted for the next
@@ -54,6 +55,7 @@ pub(crate) struct ServerServices {
     autoarchive: AutoArchive,
     pub(crate) automations: AutomationService,
     pub(crate) scheduled_sends: ScheduledSendService,
+    pub(crate) tickets: TicketService,
     pub(crate) views: Arc<crate::manager::SharedViews>,
     pub(crate) manager: Arc<nx_manager::service::ManagerService>,
     pub(crate) usage: Arc<UsageCache>,
@@ -66,6 +68,7 @@ impl Services for ServerServices {
         self.autoarchive.start();
         self.automations.start();
         self.scheduled_sends.start();
+        self.tickets.start();
     }
 
     async fn stop(&self) {
@@ -73,6 +76,7 @@ impl Services for ServerServices {
         self.attention.close().await;
         self.automations.stop().await;
         self.scheduled_sends.stop().await;
+        self.tickets.stop().await;
     }
 
     async fn shutdown_manager(&self) {
@@ -121,6 +125,10 @@ impl Services for ServerServices {
         self.manager.after_turn(session_id);
     }
 
+    fn turn_settled(&self, session_id: &str) {
+        self.tickets.session_turn_ended(session_id);
+    }
+
     async fn usage_snapshot(&self, max_age: f64) -> Option<Value> {
         let snapshot = self.usage.snapshot();
         let fetched = snapshot["fetched"].as_f64().unwrap_or(0.0);
@@ -146,6 +154,43 @@ impl Services for ServerServices {
             .map(|_| ())
             .map_err(|error| error.message().to_owned())
     }
+
+    fn ticket_for_session(&self, session_id: &str) -> Option<Value> {
+        self.tickets.ticket_for_session(session_id)
+    }
+
+    fn ticket_notice(&self, session_id: &str) -> Option<Value> {
+        let linked = self.tickets.ticket_for_session(session_id)?;
+        let id = linked["id"].as_str()?;
+        let detail = self.tickets.detail(id).ok()?;
+        Some(serde_json::json!({
+            "id": detail["id"],
+            "status": detail["status"],
+            "needs_you": detail["needs_you"],
+            "updated": detail["updated"],
+        }))
+    }
+
+    async fn ticket_tool(&self, session: &Session, args: &Value) -> Result<String, ToolError> {
+        nx_services::tickets::tool::run(&self.tickets, session, args).await
+    }
+
+    fn ticket_handoff(&self, old_session_id: &str, new_session_id: &str) -> Result<(), CoreError> {
+        self.tickets.handoff_link(old_session_id, new_session_id)
+    }
+
+    fn ticket_archived(&self, session_ids: &[String]) -> Result<(), CoreError> {
+        self.tickets.session_archived(session_ids)
+    }
+
+    fn ticket_directory(
+        &self,
+        session_id: &str,
+        worktree: Option<&str>,
+        branch: Option<&str>,
+    ) -> Result<(), CoreError> {
+        self.tickets.set_directory_fact(session_id, worktree, branch)
+    }
 }
 
 fn registry() -> &'static Mutex<HashMap<usize, Weak<ServerServices>>> {
@@ -169,11 +214,24 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let path = ScheduledSendStore::default_path()?;
     let scheduled_store = ScheduledSendStore::open(path)?;
     let scheduled_sends = ScheduledSendService::new(core.clone(), scheduled_store, ScheduledOptions::default());
-    let attention = Attention::new(core, runtime.store.clone(), events)?;
+    let attention = Attention::new(core.clone(), runtime.store.clone(), events)?;
+    let tickets = TicketService::new(
+        core,
+        runtime.store.clone(),
+        TicketOptions { attention: Some(attention.clone()), ..TicketOptions::default() },
+    );
     let views = crate::manager::SharedViews::new();
     let manager = crate::manager::install(runtime, views.clone())?;
-    let installed =
-        Arc::new(ServerServices { attention, autoarchive, automations, scheduled_sends, views, manager, usage });
+    let installed = Arc::new(ServerServices {
+        attention,
+        autoarchive,
+        automations,
+        scheduled_sends,
+        tickets,
+        views,
+        manager,
+        usage,
+    });
     {
         let mut table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         table.retain(|_, weak| weak.strong_count() > 0);

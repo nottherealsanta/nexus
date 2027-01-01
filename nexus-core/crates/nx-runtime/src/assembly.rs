@@ -281,6 +281,17 @@ impl Runtime {
                         }
                     })
                 }
+                agents_::TICKET_TOOL => {
+                    let (weak, session) = (weak.clone(), session.clone());
+                    bound(spec, move |args, _ctx| {
+                        let (weak, session) = (weak.clone(), session.clone());
+                        async move {
+                            let runtime =
+                                weak.upgrade().ok_or_else(|| ToolError::new("the daemon is shutting down"))?;
+                            runtime.ticket_tool(&session, &args).await
+                        }
+                    })
+                }
                 agents_::NOTIFY_TOOL => {
                     let (weak, session_id) = (weak.clone(), session.id.clone());
                     bound(spec, move |args, _ctx| {

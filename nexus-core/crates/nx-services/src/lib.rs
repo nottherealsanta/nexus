@@ -23,6 +23,7 @@ pub mod push;
 #[cfg(test)]
 mod push_tests;
 pub mod scheduled_sends;
+pub mod tickets;
 mod util;
 pub mod wake;
 #[cfg(test)]
