@@ -52,6 +52,38 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
+/// Agents whose service has not been used yet stay out of the peers list until their first run.
+pub const PEERS_HIDDEN: [&str; 1] = ["knuth"];
+
+const PEERS_RULE: &str = "If something belongs to one of them, ask them with ask_agent rather than saying you cannot, and tell the user who did it. Ask for a result, in full sentences; they do not see this conversation.";
+
+/// The short peers section of an agent's prompt, or empty when there are no other usable agents.
+pub fn peers_section(agent: &GeneralAgent, peers: &[GeneralAgent]) -> String {
+    let lines: Vec<String> = peers
+        .iter()
+        .filter(|peer| peer.id != agent.id && !PEERS_HIDDEN.contains(&peer.id.as_str()))
+        .map(|peer| format!("{} ({}): {}", peer.name, peer.id, peer.description))
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("# Other agents\n{}\n\n{}", lines.join("\n"), PEERS_RULE)
+}
+
+/// The frozen system prompt of a new conversation with `agent`, with the peers section when there are peers.
+pub fn prompt_for_agent_with_peers(agent: &GeneralAgent, peers: &[GeneralAgent]) -> String {
+    let base = prompt_for_agent(agent);
+    let section = peers_section(agent, peers);
+    if section.is_empty() {
+        return base;
+    }
+    if base.ends_with('\n') {
+        format!("{base}\n{section}")
+    } else {
+        format!("{base}\n\n{section}")
+    }
+}
+
 /// The frozen system prompt of a new conversation with `agent`.
 pub fn prompt_for_agent(agent: &GeneralAgent) -> String {
     if agent.id == "nex" {
@@ -176,6 +208,23 @@ Your personality never changes what you may say or do: safety, truthfulness and 
             "---\nname: Test\ndescription: A test agent\ntoolboxes: [{toolboxes}]\n---\nA test body.\n"
         );
         crate::general::parse_agent_text(id, "test", text.as_bytes()).expect("test agent")
+    }
+
+    #[test]
+    fn peers_section_lists_usable_others_after_the_base_prompt_and_is_absent_without_peers() {
+        let tester = agent_with("tester", "web");
+        let annie = crate::general::builtin_agent("annie").unwrap();
+        let knuth = crate::general::builtin_agent("knuth").unwrap();
+        assert_eq!(prompt_for_agent_with_peers(&tester, &[tester.clone(), knuth.clone()]), prompt_for_agent(&tester));
+        let with = prompt_for_agent_with_peers(&tester, &[tester.clone(), annie.clone()]);
+        assert!(with.starts_with(&prompt_for_agent(&tester)), "base prompt changed");
+        assert!(with.contains("Annie (annie): Everyday things"), "{with}");
+        assert!(!with.contains("Knuth"));
+        let nex = crate::general::builtin_nex();
+        let nex_prompt = prompt_for_agent_with_peers(&nex, &[nex.clone(), annie.clone(), knuth]);
+        assert!(nex_prompt.starts_with(PROMPT), "Nex's prompt.txt must be the unchanged prefix");
+        assert!(nex_prompt.contains("Annie (annie): Everyday things"));
+        assert!(!nex_prompt.contains("Knuth"));
     }
 
     #[test]

@@ -758,5 +758,27 @@
     }
    }
   }
+ },
+ {
+  "name": "ask_agent",
+  "description": "Ask another General agent to do something for the user and bring back their answer. Use it when something belongs to another agent's job rather than yours; tell the user who did it. Ask for a result, in full sentences, because the other agent does not see this conversation.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "agent": {
+     "type": "string",
+     "description": "The other agent's id or name"
+    },
+    "request": {
+     "type": "string",
+     "description": "What the user wants done, in full sentences, 1 to 2000 characters"
+    }
+   },
+   "required": [
+    "agent",
+    "request"
+   ],
+   "additionalProperties": false
+  }
  }
 ]

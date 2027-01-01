@@ -65,6 +65,8 @@ pub struct Registry {
     services: Mutex<HashMap<String, Arc<ManagerService>>>,
     refresh_lock: Mutex<()>,
     initialized: AtomicBool,
+    /// Directed edges asker -> asked while a turn is blocked waiting for an asked turn.
+    wait_graph: Mutex<Vec<(String, String)>>,
 }
 
 impl Registry {
@@ -85,6 +87,7 @@ impl Registry {
             services: Mutex::new(HashMap::new()),
             refresh_lock: Mutex::new(()),
             initialized: AtomicBool::new(false),
+            wait_graph: Mutex::new(Vec::new()),
         });
         registry.refresh();
         Ok(registry)
@@ -176,6 +179,35 @@ impl Registry {
         self.service(&owner).ok_or_else(|| format!("agent {owner:?} is not available"))
     }
 
+    /// Record that `from` is waiting for `to`. Refuses an edge that would close a circle in the wait graph.
+    pub fn begin_wait(self: &Arc<Self>, from: &str, to: &str) -> Result<WaitEdge, String> {
+        let mut graph = self.wait_graph.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stack = vec![to.to_owned()];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(node) = stack.pop() {
+            if node == from {
+                let name = self.agents().find(to).map_or_else(|| to.to_owned(), |agent| agent.name.clone());
+                return Err(format!(
+                    "{name} is busy with something for you right now; wait for their answer instead of asking back"
+                ));
+            }
+            if !seen.insert(node.clone()) {
+                continue;
+            }
+            for (edge_from, edge_to) in graph.iter() {
+                if *edge_from == node {
+                    stack.push(edge_to.clone());
+                }
+            }
+        }
+        graph.push((from.to_owned(), to.to_owned()));
+        Ok(WaitEdge { registry: self.clone(), from: from.to_owned(), to: to.to_owned() })
+    }
+
+    pub fn peers(&self) -> Vec<GeneralAgent> {
+        self.agents().agents
+    }
+
     pub fn problem_for(&self, id: &str) -> Option<String> {
         let agents = self.agents();
         if agents.find(id).is_some() {
@@ -225,4 +257,21 @@ pub fn build_consent(store: Store, clock: Clock) -> Consent {
 
 pub fn weak_of(registry: &Arc<Registry>) -> Weak<Registry> {
     Arc::downgrade(registry)
+}
+
+
+/// One wait edge in the registry's wait graph; removed when the ask finishes or is dropped.
+pub struct WaitEdge {
+    registry: Arc<Registry>,
+    from: String,
+    to: String,
+}
+
+impl Drop for WaitEdge {
+    fn drop(&mut self) {
+        let mut graph = self.registry.wait_graph.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(index) = graph.iter().position(|(a, b)| *a == self.from && *b == self.to) {
+            graph.remove(index);
+        }
+    }
 }

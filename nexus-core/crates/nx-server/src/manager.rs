@@ -168,7 +168,7 @@ pub(crate) fn service(runtime: &Arc<Runtime>) -> Result<Arc<ManagerService>, Cor
 }
 
 /// The General agent registry attached to this runtime.
-pub(crate) fn registry(runtime: &Arc<Runtime>) -> Result<Arc<Registry>, CoreError> {
+pub fn registry(runtime: &Arc<Runtime>) -> Result<Arc<Registry>, CoreError> {
     crate::services::of(runtime)
         .map(|services| services.registry.clone())
         .ok_or_else(|| CoreError::Internal("the Manager is not available".into()))

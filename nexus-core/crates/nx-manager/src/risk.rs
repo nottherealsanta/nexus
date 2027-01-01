@@ -39,6 +39,16 @@ pub struct RiskContext<'a> {
     pub home: &'a Path,
 }
 
+/// A risky call stored with the asked agent, waiting for the asking agent's conversation to confirm it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Forwarded {
+    pub asked_agent: String,
+    pub asked_confirmation: String,
+    pub description: String,
+    pub chain: Vec<String>,
+    pub turn_id: Option<String>,
+}
+
 /// A risky call waiting for the user's confirmation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
@@ -46,6 +56,15 @@ pub struct Pending {
     pub args: Value,
     pub risk: Risk,
     pub utterance: u64,
+    /// The turn that stored this call (asked turns bridge back to the asker).
+    pub origin_turn: Option<String>,
+    /// The request path when an asked turn stored this call.
+    pub chain: Vec<String>,
+    /// True when a risky call was stopped in an asked turn; only the asking conversation may confirm it.
+    pub asked: bool,
+    /// Present on the asking agent's own pending entry for a confirmation asked by another agent.
+    pub forwarded: Option<Forwarded>,
+    pub heard: String,
 }
 
 /// Assess one tool call.
@@ -82,8 +101,32 @@ impl Confirmations {
     /// Register a risky call and return its short id. An identical pending call returns the same id and refreshes
     /// its utterance, so it is not stale and needs a yes after the new question.
     pub fn request(&mut self, tool: &str, args: &Value, risk: Risk, utterance: u64) -> String {
-        if let Some((id, pending)) = self.pending.iter_mut().find(|(_, p)| p.tool == tool && p.args == *args) {
+        self.request_for_turn(tool, args, risk, utterance, None, &[], false, "")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_for_turn(
+        &mut self,
+        tool: &str,
+        args: &Value,
+        risk: Risk,
+        utterance: u64,
+        turn_id: Option<&str>,
+        chain: &[String],
+        asked: bool,
+        heard: &str,
+    ) -> String {
+        let duplicate = |p: &Pending| {
+            p.tool == tool
+                && p.args == *args
+                && p.forwarded.is_none()
+                && if asked { p.asked && p.origin_turn.as_deref() == turn_id } else { !p.asked }
+        };
+        if let Some((id, pending)) = self.pending.iter_mut().find(|(_, p)| duplicate(p)) {
             pending.utterance = utterance;
+            if !heard.is_empty() {
+                pending.heard = heard.to_owned();
+            }
             return id.clone();
         }
         let base = short_id(tool, args);
@@ -93,7 +136,57 @@ impl Confirmations {
             id = format!("{base}-{n}");
             n += 1;
         }
-        self.pending.push((id.clone(), Pending { tool: tool.to_owned(), args: args.clone(), risk, utterance }));
+        self.pending.push((
+            id.clone(),
+            Pending {
+                tool: tool.to_owned(),
+                args: args.clone(),
+                risk,
+                utterance,
+                origin_turn: turn_id.map(str::to_owned),
+                chain: chain.to_vec(),
+                asked,
+                forwarded: None,
+                heard: heard.to_owned(),
+            },
+        ));
+        id
+    }
+
+    /// Register the asking agent's own pending entry for a confirmation asked by another agent.
+    pub fn request_forwarded(
+        &mut self,
+        tool: &str,
+        risk: Risk,
+        utterance: u64,
+        heard: &str,
+        forwarded: Forwarded,
+    ) -> String {
+        let base = short_id(
+            "ask_agent",
+            &serde_json::json!({"agent": forwarded.asked_agent, "id": forwarded.asked_confirmation}),
+        );
+        let mut id = base.clone();
+        let mut n = 1;
+        while self.pending.iter().any(|(existing, _)| *existing == id) {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        let chain = forwarded.chain.clone();
+        self.pending.push((
+            id.clone(),
+            Pending {
+                tool: tool.to_owned(),
+                args: Value::Null,
+                risk,
+                utterance,
+                origin_turn: forwarded.turn_id.clone(),
+                chain,
+                asked: false,
+                forwarded: Some(forwarded),
+                heard: heard.to_owned(),
+            },
+        ));
         id
     }
 
@@ -109,13 +202,21 @@ impl Confirmations {
 
     /// Drop pending confirmations asked at `utterance`, returning their ids.
     pub fn discard_asked_at(&mut self, utterance: u64) -> Vec<String> {
-        let removed: Vec<String> = self
-            .pending
-            .iter()
-            .filter(|(_, pending)| pending.utterance == utterance)
-            .map(|(id, _)| id.clone())
-            .collect();
-        self.pending.retain(|(_, pending)| pending.utterance != utterance);
+        self.discard_asked_at_pending(utterance).into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// Drop pending confirmations asked at `utterance`, returning each id and stored call.
+    pub fn discard_asked_at_pending(&mut self, utterance: u64) -> Vec<(String, Pending)> {
+        let mut removed = Vec::new();
+        let mut kept = Vec::new();
+        for item in self.pending.drain(..) {
+            if item.1.utterance == utterance {
+                removed.push(item);
+            } else {
+                kept.push(item);
+            }
+        }
+        self.pending = kept;
         removed
     }
 

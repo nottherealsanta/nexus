@@ -151,7 +151,7 @@ fn turn(episode_id: &str, turn_id: &str, source: &str, heard: &str, index: i64) 
     turn
 }
 
-const MANAGER_TOOLS: [&str; 42] = [
+const MANAGER_TOOLS: [&str; 43] = [
     "overview",
     "project_brief",
     "find_sessions",
@@ -177,6 +177,7 @@ const MANAGER_TOOLS: [&str; 42] = [
     "open_project",
     "open_session",
     "run_confirmed",
+    "ask_agent",
     "remember",
     "forget",
     "read_soul",

@@ -15,6 +15,7 @@ pub const TOOLBOX_TOOLS: &[(&str, &str)] = &[
     ("read_soul", BASICS),
     ("edit_soul", BASICS),
     ("run_confirmed", BASICS),
+    ("ask_agent", BASICS),
     ("report_progress", VOICE),
     ("skill", BASICS),
     ("project_brief", "sessions"),

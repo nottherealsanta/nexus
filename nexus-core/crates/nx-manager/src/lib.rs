@@ -10,6 +10,7 @@ pub mod files;
 pub mod general;
 pub mod menu;
 pub mod messages;
+pub mod peers;
 pub mod prompt;
 pub mod redact;
 pub mod registry;

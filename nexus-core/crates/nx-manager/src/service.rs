@@ -28,7 +28,7 @@ use crate::files::{memory as memory_mod, soul as soul_mod};
 use crate::menu;
 use crate::messages::{MessageTracker, wait_message};
 use crate::general::GeneralAgent;
-use crate::prompt::prompt_for_agent;
+use crate::prompt::prompt_for_agent_with_peers;
 use crate::registry::{AgentBinding, Registry};
 use crate::toolboxes;
 use crate::redact::redact;
@@ -293,6 +293,13 @@ pub struct Utterance {
     pub turn_id: String,
     pub text: String,
     pub source: String,
+    pub audience: crate::turn::Audience,
+    pub chain: Vec<String>,
+    pub granted: Option<bool>,
+    pub user_words: Option<String>,
+    pub user_source: Option<String>,
+    pub asked_by: Option<crate::turn::AskedBy>,
+    pub ask_reply: Option<std::sync::Arc<crate::peers::AskReply>>,
     pub delegation_id: Option<String>,
     pub episode_id: Option<String>,
     pub local: Option<menu::Binding>,
@@ -309,6 +316,13 @@ impl Utterance {
             turn_id: turn_id.into(),
             text: text.into(),
             source: source.into(),
+            audience: crate::turn::Audience::Owner,
+            chain: Vec::new(),
+            granted: None,
+            user_words: None,
+            user_source: None,
+            asked_by: None,
+            ask_reply: None,
             delegation_id: None,
             episode_id: None,
             local: None,
@@ -372,6 +386,8 @@ pub struct State {
     pub(crate) worker: Option<Worker>,
     /// Recap of the archived episode for a conversation rolled over by the session route, carried into its first turn.
     pub(crate) pending_recap: Option<(String, String)>,
+    /// Late ask_agent results waiting for the start of this agent's next turn, given once.
+    pub(crate) pending_results: Vec<crate::peers::LateResult>,
 }
 
 /// Resources one ManagerService shares with its siblings (or builds for itself when it stands alone).
@@ -426,6 +442,8 @@ pub struct ManagerService {
     pub external_tools: Mutex<Option<Arc<dyn ExternalTools>>>,
     pub provider_lookup: Mutex<Arc<dyn ProviderLookup>>,
     pub call_idle_seconds: Mutex<f64>,
+    pub ask_timeout_seconds: Mutex<f64>,
+    pub(crate) ask_notify: tokio::sync::Notify,
     pub lock: AsyncMutex<()>,
     pub(crate) state: Arc<Mutex<State>>,
     pump: Mutex<Option<tokio::sync::mpsc::UnboundedSender<tokio::sync::oneshot::Sender<()>>>>,
@@ -602,6 +620,8 @@ impl ManagerService {
                 external_tools: Mutex::new(None),
                 provider_lookup: Mutex::new(Arc::new(HubProviderLookup)),
                 call_idle_seconds: Mutex::new(CALL_IDLE_SECONDS),
+                ask_timeout_seconds: Mutex::new(120.0),
+                ask_notify: tokio::sync::Notify::new(),
                 lock: AsyncMutex::new(()),
                 state,
                 pump: Mutex::default(),
@@ -753,6 +773,11 @@ impl ManagerService {
 
     pub fn set_live_factory(&self, factory: LiveFactory) {
         *crate::retrieval::lock(&self.live_factory) = Some(factory);
+    }
+
+    /// Test seam for the wait before ask_agent returns `still_working` (default 120 s).
+    pub fn set_ask_timeout_seconds(&self, seconds: f64) {
+        *crate::retrieval::lock(&self.ask_timeout_seconds) = seconds;
     }
 
     pub fn set_farewell_timing(&self, grace: f64, timeout: f64) {
@@ -2152,8 +2177,9 @@ impl ManagerService {
 
     /// The agent's system prompt (Nex's is the original Prompt exactly).
     pub fn prompt(&self) -> String {
+        let peers = self.registry_arc().map(|registry| registry.peers()).unwrap_or_default();
         match self.agent_def() {
-            Ok(agent) => prompt_for_agent(&agent),
+            Ok(agent) => prompt_for_agent_with_peers(&agent, &peers),
             Err(_) if self.agent.id() == "nex" => crate::prompt::PROMPT.to_owned(),
             Err(_) => String::new(),
         }
@@ -2733,6 +2759,11 @@ impl ManagerService {
         }
         let view = self.view_for_turn(call);
         let dismissed = self.stage.take_dismissed();
+        let late_results = {
+            let mut state = lock_state(self);
+            let items = std::mem::take(&mut state.pending_results);
+            (!items.is_empty()).then(|| crate::peers::late_results_block(&items))
+        };
         let text = ctx::turn_input(&ctx::TurnInput {
             utterance: &initial.heard,
             source: &initial.source,
@@ -2748,6 +2779,8 @@ impl ManagerService {
             voice_hint: initial.voice_hint.as_deref(),
             quoted: initial.quoted.as_ref(),
             extra: &extra,
+            asked_by: initial.asked_by.as_ref(),
+            results: late_results.as_deref(),
         });
         if let Some(call) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
             call.preview = None;

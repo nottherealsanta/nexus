@@ -247,6 +247,8 @@ fn the_voice_hint_is_labelled_untrusted_and_omitted_when_redundant() {
         voice_hint: hint,
         quoted: None,
         extra: &[],
+        asked_by: None,
+        results: None,
     };
     let user = "clone my repo My AI to my repos folder, open it as a project";
     let hint = "List the contents of the repos folder";
@@ -800,6 +802,7 @@ async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletio
         "open_project",
         "open_session",
         "run_confirmed",
+        "ask_agent",
         "remember",
         "forget",
         "read_soul",

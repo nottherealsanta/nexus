@@ -337,11 +337,25 @@ impl ManagerTools {
             });
         }
         let Some(risk) = found else { return Ok(()) };
-        let utterance = lock_state(svc).turn.as_ref().map_or(0, |turn| turn.utterance);
+        let current_turn = lock_state(svc).turn.clone();
+        let utterance = current_turn.as_ref().map_or(0, |turn| turn.utterance);
+        let turn_id = current_turn.as_ref().map(|turn| turn.turn_id.clone());
+        let chain = current_turn.as_ref().map(|turn| turn.chain.clone()).unwrap_or_default();
+        let asked = current_turn.as_ref().is_some_and(|turn| turn.asked_by.is_some());
+        let heard = current_turn.as_ref().map(|turn| turn.heard.clone()).unwrap_or_default();
         let id = {
             let mut state = lock_state(svc);
             Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
-            let id = state.confirmations.request(tool, args, risk.clone(), utterance);
+            let id = state.confirmations.request_for_turn(
+                tool,
+                args,
+                risk.clone(),
+                utterance,
+                turn_id.as_deref(),
+                &chain,
+                asked,
+                &heard,
+            );
             if !state.confirmation_order.contains(&id) {
                 state.confirmation_order.push(id.clone());
             }
@@ -400,7 +414,7 @@ impl ManagerTools {
             })
     }
 
-    fn risk_kind_name(kind: RiskKind) -> &'static str {
+    pub(crate) fn risk_kind_name(kind: RiskKind) -> &'static str {
         match kind {
             RiskKind::Delete => "delete",
             RiskKind::Overwrite => "overwrite",
@@ -419,7 +433,7 @@ impl ManagerTools {
         format!("{}…", text.chars().take(limit.saturating_sub(1)).collect::<String>())
     }
 
-    fn describe_risky_call(tool: &str, args: &Value) -> String {
+    pub(crate) fn describe_risky_call(tool: &str, args: &Value) -> String {
         let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("");
         match tool {
             "bash" => format!("run the command {}", Self::short(&redact(text("command")), 180)),
@@ -724,6 +738,7 @@ impl ManagerTools {
             "edit_soul" => self.edit_soul(svc, &args).await,
             "mcp_tool_search" => self.mcp_tool_search(svc, &args).await,
             "mcp_call" => self.mcp_call(svc, &args).await,
+            "ask_agent" => crate::peers::ask_agent(svc, &args).await,
             _ => Err(ToolError::new(format!("unknown Manager tool {name}"))),
         }
     }
@@ -959,9 +974,10 @@ impl ManagerTools {
 
     fn audit(svc: &ManagerService, tool: &str, target: Option<&str>, ok: bool, result: &str) -> Result<(), ToolError> {
         let turn = Self::turn(svc)?;
+        let chain = (turn.chain.len() > 1).then(|| turn.chain.join(">"));
         svc.store
             .db()
-            .add_audit_for(
+            .add_audit_for_chain(
                 svc.agent.id(),
                 tool,
                 target,
@@ -970,6 +986,7 @@ impl ManagerTools {
                 &redact(result),
                 turn.episode_id.as_deref(),
                 Some(&turn.turn_id),
+                chain.as_deref(),
             )
             .map(|_| ())
             .map_err(|e| ToolError::new(e.to_string()))
@@ -2672,6 +2689,18 @@ impl ManagerTools {
             state.confirmations.get(id).cloned()
         };
         let risk_name = pending_lookup.as_ref().map_or("unknown", |pending| Self::risk_kind_name(pending.risk.kind));
+        if turn.asked_by.is_some() {
+            let message =
+                "an asked turn cannot confirm or clear pending actions in this conversation; only the user's own conversation can. Nothing ran";
+            Self::audit_if_turn(
+                svc,
+                "run_confirmed",
+                Some(id),
+                false,
+                &format!("risk kind: {risk_name}; {message}"),
+            )?;
+            return Err(ToolError::new(message));
+        }
         if let Err(error) = Self::need_authority(svc, "run confirmed") {
             Self::audit_if_turn(
                 svc,
@@ -2683,11 +2712,23 @@ impl ManagerTools {
             return Err(error);
         }
         let Some(pending) = pending_lookup else {
-            let message = format!("no pending confirmation {id}");
+            let message =
+                format!("no pending confirmation {id} (it may have been cleared by a no, gone stale, or Core was restarted); nothing ran");
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("{message}; risk kind: {risk_name}"))?;
             return Err(ToolError::new(message));
         };
-        if !svc.allowed_tool(&pending.tool) {
+        if pending.asked {
+            let message = "this confirmation was stored while another agent asked for something; only the conversation that asked can confirm it. Nothing ran";
+            Self::audit_if_turn(
+                svc,
+                "run_confirmed",
+                Some(id),
+                false,
+                &format!("risk kind: {risk_name}; {message}"),
+            )?;
+            return Err(ToolError::new(message));
+        }
+        if pending.forwarded.is_none() && !svc.allowed_tool(&pending.tool) {
             let allowed =
                 if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") };
             let message = format!(
@@ -2761,7 +2802,11 @@ impl ManagerTools {
         if let Some(state_turn) = lock_state(svc).turn.as_mut() {
             state_turn.acted = true;
         }
-        let outcome = self.call_confirmed(svc, &pending, ctx).await;
+        let outcome = if pending.forwarded.is_some() {
+            crate::peers::run_forwarded_confirmation(svc, &pending).await
+        } else {
+            self.call_confirmed(svc, &pending, ctx).await
+        };
         match outcome {
             Ok(output) => {
                 Self::audit_if_turn(
@@ -2784,6 +2829,90 @@ impl ManagerTools {
                 Err(error)
             }
         }
+    }
+
+    /// Run a stored call in the asked agent's own service on the asking conversation's confirmed yes.
+    pub(crate) async fn run_remote_confirmed(
+        &self,
+        svc: &ManagerService,
+        id: &str,
+    ) -> Result<ToolOutput, ToolError> {
+        let episode_id = Self::current_episode_id(svc);
+        let (pending, previous) = {
+            let mut state = lock_state(svc);
+            if state.turn.is_some() {
+                return Err(ToolError::new(format!(
+                    "{} is busy with another turn right now; the stored call is still waiting, nothing ran",
+                    svc.agent_name()
+                )));
+            }
+            Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
+            let Some(pending) = state.confirmations.get(id).cloned() else {
+                return Err(ToolError::new(format!(
+                    "the stored call for confirmation {id} is gone ({} may have restarted or it was already handled); nothing ran",
+                    svc.agent_name()
+                )));
+            };
+            let risk_name = Self::risk_kind_name(pending.risk.kind);
+            if !svc.allowed_tool(&pending.tool) {
+                let allowed =
+                    if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") };
+                let message = format!(
+                    "{} is not in {}'s toolboxes ({allowed}); the stored call was dropped and nothing ran",
+                    pending.tool,
+                    svc.agent_name()
+                );
+                state.confirmations.remove(id);
+                state.confirmation_order.retain(|key| key != id);
+                let chain = (pending.chain.len() > 1).then(|| pending.chain.join(">"));
+                let episode = state.confirmation_episode.clone();
+                drop(state);
+                let _ = svc.store.db().add_audit_for_chain(
+                    svc.agent.id(),
+                    "run_confirmed",
+                    Some(id),
+                    Some(&pending.heard),
+                    false,
+                    &format!("risk kind: {risk_name}; {message}"),
+                    episode.as_deref(),
+                    pending.origin_turn.as_deref(),
+                    chain.as_deref(),
+                );
+                return Err(ToolError::new(message));
+            }
+            state.confirmations.remove(id);
+            state.confirmation_order.retain(|key| key != id);
+            let previous = state.turn.take();
+            let episode = state.confirmation_episode.clone().or_else(|| episode_id.clone());
+            let heard = if pending.heard.is_empty() { format!("confirmed {id}") } else { pending.heard.clone() };
+            let mut synthetic = crate::turn::TurnState::new(
+                format!("ask_confirm_{}", nx_base::ids::token_hex(6)),
+                "typed",
+                heard,
+                0,
+            );
+            synthetic.audience = crate::turn::Audience::Owner;
+            synthetic.chain = pending.chain.clone();
+            synthetic.granted = true;
+            synthetic.episode_id = episode;
+            synthetic.utterance = state.user_utterances;
+            state.turn = Some(synthetic);
+            (pending, previous)
+        };
+        let directory = lock_state(svc)
+            .turn
+            .as_ref()
+            .and_then(|turn| turn.episode_id.clone())
+            .and_then(|id| svc.store.db().session(&id).ok().flatten())
+            .map(|session| PathBuf::from(session.directory))
+            .unwrap_or_else(nx_base::paths::user_home);
+        let ctx = ToolContext::new(directory);
+        let outcome = self.call_confirmed(svc, &pending, ctx).await;
+        {
+            let mut state = lock_state(svc);
+            state.turn = previous;
+        }
+        outcome
     }
 
     async fn call_confirmed(
