@@ -49,9 +49,9 @@ origin. A separate account field was rejected: refs are plain strings in session
 - [x] 23.2 Core: server routes and CLI (2026-12-24, `b76cd661`)
 - [x] 23.3 Core: usage rows, Manager consent (per account, notice always names the provider) and doctor (2026-12-24,
   `5ae3d29b`, `de588075`)
-- [ ] 23.4 Rune: account actions, icons and labels. Reviewed 2026-12-24 (Rune `592a4b1`, branch `25/23-accounts`), with
-  the web client run against an isolated Core using made-up Groq keys; left: push to Rune's `main`, pin
-- [ ] 23.5 TUI: labels. Reviewed 2026-12-24 (TUI `7991c45`, branch `25/23-accounts`); left: push to the TUI's `main`, pin
+- [x] 23.4 Rune: account actions, icons and labels. Reviewed 2026-12-24 (Rune `592a4b1`, on Rune's `main`), with
+  the web client run against an isolated Core using made-up Groq keys
+- [x] 23.5 TUI: labels. Reviewed 2026-12-24 (TUI `7991c45`, on the TUI's `main`)
 - [ ] 23.6 Docs (`auth.md`, `llm-providers.md`), ledger row, screenshots, pins, `nexus check`
   - Docs and ledger row landed 2026-12-24. Local branch `25/23-land` (`42b94911`) pins both clients. Its `nexus check`
     stopped at one Core test (3,842 passed); every later step passed when run separately. For step 09: that test,
