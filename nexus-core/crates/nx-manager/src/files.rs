@@ -67,6 +67,7 @@ pub mod memory {
 
     /// Like `read_memory`, but a missing file is empty while an unreadable file is an error.
     pub fn read_memory_checked(path: &Path) -> io::Result<String> {
+        crate::general::refuse_escaping_symlink(path).map_err(io::Error::other)?;
         match std::fs::read_to_string(path) {
             Ok(text) => Ok(bounded(py_strip(&text), MAX_MEMORY_CHARS, "memory")),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
@@ -76,11 +77,15 @@ pub mod memory {
 
     /// sha256 hex of the file's bytes; a missing or unreadable file counts as empty.
     pub fn memory_revision(path: &Path) -> String {
+        if crate::general::refuse_escaping_symlink(path).is_err() {
+            return sha256_hex(&[]);
+        }
         sha256_hex(&std::fs::read(path).unwrap_or_default())
     }
 
     /// Replace the memory file; returns the written (stripped) text.
     pub fn write_memory(text: &str, path: &Path) -> Result<String, String> {
+        crate::general::refuse_escaping_symlink(path)?;
         replace(path, text, MAX_MEMORY_CHARS, "memory")
     }
 
@@ -105,6 +110,7 @@ pub mod memory {
 
     /// Append one remembered fact; returns the line written.
     pub fn add(text: &str, episode_id: &str, now: f64, path: &Path) -> Result<String, String> {
+        crate::general::refuse_escaping_symlink(path)?;
         let line = format_line(text, episode_id, now);
         // An existing file that cannot be read is not overwritten.
         let existing = match std::fs::read_to_string(path) {
@@ -121,6 +127,7 @@ pub mod memory {
 
     /// Remove lines containing `query` (case-insensitive); returns the removed lines.
     pub fn forget(query: &str, path: &Path) -> Result<Vec<String>, String> {
+        crate::general::refuse_escaping_symlink(path)?;
         let Ok(original) = std::fs::read_to_string(path) else { return Ok(Vec::new()) };
         let needle = caseless::default_case_fold_str(py_strip(query));
         if needle.is_empty() {

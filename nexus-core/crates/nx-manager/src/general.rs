@@ -582,9 +582,29 @@ fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)
 }
 
+/// Refuse an existing symlink that leads out of its parent folder (a file outside the agent's folder).
+pub fn refuse_escaping_symlink(path: &Path) -> Result<(), String> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    if !meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    let parent = path.parent().ok_or_else(|| "the file has no directory".to_owned())?;
+    let canon_parent = fs::canonicalize(parent).map_err(|e| e.to_string())?;
+    let canon = fs::canonicalize(path).map_err(|e| format!("the symlink cannot be resolved: {e}"))?;
+    if !canon.starts_with(&canon_parent) {
+        return Err(format!("the symlink leads out of {}", parent.display()));
+    }
+    Ok(())
+}
+
 /// Replace an agent's body, keeping the existing frontmatter byte for byte; creates a user copy from the
 /// built-in when the file does not exist. Returns the written body.
 pub fn write_body(path: &Path, id: &str, text: &str) -> Result<String, String> {
+    refuse_escaping_symlink(path)?;
     let clean = py_strip(text);
     let count = clean.chars().count();
     if count > MAX_BODY_CHARS {
@@ -634,6 +654,7 @@ pub fn write_body(path: &Path, id: &str, text: &str) -> Result<String, String> {
 
 /// Read an agent.md body. Missing returns the built-in body for a built-in id; a broken file is an error.
 pub fn read_body(path: &Path, id: &str) -> Result<String, String> {
+    refuse_escaping_symlink(path)?;
     match fs::read(path) {
         Ok(raw) => {
             let agent = parse_agent_text(id, &path.to_string_lossy(), &raw)?;
@@ -898,6 +919,13 @@ mod tests {
         assert!(set.problems.iter().any(|p| p.id == "other" && p.error.contains("symlink")));
         assert!(set.find("other").is_none());
         assert!(set.find("nex").is_some());
+
+        let nex_dir = agent_dir(home, "nex");
+        fs::create_dir_all(&nex_dir).unwrap();
+        std::os::unix::fs::symlink(&secret, nex_dir.join("agent.md")).unwrap();
+        assert!(read_body(&nex_dir.join("agent.md"), "nex").unwrap_err().contains("symlink"));
+        assert!(write_body(&nex_dir.join("agent.md"), "nex", "new body").unwrap_err().contains("symlink"));
+        assert!(fs::read_to_string(&secret).unwrap().contains("You are a test agent."));
     }
 
     fn mode(path: &Path) -> u32 {
