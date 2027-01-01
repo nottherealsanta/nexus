@@ -23,6 +23,10 @@ pub trait Services: Send + Sync {
     fn manager_agent(&self, _session: &nx_types::Session) -> Result<Option<nx_types::AgentSpec>, nx_types::CoreError> {
         Ok(None)
     }
+    /// A channel chat's frozen snapshot tools and prompt (`kind == "chat"`).
+    fn channel_agent(&self, _session: &nx_types::Session) -> Result<Option<nx_types::AgentSpec>, nx_types::CoreError> {
+        Ok(None)
+    }
     /// `automations.session_tag`.
     fn automation_tag(&self, session_id: &str) -> Result<Option<serde_json::Value>, nx_types::CoreError>;
     /// `attention.peek`.

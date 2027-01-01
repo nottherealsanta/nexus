@@ -826,9 +826,19 @@ impl ManagerTools {
             }
         };
         match svc.store.db().session(&session_id).ok().flatten() {
-            Some(session) if session.kind == "user" => Ok(session),
+            Some(session) if matches!(session.kind.as_str(), "user" | "chat") => Ok(session),
             _ => Err(ToolError::new("that session no longer exists")),
         }
+    }
+
+    /// Manager acts never touch a restricted WhatsApp chat session.
+    fn actable(session: &Session) -> Result<(), ToolError> {
+        if session.kind == "chat" {
+            return Err(ToolError::new(
+                "A WhatsApp chat session is read-only for the Manager; it cannot be messaged, interrupted, answered, archived or started",
+            ));
+        }
+        Ok(())
     }
 
     /// Record that the user could now know about this pending item (section 9 rule 4).
@@ -1163,7 +1173,8 @@ impl ManagerTools {
             Some(_) => return Err(ToolError::new("limit must be a positive number")),
         };
         let state = args.get("state").and_then(Value::as_str).filter(|s| !s.is_empty());
-        let sessions = svc.store.db().sessions(None, "include", Some("user")).unwrap_or_default();
+        let mut sessions = svc.store.db().sessions(None, "include", Some("user")).unwrap_or_default();
+        sessions.extend(svc.store.db().sessions(None, "include", Some("chat")).unwrap_or_default());
         let states = if state.is_some() {
             Some(svc.states(&sessions).into_iter().map(|(k, v)| (k, v.to_owned())).collect())
         } else {
@@ -1180,6 +1191,7 @@ impl ManagerTools {
             context: Self::context(svc),
             include_archived: true,
             widen: true,
+            include_chat: true,
         };
         let result = svc.retriever.find_sessions(&find).map_err(|e| match e {
             RetrievalError::ProjectNotFound(m)
@@ -1192,11 +1204,19 @@ impl ManagerTools {
             .results
             .iter()
             .map(|item| {
+                let is_chat = svc
+                    .store
+                    .db()
+                    .session(&item.session_id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|session| session.kind == "chat");
+                let project = if is_chat { "WhatsApp chat".to_owned() } else { item.project_name.clone() };
                 format!(
                     "{}: {} in {}, {}{}, {}; matched {}",
                     item.handle,
                     ctx::quoted(&item.title, 80),
-                    item.project_name,
+                    project,
                     states.get(&item.session_id).copied().unwrap_or("unknown").replace('_', " "),
                     if item.archived { ", archived" } else { "" },
                     age(item.age_days * 86400.0),
@@ -1302,7 +1322,10 @@ impl ManagerTools {
 
     pub async fn read_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let session = self.session(svc, args)?;
-        let handle = Self::handle(svc, &session);
+        let handle = {
+            let base = Self::handle(svc, &session);
+            if session.kind == "chat" { format!("{base} (WhatsApp chat)") } else { base }
+        };
         let what = args.get("what").and_then(Value::as_str).unwrap_or("");
         if !READ_WHAT.contains(&what) {
             return Err(ToolError::new(format!("what must be one of: {}", READ_WHAT.join(", "))));
@@ -1585,6 +1608,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty());
             let Some(text) = text else { return Err(ToolError::new("text must be the message, as text")) };
             let count = args.get("text").and_then(Value::as_str).map(|t| t.chars().count()).unwrap_or(0);
@@ -1637,6 +1661,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let turn = Self::turn(svc)?;
             let question_arg = args.get("question").and_then(Value::as_str).map(str::to_owned);
             let (_, questions) = Self::pending(svc, &session);
@@ -1669,6 +1694,7 @@ impl ManagerTools {
         let args = args.clone();
         self.act(svc, "decide_approval", "decide_approval", &args, true, async {
             let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            Self::actable(&session)?;
             let turn = Self::turn(svc)?;
             let approval_id = args.get("approval").and_then(Value::as_str).unwrap_or("").to_owned();
             let Some(allow) = args.get("allow").and_then(Value::as_bool) else {
@@ -1785,6 +1811,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let stopped = svc
                 .runtime
                 .interrupt(&session.id, "stopped by the Manager on the user's request")
@@ -1805,6 +1832,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let root = Self::root(svc, &session)?;
             svc.runtime.archive_session(&root.id, true, false).map_err(|e| ToolError::new(e.to_string()))?;
             Ok(format!("Archived {} and its sub agents.", Self::handle(svc, &root)))
@@ -1818,6 +1846,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let root = Self::root(svc, &session)?;
             svc.runtime.archive_session(&root.id, false, false).map_err(|e| ToolError::new(e.to_string()))?;
             Ok(format!("Brought back {}.", Self::handle(svc, &root)))

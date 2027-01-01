@@ -220,7 +220,7 @@ impl Runtime {
     }
 
     pub(crate) fn worker_ref(&self, session: &Session) -> CoreResult<Option<String>> {
-        if session.kind == "manager" {
+        if matches!(session.kind.as_str(), "manager" | "chat") {
             return Ok(None);
         }
         let snapshot = self.snapshot_for(session)?;
@@ -1089,6 +1089,18 @@ impl Runtime {
 
     pub fn update_session(&self, session_id: &str, mut fields: SessionUpdate) -> CoreResult<Session> {
         let current = self.session(session_id)?;
+        if current.kind == "chat"
+            && (fields.model.is_some()
+                || fields.agent.is_some()
+                || fields.directory.is_some()
+                || fields.permission.is_some()
+                || fields.effort.is_some()
+                || fields.disabled_tools.is_some())
+        {
+            return Err(CoreError::conflict(
+                "A WhatsApp chat session keeps its model, agent, directory and tools; only its title can change",
+            ));
+        }
         let filled = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
         if let Some(worker) = self.worker_ref(&current)? {
             let mut locked = current.disabled();
@@ -1265,6 +1277,9 @@ impl Runtime {
     /// Make `change_session_directory` and `worktree` available; idempotent per session.
     pub fn activate_workspace_tools(&self, session_id: &str, source: &str) -> CoreResult<String> {
         let session = self.session(session_id)?;
+        if session.kind == "chat" {
+            return Err(CoreError::conflict("A WhatsApp chat session has no workspace tools"));
+        }
         let mut snapshot = self.snapshot_for(&session)?;
         let mut state = snapshot
             .get("workspace")

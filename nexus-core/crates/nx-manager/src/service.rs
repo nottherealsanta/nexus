@@ -1588,6 +1588,12 @@ impl ManagerService {
         Ok(json!({"turn_id": turn_id, "status": "busy"}))
     }
 
+    pub(crate) fn require_message_gate(&self) -> Result<(), SayError> {
+        self.manager_enabled()?;
+        self.require_consent(false).map_err(consent_error)?;
+        Ok(())
+    }
+
     fn manager_enabled(&self) -> Result<(), SayError> {
         if !self.settings().enabled {
             return Err(SayError::Conflict(Conflict::new(
@@ -2907,7 +2913,7 @@ fn value_string(value: &Value) -> String {
     }
 }
 
-fn error_for(error: &Value) -> (&'static str, String, &'static str) {
+pub(crate) fn error_for(error: &Value) -> (&'static str, String, &'static str) {
     let kind = error.get("kind").and_then(Value::as_str).unwrap_or("");
     let message = error
         .get("message")

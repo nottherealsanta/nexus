@@ -1,5 +1,6 @@
 //! The Manager.
 
+pub mod channel;
 pub mod consent;
 pub mod context;
 pub mod definitions;

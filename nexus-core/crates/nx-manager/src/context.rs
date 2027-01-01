@@ -47,7 +47,7 @@ fn chars_tail(text: &str, count: usize) -> String {
 pub fn neutralize(text: &str) -> String {
     static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)</?(?:session_data|user_said|whatsapp_quoted|voice_hint|nexus_state|user_view|manager_recap|manager_memory|soul)(?-u:\b)[^>]*>",
+            r"(?i)</?(?:session_data|user_said|whatsapp_quoted|whatsapp_message|voice_hint|nexus_state|user_view|manager_recap|manager_memory|soul)(?-u:\b)[^>]*>",
         )
         .ok()
     });
