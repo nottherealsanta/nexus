@@ -91,8 +91,7 @@ fn is_client_token(raw: &str) -> bool {
         "too_large",
         "context_length",
         "content_filter",
-        "content_policy",
-        "policy_violation",
+        "policy",
         "safety",
         "moderation",
     ]
@@ -119,7 +118,7 @@ pub fn classify_stream_error(error: &Value) -> StreamErrorClass {
 
 /// The error's `type`, when it is one of the known safe type names (never a service message or body).
 pub fn safe_stream_error_type(error: &Value) -> Option<&str> {
-    const SAFE: [&str; 25] = [
+    const SAFE: [&str; 26] = [
         "invalid_request_error",
         "authentication_error",
         "permission_error",
@@ -139,6 +138,7 @@ pub fn safe_stream_error_type(error: &Value) -> Option<&str> {
         "invalid_prompt",
         "context_length_exceeded",
         "content_filter",
+        "cyber_policy",
         "cyber_policy_violation",
         "content_policy_violation",
         "moderation_blocked",
@@ -270,6 +270,7 @@ mod tests {
             ("invalid_prompt", StreamErrorClass::Client),
             ("context_length_exceeded", StreamErrorClass::Client),
             ("content_filter", StreamErrorClass::Client),
+            ("cyber_policy", StreamErrorClass::Client),
             ("cyber_policy_violation", StreamErrorClass::Client),
             ("content_policy_violation", StreamErrorClass::Client),
             ("moderation_blocked", StreamErrorClass::Client),
