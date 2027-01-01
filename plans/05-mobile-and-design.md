@@ -62,6 +62,9 @@ removed when sent, when its session is deleted, or when Core rejects the phone. 
 failure line also shows warnings and other notices that are not good news.
 Approved (2027-01-01, plan 102): a fourth tab, **Board**, lists tickets and opens one as a page to answer, accept, start, continue
 and comment; new tickets can be written there ([102](102-tickets.md#phone)).
+Approved (2027-01-02): a new look for the phone, black page and subtle corners, which replaces Ledger ([DESIGN.md](../DESIGN.md)).
+Same scope: new session is a sheet, Files moved into the conversation's `⋯` menu, and the Manager's dot field is small
+and in the title bar, moving only while it listens or speaks.
 
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 

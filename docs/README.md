@@ -7,6 +7,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 
 | Doc | About |
 | --- | --- |
+| [../DESIGN.md](../DESIGN.md) | How Nexus looks: principles, every colour, corners, type, marks, rows, cards, message box, Board, phone, wording, do and don't |
 | [components.md](components.md) | Nexus Prime: the component table, how git submodules and Cargo pins compose them, changing and pinning a component, `nexus components`, browser engines, porting old branches, another variant |
 | [llm-providers.md](llm-providers.md) | The provider table, both dialects, Claude's Agent SDK, quirks, replay, redaction, errors, examples |
 | [external-workers.md](external-workers.md) | External workers: Claude Code (PTY) and Antigravity (ACP) CLIs as labelled child sessions; switch, routing, the worker card (timeline exception D2), guards, recovery, tested versions |

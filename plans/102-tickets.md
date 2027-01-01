@@ -159,7 +159,7 @@ first; Done is latest first.
   pictures, sessions (open on click), worktree and branch. Its button is **Start**, **Continue**, or for a review **Accept** and
   **Send back**.
 - **New ticket** asks for a title, a goal, the project and "Work in a new worktree" (off), with **Create** and **Create and start**.
-- Done shows the latest 20, then **Show all**.
+- Done shows the latest 5, then **Show all**.
 
 ### Look
 
@@ -167,25 +167,23 @@ One look at the board must answer "what needs me?". Weight follows that order; m
 
 - **Filled means it needs you.** Only Needs-you cards have the panel fill. Other cards are outlined with the theme's quiet border.
   Done is a plain list: one line each with title and date, no Now, no checklist.
-- In progress has two labelled groups, **Needs you** and **Working**; an empty group is not shown. Column and group titles
-  carry their count.
-- In progress is the widest column (about 1.3 to 1).
-- Colour only for state: the theme's warning colour for Needs you, info for Running, error for a broken file. No coloured bars, no
-  green ticks on finished work. Selection is the theme's gray fill.
-- Ids, times and counts use the small type and do not compete with the title. The page title, column titles and cards share their
-  text edges. Spacing steps and radii are Rune's own.
+- Three columns: **To do** | **Needs you**, then **Working** | **Done**. The middle one is widest and has no "In progress"
+  heading; an empty group is not shown. Group titles carry their count (user, 2027-01-02).
+- To do is plain rows, title and id. A Working card says id, branch or worktree if not main, ticks and subagents; no Now line.
+- Done shows the latest 5, then **Show all**.
+- Colour, marks, corners and type follow [DESIGN.md](../DESIGN.md).
 - An empty board says in one sentence what a ticket is for and offers **New ticket**.
 
 ### Phone
 
 A fourth tab: Sessions, **Board**, Manager, Settings, with a mark when a ticket needs the user, as Sessions has. It follows
-`nexus-rune/docs/phone-design.md` (Ledger: dense, lines and not cards).
+`nexus-rune/docs/phone-design.md`.
 
 - One list with sections, not columns: Needs you, Working, To do, Done (latest 5, then **Show all**). The title is the project
   switcher, as in Sessions, with All projects.
 - A ticket opens as a full page with the same content and order as the panel, with Back and the left-edge swipe. The answer box sits
   at the bottom like the composer; options are full-width rows. Pictures open full screen.
-- The user can answer, accept, send back, start, continue, comment, open the session, and write a new ticket (+ in the title bar).
+- The user can answer, accept, send back, start, continue, comment, open the session, and write a new ticket (a button above the tab bar).
   Move and Delete are in the page's menu.
 - Worktree and file paths are text only.
 
