@@ -1,4 +1,4 @@
-# 98. Harness reliability: what past sessions lose time to
+# 99. Harness reliability: what past sessions lose time to
 
 **Status: in progress** (user, 2027-01-01: build all ten items; the retry rule below approved).
 
