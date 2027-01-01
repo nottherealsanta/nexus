@@ -26,6 +26,7 @@ use crate::consent::Consent;
 use crate::context::{self as ctx, WorldRow};
 use crate::files::{memory as memory_mod, soul as soul_mod};
 use crate::menu;
+use crate::messages::{MessageTracker, wait_message};
 use crate::prompt::PROMPT;
 use crate::redact::redact;
 use crate::retrieval::{HandleRegistry, Retriever};
@@ -39,7 +40,6 @@ use crate::voice_context::{Line, transcript_block};
 use crate::worker::Worker;
 
 pub const MAX_UTTERANCE_CHARS: usize = 4000;
-pub const MESSAGE_RECORD_LIMIT: usize = 256;
 pub const LIVE_CONSENT_REF: &str = "codex/gpt-live";
 /// The ordinary session default step limit (`nx-runtime`'s `agent_loop::MAX_STEPS`).
 pub const MAX_STEPS: usize = 500;
@@ -267,11 +267,7 @@ pub struct Call {
     pub transcript_handed: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct MessageKey {
-    pub origin: String,
-    pub message_id: String,
-}
+pub use crate::messages::{MessageKey, MessageRecord, is_final_status};
 
 #[derive(Clone, Debug)]
 pub struct QuotedMessage {
@@ -287,64 +283,6 @@ pub struct MessageRequest {
     pub text: String,
     pub quoted: Option<QuotedMessage>,
     pub forwarded: bool,
-}
-
-#[derive(Debug)]
-pub struct MessageRecord {
-    pub origin: String,
-    pub message_id: String,
-    pub turn_id: String,
-    pub status: String,
-    pub text: Option<String>,
-    pub error: Option<Value>,
-    changed: tokio::sync::watch::Sender<Value>,
-}
-
-impl MessageRecord {
-    fn new(key: MessageKey, turn_id: String) -> Self {
-        let (changed, _) = tokio::sync::watch::channel(Value::Null);
-        let record = Self {
-            origin: key.origin,
-            message_id: key.message_id,
-            turn_id,
-            status: "queued".into(),
-            text: None,
-            error: None,
-            changed,
-        };
-        record.publish();
-        record
-    }
-
-    pub fn view(&self) -> Value {
-        json!({
-            "message_id": self.message_id,
-            "turn_id": self.turn_id,
-            "status": self.status,
-            "text": self.text,
-            "error": self.error,
-        })
-    }
-
-    fn accepted_view(&self) -> Value {
-        json!({
-            "message_id": self.message_id,
-            "turn_id": self.turn_id,
-            "status": self.status,
-        })
-    }
-
-    fn publish(&self) {
-        self.changed.send_replace(self.view());
-    }
-
-    fn is_final(&self) -> bool {
-        is_final_status(&self.status)
-    }
-}
-
-pub fn is_final_status(status: &str) -> bool {
-    matches!(status, "completed" | "failed" | "interrupted")
 }
 
 #[derive(Clone, Debug)]
@@ -421,8 +359,7 @@ pub struct State {
     pub(crate) told_view: Option<(Option<String>, Option<String>, Option<String>)>,
     pub(crate) told_view_set: bool,
     pub(crate) queue: VecDeque<Utterance>,
-    pub(crate) messages: HashMap<MessageKey, MessageRecord>,
-    pub(crate) finished_messages: VecDeque<MessageKey>,
+    pub(crate) messages: MessageTracker,
     pub(crate) voice_carry: Vec<(String, String)>,
     pub live: Option<Arc<dyn VoiceFront>>,
     pub(crate) live_starting: bool,
@@ -1732,12 +1669,12 @@ impl ManagerService {
         self.require_consent(false).map_err(consent_error)?;
         let Some(this) = self.self_arc() else { return Err(SayError::Value("the Manager is shutting down".into())) };
         let _lock = self.lock.lock().await;
-        let key = MessageKey { origin: request.origin, message_id: request.message_id };
+        let key = MessageKey::manager(&request.origin, &request.message_id);
         let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
         let mut dropped = Vec::new();
         let view = {
             let mut state = lock_state(self);
-            if let Some(record) = state.messages.get(&key) {
+            if let Some(record) = state.messages.record(&key) {
                 return Ok(record.accepted_view());
             }
             if state.call.as_ref().is_none_or(|c| !c.active) {
@@ -1747,9 +1684,9 @@ impl ManagerService {
                 state.call = Some(call);
             }
             state.last_activity = (self.clock)();
-            let record = MessageRecord::new(key.clone(), turn_id.clone());
+            let record = MessageRecord::manager(key.clone(), turn_id.clone());
             let view = record.accepted_view();
-            state.messages.insert(key.clone(), record);
+            state.messages.insert(record);
             let source = if request.forwarded { "forwarded" } else { "typed" };
             let mut utterance = Utterance::new(turn_id, request.text, source);
             utterance.via = Some("whatsapp".into());
@@ -1765,81 +1702,18 @@ impl ManagerService {
         Ok(view)
     }
 
-    fn message_record(&self, key: &MessageKey) -> Option<Value> {
-        lock_state(self).messages.get(key).map(MessageRecord::view)
-    }
-
     /// Wait for an accepted message, up to `wait` seconds, and return its current record.
     pub async fn message_status(&self, origin: &str, message_id: &str, wait: f64) -> Option<Value> {
-        let key = MessageKey { origin: origin.to_owned(), message_id: message_id.to_owned() };
-        let (mut view, mut changed) = {
-            let state = lock_state(self);
-            let record = state.messages.get(&key)?;
-            let changed = record.changed.subscribe();
-            (record.view(), changed)
-        };
-        if wait <= 0.0 || view["status"].as_str().is_some_and(is_final_status) {
-            return Some(view);
-        }
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs_f64(wait);
-        loop {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
-                return self.message_record(&key).or(Some(view));
-            }
-            tokio::select! {
-                result = changed.changed() => {
-                    if result.is_err() {
-                        return self.message_record(&key).or(Some(view));
-                    }
-                    let next = changed.borrow_and_update().clone();
-                    if next.is_null() {
-                        return Some(view);
-                    }
-                    if next["status"].as_str().is_some_and(is_final_status) {
-                        return Some(next);
-                    }
-                    view = next;
-                }
-                () = tokio::time::sleep(remaining) => {
-                    return self.message_record(&key).or(Some(view));
-                }
-            }
-        }
+        let key = MessageKey::manager(origin, message_id);
+        wait_message(&key, wait, |key| lock_state(self).messages.lookup(key)).await
     }
 
     pub(crate) fn set_message_running(&self, key: &MessageKey) {
-        let mut state = lock_state(self);
-        if let Some(record) = state.messages.get_mut(key)
-            && record.status == "queued"
-        {
-            record.status = "running".into();
-            record.publish();
-        }
+        lock_state(self).messages.set_running(key);
     }
 
     pub(crate) fn finish_message(&self, key: &MessageKey, status: &str, text: Option<String>, error: Option<Value>) {
-        let mut state = lock_state(self);
-        {
-            let Some(record) = state.messages.get_mut(key) else { return };
-            if record.is_final() {
-                return;
-            }
-            record.status = status.to_owned();
-            record.text = text;
-            record.error = error;
-            record.publish();
-        }
-        if !is_final_status(status) {
-            return;
-        }
-        state.finished_messages.push_back(key.clone());
-        while state.finished_messages.len() > MESSAGE_RECORD_LIMIT {
-            let Some(old) = state.finished_messages.pop_front() else { break };
-            if state.messages.get(&old).is_some_and(MessageRecord::is_final) {
-                state.messages.remove(&old);
-            }
-        }
+        lock_state(self).messages.finish(key, status, text, error);
     }
 
     pub(crate) fn interrupt_utterances(&self, utterances: &[Utterance]) {

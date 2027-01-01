@@ -7,6 +7,7 @@ pub mod digest;
 mod fallback;
 pub mod files;
 pub mod menu;
+pub mod messages;
 pub mod prompt;
 pub mod redact;
 pub mod retrieval;
