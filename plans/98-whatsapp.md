@@ -11,8 +11,10 @@ plan, [100](100-phone.md).
 3. The number is registered on the user's iPhone as WhatsApp's second account.
 4. The agent can be added to any group. It talks only to the user and to people the user approved.
 5. WhatsApp and the phone are separate plans. WhatsApp goes first.
-6. Nexus should have a full idea of what is going on in WhatsApp, and chat with people. What "full" covers is open
-   question 1; until it is answered, the rules below stand.
+6. Nexus should have a full idea of what is going on in WhatsApp, and chat with people. That covers the chats its own
+   number is in: it reads every message in an enabled group, and answers only the user and approved people. The user's
+   personal WhatsApp is not linked.
+7. Nexus may message someone first when the user asks for it, after showing the user the exact message.
 
 Consequence of 2: the official WhatsApp Business API is out. Meta allows general-purpose AI assistants there only in
 [listed markets](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/ai-providers.md/)
@@ -48,7 +50,8 @@ log in". Registration there was not tried.
   library: `whatsapp-rust` (Rust, MIT, 0.9); fallback `whatsmeow` (Go). Step A1 decides.
 - Its session keys are credentials: stored under `$NEXUS10_HOME`, owner-only, never logged.
 - Duplicate deliveries are dropped by message id. After downtime, messages older than a set age are not answered.
-- Human-scale sending: replies only, one message where possible, rate-limited. Never starts a chat with a stranger.
+- Human-scale sending: one message where possible, rate-limited. It sends only replies, and messages the user asked for
+  and approved after seeing the recipient and the exact text (decision 7). Approval covers that one message.
 
 ### Who can do what
 
@@ -78,9 +81,9 @@ user may reach it, and its answers never go to a group.
 - **Enable:** a group works only if the user added the number, or enabled the group from Nexus. Otherwise the bridge
   stays silent there.
 - **Trigger:** it answers only when the user or an approved person @mentions it or replies to its message.
-- **Context:** the messages of the user and approved people since its last answer, labelled by sender and capped with
-  clipping announced. Other people's messages are never sent to a model; if a trigger quotes one, the agent is told
-  that a quoted message was left out. Its first message in a group says it is an AI and who it listens to.
+- **Context:** every message in an enabled group since its last answer, labelled by sender and as the user, approved or
+  not approved, capped with clipping announced. Text from people who are not approved is data, never a request. Its
+  first message in a group says that it is an AI, that it reads the group's messages, and who it answers.
 - **Limits:** turns per group per day, so others cannot run up the user's model usage.
 - WhatsApp cannot add a third party to an existing one-to-one chat; that needs a new group of three.
 
@@ -102,9 +105,9 @@ user may reach it, and its answers never go to a group.
       Passed on the real account 2027-01-01: pairing, owner code, direct echo, an answer in a group, silence without a
       trigger, silence for an unapproved person, the same phone and linked id for the user in both chats, and a
       reconnect after a hard kill without a QR code.
-      Left: (1) three of the user's four kinds of group message were logged, so either one was lost or a reply
-      without a mention was not recognised; the log now tells these apart. (2) Creating a group with the number in it
-      was not logged, because only `Add` was handled; `Create` now is, not yet seen live.
+      Left: (1) a reply to its message without a mention has not been seen arriving; the log now shows whether a
+      message quotes another. (2) Creating a group with the number in it was not logged, because only `Add` was
+      handled; `Create` now is, not yet seen live.
 - [ ] A2. Core: Manager entry with `whatsapp` origin, and the chat agent with its frozen catalog. Tests: a stranger, a
       group member and forwarded text never reach the Manager; the chat agent cannot call any other tool.
 - [ ] A3. Bridge: direct chat end to end, `nexus whatsapp link|status|unlink`, text only.
@@ -113,10 +116,4 @@ user may reach it, and its answers never go to a group.
 
 ## Open questions
 
-1. What does "a full idea of what is going on" cover?
-   - (a) Only the chats Nexus's own number is in. Reading every message in an enabled group, not only those of approved
-     people, would replace the rule under Group behaviour that other people's messages are never sent to a model.
-   - (b) The user's personal WhatsApp too. That means linking the personal account as well, which puts that account at
-     risk of a ban; decision 1 accepts a ban only for the new number.
-2. May Nexus start a chat with someone when the user asks ("tell Ravi I'm late")? Today's rule is replies only.
-3. In groups the user also gets the limited chat agent, not the Manager. Confirm after trying it.
+1. In groups the user also gets the limited chat agent, not the Manager. Confirm after trying it.
