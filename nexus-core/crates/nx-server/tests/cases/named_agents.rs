@@ -2707,7 +2707,7 @@ async fn peers_are_in_the_prompt_frozen_per_conversation_and_nex_prompt_stays_pr
     assert!(first.instructions.contains("Knuth (knuth): WhatsApp: your chats and groups"), "{}", first.instructions);
     assert!(
         first.instructions.contains(
-            "They remember things you do not: what the user told them stays with them. Before you say you do not know something about the user or what they said, ask the agent who most likely heard it."
+            "Each of them remembers what the user told them, and you cannot see it. So when the user asks about themselves, their things, people or plans and your own memory does not have it, do not answer that you do not know: first ask the agent who most likely heard it, with ask_agent. Say that you do not know only when they do not know either."
         ),
         "{}",
         first.instructions
