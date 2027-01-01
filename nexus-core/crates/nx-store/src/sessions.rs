@@ -711,7 +711,7 @@ impl Db {
         Ok(())
     }
 
-    /// One row for every Manager act.
+    /// One row for every Manager act (Nex's default for callers that predate named agents).
     #[allow(clippy::too_many_arguments)]
     pub fn add_audit(
         &self,
@@ -723,10 +723,26 @@ impl Db {
         episode_id: Option<&str>,
         turn_id: Option<&str>,
     ) -> Result<i64> {
+        self.add_audit_for("nex", tool, target, heard, ok, result, episode_id, turn_id)
+    }
+
+    /// One row for every Manager act, with the General agent that did it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_audit_for(
+        &self,
+        agent: &str,
+        tool: &str,
+        target: Option<&str>,
+        heard: Option<&str>,
+        ok: bool,
+        result: &str,
+        episode_id: Option<&str>,
+        turn_id: Option<&str>,
+    ) -> Result<i64> {
         let result: String = result.chars().take(2000).collect();
         self.exec(
-            "insert into manager_audit (time, episode_id, turn_id, tool, target, heard, ok, result) values (?, ?, ?, ?, ?, ?, ?, ?)",
-            (now(), episode_id, turn_id, tool, target, heard, i64::from(ok), result),
+            "insert into manager_audit (time, episode_id, turn_id, agent, tool, target, heard, ok, result) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (now(), episode_id, turn_id, agent, tool, target, heard, i64::from(ok), result),
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -744,6 +760,9 @@ impl Db {
         for row in &mut rows {
             let ok = row.get("ok").and_then(Value::as_i64).unwrap_or(0) != 0;
             row.insert("ok".into(), ok.into());
+            if row.get("agent").is_none_or(Value::is_null) {
+                row.insert("agent".into(), json!("nex"));
+            }
         }
         Ok(rows)
     }

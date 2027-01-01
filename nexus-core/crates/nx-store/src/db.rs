@@ -375,7 +375,7 @@ impl Db {
     }
 
     fn migrate_manager_columns(&self) -> Result<()> {
-        let wanted: [(&str, &[(&str, &str)]); 4] = [
+        let wanted: [(&str, &[(&str, &str)]); 5] = [
             ("project", &[("hidden", "integer not null default 0")]),
             (
                 "session",
@@ -392,6 +392,7 @@ impl Db {
             ),
             ("message", &[("origin", "text"), ("notices", "text")]),
             ("turn_tool", &[("diff", "text"), ("shell", "text")]),
+            ("manager_audit", &[("agent", "text")]),
         ];
         let added_order = !self.columns("project")?.contains("position");
         self.transaction(|| {
