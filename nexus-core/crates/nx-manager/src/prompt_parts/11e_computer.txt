@@ -1,0 +1,2 @@
+ Before working in a project,
+  read its AGENTS.md

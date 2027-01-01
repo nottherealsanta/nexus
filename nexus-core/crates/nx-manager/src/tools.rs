@@ -270,6 +270,14 @@ impl ManagerTools {
         args: Value,
         ctx: ToolContext,
     ) -> Result<ToolOutput, ToolError> {
+        if !svc.allowed_tool(name) {
+            let message = format!(
+                "{name} is not in this agent's toolboxes ({}); nothing ran",
+                if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") }
+            );
+            Self::audit_if_turn(svc, name, None, false, &message)?;
+            return Err(ToolError::new(message));
+        }
         svc.pump_caught_up().await;
         match name {
             "web_search" => self.web(svc, name, args).await,
@@ -953,7 +961,8 @@ impl ManagerTools {
         let turn = Self::turn(svc)?;
         svc.store
             .db()
-            .add_audit(
+            .add_audit_for(
+                svc.agent.id(),
                 tool,
                 target,
                 Some(&turn.heard),
@@ -2373,8 +2382,7 @@ impl ManagerTools {
             }
             .or_else(|| svc.current_episode().map(|e| e.id))
             .unwrap_or_else(|| "unknown".into());
-            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let path = memory_mod::memory_path(&home);
+            let path = svc.memory_path();
             let previous = memory_mod::memory_revision(&path);
             let line = memory_mod::add(&text, &episode_id, (svc.clock)(), &path).map_err(ToolError::new)?;
             svc.note_own_memory_change(&episode_id, &previous);
@@ -2402,8 +2410,7 @@ impl ManagerTools {
             }
             .or_else(|| svc.current_episode().map(|e| e.id))
             .unwrap_or_else(|| "unknown".into());
-            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let path = memory_mod::memory_path(&home);
+            let path = svc.memory_path();
             let previous = memory_mod::memory_revision(&path);
             let removed = memory_mod::forget(&query, &path).map_err(ToolError::new)?;
             if removed.is_empty() {
@@ -2415,9 +2422,9 @@ impl ManagerTools {
         .await
     }
 
-    pub async fn read_soul(&self, _svc: &ManagerService) -> Result<String, ToolError> {
-        let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-        let text = soul_mod::read_soul(&soul_mod::soul_path(&home), false);
+    pub async fn read_soul(&self, svc: &ManagerService) -> Result<String, ToolError> {
+        let path = svc.character_path();
+        let text = soul_mod::read_soul_for(&path, svc.agent.id(), false);
         Ok(if text.is_empty() { "(the soul file is empty)".into() } else { text })
     }
 
@@ -2427,12 +2434,13 @@ impl ManagerTools {
         };
         let args = args.clone();
         self.act(svc, "edit_soul", "edit_soul", &args, false, async {
-            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let path = soul_mod::soul_path(&home);
-            let old = soul_mod::read_soul(&path, false);
-            let new = soul_mod::write_soul(&text, &path).map_err(ToolError::new)?;
+            let path = svc.character_path();
+            let id = svc.agent.id().to_owned();
+            let old = soul_mod::read_soul_for(&path, &id, false);
+            let new = soul_mod::write_soul_for(&text, &path, &id).map_err(ToolError::new)?;
+            let applies = if id == "nex" { "the next voice call" } else { "the next conversation" };
             Ok(format!(
-                "Updated the soul from {} to {} characters; it applies from the next voice call.",
+                "Updated the soul from {} to {} characters; it applies from {applies}.",
                 old.chars().count(),
                 new.chars().count()
             ))

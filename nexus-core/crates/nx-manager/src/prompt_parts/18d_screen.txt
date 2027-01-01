@@ -1,0 +1,2 @@
+ Use open_website to open a website in the user's default browser; open_project and open_session
+  open projects and matching sessions (open_project with path registers that folder first).

@@ -27,7 +27,10 @@ use crate::context::{self as ctx, WorldRow};
 use crate::files::{memory as memory_mod, soul as soul_mod};
 use crate::menu;
 use crate::messages::{MessageTracker, wait_message};
-use crate::prompt::PROMPT;
+use crate::general::GeneralAgent;
+use crate::prompt::prompt_for_agent;
+use crate::registry::{AgentBinding, Registry};
+use crate::toolboxes;
 use crate::redact::redact;
 use crate::retrieval::{HandleRegistry, Retriever};
 use crate::stage::Stage;
@@ -367,9 +370,41 @@ pub struct State {
     pub(crate) last_activity: f64,
     pub(crate) idle: Option<CancellationToken>,
     pub(crate) worker: Option<Worker>,
+    /// Recap of the archived episode for a conversation rolled over by the session route, carried into its first turn.
+    pub(crate) pending_recap: Option<(String, String)>,
+}
+
+/// Resources one ManagerService shares with its siblings (or builds for itself when it stands alone).
+#[derive(Clone)]
+pub struct SharedManager {
+    pub runtime: Arc<dyn CoreApi>,
+    pub store: Store,
+    pub events: Arc<dyn EventSink>,
+    pub config: ConfigFile,
+    pub clock: crate::retrieval::Clock,
+    pub handles: Arc<HandleRegistry>,
+    pub retriever: Retriever,
+    pub consent: Consent,
+}
+
+impl SharedManager {
+    pub fn new(
+        runtime: Arc<dyn CoreApi>,
+        store: Store,
+        config: ConfigFile,
+        clock: crate::retrieval::Clock,
+    ) -> Self {
+        let events = runtime.events();
+        let handles = crate::registry::build_handles(&store);
+        let retriever = crate::registry::build_retriever(store.clone(), clock.clone(), handles.clone());
+        let consent = crate::registry::build_consent(store.clone(), clock.clone());
+        Self { runtime, store, events, config, clock, handles, retriever, consent }
+    }
 }
 
 pub struct ManagerService {
+    pub agent: Arc<AgentBinding>,
+    registry: Mutex<std::sync::Weak<Registry>>,
     pub runtime: Arc<dyn CoreApi>,
     pub store: Store,
     pub events: Arc<dyn EventSink>,
@@ -497,20 +532,19 @@ impl ManagerService {
         clock: crate::retrieval::Clock,
         views: Option<Arc<dyn ViewSource>>,
     ) -> Result<Arc<Self>, String> {
-        let events = runtime.events();
-        let handles_map = store.db().handles().unwrap_or_default();
-        let store_for_assign = store.clone();
-        let handles = Arc::new(
-            HandleRegistry::new(
-                handles_map.into_iter().collect::<Vec<_>>(),
-                Some(Box::new(move |session_id, handle| {
-                    let _ = store_for_assign.db().save_handle(session_id, handle);
-                })),
-            )
-            .unwrap_or_default(),
-        );
-        let retriever = Retriever::new(store.clone(), Some(clock.clone()), Some(handles.clone()));
-        let consent = Consent::new(store.clone(), clock.clone());
+        let shared = SharedManager::new(runtime, store, config, clock);
+        let binding = Arc::new(AgentBinding::new(crate::general::builtin_nex()));
+        Self::new_with(binding, shared, views)
+    }
+
+    /// Build one service for one agent over shared resources. The service owns its state, lock, queue, worker,
+    /// turn, confirmations, baselines, revisions, rate limits and recap.
+    pub fn new_with(
+        agent: Arc<AgentBinding>,
+        shared: SharedManager,
+        views: Option<Arc<dyn ViewSource>>,
+    ) -> Result<Arc<Self>, String> {
+        let SharedManager { runtime, store, events, config, clock, handles, retriever, consent } = shared;
         let limiter = Arc::new(Mutex::new(RateLimiter::new(clock.clone())));
         let state: Arc<Mutex<State>> = Arc::default();
         let stage = Stage::new({
@@ -528,6 +562,8 @@ impl ManagerService {
         let service = Arc::new_cyclic(|weak| {
             let weak = weak.clone();
             ManagerService {
+                agent,
+                registry: Mutex::new(std::sync::Weak::new()),
                 runtime,
                 store,
                 events,
@@ -566,6 +602,83 @@ impl ManagerService {
             }));
         }
         Ok(service)
+    }
+
+    pub fn set_registry(&self, registry: std::sync::Weak<Registry>) {
+        *crate::retrieval::lock(&self.registry) = registry;
+    }
+
+    pub fn registry_arc(&self) -> Option<Arc<Registry>> {
+        crate::retrieval::lock(&self.registry).upgrade()
+    }
+
+    /// The agent's id: stable for the service's life, also when its files become unavailable.
+    pub fn agent_id(&self) -> &str {
+        self.agent.id()
+    }
+
+    /// The agent's current definition, or the reason it is broken/removed.
+    pub fn agent_def(&self) -> Result<GeneralAgent, String> {
+        self.agent.agent()
+    }
+
+    pub fn agent_name(&self) -> String {
+        self.agent_def().map(|agent| agent.name).unwrap_or_else(|_| self.agent.id().to_owned())
+    }
+
+    pub fn memory_path(&self) -> std::path::PathBuf {
+        let home = nx_base::paths::home().unwrap_or_default();
+        memory_mod::memory_path_for(&home, self.agent.id())
+    }
+
+    pub fn character_path(&self) -> std::path::PathBuf {
+        let home = nx_base::paths::home().unwrap_or_default();
+        soul_mod::soul_path_for(&home, self.agent.id())
+    }
+
+    /// `[manager] model`, or the agent file's model for every agent except Nex; absent means the Manager's.
+    pub fn effective_model(&self) -> String {
+        let settings = self.settings();
+        if self.agent.id() == "nex" {
+            return settings.model;
+        }
+        self.agent_def()
+            .ok()
+            .and_then(|agent| agent.model)
+            .filter(|model| !model.is_empty())
+            .unwrap_or(settings.model)
+    }
+
+    /// `[manager] effort`, or the agent file's effort for every agent except Nex; absent means the Manager's.
+    pub fn effective_effort(&self) -> String {
+        let settings = self.settings();
+        if self.agent.id() == "nex" {
+            return settings.effort;
+        }
+        self.agent_def().ok().and_then(|agent| agent.effort).unwrap_or(settings.effort)
+    }
+
+    pub fn allowed_tool(&self, name: &str) -> bool {
+        match self.agent_def() {
+            Ok(agent) => toolboxes::allows(&agent.toolboxes, name),
+            Err(_) => self.agent.id() == "nex" && toolboxes::toolbox_of(name).is_some(),
+        }
+    }
+
+    pub fn toolboxes(&self) -> Vec<String> {
+        self.agent_def().map(|agent| agent.toolboxes).unwrap_or_default()
+    }
+
+    pub fn require_available(&self) -> Result<GeneralAgent, String> {
+        self.agent.agent()
+    }
+
+    async fn refresh_from_registry(&self) {
+        if let Some(registry) = self.registry_arc()
+            && let Err(error) = registry.refresh_async().await
+        {
+            tracing::warn!(%error, "reloading General agents failed");
+        }
     }
 
     pub fn settings(&self) -> ManagerSettings {
@@ -786,6 +899,12 @@ impl ManagerService {
 
     /// Start the call on this client, or move it here from another. Same holder again: the same call.
     pub async fn start(&self, stream_id: &str, client_id: &str, audio: bool) -> Result<Value, StartError> {
+        if self.agent.id() != "nex" {
+            return Err(StartError::Conflict(Conflict::new(
+                "voice is only available for Nex",
+                "agent_no_voice",
+            )));
+        }
         let settings = self.settings();
         if !settings.enabled {
             return Err(StartError::Conflict(Conflict::new(
@@ -858,7 +977,7 @@ impl ManagerService {
 
     fn require_consent(&self, audio: bool) -> Result<(), StartError> {
         let settings = self.settings();
-        let mut refs = vec![settings.model.clone()];
+        let mut refs = vec![self.effective_model()];
         if settings.mode == "live" && audio {
             refs.push(LIVE_CONSENT_REF.into());
         }
@@ -1370,6 +1489,46 @@ impl ManagerService {
         }
     }
 
+    /// Create the agent's current conversation when there is none (the General session route).
+    pub async fn ensure_conversation(&self) -> Result<Session, StoreError> {
+        self.refresh_from_registry().await;
+        self.require_available().map_err(StoreError::Message)?;
+        let _lock = self.lock.lock().await;
+        let archived = match self.current_episode() {
+            Some(session) if session.archived == 0 => return Ok(session),
+            Some(session) => Some(session),
+            None => None,
+        };
+        let recap = match &archived {
+            Some(previous) => self.recap(previous).await,
+            None => None,
+        };
+        self.connect_global_mcp().await;
+        let model = self.effective_model();
+        let session = self.new_episode(&model, archived.as_ref().map(|s| s.id.as_str()))?;
+        if let Some(text) = recap {
+            lock_state(self).pending_recap = Some((session.id.clone(), text));
+        }
+        Ok(session)
+    }
+
+    /// Start a fresh conversation for the agent (the General session route with `new: true`). Refused while a turn
+    /// is running.
+    pub async fn new_conversation(&self) -> Result<Session, StoreError> {
+        self.refresh_from_registry().await;
+        self.require_available().map_err(StoreError::Message)?;
+        let _lock = self.lock.lock().await;
+        if self.is_working()
+            || !lock_state(self).queue.is_empty()
+            || lock_state(self).call.as_ref().is_some_and(|call| call.active)
+        {
+            return Err(StoreError::Message("a turn is running for this agent".into()));
+        }
+        self.connect_global_mcp().await;
+        let model = self.effective_model();
+        self.new_episode(&model, None)
+    }
+
     pub(crate) fn self_arc(&self) -> Option<Arc<ManagerService>> {
         crate::retrieval::lock(&self.weak).upgrade()
     }
@@ -1377,12 +1536,15 @@ impl ManagerService {
     /// Ensure the persistent current session; never start audio or a model request.
     pub async fn debug_session(&self) -> Value {
         let _lock = self.lock.lock().await;
+        if let Err(error) = self.require_available() {
+            return json!({"error": error, "code": "agent_unavailable"});
+        }
         match self.current_episode() {
             Some(session) => self.session_summary(&session),
             None => {
                 self.connect_global_mcp().await;
-                let settings = self.settings();
-                match self.new_episode(&settings.model, None) {
+                let model = self.effective_model();
+                match self.new_episode(&model, None) {
                     Ok(session) => self.session_summary(&session),
                     Err(error) => json!({"error": error.to_string()}),
                 }
@@ -1401,8 +1563,7 @@ impl ManagerService {
         call.transcript_handed = call.transcript.len();
     }
     pub fn voice_context(&self) -> Value {
-        let home = nx_base::paths::home().unwrap_or_default();
-        let memory_path = memory_mod::memory_path(&home);
+        let memory_path = self.memory_path();
         let memory = match memory_mod::read_memory_checked(&memory_path) {
             Ok(text) => text,
             Err(error) => {
@@ -1410,12 +1571,25 @@ impl ManagerService {
                 String::new()
             }
         };
-        let soul_path = soul_mod::soul_path(&home);
-        let soul = match soul_mod::read_soul_checked(&soul_path, false) {
+        let soul_path = self.character_path();
+        let id = self.agent.id();
+        let soul = match soul_mod::read_soul_checked_for(&soul_path, id, false) {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!(path = %soul_path.display(), %error, "could not read the Nex soul file for the voice assistant");
-                soul_mod::default_soul()
+                if id == "nex" {
+                    tracing::warn!(
+                        path = %soul_path.display(),
+                        %error,
+                        "could not read the Nex soul file for the voice assistant"
+                    );
+                } else {
+                    tracing::warn!(
+                        path = %soul_path.display(),
+                        %error,
+                        "could not read the agent soul file for the voice assistant"
+                    );
+                }
+                soul_mod::default_soul_for(id)
             }
         };
         json!({ "memory": memory, "soul": crate::general::character_text(&soul) })
@@ -1431,8 +1605,7 @@ impl ManagerService {
 
     /// The Manager's own `remember`/`forget` changes memory for the current episode without re-sending it.
     pub(crate) fn note_own_memory_change(&self, episode_id: &str, previous_revision: &str) {
-        let home = nx_base::paths::home().unwrap_or_default();
-        let path = memory_mod::memory_path(&home);
+        let path = self.memory_path();
         let revision = memory_mod::memory_revision(&path);
         let missing = !path.exists();
         let mut state = lock_state(self);
@@ -1550,8 +1723,15 @@ impl ManagerService {
 
     /// Queue the user's words in the selected Manager session, even without a voice call.
     pub async fn typed_session(&self, episode_id: &str, text: &Value) -> Result<Value, SayError> {
+        self.refresh_from_registry().await;
+        if let Err(reason) = self.require_available() {
+            return Err(SayError::Conflict(Conflict::new(reason, "agent_unavailable")));
+        }
         match self.store.db().session(episode_id).ok().flatten() {
-            Some(episode) if episode.kind == "manager" => {}
+            Some(episode) if episode.kind == "manager" && self.owns(&episode) => {}
+            Some(episode) if episode.kind == "manager" => {
+                return Err(SayError::Value("not a session of this agent".into()));
+            }
             _ => return Err(SayError::Value("not a Manager session".into())),
         }
         if self.store.db().session(episode_id).ok().flatten().is_some_and(|e| e.archived != 0) {
@@ -1738,13 +1918,39 @@ impl ManagerService {
         Some(json!({"turn_id": turn_id}))
     }
 
-    /// The Manager session in the preferences, as the running turn's tools see it.
+    /// The Manager session in the preferences, as the running turn's tools see it. Each agent has its own key;
+    /// Nex keeps the old `manager.episode`.
+    pub fn episode_pref_key(&self) -> String {
+        if self.agent.id() == "nex" {
+            EPISODE_PREF.to_owned()
+        } else {
+            format!("{EPISODE_PREF}.{}", self.agent.id())
+        }
+    }
+
     pub(crate) fn preferred_episode_id(&self) -> Option<String> {
-        self.store.db().preference(EPISODE_PREF).ok().flatten()
+        let id = self.store.db().preference(&self.episode_pref_key()).ok().flatten()?;
+        let session = self.store.db().session(&id).ok().flatten()?;
+        self.owns(&session).then_some(id)
+    }
+
+    /// Whether a Manager session belongs to this service's agent; old sessions without a recorded owner are Nex's.
+    pub fn owns(&self, session: &Session) -> bool {
+        if session.kind != "manager" {
+            return false;
+        }
+        let snapshot = self.store.db().snapshot(&session.id).ok().flatten().unwrap_or(Value::Null);
+        crate::general::snapshot_agent_id(&snapshot) == self.agent.id()
     }
 
     pub fn episodes(&self) -> Vec<Session> {
-        self.store.db().sessions(None, "include", Some("manager")).unwrap_or_default()
+        self.store
+            .db()
+            .sessions(None, "include", Some("manager"))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|session| self.owns(session))
+            .collect()
     }
 
     pub fn current_episode(&self) -> Option<Session> {
@@ -1756,16 +1962,16 @@ impl ManagerService {
     pub fn context_view(&self) -> Value {
         let current = self.current_episode();
         let episodes = self.episodes();
-        let home = nx_base::paths::home().unwrap_or_default();
-        let memory_path = memory_mod::memory_path(&home);
+        let memory_path = self.memory_path();
         let memory = memory_mod::read_memory_checked(&memory_path).unwrap_or_else(|error| {
             tracing::warn!(path = %memory_path.display(), %error, "could not read the Manager memory file for the context view");
             String::new()
         });
-        let soul_path = soul_mod::soul_path(&home);
-        let soul = soul_mod::read_soul_checked(&soul_path, false).unwrap_or_else(|error| {
-            tracing::warn!(path = %soul_path.display(), %error, "could not read the Nex soul file for the context view");
-            soul_mod::default_soul()
+        let soul_path = self.character_path();
+        let id = self.agent.id();
+        let soul = soul_mod::read_soul_checked_for(&soul_path, id, false).unwrap_or_else(|error| {
+            tracing::warn!(path = %soul_path.display(), %error, "could not read the agent soul file for the context view");
+            soul_mod::default_soul_for(id)
         });
         let soul = crate::general::character_text(&soul);
         let instructions = self.voice_instructions();
@@ -1886,10 +2092,21 @@ impl ManagerService {
     pub fn session_summary(&self, session: &Session) -> Value {
         let snapshot = self.store.db().snapshot(&session.id).ok().flatten();
         let tools = snapshot.as_ref().and_then(|s| s.get("tools")).cloned().unwrap_or_else(|| json!(self.tool_names()));
+        let general_agent = if session.kind == "manager" {
+            let owner = snapshot
+                .as_ref()
+                .map(crate::general::snapshot_agent_id)
+                .unwrap_or_else(|| "nex".to_owned());
+            json!(owner)
+        } else if session.kind == "chat" {
+            json!("knuth")
+        } else {
+            Value::Null
+        };
         json!({
             "id": session.id, "project_id": null, "directory": session.directory,
             "title": session.title, "agent": session.agent, "kind": session.kind,
-            "general_agent": if session.kind == "manager" { json!("nex") } else if session.kind == "chat" { json!("knuth") } else { Value::Null },
+            "general_agent": general_agent,
             "parent_id": null, "fork": null,
             "model": session.model, "model_source": "session", "effort": session.effort,
             "effort_source": if session.effort.is_some() { "session" } else { "provider" },
@@ -1912,17 +2129,23 @@ impl ManagerService {
         crate::tools::definitions()
             .iter()
             .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_owned))
+            .filter(|name| self.allowed_tool(name))
             .collect()
     }
 
-    /// The Manager's system prompt.
-    pub fn prompt(&self) -> &'static str {
-        PROMPT
+    /// The agent's system prompt (Nex's is the original Prompt exactly).
+    pub fn prompt(&self) -> String {
+        match self.agent_def() {
+            Ok(agent) => prompt_for_agent(&agent),
+            Err(_) if self.agent.id() == "nex" => crate::prompt::PROMPT.to_owned(),
+            Err(_) => String::new(),
+        }
     }
 
     /// `build_agent`: the frozen snapshot's provider, prompt and tools, the episode's messages, and the standard
     /// retry policy. The runtime builds its Agent loop from this; Manager tools enforce authority themselves.
     pub fn build_agent(&self, session: &Session) -> Result<nx_types::AgentSpec, String> {
+        self.require_available()?;
         let reference = session.model.clone();
         if reference.is_empty() {
             return Err("no model selected; set [manager] model".into());
@@ -1940,6 +2163,9 @@ impl ManagerService {
         let tools = self.tools.clone();
         let mut built = Vec::with_capacity(ManagerTools::specs(mcp).len());
         for spec in ManagerTools::specs(mcp) {
+            if !self.allowed_tool(&spec.name) && self.agent.id() != "nex" {
+                continue;
+            }
             let (weak, tools, name) = (weak.clone(), tools.clone(), spec.name.clone());
             let run = Box::new(move |args: Value, ctx: nx_types::ToolContext| {
                 let (weak, tools, name) = (weak.clone(), tools.clone(), name.clone());
@@ -1970,11 +2196,12 @@ impl ManagerService {
             }
             None => built,
         };
+        let fallback_prompt = self.prompt();
         let instructions = snapshot
             .get("system_prompt")
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
-            .unwrap_or(PROMPT)
+            .unwrap_or(&fallback_prompt)
             .to_owned();
         let messages =
             self.store.db().messages(&session.id).unwrap_or_default().into_iter().map(|m| m.message).collect();
@@ -2004,7 +2231,8 @@ impl ManagerService {
     fn snapshot(&self, reference: &str) -> Result<Value, StoreError> {
         let found = nx_tools::skills::discover(None);
         let skill_items = nx_tools::skills::records(&found, &[]);
-        let definitions = crate::tools::definitions_for(&skill_items);
+        let toolboxes = self.toolboxes();
+        let definitions = crate::definitions::definitions_for_agent(&skill_items, &toolboxes);
         let names: Vec<String> = self.runtime.mcp().names(false);
         let mcp = if names.is_empty() {
             json!({"servers": [], "unavailable": {}, "off": [], "scopes": {}, "listing": ""})
@@ -2042,7 +2270,13 @@ impl ManagerService {
         let mut defs: Vec<Value> = definitions.clone();
         if !names.is_empty() {
             for definition in crate::tools::mcp_definitions(mcp["listing"].as_str().unwrap_or("")) {
-                defs.push(definition);
+                let allowed = definition
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| toolboxes::allows(&toolboxes, name));
+                if allowed {
+                    defs.push(definition);
+                }
             }
         }
         let tool_names: Vec<Value> = defs.iter().filter_map(|d| d.get("name").cloned()).collect();
@@ -2051,13 +2285,16 @@ impl ManagerService {
             .filter_map(|d| d.get("name").and_then(Value::as_str).map(|n| (n.to_owned(), d.clone())))
             .collect();
         let home = nx_base::paths::user_home();
+        let prompt = self.prompt();
+        let agent_id = self.agent.id();
+        let effort = self.effective_effort();
         let mut snapshot = json!({
             "version": 1, "origin": "manager", "created": nx_base::time::now(), "kind": "manager",
-            "agent": {"name": "manager", "model": reference, "effort": self.settings().effort, "steps": MAX_STEPS,
+            "agent": {"id": agent_id, "name": "manager", "model": reference, "effort": effort, "steps": MAX_STEPS,
                       "source": "builtin", "path": null, "fingerprint": "builtin"},
             "tools": tool_names, "tool_definitions": tool_definitions, "mcp": mcp,
             "skills": {"items": skill_items, "off": {}},
-            "system_prompt": PROMPT, "directory": home,
+            "system_prompt": prompt, "directory": home,
         });
         if let Some(record) = self.fallback_snapshot_record(reference) {
             snapshot["model_fallbacks"] = record;
@@ -2079,16 +2316,17 @@ impl ManagerService {
     pub fn new_episode(&self, reference: &str, continued_from: Option<&str>) -> Result<Session, StoreError> {
         let project = self.project()?;
         let snapshot = self.snapshot(reference)?;
-        let mut new = nx_store::NewSession::new("Nex", "manager");
+        let title = self.agent_name();
+        let mut new = nx_store::NewSession::new(title, "manager");
         new.model = reference.to_owned();
         new.permission = "allow".into();
-        new.effort = Some(self.settings().effort).filter(|e| !e.is_empty());
+        new.effort = Some(self.effective_effort()).filter(|e| !e.is_empty());
         new.kind = "manager".into();
         new.snapshot = Some(snapshot);
         new.directory = Some(nx_base::paths::user_home().to_string_lossy().into_owned());
         new.continued_from = continued_from.map(str::to_owned);
         let session = self.store.db().create_session(&project, new)?;
-        self.store.db().set_preference(EPISODE_PREF, Some(&session.id))?;
+        self.store.db().set_preference(&self.episode_pref_key(), Some(&session.id))?;
         {
             let mut state = lock_state(self);
             state.baseline = None;
@@ -2096,6 +2334,7 @@ impl ManagerService {
             state.confirmations = Default::default();
             state.confirmation_order.clear();
             state.confirmation_episode = None;
+            state.pending_recap = None;
         }
         let json = self.session_summary(&session);
         let _ = self.events.publish("session.created", json.clone(), Publish::session(session.id.clone()));
@@ -2105,28 +2344,33 @@ impl ManagerService {
 
     /// The episode this turn runs in, whether it is a fresh one, and the recap it starts from.
     pub async fn admit(&self, target_id: Option<&str>) -> Result<(Session, bool, Option<String>), StoreError> {
-        let settings = self.settings();
+        self.refresh_from_registry().await;
+        self.require_available().map_err(StoreError::Message)?;
+        let model = self.effective_model();
+        let effort = self.effective_effort();
         let episode = match target_id {
             Some(id) => Some(self.store.db().session(id)?).flatten(),
             None => self.current_episode(),
         };
-        if target_id.is_some() && episode.as_ref().is_none_or(|e| e.kind != "manager" || e.archived != 0) {
+        if target_id.is_some()
+            && episode.as_ref().is_none_or(|e| !self.owns(e) || e.archived != 0)
+        {
             return Err(StoreError::Message("the selected Manager session is unavailable".into()));
         }
         match episode {
             Some(episode) if episode.archived == 0 => {
                 let updated =
-                    if episode.model != settings.model || episode.effort.as_deref().unwrap_or("") != settings.effort {
+                    if episode.model != model || episode.effort.as_deref().unwrap_or("") != effort {
                         let update = nx_store::SessionUpdate {
-                            model: Some(settings.model.clone()),
-                            effort: Some(settings.effort.clone()),
+                            model: Some(model.clone()),
+                            effort: Some(effort),
                             ..Default::default()
                         };
                         self.store.db().update_session(&episode.id, update)?.unwrap_or(episode)
                     } else {
                         episode
                     };
-                self.refresh_fallbacks(&updated.id, &settings.model)?;
+                self.refresh_fallbacks(&updated.id, &model)?;
                 Ok((updated, false, None))
             }
             episode => {
@@ -2135,7 +2379,7 @@ impl ManagerService {
                     None => (None, None),
                 };
                 self.connect_global_mcp().await;
-                Ok((self.new_episode(&settings.model, continued_from.as_deref())?, true, recap))
+                Ok((self.new_episode(&model, continued_from.as_deref())?, true, recap))
             }
         }
     }
@@ -2180,7 +2424,7 @@ impl ManagerService {
         if let Some(narrator) = narrator {
             return narrator(material).await;
         }
-        let primary = self.settings().model;
+        let primary = self.effective_model();
         let mut references = vec![primary.clone()];
         if let Some(fallback) = self.usable_fallback(&primary) {
             references.push(fallback);
@@ -2338,7 +2582,15 @@ impl ManagerService {
 
     pub(crate) async fn execute(&self, call: &Call, turn_id: &str) -> Result<(), String> {
         let initial = self.turn_of(turn_id).ok_or_else(|| "the Manager turn ended".to_owned())?;
-        let (episode, first, recap) = self.admit(initial.episode_id.as_deref()).await.map_err(|e| e.to_string())?;
+        let (episode, first, mut recap) = self.admit(initial.episode_id.as_deref()).await.map_err(|e| e.to_string())?;
+        {
+            let mut state = lock_state(self);
+            if let Some((id, text)) = state.pending_recap.take()
+                && id == episode.id
+            {
+                recap.get_or_insert(text);
+            }
+        }
         self.update_turn(turn_id, |turn| turn.episode_id = Some(episode.id.clone()));
         let has_user = self
             .store
@@ -2348,8 +2600,7 @@ impl ManagerService {
             .iter()
             .any(|m| m.message.role == nx_types::Role::User);
         let first_turn = first || !has_user;
-        let home = nx_base::paths::home().unwrap_or_default();
-        let memory_path = memory_mod::memory_path(&home);
+        let memory_path = self.memory_path();
         let memory_missing = !memory_path.exists();
         let memory_text = match memory_mod::read_memory_checked(&memory_path) {
             Ok(text) => text,
@@ -2359,12 +2610,13 @@ impl ManagerService {
             }
         };
         let memory_revision = memory_mod::memory_revision(&memory_path);
-        let soul_path = soul_mod::soul_path(&home);
-        let soul_body = match soul_mod::read_soul_checked(&soul_path, false) {
+        let agent_id = self.agent.id().to_owned();
+        let soul_path = self.character_path();
+        let soul_body = match soul_mod::read_soul_checked_for(&soul_path, &agent_id, false) {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!(path = %soul_path.display(), %error, "could not read the Nex soul file for an episode turn");
-                soul_mod::default_soul()
+                tracing::warn!(path = %soul_path.display(), %error, "could not read the agent soul file for an episode turn");
+                soul_mod::default_soul_for(&agent_id)
             }
         };
         let soul_revision = soul_mod::soul_revision(&soul_path, Some(&soul_body));
@@ -2380,7 +2632,10 @@ impl ManagerService {
             } else {
                 let memory_changed = state.context_memory_revision.as_deref() != Some(memory_revision.as_str())
                     || state.context_memory_missing != memory_missing;
-                let soul_changed = state.context_soul_revision.as_deref() != Some(soul_revision.as_str());
+                // Other agents freeze their character in the conversation's system prompt; only Nex's soul is
+                // re-sent when the file changes (its existing behaviour).
+                let soul_changed = agent_id == "nex"
+                    && state.context_soul_revision.as_deref() != Some(soul_revision.as_str());
                 if memory_changed {
                     state.context_memory_revision = Some(memory_revision);
                     state.context_memory_missing = memory_missing;
@@ -2393,12 +2648,14 @@ impl ManagerService {
         };
         let memory = (send_memory && !memory_text.is_empty()).then_some(memory_text.as_str());
         let memory_missing_block = send_memory && (memory_missing || memory_text.is_empty());
-        let soul = (send_soul && !soul_text.is_empty()).then_some(soul_text.as_str());
-        let rows = self.world(None, true);
-        let pending = self.pending_refs();
+        let soul = (send_soul && agent_id == "nex" && !soul_text.is_empty()).then_some(soul_text.as_str());
+        let has_sessions =
+            self.agent_def().map(|agent| agent.toolboxes.iter().any(|t| t == "sessions")).unwrap_or(true);
         let mut snapshot: Option<String> = None;
         let mut delta: Option<Vec<String>> = None;
-        {
+        if has_sessions {
+            let rows = self.world(None, true);
+            let pending = self.pending_refs();
             let mut state = lock_state(self);
             let fresh =
                 first || state.baseline.is_none() || state.baseline_episode.as_deref() != Some(episode.id.as_str());
@@ -2828,7 +3085,7 @@ impl ManagerService {
         let lookup = crate::retrieval::lock(&self.provider_lookup).clone();
         let provider = Arc::new(move |reference: &str| lookup.provider_for(reference))
             as Arc<dyn Fn(&str) -> Result<(Arc<dyn nx_types::Provider>, String), String> + Send + Sync>;
-        self.topics.set_writer(crate::topics::model_writer(self.settings().model, provider));
+        self.topics.set_writer(crate::topics::model_writer(self.effective_model(), provider));
     }
 }
 

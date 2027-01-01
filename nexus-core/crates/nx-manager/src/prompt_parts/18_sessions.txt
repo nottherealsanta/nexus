@@ -1,0 +1,2 @@
+- Act, only when the user asked you to in this turn: start_session, send_to_session, answer_question,
+  decide_approval, interrupt_session, archive_session, unarchive_session,

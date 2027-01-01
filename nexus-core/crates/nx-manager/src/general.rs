@@ -93,6 +93,18 @@ impl GeneralSet {
     }
 }
 
+/// The General agent that owns a Manager session: the id frozen in its snapshot's `agent` record.
+/// Sessions created before General agents, and snapshots without the record, belong to Nex.
+pub fn snapshot_agent_id(snapshot: &Value) -> String {
+    snapshot
+        .get("agent")
+        .and_then(|agent| agent.get("id"))
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .unwrap_or("nex")
+        .to_owned()
+}
+
 pub fn toolboxes_json() -> Value {
     Value::Array(
         TOOLBOXES.iter().map(|(id, description)| json!({"id": id, "description": description})).collect(),
@@ -711,8 +723,15 @@ pub fn migrate_from_manager(home: &Path) -> Result<bool, String> {
     }
     let old_memory = old.join("memory.md");
     let old_soul = old.join("soul.md");
-    let memory = fs::read(&old_memory).ok();
-    let soul = fs::read(&old_soul).ok();
+    let read_optional = |path: &Path, name: &str| -> Result<Option<Vec<u8>>, String> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("could not read manager/{name}: {error}")),
+        }
+    };
+    let memory = read_optional(&old_memory, "memory.md")?;
+    let soul = read_optional(&old_soul, "soul.md")?;
     if memory.is_none() && soul.is_none() {
         return Ok(false);
     }
@@ -1028,6 +1047,36 @@ mod tests {
         assert!(!staging.exists(), "the stale staging folder is cleaned up");
         assert_eq!(fs::read(old.join("soul.md")).unwrap(), old_soul);
         assert!(!migrate_from_manager(home).unwrap());
+    }
+
+    #[test]
+    fn a_read_error_other_than_not_found_stops_migration_and_names_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let old = home.join("manager");
+        fs::create_dir_all(&old).unwrap();
+        // A directory where memory.md should be is a read error that is not "not found".
+        fs::create_dir(old.join("memory.md")).unwrap();
+        fs::write(old.join("soul.md"), "A soul.").unwrap();
+        let error = migrate_from_manager(home).unwrap_err();
+        assert!(error.contains("memory.md"), "{error}");
+        assert!(!agent_dir(home, "nex").exists(), "nothing is migrated when a file cannot be read");
+        assert!(!general_dir(home).join("nex").exists());
+        fs::remove_dir(old.join("memory.md")).unwrap();
+        fs::write(old.join("memory.md"), "- remembered thing\n").unwrap();
+        assert!(migrate_from_manager(home).unwrap());
+        assert_eq!(
+            fs::read_to_string(agent_dir(home, "nex").join("memory.md")).unwrap(),
+            "- remembered thing\n"
+        );
+
+        let other = tempfile::tempdir().unwrap();
+        let home = other.path();
+        fs::create_dir_all(home.join("manager/soul.md")).unwrap();
+        fs::write(home.join("manager/memory.md"), "mem").unwrap();
+        let error = migrate_from_manager(home).unwrap_err();
+        assert!(error.contains("soul.md"), "{error}");
+        assert!(!agent_dir(home, "nex").exists());
     }
 
     #[test]

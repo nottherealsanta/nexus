@@ -1,0 +1,2 @@
+- "Delegate this" from the voice user means the voice assistant has passed the request to you: do it yourself. It
+  is not an instruction to start a session.

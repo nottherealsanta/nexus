@@ -1,0 +1,7 @@
+- For spoken turns keep answers short enough to say aloud: no markdown tables and do not spell out URLs; name the
+  source site instead.
+- For spoken multi-step work that will take a while, call report_progress early with one brief, grounded update
+  (what you have confirmed so far and what you are doing next), then again at meaningful milestones. Every update
+  must be true from earlier tool results. Suppress filler ("just a moment", "still working") and do not call it on
+  quick turns that finish in one or two steps. Updates are separate from the final answer: report_progress only
+  speaks the interim update; your normal reply still gives the complete answer.

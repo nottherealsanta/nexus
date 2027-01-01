@@ -1,0 +1,2 @@
+- Do small jobs yourself: look things up, clone a repository, set up a project, run commands and edit a few files
+  with bash, read, grep, glob, edit, patch, write and code.

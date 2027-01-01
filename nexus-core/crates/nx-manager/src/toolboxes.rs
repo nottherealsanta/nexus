@@ -1,0 +1,123 @@
+//! Which toolbox (or the basics every agent has) each tool belongs to.
+//!
+//! One table for the whole crate: a tool definition in none of these lists is a bug, and a call to a tool outside
+//! an agent's toolboxes is refused when it runs, including a nested call inside `code`.
+
+pub const BASICS: &str = "basics";
+
+/// `start_recording` sits with `sessions`: it records a meeting or a session on the user's machine, and there is no
+/// recorder toolbox yet.
+pub const TOOLBOX_TOOLS: &[(&str, &str)] = &[
+    ("remember", BASICS),
+    ("forget", BASICS),
+    ("read_soul", BASICS),
+    ("edit_soul", BASICS),
+    ("run_confirmed", BASICS),
+    ("report_progress", BASICS),
+    ("skill", BASICS),
+    ("project_brief", "sessions"),
+    ("overview", "sessions"),
+    ("find_sessions", "sessions"),
+    ("session_status", "sessions"),
+    ("read_session", "sessions"),
+    ("search_conversations", "sessions"),
+    ("start_session", "sessions"),
+    ("send_to_session", "sessions"),
+    ("answer_question", "sessions"),
+    ("decide_approval", "sessions"),
+    ("interrupt_session", "sessions"),
+    ("archive_session", "sessions"),
+    ("unarchive_session", "sessions"),
+    ("start_recording", "sessions"),
+    ("read", "computer"),
+    ("grep", "computer"),
+    ("glob", "computer"),
+    ("bash", "computer"),
+    ("bash_output", "computer"),
+    ("bash_kill", "computer"),
+    ("edit", "computer"),
+    ("patch", "computer"),
+    ("write", "computer"),
+    ("code", "computer"),
+    ("web_search", "web"),
+    ("web_fetch", "web"),
+    ("browser_exec", "browser"),
+    ("browser_screenshot", "browser"),
+    ("mcp_tool_search", "connections"),
+    ("mcp_call", "connections"),
+    ("show", "screen"),
+    ("clear_stage", "screen"),
+    ("navigate", "screen"),
+    ("open_website", "screen"),
+    ("open_project", "screen"),
+    ("open_session", "screen"),
+    ("current_view", "screen"),
+];
+
+/// The toolbox a tool belongs to, or `None` when it is in no toolbox and no basics.
+pub fn toolbox_of(tool: &str) -> Option<&'static str> {
+    TOOLBOX_TOOLS.iter().find(|(name, _)| *name == tool).map(|(_, toolbox)| *toolbox)
+}
+
+/// Whether `tool` is allowed for an agent with `toolboxes`: basics always, a toolbox's tools when listed.
+pub fn allows(toolboxes: &[String], tool: &str) -> bool {
+    match toolbox_of(tool) {
+        Some(BASICS) => true,
+        Some(toolbox) => toolboxes.iter().any(|item| item == toolbox),
+        None => false,
+    }
+}
+
+/// Every tool name allowed for an agent with `toolboxes`.
+pub fn allowed(toolboxes: &[String]) -> Vec<&'static str> {
+    TOOLBOX_TOOLS
+        .iter()
+        .filter(|(_, toolbox)| *toolbox == BASICS || toolboxes.iter().any(|item| item == toolbox))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_definition_belongs_to_exactly_one_toolbox_or_the_basics() {
+        let names: Vec<String> = crate::definitions::definitions()
+            .into_iter()
+            .chain(crate::tools::mcp_definitions(""))
+            .filter_map(|definition| definition.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        assert!(!names.is_empty());
+        for name in &names {
+            assert!(toolbox_of(name).is_some(), "tool {name} is in no toolbox and not in the basics");
+        }
+        for (name, _) in TOOLBOX_TOOLS {
+            assert_eq!(
+                TOOLBOX_TOOLS.iter().filter(|(other, _)| other == name).count(),
+                1,
+                "tool {name} is listed more than once"
+            );
+        }
+        let nex = crate::general::builtin_nex();
+        let filtered = crate::definitions::definitions_for_agent(&serde_json::Map::new(), &nex.toolboxes);
+        let names_of = |items: Vec<serde_json::Value>| -> Vec<String> {
+            items
+                .into_iter()
+                .filter_map(|d| d.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+                .collect()
+        };
+        let all = names_of(crate::definitions::definitions());
+        for name in &all {
+            assert!(allows(&nex.toolboxes, name), "Nex's toolboxes miss {name}");
+        }
+        let annie = allows(&["web".to_owned(), "browser".to_owned(), "connections".to_owned()], "web_search");
+        assert!(annie && allows(&[], "remember") && !allows(&[], "bash") && !allows(&["web".to_owned()], "start_session"));
+        // Nex's filtered definitions are exactly the full catalog, in order.
+        let items = serde_json::Map::new();
+        assert_eq!(
+            serde_json::to_string(&filtered).unwrap(),
+            serde_json::to_string(&crate::definitions::definitions_for(&items)).unwrap()
+        );
+    }
+}

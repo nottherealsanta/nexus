@@ -57,7 +57,11 @@ pub mod memory {
     pub const MAX_MEMORY_CHARS: usize = 8000;
 
     pub fn memory_path(home: &Path) -> PathBuf {
-        crate::general::memory_path(home, "nex")
+        memory_path_for(home, "nex")
+    }
+
+    pub fn memory_path_for(home: &Path, agent_id: &str) -> PathBuf {
+        crate::general::memory_path(home, agent_id)
     }
 
     /// The file's text, stripped and bounded; missing or unreadable is empty.
@@ -148,7 +152,11 @@ pub mod soul {
     pub const MAX_SOUL_CHARS: usize = crate::general::MAX_BODY_CHARS;
 
     pub fn soul_path(home: &Path) -> PathBuf {
-        crate::general::agent_path(home, "nex")
+        soul_path_for(home, "nex")
+    }
+
+    pub fn soul_path_for(home: &Path, agent_id: &str) -> PathBuf {
+        crate::general::agent_path(home, agent_id)
     }
 
     /// Nex's built-in character body.
@@ -156,34 +164,56 @@ pub mod soul {
         crate::general::builtin_nex().body
     }
 
+    /// The built-in character body of an agent, empty for a user-only agent.
+    pub fn default_soul_for(agent_id: &str) -> String {
+        crate::general::builtin_agent(agent_id).map(|agent| agent.body).unwrap_or_default()
+    }
+
     /// Nex's soul body from `agent.md`; creates a user copy when `create` and absent.
     pub fn read_soul(path: &Path, create: bool) -> String {
-        read_soul_checked(path, create).unwrap_or_else(|_| default_soul())
+        read_soul_for(path, "nex", create)
+    }
+
+    /// Like `read_soul` for any agent.
+    pub fn read_soul_for(path: &Path, agent_id: &str, create: bool) -> String {
+        read_soul_checked_for(path, agent_id, create).unwrap_or_else(|_| default_soul_for(agent_id))
     }
 
     /// Like `read_soul`, but an unreadable or broken file is an error and an absent one uses the built-in.
     pub fn read_soul_checked(path: &Path, create: bool) -> io::Result<String> {
+        read_soul_checked_for(path, "nex", create)
+    }
+
+    pub fn read_soul_checked_for(path: &Path, agent_id: &str, create: bool) -> io::Result<String> {
         if create && !path.exists() {
             // Best effort: an unwritable home still gets the built-in text below.
-            let _ = crate::general::write_body(path, "nex", &default_soul());
+            let _ = crate::general::write_body(path, agent_id, &default_soul_for(agent_id));
         }
-        crate::general::read_body(path, "nex").map_err(io::Error::other)
+        crate::general::read_body(path, agent_id).map_err(io::Error::other)
     }
 
     /// sha256 hex of the file's bytes; absent or unreadable uses the effective text.
     pub fn soul_revision(path: &Path, text: Option<&str>) -> String {
+        soul_revision_for(path, "nex", text)
+    }
+
+    pub fn soul_revision_for(path: &Path, agent_id: &str, text: Option<&str>) -> String {
         match std::fs::read(path) {
             Ok(data) => sha256_hex(&data),
             Err(_) => match text {
                 Some(text) => sha256_hex(text.as_bytes()),
-                None => sha256_hex(read_soul(path, false).as_bytes()),
+                None => sha256_hex(read_soul_for(path, agent_id, false).as_bytes()),
             },
         }
     }
 
     /// Replace Nex's body, keeping the frontmatter; creates a user copy of the built-in first if absent.
     pub fn write_soul(text: &str, path: &Path) -> Result<String, String> {
-        crate::general::write_body(path, "nex", text)
+        write_soul_for(text, path, "nex")
+    }
+
+    pub fn write_soul_for(text: &str, path: &Path, agent_id: &str) -> Result<String, String> {
+        crate::general::write_body(path, agent_id, text)
     }
 }
 
@@ -207,5 +237,17 @@ mod tests {
         let soul_file = soul::soul_path(dir.path());
         assert_eq!(soul::read_soul(&soul_file, true), soul::default_soul());
         assert!(soul_file.exists());
+
+        // Another agent has its own memory and character files and never falls back to Nex's.
+        let annie_memory = memory::memory_path_for(dir.path(), "annie");
+        let annie_soul = soul::soul_path_for(dir.path(), "annie");
+        assert!(annie_memory.ends_with("general/annie/memory.md"));
+        assert!(annie_soul.ends_with("general/annie/agent.md"));
+        assert_ne!(annie_memory, path);
+        memory::write_memory("Annie's fact", &annie_memory).unwrap();
+        assert_eq!(memory::read_memory(&annie_memory), "Annie's fact");
+        assert_eq!(memory::read_memory(&memory::memory_path(dir.path())), "by hand");
+        assert_eq!(soul::read_soul_for(&annie_soul, "annie", false), soul::default_soul_for("annie"));
+        assert!(!soul::read_soul_for(&annie_soul, "annie", false).contains("calm, dry"));
     }
 }

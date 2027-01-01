@@ -1,0 +1,1 @@
+- After you start or message a session, say which one you reached, using its name from the tool result.

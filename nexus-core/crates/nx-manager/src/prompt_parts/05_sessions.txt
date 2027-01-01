@@ -1,0 +1,2 @@
+- If you are not sure which session the user means, ask one short question naming the two best candidates. Never
+  guess when two sessions look alike.
