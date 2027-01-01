@@ -85,7 +85,7 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 
 | Toolbox | Tools |
 | --- | --- |
-| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `skill` |
+| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `ask_agent`, `skill` |
 | `voice` (Nex only) | `report_progress` |
 | `sessions` | every session/project list, read, search, start, steer, answer, archive and approval tool (`project_brief`, `overview`, `find_sessions`, `session_status`, `read_session`, `search_conversations`, `start_session`, `send_to_session`, `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`) plus `start_recording` |
 | `computer` | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` |
@@ -106,6 +106,43 @@ toolbox files, inserted at `{toolboxes}` in toolbox order (`nx-manager/src/toolb
 `whatsapp`) have no prompt file and add nothing; `voice` is not a prompt file because only Nex has it. Character
 text includes the safety sentence Core adds outside every file. The `nexus_state` block about sessions is sent only
 to agents with the `sessions` toolbox.
+
+## Peers
+
+Every agent's frozen prompt lists the other usable agents as `Name (id): description`, followed by: "If something
+belongs to one of them, ask them with ask_agent rather than saying you cannot, and tell the user who did it. Ask for
+a result, in full sentences; they do not see this conversation." Knuth stays out of the list until his service runs
+(`PEERS_HIDDEN` in `nx-manager/src/prompt.rs`); with no peers there is no section. For Nex the section is appended
+after the unchanged `prompt.txt`. Adding an agent shows it from the next conversation, never in a running one.
+
+`ask_agent {agent, request}` is in every General agent's basics and never in `chat` sessions. `agent` is an id or
+name, `request` 1–2,000 characters; at most five asks run in one turn. It returns JSON
+`{agent, status, answer, confirmation?}` with status `done`, `needs_confirmation`, `failed`, `still_working` or
+`refused`. The asked turn is queued in the other agent's own current conversation (created when none exists), stored
+with origin equal to the asking agent's id. Core writes its input as `<user_said source="…">` with the verbatim
+words of the turn in which the asking agent was addressed, then `<asked_by agent="…">` with the neutralised request
+and the note that the asking agent wrote it for the user, to do only what serves those words, and that the final
+message goes to the asking agent, not the user. Nothing of the asking agent's memory, character, conversation or
+page text travels with it.
+
+Every turn carries an explicit audience (`owner` or `others`; missing or unknown counts as `others`) and a chain of
+agent ids. General agent turns are `owner`; WhatsApp `chat` sessions are `others`. `ask_agent` and the asked service
+both refuse any audience but `owner`; both refuse an agent already in the chain and a chain longer than two asks
+(user → A → B → C). A registry wait graph refuses an ask that would close a circle, saying the other agent is busy
+with something for you. An asked turn has authority exactly when the asking turn had it, and is not a user
+utterance of the asked agent: it neither advances the utterance counter nor confirms or clears pending confirmations
+there.
+
+A risky call stopped by the gate in an asked turn stays stored with the asked agent. The asking agent gets
+`needs_confirmation` with its own confirmation id and the stored call's Core description, asks the user, and only the
+user's clear yes in that conversation (same rules: later utterance, stale after three, a bare yes cannot choose
+between several) runs the exact stored call in the asked agent's service once, if its toolboxes still allow it.
+A no drops both. A yes in the asked agent's conversation, a quoted or forwarded yes, a removed toolbox, a removed
+agent or a Core restart never run anything else; the asking service gets a refusal saying so. `ask_agent` waits up
+to 120 s (test seam `set_ask_timeout_seconds`), then returns `still_working`; the late result is kept and given once
+at the start of the asking agent's next turn in a fenced block. Interrupting the asking turn does not stop the asked
+turn. Audit records one `ask_agent` row with both agents and `chain`; rows of asked turns and confirmed calls carry
+the chain.
 
 ## Shared and per-agent state
 

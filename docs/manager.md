@@ -125,6 +125,17 @@ Non-Nex agents use `model` and `effort` from their `agent.md` when set
 (otherwise `[manager]` settings); the fallback model stays `[manager] fallback_model`. Character edits apply to the
 next conversation for non-Nex agents; Nex keeps its dynamic `<soul>`.
 
+Agents can ask each other with `ask_agent` (step 3 of [plan 103](../plans/103-named-agents.md)): every General
+agent's frozen prompt lists its peers, and each asked turn runs in the asked agent's own conversation with the
+original user words and the neutralised request, origin set to the asking agent id, and nothing else from the
+asking agent. Turns carry an audience (`owner` for General agents, `others` for chat sessions) and a chain; both
+ends enforce `owner`, limit the chain to two asks, and the registry's wait graph refuses circles. The asked turn has
+authority only when the asking turn had it and never counts as a user utterance at the asked agent. A risky call
+stopped there is confirmed by an id of the asking agent's own and runs the stored call in the asked agent's service
+only on the user's clear yes in the asking conversation; a no drops both. `ask_agent` waits up to 120 s, then
+returns `still_working` and delivers the late result once at the next turn in a fenced block. Audit rows carry
+`chain` for asked turns and asks. Details in [general-agents.md](general-agents.md#peers).
+
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`), `manager.fallback_model` (default `codex/gpt-6-luna`, `""` for none) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn, including in an open episode. The fallback is skipped when it equals the primary, when its provider is not signed in or the catalog does not list the model, or when the Manager's privacy notice for that provider is not accepted; a missing fallback consent never blocks a call or a turn. Each turn tries the primary first and continues on the fallback only when the primary fails before any response; the existing `model_fallback` event records the switch, the fallback lasts that turn only, and if the fallback fails too the error names both models. The episode's snapshot `model_fallbacks` record is refreshed with the settings without changing the frozen prompt or tool catalog.
 
 New Manager episodes run with the user's home folder as their working directory; absolute and `~` paths work in
@@ -508,7 +519,8 @@ of 500.
   never uses `ask`: a risky call or a call its permission rules or built-in checks would ask about is stored and
   asks in speech, then runs only through `run_confirmed` after the user's own later clear yes. The risk gate is a
   pattern check, not a sandbox, and cannot see inside script files or evaluate arbitrary programs.
-* **Every act is on the record.** One `manager_audit` row (heard words, tool, target, result, ok), a
+* **Every act is on the record.** One `manager_audit` row (heard words, tool, target, result, ok; `chain` for
+  asks and asked turns), a
   `manager.acted` event in the target's own timeline, and `origin = "manager"` on the message or the reply.
 * **Rate caps** per turn (starts 2, sends 5, interrupts 3, archives 3, one decision, 8 acts) and 12 acts a minute.
   File and shell calls are not counted in these caps; they are bounded by the model's step budget instead.
