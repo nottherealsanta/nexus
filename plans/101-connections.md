@@ -124,15 +124,12 @@ The phone ([100](100-phone.md)) is the last resort, for apps with no connection 
 
 ## Choices for the user
 
-1. When the user writes on WhatsApp and asks for something outside it, such as food or a coding session, does Knuth do
-   it himself, or hand it to Annie or Nex and bring back the answer? Recommended: hand it over. Knuth then needs few
-   tools, and each agent keeps only its own.
-2. May the Manager message the user when work they asked for is done or needs a yes? The whole idea needs it.
+1. May the Manager message the user when work they asked for is done or needs a yes? The whole idea needs it.
    Recommended: yes, for nothing else, with quiet hours.
-3. Which area comes first?
-4. Who answers by voice: Nex, as today, or Annie? Recommended: whoever is called by name, and Annie otherwise.
-5. Is memory separate per agent, or shared? Recommended: both. One short list of facts about the user that every agent
-   reads, and a memory of its own for each agent.
+2. Which area comes first?
+
+Answered by the user (2027-01-01), see [103](103-named-agents.md): agents know each other and hand work over; memories are
+not shared; Nex answers by voice at the computer.
 
 Recommended and assumed unless the user objects: no extra limits on WhatsApp beyond the yes for every commit and an off
 switch. With named agents, "one shared conversation across all doors" becomes one conversation per agent.
