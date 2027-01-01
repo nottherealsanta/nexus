@@ -40,5 +40,95 @@
   "ledger": "grep returned only matching lines",
   "old": "[\"max_matches\",[\"dict\",[[\"type\",[\"value\",\"integer\"]],[\"description\",[\"value\",\"Default 100, at most 2000.\"]]]]]",
   "new": "[\"max_matches\",[\"dict\",[[\"type\",[\"value\",\"integer\"]],[\"description\",[\"value\",\"Default 100, at most 2000.\"]]]]],[\"context\",[\"dict\",[[\"type\",[\"value\",\"integer\"]],[\"description\",[\"value\",\"Lines to show before and after each match, 0 to 20. Default 0.\"]]]]]"
+ },
+ {
+  "reason": "bash description names bash_output's until and until_text",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "Do not wait with long sleep commands.\"",
+  "new": "Do not wait with long sleep commands. To wait for a job, use bash_output with until=\\\"exit\\\" or until_text.\""
+ },
+ {
+  "reason": "bash_output description names until and until_text",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "\"Read a bash job or retained foreground log. Wait for output or completion with wait; you are notified when background jobs finish. Use offset and limit (at most 30000 characters) to page through long output.\"",
+  "new": "\"Read a bash job or retained foreground log. Wait for output or completion with wait; use until=\\\"exit\\\" to wait for the job to finish or until_text to wait for a text in the output. You are notified when background jobs finish. Use offset and limit (at most 30000 characters) to page through long output.\""
+ },
+ {
+  "reason": "bash_output until and until_text properties, in a JSON object",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "\"wait\": {\"type\": \"number\", \"minimum\": 0, \"maximum\": 600, \"description\": \"Wait up to this many seconds.\"}",
+  "new": "\"wait\": {\"type\": \"number\", \"minimum\": 0, \"maximum\": 600, \"description\": \"Wait up to this many seconds.\"}, \"until\": {\"type\": \"string\", \"enum\": [\"exit\"], \"description\": \"Wait for the job to finish, not for the next output.\"}, \"until_text\": {\"type\": \"string\", \"description\": \"Wait until this text appears in the output (or the job finishes).\"}"
+ },
+ {
+  "reason": "bash_output until and until_text properties, in compact JSON",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "\"wait\":{\"type\":\"number\",\"minimum\":0,\"maximum\":600,\"description\":\"Wait up to this many seconds.\"}",
+  "new": "\"wait\":{\"type\":\"number\",\"minimum\":0,\"maximum\":600,\"description\":\"Wait up to this many seconds.\"},\"until\":{\"type\":\"string\",\"enum\":[\"exit\"],\"description\":\"Wait for the job to finish, not for the next output.\"},\"until_text\":{\"type\":\"string\",\"description\":\"Wait until this text appears in the output (or the job finishes).\"}"
+ },
+ {
+  "reason": "bash_output until and until_text properties, in the stored typed encoding",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "[\"wait\",[\"dict\",[[\"type\",[\"value\",\"number\"]],[\"minimum\",[\"value\",0]],[\"maximum\",[\"value\",600]],[\"description\",[\"value\",\"Wait up to this many seconds.\"]]]]]",
+  "new": "[\"wait\",[\"dict\",[[\"type\",[\"value\",\"number\"]],[\"minimum\",[\"value\",0]],[\"maximum\",[\"value\",600]],[\"description\",[\"value\",\"Wait up to this many seconds.\"]]]]],[\"until\",[\"dict\",[[\"type\",[\"value\",\"string\"]],[\"enum\",[\"list\",[[\"value\",\"exit\"]]]],[\"description\",[\"value\",\"Wait for the job to finish, not for the next output.\"]]]]],[\"until_text\",[\"dict\",[[\"type\",[\"value\",\"string\"]],[\"description\",[\"value\",\"Wait until this text appears in the output (or the job finishes).\"]]]]]"
+ },
+ {
+  "reason": "bash_output until and until_text properties, in the input_schema object",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "\"wait\": {\"type\": \"number\", \"description\": \"Wait up to this many seconds.\\nInput must also satisfy these JSON Schema constraints: {\\\"minimum\\\":0,\\\"maximum\\\":600}\"}",
+  "new": "\"wait\": {\"type\": \"number\", \"description\": \"Wait up to this many seconds.\\nInput must also satisfy these JSON Schema constraints: {\\\"minimum\\\":0,\\\"maximum\\\":600}\"}, \"until\": {\"type\": \"string\", \"enum\": [\"exit\"], \"description\": \"Wait for the job to finish, not for the next output.\"}, \"until_text\": {\"type\": \"string\", \"description\": \"Wait until this text appears in the output (or the job finishes).\"}"
+ },
+ {
+  "reason": "bash_output until and until_text properties, in the input_schema in compact JSON",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "\"wait\":{\"type\":\"number\",\"description\":\"Wait up to this many seconds.\\nInput must also satisfy these JSON Schema constraints: {\\\"minimum\\\":0,\\\"maximum\\\":600}\"}",
+  "new": "\"wait\":{\"type\":\"number\",\"description\":\"Wait up to this many seconds.\\nInput must also satisfy these JSON Schema constraints: {\\\"minimum\\\":0,\\\"maximum\\\":600}\"},\"until\":{\"type\":\"string\",\"enum\":[\"exit\"],\"description\":\"Wait for the job to finish, not for the next output.\"},\"until_text\":{\"type\":\"string\",\"description\":\"Wait until this text appears in the output (or the job finishes).\"}"
+ },
+ {
+  "reason": "bash_output until and until_text properties, in the input_schema stored typed encoding",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "[\\\"wait\\\",[\\\"dict\\\",[[\\\"type\\\",[\\\"value\\\",\\\"number\\\"]],[\\\"description\\\",[\\\"value\\\",\\\"Wait up to this many seconds.\\\\nInput must also satisfy these JSON Schema constraints: {\\\\\\\"minimum\\\\\\\":0,\\\\\\\"maximum\\\\\\\":600}\\\"]]]]]",
+  "new": "[\\\"wait\\\",[\\\"dict\\\",[[\\\"type\\\",[\\\"value\\\",\\\"number\\\"]],[\\\"description\\\",[\\\"value\\\",\\\"Wait up to this many seconds.\\\\nInput must also satisfy these JSON Schema constraints: {\\\\\\\"minimum\\\\\\\":0,\\\\\\\"maximum\\\\\\\":600}\\\"]]]]],[\\\"until\\\",[\\\"dict\\\",[[\\\"type\\\",[\\\"value\\\",\\\"string\\\"]],[\\\"enum\\\",[\\\"list\\\",[[\\\"value\\\",\\\"exit\\\"]]]],[\\\"description\\\",[\\\"value\\\",\\\"Wait for the job to finish, not for the next output.\\\"]]]]],[\\\"until_text\\\",[\\\"dict\\\",[[\\\"type\\\",[\\\"value\\\",\\\"string\\\"]],[\\\"description\\\",[\\\"value\\\",\\\"Wait until this text appears in the output (or the job finishes).\\\"]]]]]"
+ },
+ {
+  "reason": "bash_output until and until_text properties, in indented JSON (export)",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "\"wait\": {\n          \"type\": \"number\",\n          \"minimum\": 0,\n          \"maximum\": 600,\n          \"description\": \"Wait up to this many seconds.\"\n        }",
+  "new": "\"wait\": {\n          \"type\": \"number\",\n          \"minimum\": 0,\n          \"maximum\": 600,\n          \"description\": \"Wait up to this many seconds.\"\n        },\n        \"until\": {\n          \"type\": \"string\",\n          \"enum\": [\n            \"exit\"\n          ],\n          \"description\": \"Wait for the job to finish, not for the next output.\"\n        },\n        \"until_text\": {\n          \"type\": \"string\",\n          \"description\": \"Wait until this text appears in the output (or the job finishes).\"\n        }"
+ },
+ {
+  "reason": "bash_output until and until_text properties, in indented JSON one level deeper (fork handoff)",
+  "ledger": "\"bash_output\" with `wait` woke on any new output",
+  "old": "\"wait\": {\n            \"type\": \"number\",\n            \"minimum\": 0,\n            \"maximum\": 600,\n            \"description\": \"Wait up to this many seconds.\"\n          }",
+  "new": "\"wait\": {\n            \"type\": \"number\",\n            \"minimum\": 0,\n            \"maximum\": 600,\n            \"description\": \"Wait up to this many seconds.\"\n          },\n          \"until\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"exit\"\n            ],\n            \"description\": \"Wait for the job to finish, not for the next output.\"\n          },\n          \"until_text\": {\n            \"type\": \"string\",\n            \"description\": \"Wait until this text appears in the output (or the job finishes).\"\n          }"
+ },
+ {
+  "reason": "session directory property, in a JSON object",
+  "ledger": "`session` started every sub agent in the parent's directory",
+  "old": "\"title\": {\"type\": \"string\", \"description\": \"Short title for the sub agent\"}",
+  "new": "\"title\": {\"type\": \"string\", \"description\": \"Short title for the sub agent\"}, \"directory\": {\"type\": \"string\", \"description\": \"Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree.\"}"
+ },
+ {
+  "reason": "session directory property, in compact JSON",
+  "ledger": "`session` started every sub agent in the parent's directory",
+  "old": "\"title\":{\"type\":\"string\",\"description\":\"Short title for the sub agent\"}",
+  "new": "\"title\":{\"type\":\"string\",\"description\":\"Short title for the sub agent\"},\"directory\":{\"type\":\"string\",\"description\":\"Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree.\"}"
+ },
+ {
+  "reason": "session directory property, in the stored typed encoding",
+  "ledger": "`session` started every sub agent in the parent's directory",
+  "old": "[\"title\",[\"dict\",[[\"type\",[\"value\",\"string\"]],[\"description\",[\"value\",\"Short title for the sub agent\"]]]]]",
+  "new": "[\"title\",[\"dict\",[[\"type\",[\"value\",\"string\"]],[\"description\",[\"value\",\"Short title for the sub agent\"]]]]],[\"directory\",[\"dict\",[[\"type\",[\"value\",\"string\"]],[\"description\",[\"value\",\"Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree.\"]]]]]"
+ },
+ {
+  "reason": "session directory property, in indented JSON (export)",
+  "ledger": "`session` started every sub agent in the parent's directory",
+  "old": "\"title\": {\n          \"type\": \"string\",\n          \"description\": \"Short title for the sub agent\"\n        }",
+  "new": "\"title\": {\n          \"type\": \"string\",\n          \"description\": \"Short title for the sub agent\"\n        },\n        \"directory\": {\n          \"type\": \"string\",\n          \"description\": \"Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree.\"\n        }"
+ },
+ {
+  "reason": "session directory property, in indented JSON one level deeper (fork handoff)",
+  "ledger": "`session` started every sub agent in the parent's directory",
+  "old": "\"title\": {\n            \"type\": \"string\",\n            \"description\": \"Short title for the sub agent\"\n          }",
+  "new": "\"title\": {\n            \"type\": \"string\",\n            \"description\": \"Short title for the sub agent\"\n          },\n          \"directory\": {\n            \"type\": \"string\",\n            \"description\": \"Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree.\"\n          }"
  }
 ]

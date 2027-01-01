@@ -59,7 +59,7 @@
       "name": "build",
       "source": "builtin",
       "path": "<CORE>/nexus/builtin_agents/build.md",
-      "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+      "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
      },
      "instructions": {
       "path": "<TMP>/work/AGENTS.md",
@@ -104,7 +104,7 @@
        "mode": "subagent",
        "source": "builtin",
        "path": "<CORE>/nexus/builtin_agents/quick.md",
-       "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+       "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
       },
       {
        "name": "scout",
@@ -2185,7 +2185,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -2230,7 +2230,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -2362,7 +2362,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -2407,7 +2407,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -2556,7 +2556,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -2601,7 +2601,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -2767,13 +2767,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -4227,13 +4228,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -5797,7 +5799,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -5842,7 +5844,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -6013,13 +6015,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -7506,13 +7509,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -9109,7 +9113,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -9154,7 +9158,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -9325,13 +9329,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -10852,13 +10857,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -12488,7 +12494,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -12533,7 +12539,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -12704,13 +12710,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -14265,13 +14272,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -15934,7 +15942,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -15979,7 +15987,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -16150,13 +16158,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -17744,13 +17753,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -19446,7 +19456,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -19491,7 +19501,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -19662,13 +19672,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -21303,13 +21314,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -23038,7 +23050,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -23083,7 +23095,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -23254,13 +23266,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -24912,13 +24925,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -26680,7 +26694,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -26725,7 +26739,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -26896,13 +26910,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -28587,13 +28602,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -30388,7 +30404,7 @@
          "name": "build",
          "source": "builtin",
          "path": "<CORE>/nexus/builtin_agents/build.md",
-         "fingerprint": "sha256:68e9c317982242eaa3a658d488ac0b496733f6d6f0cfbe608b322db91d9cc1c7"
+         "fingerprint": "sha256:c8c3ce76b87b9e19fc0594cd016b2a6a70a0cc9b5324edab7168caec7ea6ca27"
         },
         "instructions": {
          "path": "<TMP>/work/AGENTS.md",
@@ -30433,7 +30449,7 @@
           "mode": "subagent",
           "source": "builtin",
           "path": "<CORE>/nexus/builtin_agents/quick.md",
-          "fingerprint": "sha256:bc5d140e3325f6a9924ce417aed1b1104a2dc6f01c397be0c4fee164b02cd1a6"
+          "fingerprint": "sha256:abe38939a413d95bde8c46cb9663e7968916359a77e226723d9dcdbc7f25f894"
          },
          {
           "name": "scout",
@@ -30604,13 +30620,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -32390,13 +32407,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\n
     ⏎ \n# Code comments\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is not
     ⏎  obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\n
     ⏎ \n# Destructive actions\n\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on broad 
     ⏎ paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\n
     ⏎ \n# Autonomy\n\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the
-    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\n
+    ⏎  task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\n
     ⏎ \nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only r
     ⏎ estrictions.\n\n# Environment\nWorkspace: <TMP>/work\nToday: <date>\n\n# Instructions file\n
     ⏎ Path: <TMP>/work/AGENTS.md\nStatus: not found\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested directories are not searched.
@@ -34227,13 +34245,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -34463,13 +34482,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -34700,13 +34720,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -34938,13 +34959,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -35178,13 +35200,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -35419,13 +35442,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -35662,13 +35686,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -35906,13 +35931,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -36152,13 +36178,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -36399,13 +36426,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -36650,13 +36678,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -36902,13 +36931,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -37156,13 +37186,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -37411,13 +37442,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -37668,13 +37700,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -37926,13 +37959,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -38185,13 +38219,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -38445,13 +38480,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -44475,13 +44511,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
@@ -50480,13 +50517,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\"}, \"granted_tools\": [\"read\", \"grep\", \"glob\", \"bash\", \"edit\", \"patch\", \"write\", \"web_search\", \"web_fetch\", \"firecrawl\", \"ask\", \"code\", \"browser_exec\", \
     ⏎ "browser_screenshot\"], \"control\": [\"fork\", \"session\", \"automation\"], \"tools\": [\"read\", \"grep\", \"glob\", \"bash\", \"bash_output\", \"bash_kill\", \"edit\", \"patch\", \"write\", 
@@ -50697,13 +50735,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\", \"system_prompt\": \"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goal
     ⏎ s using the tools you have available.\\n\\n# Harness\\n- Responses are rendered as GitHub-flavored Markdown.\\n
@@ -50741,13 +50780,14 @@
     ⏎ - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker 
     ⏎ or larger change is needed, report it to the agent that launched you early with the smallest proposed scope adjustment; preserve partial work.\\n
     ⏎ - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed check
-    ⏎ s. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
+    ⏎ s. Use a check that would fail if the change were wrong: the real app for visible or interactive behavior, not only a test that fakes the state, and data of the real size for performance. If you
+    ⏎  could not run it, say so. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.\\n
     ⏎ \\n# Code comments\\nBy default, match the surrounding comment density: where the code has none, add none. Use comments sparingly, only where they are appropriate, such as for behavior that is n
     ⏎ ot obvious from the code itself. Instructions from the user or the project take precedence over this guidance.\\n
     ⏎ \\n# Destructive actions\\n\\nDo not revert, reset, or discard changes you did not make. Never run destructive commands such as `git reset --hard`, `git checkout --`, or recursive deletes on bro
     ⏎ ad paths unless the user clearly asked for that operation; if the target or scope is unclear, ask first. Prefer non-interactive git commands.\\n
     ⏎ \\n# Autonomy\\n\\nDo not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of 
-    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.\\n
+    ⏎ the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need. A list of remaining steps is a reason to continue, not an ending.\\n
     ⏎ \\nWhen reporting to the agent that launched you, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only 
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
