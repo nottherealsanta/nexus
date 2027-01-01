@@ -372,6 +372,11 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     assert_eq!(snapshot["workspace"]["activated"], json!(false));
     assert_eq!(snapshot["instruction_file"], Value::Null);
     assert_eq!(snapshot["agent_prompt"], snapshot["system_prompt"]);
+    assert_eq!(snapshot["mcp"]["servers"], json!([]));
+    assert_eq!(snapshot["skills"]["items"], json!({}));
+    assert_eq!(snapshot["child_agents"], json!([]));
+    assert_eq!(snapshot["delegation"], json!(false));
+    assert_eq!(snapshot["automation"], Value::Null);
 
     let stored = stored_texts(&env, &session_id);
     let user = stored.iter().find(|(role, _, origin)| role == "user" && origin == "whatsapp").unwrap();
@@ -660,9 +665,25 @@ async fn daily_limit_survives_restart_and_rollover_keeps_last_50() {
 async fn held_messages_wait_for_tool_end_and_interrupt_in_order() {
     let _lock = settings_lock().lock().await;
     let env = env();
-    let provider = Scripted::new(|request| {
+    let fail_entered = Arc::new(tokio::sync::Semaphore::new(0));
+    let fail_release = Arc::new(tokio::sync::Semaphore::new(0));
+    let fail_entered_provider = fail_entered.clone();
+    let fail_release_provider = fail_release.clone();
+    let provider = Scripted::new(move |request| {
         let text = last_user_text(&request);
         let results = tool_results(&request);
+        if text.contains("fail-slow") {
+            let entered = fail_entered_provider.clone();
+            let release = fail_release_provider.clone();
+            return Box::pin(
+                futures::stream::once(async move {
+                    entered.add_permits(1);
+                    let _ = release.acquire_owned().await;
+                    vec![Err(ProviderError::new("scripted provider failure"))]
+                })
+                .flat_map(futures::stream::iter),
+            );
+        }
         if text.contains("block-tool") && results == 0 {
             tool_call("block1", "web_search", json!({"query": "hold"}))
         } else {
@@ -779,6 +800,40 @@ async fn held_messages_wait_for_tool_end_and_interrupt_in_order() {
         }
     }
     assert!(saw_first && saw_second, "held messages reached the next request");
+
+    // Messages held during a failing turn are stored after it ends too.
+    let (status, failing) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("fail-chat", "Fail", "group", "f1", "Ravi", "owner", "fail-slow", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{failing}");
+    let fail_session = failing["session_id"].as_str().unwrap().to_owned();
+    tokio::time::timeout(Duration::from_secs(5), fail_entered.acquire()).await.unwrap().unwrap().forget();
+    let (status, held) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("fail-chat", "Fail", "group", "f2", "Ravi", "owner", "held after fail", false),
+    )
+    .await;
+    assert_eq!(status, 202, "{held}");
+    assert_eq!(held["status"], json!("queued"), "{held}");
+    assert!(!stored_texts(&env, &fail_session).iter().any(|(_, text, _)| text.contains("held after fail")));
+    fail_release.add_permits(1);
+    let (status, failed) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=fail-chat&message_id=f1&wait=5").await;
+    assert_eq!(status, 200, "{failed}");
+    assert_eq!(failed["status"], json!("failed"), "{failed}");
+    let (status, stored_held) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=fail-chat&message_id=f2&wait=5").await;
+    assert_eq!(status, 200, "{stored_held}");
+    assert_eq!(stored_held["status"], json!("stored"), "{stored_held}");
+    let after_fail = stored_texts(&env, &fail_session);
+    let failed_at = after_fail.iter().position(|(_, text, _)| text.contains("fail-slow")).expect("failing message");
+    let held_at =
+        after_fail.iter().position(|(_, text, _)| text.contains("held after fail")).expect("held message stored");
+    assert!(failed_at < held_at, "held message comes after the failed turn: {after_fail:?}");
 }
 
 #[tokio::test]
@@ -977,4 +1032,5 @@ async fn chats_run_independently_and_manager_reads_but_cannot_act() {
         409
     );
     assert_eq!(post(&env.app, &format!("/api/session/{chat_session}/workspace-tools"), json!({})).await.0, 409);
+    assert_eq!(post(&env.app, &format!("/api/session/{chat_session}/shell"), json!({"command": "pwd"})).await.0, 409);
 }
