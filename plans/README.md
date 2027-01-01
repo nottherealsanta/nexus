@@ -30,7 +30,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 99 | [Harness reliability: what past sessions lose time to](99-harness-reliability.md) | On `main` (2027-01-01), not released | Use it for a week, then run its "Measure afterwards" queries (≥ 2027-01-08) |
 | 100 | [A phone for Nexus](100-phone.md) | Research done, design proposed; nothing approved to build | The user names the tasks and apps, and decides on the kind of phone |
 | 101 | [Nexus as one assistant for everything](101-connections.md) | Being designed: many doors (WhatsApp, voice, desktop), named agents, many areas; order of work updated 2027-01-01 | Land 102, 98 groups and 103, then the umbrella reminder (104) |
-| 103 | [Named agents in General](103-named-agents.md) | Direction approved: Nex, Annie, Knuth and agents the user adds; General rail entry being built; voice being researched | Step 1: agents on disk |
+| 103 | [Named agents in General](103-named-agents.md) | Nex and Annie run on the test Nexus and can ask each other (`feat/named-agents`); General is on Rune's rail (branch) | Make asking safe (step 3), then Knuth on WhatsApp; voice waits for the user |
 | 104 | [Routines: an agent tells you what you asked it to watch for](104-routines.md) | Direction agreed, design proposed; built on automations | After 103 step 2: an automation that runs as Annie |
 | 97 | [Desktop light mode review](97-light-mode/index.html) | Standalone mockup only; open the HTML locally | Review the macOS and web layouts before implementation |
 | 96 | [Turn changes: a diff of what this agent changed in this turn](96-turn-changes.md) | Planning, deferred by the user (2026-12-28) | On the user's go-ahead: step 1, measure how often commands of different sessions overlap |
