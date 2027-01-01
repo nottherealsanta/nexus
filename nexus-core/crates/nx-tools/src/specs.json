@@ -109,7 +109,7 @@
  },
  {
   "name": "bash",
-  "description": "Run a bash command. Every call starts fresh in the workspace directory (a `cd` does not carry over to the next call), so never `cd` to the workspace itself; `cd sub && …` is fine. stdout and stderr are combined; commands have no stdin. If an earlier stage of a pipeline fails (`cmd | tail`), the status line says so. Do not wrap commands in `timeout` (missing on macOS); use the timeout parameter. Use it for git, tests, linters and builds, and for anything the other tools cannot do. Read files with `read` (offset, limit) and search with `grep`/`glob` (`grep` with `context` also shows the lines around each match), not `cat`/`head`/`tail`/`sed -n`. Start git review with `git diff --stat`, then diff only the files you need; do not re-diff unchanged work. Run tests and builds with quiet flags; their output is filtered to the decisive lines and the full text is kept in `outputs[\"bash:<call id>\"]` (alias `outputs[\"bash:last\"]`) in `code` — search it there instead of re-running. If you can launch sub agents, give long test or build runs whose output you only need summarized to a `quick` sub agent. Never change a file from the shell (`sed -i`, redirects, heredocs, python scripts that rewrite it); use `edit`, `patch` or `write`. A script is acceptable only for a mechanical change across many files or an encoding transform those tools cannot express. Foreground timeout defaults to 120 seconds, maximum 600. Use background=true for servers or longer work; it returns a job id immediately. Read it with bash_output and stop it with bash_kill. Do not wait with long sleep commands.",
+  "description": "Run a bash command. Every call starts fresh in the workspace directory (a `cd` does not carry over to the next call), so never `cd` to the workspace itself; `cd sub && …` is fine. stdout and stderr are combined; commands have no stdin. If an earlier stage of a pipeline fails (`cmd | tail`), the status line says so. Do not wrap commands in `timeout` (missing on macOS); use the timeout parameter. Use it for git, tests, linters and builds, and for anything the other tools cannot do. Read files with `read` (offset, limit) and search with `grep`/`glob` (`grep` with `context` also shows the lines around each match), not `cat`/`head`/`tail`/`sed -n`. Start git review with `git diff --stat`, then diff only the files you need; do not re-diff unchanged work. Run tests and builds with quiet flags; their output is filtered to the decisive lines and the full text is kept in `outputs[\"bash:<call id>\"]` (alias `outputs[\"bash:last\"]`) in `code` — search it there instead of re-running. If you can launch sub agents, give long test or build runs whose output you only need summarized to a `quick` sub agent. Never change a file from the shell (`sed -i`, redirects, heredocs, python scripts that rewrite it); use `edit`, `patch` or `write`. A script is acceptable only for a mechanical change across many files or an encoding transform those tools cannot express. Foreground timeout defaults to 120 seconds, maximum 600. Use background=true for servers or longer work; it returns a job id immediately. Read it with bash_output and stop it with bash_kill. Do not wait with long sleep commands. To wait for a job, use bash_output with until=\"exit\" or until_text.",
   "parameters": {
    "type": "object",
    "properties": {
@@ -483,7 +483,7 @@
  },
  {
   "name": "bash_output",
-  "description": "Read a bash job or retained foreground log. Wait for output or completion with wait; you are notified when background jobs finish. Use offset and limit (at most 30000 characters) to page through long output.",
+  "description": "Read a bash job or retained foreground log. Wait for output or completion with wait; use until=\"exit\" to wait for the job to finish or until_text to wait for a text in the output. You are notified when background jobs finish. Use offset and limit (at most 30000 characters) to page through long output.",
   "parameters": {
    "type": "object",
    "properties": {
@@ -495,6 +495,17 @@
      "minimum": 0,
      "maximum": 600,
      "description": "Wait up to this many seconds."
+    },
+    "until": {
+     "type": "string",
+     "enum": [
+      "exit"
+     ],
+     "description": "Wait for the job to finish, not for the next output."
+    },
+    "until_text": {
+     "type": "string",
+     "description": "Wait until this text appears in the output (or the job finishes)."
     },
     "offset": {
      "type": "integer",

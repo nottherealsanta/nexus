@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -124,6 +125,7 @@ pub struct Job {
     pid: Option<u32>,
     state: Mutex<State>,
     changed: tokio::sync::Notify,
+    woken: AtomicU64,
     done: CancellationToken,
     cursors: Mutex<HashMap<String, usize>>,
     /// Per reader session, the merged character ranges `bash_output` has put in its model context.
@@ -146,6 +148,79 @@ pub struct Snapshot {
 impl Snapshot {
     pub(crate) fn byte_offset(&self, chars: usize) -> usize {
         py::head(&self.output, chars).len()
+    }
+}
+
+/// What a `bash_output` wait is waiting for.
+#[derive(Clone, Copy)]
+pub enum Until<'a> {
+    /// The next output, as before.
+    Output,
+    /// The job ending.
+    Exit,
+    /// This literal text appearing (or the job ending).
+    Text(&'a str),
+}
+
+impl<'a> Until<'a> {
+    fn text(self) -> Option<&'a str> {
+        match self {
+            Until::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// Why a wait returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitResult {
+    /// Default wait: new output or the job ended.
+    Ready,
+    Found(usize),
+    Finished,
+    Timeout,
+    Message,
+    Full,
+}
+
+/// Incremental literal search over retained output, in character offsets.
+struct Needle<'a> {
+    text: &'a str,
+    chars: usize,
+    start: usize,
+    started: bool,
+    scan_char: usize,
+    scan_byte: usize,
+    last_size: Option<usize>,
+}
+
+impl<'a> Needle<'a> {
+    fn new(text: &'a str, offset: usize) -> Self {
+        Self { text, chars: py::len(text), start: offset, started: false, scan_char: 0, scan_byte: 0, last_size: None }
+    }
+
+    /// The character offset of the first match, scanning only what is new since the last call.
+    fn search(&mut self, output: &str, size: usize) -> Option<usize> {
+        if !self.started {
+            let start = self.start.min(size);
+            self.scan_char = start;
+            self.scan_byte = py::head(output, start).len();
+            self.started = true;
+        } else if self.last_size == Some(size) {
+            return None;
+        }
+        let slice = &output[self.scan_byte..];
+        if let Some(rel) = slice.find(self.text) {
+            return Some(self.scan_char + py::len(&slice[..rel]));
+        }
+        let next = size.saturating_sub(self.chars);
+        if next > self.scan_char {
+            let drop_chars = next - self.scan_char;
+            self.scan_byte += py::head(slice, drop_chars).len();
+            self.scan_char = next;
+        }
+        self.last_size = Some(size);
+        None
     }
 }
 
@@ -220,21 +295,62 @@ impl Job {
 
     /// Release every waiting `bash_output` call now (a steering message arrived).
     pub fn wake(&self) {
+        self.woken.fetch_add(1, Ordering::SeqCst);
         self.changed.notify_waiters();
     }
 
     /// Wait until there is output past `offset`, the job ends, or `seconds` pass.
     pub async fn wait(&self, offset: usize, seconds: f64) {
-        let notified = self.changed.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable(); // subscribe before checking the state
-        {
-            let s = locked(&self.state);
-            if seconds <= 0.0 || s.finished.is_some() || s.size > offset {
-                return;
+        let _ = self.wait_until(offset, seconds, Until::Output).await;
+    }
+
+    /// Wait for `until`, the job end, steering or `seconds` passing.
+    pub async fn wait_until(&self, offset: usize, seconds: f64, until: Until<'_>) -> WaitResult {
+        if matches!(until, Until::Output) {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable(); // subscribe before checking the state
+            {
+                let s = locked(&self.state);
+                if seconds <= 0.0 || s.finished.is_some() || s.size > offset {
+                    return WaitResult::Ready;
+                }
+            }
+            let _ = tokio::time::timeout(Duration::from_secs_f64(seconds), notified).await;
+            return WaitResult::Ready;
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(seconds.max(0.0));
+        let baseline = self.woken.load(Ordering::SeqCst);
+        let mut needle = until.text().map(|text| Needle::new(text, offset));
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let s = locked(&self.state);
+                if let Some(scanner) = needle.as_mut()
+                    && let Some(found) = scanner.search(&s.output, s.size)
+                {
+                    return WaitResult::Found(found);
+                }
+                if s.finished.is_some() {
+                    return WaitResult::Finished;
+                }
+                if self.woken.load(Ordering::SeqCst) != baseline {
+                    return WaitResult::Message;
+                }
+                if needle.is_some() && s.size >= MAX_OUTPUT {
+                    return WaitResult::Full;
+                }
+                if seconds <= 0.0 || tokio::time::Instant::now() >= deadline {
+                    return WaitResult::Timeout;
+                }
+            }
+            tokio::select! {
+                _ = &mut notified => {}
+                _ = tokio::time::sleep_until(deadline) => return WaitResult::Timeout,
             }
         }
-        let _ = tokio::time::timeout(Duration::from_secs_f64(seconds), notified).await;
     }
 
     fn retain(&self, text: &str) {
@@ -387,6 +503,7 @@ impl Jobs {
             pid,
             state: Mutex::new(state),
             changed: tokio::sync::Notify::new(),
+            woken: AtomicU64::new(0),
             done: CancellationToken::new(),
             cursors: Mutex::default(),
             shown: Mutex::default(),

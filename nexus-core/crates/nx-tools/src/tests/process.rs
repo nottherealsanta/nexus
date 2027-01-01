@@ -238,3 +238,171 @@ async fn long_output_is_clipped_stored_and_archived() {
     jobs.shutdown().await;
     kernels.shutdown().await;
 }
+
+#[tokio::test]
+async fn bash_output_waits_until_exit_and_until_text() {
+    let (_dir, ctx) = temp();
+    let at = &ctx.workspace;
+    let jobs = Jobs::new();
+
+    // until=exit: a job that prints every 50 ms returns only after it ended, with its exit status.
+    let job =
+        jobs.start(start("for i in 1 2 3 4; do echo line$i; sleep 0.05; done; exit 7", at, None), quiet()).unwrap();
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until": "exit", "wait": 5}), &ctx, None, false).await.unwrap().text;
+    assert!(job.finished().is_some() && job.status() == "done", "{out}");
+    assert!(out.contains("exit code 7"), "{out}");
+    assert!(began.elapsed() >= Duration::from_millis(150), "{out}");
+
+    // until_text: returns when the text appears while the job keeps running.
+    let job =
+        jobs.start(start("printf 'start\\n'; sleep 0.15; printf 'READY\\n'; sleep 30", at, None), quiet()).unwrap();
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until_text": "READY", "wait": 5}), &ctx, None, false).await.unwrap().text;
+    assert_eq!(job.status(), "running", "{out}");
+    assert!(out.contains("found \"READY\" at offset 6"), "{out}");
+    assert!(began.elapsed() >= Duration::from_millis(100), "{out}");
+
+    // Text split across two writes is found.
+    let job = jobs.start(start("printf 'abcDE'; sleep 0.15; printf 'FGH xyz'; sleep 30", at, None), quiet()).unwrap();
+    let out = bash::read_job(&job, json!({"until_text": "DEFGH", "wait": 5}), &ctx, None, false).await.unwrap().text;
+    assert_eq!(job.status(), "running", "{out}");
+    assert!(out.contains("found \"DEFGH\" at offset 3"), "{out}");
+
+    // Text already present returns at once; the scan starts at offset.
+    let job = jobs.start(start("printf 'already here'; sleep 30", at, None), quiet()).unwrap();
+    until("output", || job.size() > 0).await;
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until_text": "already", "wait": 5}), &ctx, None, false).await.unwrap().text;
+    assert!(began.elapsed() < Duration::from_secs(1), "{out}");
+    assert!(out.contains("found \"already\" at offset 0"), "{out}");
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until_text": "already", "offset": 1, "wait": 0.2}), &ctx, None, false)
+        .await
+        .unwrap()
+        .text;
+    assert!(began.elapsed() < Duration::from_secs(1), "{out}");
+    assert!(out.contains("not found \"already\": timeout"), "{out}");
+    let out = bash::read_job(&job, json!({"until_text": "here", "offset": 1, "wait": 5}), &ctx, None, false)
+        .await
+        .unwrap()
+        .text;
+    assert!(out.contains("found \"here\" at offset 8"), "{out}");
+    jobs.shutdown().await;
+
+    // capture=True inside code accepts the same arguments.
+    let mut inside = ctx.clone();
+    inside.model_visible = false;
+    let jobs = Jobs::new();
+    let job = jobs.start(start("printf 'start'; sleep 0.15; printf 'READY'; sleep 30", at, None), quiet()).unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        bash::read_job(&job, json!({"until_text": "READY", "wait": 5, "capture": true}), &inside, None, false),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(result.text, "startREADY");
+    assert_eq!(result.shell.unwrap()["until_text"], "found \"READY\" at offset 5");
+    let job2 = jobs.start(start("printf 'one'; sleep 0.15; printf 'two'", at, None), quiet()).unwrap();
+    let result = bash::read_job(&job2, json!({"until": "exit", "wait": 5, "capture": true}), &inside, None, false)
+        .await
+        .unwrap();
+    assert_eq!(result.text, "onetwo");
+    assert!(result.shell.unwrap()["status"] == "done");
+    jobs.shutdown().await;
+}
+
+#[tokio::test]
+async fn bash_output_until_text_not_found_timeout_and_steering() {
+    let (_dir, ctx) = temp();
+    let at = &ctx.workspace;
+    let jobs = Jobs::new();
+
+    // Text never printed: returns at job end and says not found.
+    let job = jobs.start(start("printf 'hello'; sleep 0.1; printf 'bye'; exit 3", at, None), quiet()).unwrap();
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until_text": "MISSING", "wait": 5}), &ctx, None, false).await.unwrap().text;
+    assert_eq!(job.status(), "done", "{out}");
+    assert!(out.contains("not found \"MISSING\": job finished"), "{out}");
+    assert!(out.contains("exit code 3"), "{out}");
+    assert!(began.elapsed() >= Duration::from_millis(80), "{out}");
+
+    // Timeout is honoured for both forms.
+    let job = jobs.start(start("printf 'hi'; sleep 30", at, None), quiet()).unwrap();
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until_text": "NEVER", "wait": 0.2}), &ctx, None, false).await.unwrap().text;
+    assert!(out.contains("not found \"NEVER\": timeout"), "{out}");
+    assert!(began.elapsed() >= Duration::from_millis(150) && began.elapsed() < Duration::from_secs(2), "{out}");
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until": "exit", "wait": 0.2}), &ctx, None, false).await.unwrap().text;
+    assert_eq!(job.status(), "running", "{out}");
+    assert!(began.elapsed() >= Duration::from_millis(150) && began.elapsed() < Duration::from_secs(2), "{out}");
+
+    // A steering wake releases both forms at once.
+    let job = jobs.start(start("printf 'hi'; sleep 30", at, None), quiet()).unwrap();
+    let (ctx1, ctx2) = (ctx.clone(), ctx.clone());
+    let (j1, j2) = (job.clone(), job.clone());
+    let waiting_exit = tokio::spawn(async move {
+        bash::read_job(&j1, json!({"until": "exit", "wait": 60}), &ctx1, None, false).await.unwrap()
+    });
+    let waiting_text = tokio::spawn(async move {
+        bash::read_job(&j2, json!({"until_text": "NEVER", "wait": 60}), &ctx2, None, false).await.unwrap()
+    });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let woke = std::time::Instant::now();
+    job.wake();
+    let exit_out =
+        tokio::time::timeout(Duration::from_secs(2), waiting_exit).await.expect("exit wait not released").unwrap();
+    let text_out =
+        tokio::time::timeout(Duration::from_secs(2), waiting_text).await.expect("text wait not released").unwrap();
+    assert!(woke.elapsed() < Duration::from_secs(1));
+    assert_eq!(job.status(), "running");
+    assert!(!exit_out.text.contains("timeout"));
+    assert!(text_out.text.contains("not found \"NEVER\": message arrived"), "{}", text_out.text);
+
+    // The default wait still wakes on any output.
+    let job = jobs.start(start("sleep 0.15; printf 'tick'; sleep 30", at, None), quiet()).unwrap();
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"wait": 5}), &ctx, None, false).await.unwrap().text;
+    assert_eq!(job.status(), "running", "{out}");
+    assert!(out.contains("tick"), "{out}");
+    assert!(began.elapsed() >= Duration::from_millis(100) && began.elapsed() < Duration::from_secs(2), "{out}");
+    jobs.shutdown().await;
+}
+
+#[tokio::test]
+async fn bash_output_argument_errors_and_full_output_for_until_text() {
+    let (_dir, ctx) = temp();
+    let at = &ctx.workspace;
+    let jobs = Jobs::new();
+    let job = jobs.start(start("printf hi; sleep 30", at, None), quiet()).unwrap();
+    for bad in [
+        json!({"until": "exit", "until_text": "x"}),
+        json!({"until_text": ""}),
+        json!({"until": "done"}),
+        json!({"until": true}),
+        json!({"until_text": 1}),
+    ] {
+        let err = bash::read_job(&job, bad.clone(), &ctx, None, false).await.unwrap_err().0;
+        assert!(err.contains("until"), "{bad}: {err}");
+    }
+    let err = bash::read_job(&job, json!({"until": "exit", "until_text": "x"}), &ctx, None, false).await.unwrap_err().0;
+    assert!(err.contains("only one"), "{err}");
+    let err = bash::read_job(&job, json!({"until_text": ""}), &ctx, None, false).await.unwrap_err().0;
+    assert!(err.contains("non-empty"), "{err}");
+    let err = bash::read_job(&job, json!({"until": "done"}), &ctx, None, false).await.unwrap_err().0;
+    assert!(err.contains("exit"), "{err}");
+    jobs.shutdown().await;
+
+    // When retained output is full the text can no longer appear: return at once and say so.
+    let jobs = Jobs::new();
+    let job = jobs.start(start("yes | head -c 1000000; sleep 30", at, None), quiet()).unwrap();
+    until("full retained output", || job.size() >= crate::bash_jobs::MAX_OUTPUT).await;
+    let began = std::time::Instant::now();
+    let out = bash::read_job(&job, json!({"until_text": "NEVER", "wait": 60}), &ctx, None, false).await.unwrap().text;
+    assert!(began.elapsed() < Duration::from_secs(2), "{out}");
+    assert!(out.contains("not found \"NEVER\": output limit reached"), "{out}");
+    assert_eq!(job.status(), "running");
+    jobs.shutdown().await;
+}

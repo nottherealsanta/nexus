@@ -888,7 +888,8 @@ Run a command with `/bin/bash -c` in the workspace.
   background commands alike (pipes, no terminal).
 * Foreground commands default to **120 seconds**, with an explicit maximum of
   **600 seconds**. Servers and longer work use managed background jobs, not long
-  sleeps. Background jobs have no default timeout. Cancelling a foreground call
+  sleeps: wait for a job with `bash_output` using `until="exit"` or `until_text`.
+  Background jobs have no default timeout. Cancelling a foreground call
   (an interrupted turn, or a code cell's `timeout_s`) sends SIGKILL to the whole
   process group, because the command runs in its own session.
 * The output starts with `[exit code N]`, or `[exit code N, no output]`, or
@@ -953,7 +954,7 @@ location strip's `N shell` indicator, whose Shells list (Enter opens a job's det
 running job (the same kill as `bash_kill`; the finish notice reports `killed`). The job JSON carries the `turn_id` and
 `tool_call_id` that started it when the call was recorded.
 
-* `bash_output {job_id, offset?, limit?, wait?}` returns status (`running`, `done`,
+* `bash_output {job_id, offset?, limit?, wait?, until?, until_text?}` returns status (`running`, `done`,
   `timeout`, `killed`, `error`), exit code, duration and output. `offset` and
   `limit` page through it; `limit` defaults to and is capped at 30,000
   characters. Output beyond 1,000,000 characters per job is dropped and the
@@ -961,6 +962,16 @@ running job (the same kill as `bash_kill`; the finish notice reports `killed`). 
   replays and also updates that cursor. Frozen definitions without `wait` default to 0. `wait` (0–600 seconds)
   returns when data is available, the job ends, steering wakes it or the deadline expires. Cancelling the wait
   does not stop the command. Use explicit offsets for independent streams within one session.
+  `until="exit"` waits for the job to finish instead of the next output; `until_text`
+  (non-empty, literal and case-sensitive, no regex) waits until the text appears from
+  the read's offset or the job finishes. Giving both is an argument error. With either
+  and no `wait`, `wait` defaults to 600; an explicit `wait` bounds it and `wait: 0`
+  checks once. New output alone does not release these waits; job end, timeout,
+  steering (`wake()`) and cancellation still do. With `until_text`, the result says
+  `found "<text>" at offset N` or `not found "<text>"` with why the wait ended (job
+  finished, timeout, message arrived), and returns at once when retained output is
+  already full (1,000,000 characters). `capture=True` inside `code` accepts the same
+  arguments and reports the outcome as `until_text` in the shell facts.
 * `bash_kill {job_id}` kills the process group. A finished job is unchanged.
 * When a job finishes, the runtime publishes `bash.finished` and adds a notice
   to the starting session's context, like a `wait: false` child: immediately if

@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 
-use crate::bash_jobs::{Job, Jobs};
+use crate::bash_jobs::{Job, Jobs, Until, WaitResult};
 use crate::output_filter::filter_build_output;
 use crate::{Settings, py};
 
@@ -434,16 +434,54 @@ pub async fn read_job(
     steering: bool,
 ) -> Result<ToolOutput, ToolError> {
     let capture = capture(&args, ctx)?;
+    let until_exit = match args.get("until") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(v)) if v == "exit" => true,
+        Some(_) => return Err(ToolError::new("until must be \"exit\"")),
+    };
+    let until_text = match args.get("until_text") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) if !text.is_empty() => Some(text.as_str()),
+        Some(_) => return Err(ToolError::new("until_text must be a non-empty string")),
+    };
+    if until_exit && until_text.is_some() {
+        return Err(ToolError::new("use only one of until and until_text"));
+    }
+    let default_wait = if until_exit || until_text.is_some() { 600.0 } else { 0.0 };
     let wait = match seconds(&args, "wait")? {
-        None | Some(Value::Null) => 0.0,
+        None | Some(Value::Null) => default_wait,
         Some(v) => number(v)
             .filter(|s| (0.0..=600.0).contains(s))
             .ok_or_else(|| ToolError::new("wait must be from 0 to 600 seconds"))?,
     };
     let (mut offset, limit) = page(args.get("offset"), job.cursor(reader), args.get("limit"))?;
-    if !steering {
-        job.wait(offset, wait).await;
-    }
+    let until = match (until_exit, until_text) {
+        (_, Some(text)) => Until::Text(text),
+        (true, None) => Until::Exit,
+        _ => Until::Output,
+    };
+    let outcome = if steering {
+        match until {
+            Until::Text(_) => match job.wait_until(offset, 0.0, until).await {
+                WaitResult::Found(found) => WaitResult::Found(found),
+                WaitResult::Finished => WaitResult::Finished,
+                WaitResult::Full => WaitResult::Full,
+                _ => WaitResult::Message,
+            },
+            Until::Exit => WaitResult::Message,
+            Until::Output => WaitResult::Ready,
+        }
+    } else {
+        job.wait_until(offset, wait, until).await
+    };
+    let note = until_text.map(|text| match outcome {
+        WaitResult::Found(found) => format!("found \"{text}\" at offset {found}"),
+        WaitResult::Finished => format!("not found \"{text}\": job finished"),
+        WaitResult::Timeout => format!("not found \"{text}\": timeout"),
+        WaitResult::Message => format!("not found \"{text}\": message arrived"),
+        WaitResult::Full => format!("not found \"{text}\": output limit reached"),
+        WaitResult::Ready => format!("found \"{text}\""),
+    });
     // Concurrent reads using the same cursor must not consume the same page twice.
     let mut cursors = job.cursors();
     if args.get("offset").is_none()
@@ -451,7 +489,7 @@ pub async fn read_job(
     {
         offset = cursors.get(reader).copied().unwrap_or(0);
     }
-    let result = report(job, offset, limit, capture);
+    let result = report_with(job, offset, limit, capture, note.as_deref());
     if let Some(reader) = reader {
         let next = result.shell.as_ref().and_then(|s| s["next_offset"].as_u64()).unwrap_or(0);
         cursors.insert(reader.to_owned(), next as usize);
@@ -463,6 +501,10 @@ pub async fn read_job(
 }
 
 pub fn report(job: &Job, offset: usize, limit: usize, capture: bool) -> ToolOutput {
+    report_with(job, offset, limit, capture, None)
+}
+
+pub fn report_with(job: &Job, offset: usize, limit: usize, capture: bool, note: Option<&str>) -> ToolOutput {
     let state = job.snapshot();
     let size = state.size;
     let offset = offset.min(size);
@@ -478,12 +520,18 @@ pub fn report(job: &Job, offset: usize, limit: usize, capture: bool) -> ToolOutp
         if capture {
             facts.insert("capture".into(), json!(true));
         }
+        if let Some(note) = note {
+            facts.insert("until_text".into(), json!(note));
+        }
         ToolOutput { text, shell: Some(Value::Object(facts)), ..ToolOutput::default() }
     };
     if capture {
         return done(part.to_owned(), facts);
     }
     let mut header = format!("job {} · {}", job.id, state.status);
+    if let Some(note) = note {
+        header.push_str(&format!(" · {note}"));
+    }
     if let Some(code) = state.exit_code {
         header.push_str(&format!(" · exit code {code}{}", state.hidden));
     }

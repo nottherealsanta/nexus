@@ -2,7 +2,8 @@
 
 The Rust Core differs on purpose; keep these when regenerating (`src/specs.json`, `specs.jsonl`, and `args.jsonl`
 from `args.py`): grep's `context` property and the description sentence about it, `context` in grep's accepted keys,
-and "(`grep` with `context` also shows the lines around each match)" in the bash description.
+"(`grep` with `context` also shows the lines around each match)" in the bash description, and the bash_output
+`until`/`until_text` properties and their descriptions in bash and bash_output.
 """
 import asyncio
 import json
