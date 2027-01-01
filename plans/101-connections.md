@@ -1,9 +1,29 @@
 # 101 — Nexus as one assistant for everything
 
-State: **proposal for discussion, not approved** (rewritten 2027-01-01). Direction (user, 2027-01-01): Nexus becomes the
+State: **being designed** (2027-01-01). The user decided on General and named agents (below); the rest is still a
+proposal. Direction (user, 2027-01-01): Nexus becomes the
 gateway for all kinds of agents, not only coding agents. WhatsApp is tied to the Manager. From WhatsApp the user wants
 to order food, ask about their finances, or ask what happened to an Amazon order. Builds on
 [87](87-manager-one-assistant.md) (one assistant) and [97](97-manager-full-tools.md) (full tools).
+
+## Decided (user, 2027-01-01): General and named agents
+
+1. **General is the first entry on the project rail**, diamond-shaped. It is not a project: it cannot be moved, renamed
+   or removed. Clicking it shows all General sessions. This reverses the decision of 2026-12-16 that General is not a
+   rail entry; Rune had one before (`nexus-rune` `5d9f1ed`, removed in `aab6ec5`).
+2. **Agents have names and characters.** Some are sassy, some funny, by their system prompt.
+
+   | Agent | For |
+   | --- | --- |
+   | **Nex** | manages coding sessions (today's Manager) |
+   | **Annie** | personal assistant for general things |
+   | **Knuth** | WhatsApp |
+
+3. **An agent is a Markdown file**, and the user can add more.
+4. **Each agent has memory.**
+
+A character never changes what an agent may do: its tools, its limits and the yes before a commit are set outside the
+character text and enforced by Core.
 
 ## The idea
 
@@ -102,16 +122,21 @@ The phone ([100](100-phone.md)) is the last resort, for apps with no connection 
 
 ## Choices for the user
 
-1. Is "one assistant, many doors, many areas" the right picture?
+1. When the user writes on WhatsApp and asks for something outside it, such as food or a coding session, does Knuth do
+   it himself, or hand it to Annie or Nex and bring back the answer? Recommended: hand it over. Knuth then needs few
+   tools, and each agent keeps only its own.
 2. May the Manager message the user when work they asked for is done or needs a yes? The whole idea needs it.
    Recommended: yes, for nothing else, with quiet hours.
 3. Which area comes first?
+4. Who answers by voice: Nex, as today, or Annie? Recommended: whoever is called by name, and Annie otherwise.
+5. Is memory separate per agent, or shared? Recommended: both. One short list of facts about the user that every agent
+   reads, and a memory of its own for each agent.
 
-Recommended and assumed unless the user objects: one shared conversation across all doors, and no extra limits on
-WhatsApp beyond the yes for every commit and an off switch.
+Recommended and assumed unless the user objects: no extra limits on WhatsApp beyond the yes for every commit and an off
+switch. With named agents, "one shared conversation across all doors" becomes one conversation per agent.
 
 ## Found on the way
 
-- A second Core on the same machine with a local `[web] search_url` deletes and recreates the shared `nexus-search`
-  container (`nx-tools/src/searchservice.rs`). A scratch Core did this on 2027-01-01. It should leave a container it
-  did not create alone, or name its own.
+- Fixed 2027-01-01: a second Core on the same machine with a local `[web] search_url` deleted the shared `nexus-search`
+  container, which left the user's search down. Each home other than `~/.nexus` now names its own
+  (`nx-tools/src/searchservice.rs`).
