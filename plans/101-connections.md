@@ -22,6 +22,8 @@ to order food, ask about their finances, or ask what happened to an Amazon order
 3. **An agent is a Markdown file**, and the user can add more.
 4. **Each agent has memory.**
 
+How it is built: [plan 103](103-named-agents.md).
+
 A character never changes what an agent may do: its tools, its limits and the yes before a commit are set outside the
 character text and enforced by Core.
 
