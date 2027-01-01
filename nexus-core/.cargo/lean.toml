@@ -1,0 +1,8 @@
+# Small build folders, for worktrees and CI: no incremental caches and no line tables in backtraces (panics still
+# name their file and line). A build, test and clippy round takes 3 GB instead of 8; a rebuild after an edit to
+# nx-runtime takes 13 s instead of 3. The main checkout turns both back on in local.toml (config.toml).
+[build]
+incremental = false
+
+[profile.dev]
+debug = 0

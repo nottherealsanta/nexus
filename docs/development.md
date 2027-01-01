@@ -206,11 +206,38 @@ removing the cache directory forces a fresh resolve. The official XCFramework is
 Linux archive about 21 MB. `nexus check` runs `nexus-vt`'s tests, clippy and
 `cargo fmt --check` beside the TUI and the other Rust crates.
 
+## Worktrees
+
+`nexus worktree` (`scripts/worktree.py`) keeps Prime's Git worktrees small. Measured on 2027-01-01, one build, test and
+clippy round of Core in a new worktree takes 2 GB of disk instead of 8.1, and 55 s instead of 92.
+
+- `nexus worktree add <branch>` creates `../wt/<branch>` (`--base`, `--path`) and sets it up. `nexus worktree setup
+  [DIR]` does the same for one made with `git worktree add` or the `worktree` tool. Any `nexus` build, check or client
+  command also runs setup when a component is missing.
+- **Components** borrow Git objects from the main checkout (`--reference`): 1.5 MB instead of 465 MB. Do not delete
+  `.git/modules` in the main checkout while worktrees exist.
+- **Core's third-party crates** start as copy-on-write clones of the ones the main checkout compiled, so they use no
+  space until they change. This is skipped while the main checkout is building and on filesystems without such clones.
+- **Python environments** (the sidecar and the Python Core) are installed from uv's cache, so `nexus check` works in a
+  new worktree.
+- **Core builds lean** (`nexus-core/.cargo/lean.toml`): no incremental caches and no line tables in backtraces. A rebuild
+  after an edit to `nx-runtime` takes 13 s instead of 3. This applies however the worktree was made, and in CI. The main
+  checkout builds incrementally: `scripts/nexus` writes the gitignored `nexus-core/.cargo/local.toml` there. Copy that
+  file into a worktree for a long editing session, or set `CARGO_PROFILE_DEV_DEBUG=line-tables-only` for one backtrace.
+- `nexus worktree list` shows every linked worktree of Prime and the components, and why each is kept. `nexus worktree
+  clean` removes the finished ones and their merged branch: nothing changed, untracked or ignored (other than build
+  output), HEAD on `origin/main`, no component commit or stash that exists only there, no process working in it, and
+  unused for 24 hours (`--idle`). `--dry-run` previews.
+
+Core's build folder (`nexus-core/target/build`) is not in the shared folder below, so Core builds never wait for another
+worktree. `nexus sweep` covers it too: it trims the main checkout's to 12 GB (`--core-max-size`), and removes a
+worktree's when nothing was built there for 24 hours (`--core-idle`). Built binaries stay.
+
 ## Shared Rust build folder
 
 The repo-root `.cargo/config.toml` sets Cargo's `build.build-dir` to
 `{cargo-cache-home}/build/nexus` (`~/.cargo/build/nexus` by default). Every checkout and
-worktree of this repository, and every crate in it (TUI, Mermaid, annotation and
+worktree of this repository, and every crate in it except Core (TUI, Mermaid, annotation and
 the Rust that NSH builds), puts its intermediate artifacts there, so a new worktree reuses
 what the others already compiled instead of starting cold. Final binaries stay in each
 crate's own `target/`, so worktrees never overwrite each other's `nexus-tui`.

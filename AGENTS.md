@@ -17,6 +17,10 @@ file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberat
 - **Always merge finished work.** When a change is done and checked, merge it to `main` and push it (components:
   their `origin/main`, then bump the pin); never leave finished work sitting on a branch or worktree. Sub agents
   working in worktrees commit on their branch; the orchestrator merges each one as soon as it is reviewed.
+- **Keep worktrees small.** Create a Prime worktree with `scripts/nexus worktree add <branch>` (in `../wt/`), or run
+  `scripts/nexus worktree setup <dir>` on one made another way, instead of `git submodule update --init`, which downloads
+  465 MB. After merging, run `scripts/nexus worktree clean --idle 0s`: it removes only worktrees that lose nothing. See
+  [docs/development.md](docs/development.md#worktrees).
 - Old Nexus is reference only: branch `nexus01` (tag `v0.7.2`) at `~/repos/nexus-old`
   (`git worktree add ~/repos/nexus-old nexus01`). Copy deliberately and record behavior changes in the porting
   ledger. Its AGENTS.md and docs do not apply here.

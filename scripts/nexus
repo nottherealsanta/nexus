@@ -33,7 +33,9 @@
 #   nexus components [status] each component submodule: pinned and checked-out sha, dirty state, Cargo pin mismatches
 #   nexus components link     patch the shared crates to the local submodule checkouts (writes the gitignored .cargo/link.toml)
 #   nexus components unlink   remove that patch again
-#   nexus sweep [flags]       trim ~/.cargo/build to a size cap (`--max-size 40G`, `--dry-run`);
+#   nexus worktree add <branch>   a small worktree in ../wt, ready to build; `setup` prepares one made another way,
+#                             `list` shows them all, `clean` removes the finished ones (`--dry-run`)
+#   nexus sweep [flags]       trim ~/.cargo/build and Core's build folders to a size cap (`--max-size 40G`, `--dry-run`);
 #                             `nexus sweep install` runs it every 6h from launchd, `uninstall` removes it
 #   nexus doctor              versions and paths, then Core's checks (daemon code, sign-ins, ...)
 #   nexus update [flags]      update Nexus (release or checkout); --check reports only,
@@ -1102,6 +1104,15 @@ nexus-nsh nexus-nsh -"
 COMPONENT_ORG="https://github.com/nottherealsanta"
 CLIENT_MANIFESTS="nexus-tui/Cargo.toml nexus-rune/Cargo.toml nexus-nsh/native/Cargo.toml"
 
+# Core builds lean by default (nexus-core/.cargo/lean.toml), which suits worktrees. The main checkout, where .git is a
+# directory, builds incrementally instead.
+ensure_core_incremental() {
+  local file="$CORE/.cargo/local.toml"
+  [ -d "$ROOT/.git" ] && [ -d "$CORE/.cargo" ] && [ ! -e "$file" ] && [ -z "${CI:-}" ] || return 0
+  printf '%s\n' '# Written by scripts/nexus in the main checkout: fast rebuilds, larger build folder.' \
+    '[build]' 'incremental = true' '' '[profile.dev]' 'debug = "line-tables-only"' > "$file"
+}
+
 # An empty component directory is an uninitialised submodule: initialise it, or say how.
 ensure_components() {
   local path repo crate missing=0
@@ -1114,6 +1125,10 @@ EOF
   [ -e "$NSH/vendor/nexus-interface/.git" ] || missing=1
   [ "$missing" = 1 ] || return 0
   [ -e "$ROOT/.git" ] || die "component directories are empty and $ROOT is not a Git checkout; clone with --recurse-submodules"
+  if [ -f "$ROOT/.git" ]; then  # a linked worktree: borrow the main checkout's objects
+    python3 "$ROOT/scripts/worktree.py" setup "$ROOT" >&2 || die "could not set up this worktree; run: scripts/nexus worktree setup"
+    return 0
+  fi
   printf '› initialising components (git submodule update --init --recursive)\n' >&2
   git -C "$ROOT" submodule update --init --recursive >&2 || die "could not initialise the components; run: git submodule update --init --recursive"
 }
@@ -1276,7 +1291,7 @@ nsh() {
 }
 
 case "${1:-}" in
-  ""|tui|t|once|build|b|web|w|pwa|nsh|macos|rune|ios|android|dev|check|test|fmt) ensure_components ;;
+  ""|tui|t|once|build|b|web|w|pwa|nsh|macos|rune|ios|android|dev|check|test|fmt) ensure_components; ensure_core_incremental ;;
 esac
 
 case "${1:-}" in
@@ -1319,6 +1334,7 @@ case "${1:-}" in
   fmt)                 shift; fmt_all "$@" ;;
   components)          shift; components "$@" ;;
   sweep)               shift; exec python3 "$ROOT/scripts/cargo-build-sweep.py" "$@" ;;
+  worktree)            shift; exec python3 "$ROOT/scripts/worktree.py" "$@" ;;
   doctor)              shift; doctor "$@" ;;
   update)
     shift

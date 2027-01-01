@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Keep Cargo's shared build folders (~/.cargo/build/*) under a size cap.
+"""Keep Cargo's shared build folders (~/.cargo/build/*) and this repository's Core build folders small.
 
 `cargo sweep` cannot do this: it looks for a project's `target/`, and the shared `build.build-dir`
 has none. Every worktree gets its own hash for the workspace crates, so abandoned worktrees leave
 a pile of units behind. This script removes the least recently built units first until the
 folders fit the cap. Cargo rebuilds anything it removes.
 
+Core keeps its own build folder in each worktree (nexus-core/target/build). The main checkout's is trimmed to
+--core-max-size, Core's own crates first; a linked worktree's is removed once nothing was built there for --core-idle.
+Binaries in nexus-core/target/debug and release stay.
+
   cargo-build-sweep.py [--max-size 40G] [--min-age 2h] [--dry-run] [--root DIR]
+                       [--core-max-size 12G] [--core-idle 24h]
   cargo-build-sweep.py install [--every 6h] [--max-size 40G]   run it from launchd
   cargo-build-sweep.py uninstall
 
@@ -89,7 +94,55 @@ def units_of(profile: Path):
             yield from d.iterdir()
 
 
-def sweep(root: Path, max_size: int, min_age: int, dry_run: bool) -> int:
+def worktrees(repo: Path) -> list[Path]:
+    """The repository's worktrees, the main one first; empty outside a Git checkout."""
+    out = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True)
+    return [Path(line[len("worktree "):]) for line in out.stdout.splitlines() if line.startswith("worktree ")]
+
+
+def core_crates(repo: Path) -> set[str]:
+    crates = repo / "nexus-core" / "crates"
+    return {p.name for p in crates.iterdir()} if crates.is_dir() else set()
+
+
+def newest_build(build: Path) -> float:
+    """When a unit was last built in this build folder; 0 when there is none."""
+    if not build.is_dir():
+        return 0.0
+    return max((last_built(unit) for profile in profile_dirs(build) for unit in units_of(profile)), default=0.0)
+
+
+def remove_build(build: Path, dry_run: bool) -> None:
+    """Remove a whole build folder, unless Cargo is using one of its profiles."""
+    handles = []
+    try:
+        for lock_path in [*build.glob("*/.cargo-build-lock"), *build.glob("*/*/.cargo-build-lock")]:
+            handles.append(open(lock_path, "a+"))
+            fcntl.flock(handles[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        print(f"{build}: {'would remove' if dry_run else 'removed'} {disk_size(build) / (1 << 30):.1f} GiB, not in use")
+        if not dry_run:
+            shutil.rmtree(build, ignore_errors=True)
+    except OSError:
+        print(f"{build}: skipped, a build is running")
+    finally:
+        for handle in handles:
+            handle.close()
+
+
+def sweep_core(repo: Path, max_size: int, min_age: int, idle: int, dry_run: bool) -> None:
+    for i, tree in enumerate(worktrees(repo)):
+        build = tree / "nexus-core" / "target" / "build"
+        if not build.is_dir():
+            continue
+        if i == 0:
+            sweep(build, max_size, min_age, dry_run, first=core_crates(tree))
+        elif time.time() - newest_build(build) >= idle:
+            remove_build(build, dry_run)
+
+
+def sweep(root: Path, max_size: int, min_age: int, dry_run: bool, first: set[str] = frozenset()) -> int:
+    """Trim `root` to `max_size`, oldest units first. Incremental caches and units of the `first` crates, which pile up
+    as their sources change, go before any other crate."""
     if not root.is_dir():
         print(f"nothing to sweep: {root} does not exist")
         return 0
@@ -109,11 +162,18 @@ def sweep(root: Path, max_size: int, min_age: int, dry_run: bool) -> int:
         return 0
 
     excess = total - max_size
+
+    def order(entry):
+        built, _, unit, _ = entry
+        return bool(first) and unit.parent.name != "incremental" and unit.parent.name not in first, built
+
     locks: dict[Path, object] = {}
     freed = removed = 0
-    for built, size, unit, profile in sorted(units, key=lambda u: u[0]):
-        if freed >= excess or now - built < min_age:
+    for built, size, unit, profile in sorted(units, key=order):
+        if freed >= excess:
             break
+        if now - built < min_age:
+            continue
         if profile not in locks:
             lock_path = profile / ".cargo-build-lock"
             handle = open(lock_path, "a+") if lock_path.exists() else None
@@ -180,7 +240,9 @@ def main() -> None:
     ap.add_argument("--min-age", default="2h", help="never remove units built more recently (default 2h)")
     ap.add_argument("--every", default="6h", help="install: how often launchd runs it (default 6h)")
     ap.add_argument("--dry-run", "-n", action="store_true")
-    ap.add_argument("--root", type=Path, default=None, help="build folder (default: $CARGO_HOME/build)")
+    ap.add_argument("--root", type=Path, default=None, help="sweep only this build folder (default: $CARGO_HOME/build and Core's)")
+    ap.add_argument("--core-max-size", default="12G", help="keep the main checkout's Core build folder under this (default 12G)")
+    ap.add_argument("--core-idle", default="24h", help="remove a worktree's Core build folder unused this long (default 24h)")
     args = ap.parse_args()
 
     if args.command == "install":
@@ -189,7 +251,11 @@ def main() -> None:
         uninstall()
     else:
         root = args.root or Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "build"
-        sweep(root, parse(args.max_size, UNITS, "--max-size"), parse(args.min_age, TIMES, "--min-age"), args.dry_run)
+        min_age = parse(args.min_age, TIMES, "--min-age")
+        sweep(root, parse(args.max_size, UNITS, "--max-size"), min_age, args.dry_run)
+        if args.root is None:
+            sweep_core(Path(__file__).resolve().parents[1], parse(args.core_max_size, UNITS, "--core-max-size"), min_age,
+                       parse(args.core_idle, TIMES, "--core-idle"), args.dry_run)
 
 
 if __name__ == "__main__":

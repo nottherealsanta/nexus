@@ -96,8 +96,8 @@ proof: say "changed during this turn", not "written by".
 ## Steps
 
 0. **Remove checks from the footer and Turn details** in Rune and the TUI; Core keeps recording them. Can land on its own.
-   Prepared but not merged, on the local branch `footer-no-checks` of each client: Rune `016882f` (worktree
-   `../nexus-rune-no-checks`), TUI `d11076c` (worktree `../nexus-tui-no-checks`). The TUI's full suite passed. Rune's
+   Prepared but not merged, on the local branch `footer-no-checks` of each client: Rune `016882f`, TUI `d11076c` (their
+   worktrees were removed on 2027-01-01; the branches remain). The TUI's full suite passed. Rune's
    library tests had one failure, a scroll test that also fails intermittently on `origin/main`; its integration tests have
    not been run to the end. When it lands, update `docs/api.md`, `docs/tools.md`, the porting ledger's checks row and
    [25 daily use, section 5](25-release/25-daily-use-improvements.md), and bump both pins together.

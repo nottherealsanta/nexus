@@ -1,3 +1,7 @@
+# Worktrees build lean. `scripts/nexus` writes the gitignored local.toml in the main checkout, which builds
+# incrementally; the later file wins. See docs/development.md#worktrees.
+include = [{ path = "lean.toml" }, { path = "local.toml", optional = true }]
+
 # Overrides the repository's shared build folder: this workspace keeps its own, so it never waits on or grows
 # ~/.cargo/build/nexus. Cargo reads this from the working directory, so run cargo inside nexus-core.
 [build]
