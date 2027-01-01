@@ -87,3 +87,25 @@ session (the last id in `sessions`). A handoff moves the link to the new session
 Started when a session takes a ticket and Session archived when the current session is archived. As the current
 session's directory changes, `worktree` and `branch` follow a linked Git worktree and clear again in the project
 checkout. All of these Core facts are logged by `nexus`.
+
+**Start and Continue.** `POST /api/ticket/{id}/start` starts or continues a ticket in To do, In progress or Done (Done
+goes back to In progress and clears `done_at`). A busy current session is refused with `409`. An idle, unarchived
+current session receives the request's `text`, or `Continue with <ID>.` when there is none. Otherwise a new session is
+created titled with the ticket's title, using the request's `agent`, `model`, `effort` and `run_in`, else the ticket's,
+else the defaults. A first start with `run_in: worktree` starts with the worktree switch. A recorded worktree that
+still exists is used; when it is gone the session starts in the project's checkout and the brief says so. A global
+ticket needs `directory` for a new session, else `400`.
+
+**Brief.** A new session's first message is the brief (`origin: "ticket"`): the ticket with its last 20 log entries,
+path, earlier session ids and the three rules, followed by the request's `text` or answer under its own heading.
+
+**Answer.** `POST /api/ticket/{id}/answer` needs `option` or `text` and a pending question, else `409`; a derived live
+question (`kind: session`) is refused with "answer it in its session". A decision or blocked answer reads
+`Answer to <ID>: <option>` plus the text; a review sent back reads `Sent back:` plus the text. A busy current session
+queues the answer instead of refusing it; an idle one sends it; an archived or missing one starts a new session as
+above. The question is cleared, the status moved and the log written only after the prompt was accepted; a new session
+whose prompt is refused is removed and the ticket stays as it was.
+
+Log entries by `nexus` read `Started`, `Continued` or `Continued in a new session`. An answer is logged by `user` as
+`Answered: …`, shortened to the log entry limit with the full text in the session. Two simultaneous starts create one
+session; the second gets `409` or the same busy result.

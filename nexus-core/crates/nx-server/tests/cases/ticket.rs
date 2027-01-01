@@ -2,6 +2,7 @@
 //! covers them with Rust server tests rather than a parity scenario.
 
 use super::*;
+use nx_types::Role;
 
 fn body(value: Value) -> Vec<u8> {
     value.to_string().into_bytes()
@@ -17,6 +18,92 @@ async fn send(app: &Arc<App>, method: &str, target: &str, value: Value) -> (u16,
 fn ticket_test_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+fn quick_events(text: &str) -> Vec<Result<Event, ProviderError>> {
+    vec![
+        Ok(Event::TextDelta { text: text.to_owned() }),
+        Ok(Event::PartDone(Part::Text(Text::new(text)))),
+        Ok(Event::Usage(Usage { input_tokens: 1, output_tokens: 1, ..Usage::default() })),
+        Ok(Event::Done { stop: Stop::EndTurn, response_id: None, detail: None }),
+    ]
+}
+
+struct QuickProvider;
+
+impl Provider for QuickProvider {
+    fn name(&self) -> &str {
+        "quick"
+    }
+
+    fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+        Ok(json!({}))
+    }
+
+    fn stream(&self, _: Request) -> ProviderEvents {
+        Box::pin(futures::stream::iter(quick_events("done")))
+    }
+}
+
+struct HoldProvider {
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
+impl Provider for HoldProvider {
+    fn name(&self) -> &str {
+        "hold"
+    }
+
+    fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+        Ok(json!({}))
+    }
+
+    fn stream(&self, _: Request) -> ProviderEvents {
+        let (entered, release) = (self.entered.clone(), self.release.clone());
+        let wait = async move {
+            entered.notify_one();
+            release.notified().await;
+            futures::stream::iter(quick_events("done"))
+        };
+        Box::pin(futures::stream::once(wait).flatten())
+    }
+}
+
+fn set_quick_provider(env: &Env) {
+    let installed: Arc<dyn Provider> = Arc::new(QuickProvider);
+    env.runtime.set_providers(Arc::new(move |_| Some((installed.clone(), "m".to_owned()))));
+}
+
+fn message_texts(env: &Env, session: &str) -> Vec<String> {
+    env.store
+        .peek(|db| db.messages(session))
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.message.role == Role::User)
+        .flat_map(|m| {
+            m.message
+                .parts
+                .into_iter()
+                .filter_map(|p| match p {
+                    Part::Text(text) => Some(text.text),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn add_question(id: &str, question: &str) {
+    let path = home().join("tickets").join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = if text.contains("needs_you:") {
+        text
+    } else {
+        text.replace("status: in_progress", "status: in_progress\nneeds_you: decision")
+    };
+    let text = text.replace("## Decisions\n", &format!("## Needs you\n{question}\n\n1. A\n2. B\n\n## Decisions\n"));
+    std::fs::write(&path, text).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -200,4 +287,287 @@ async fn linked_ticket_is_in_session_json_and_core_updates_worktree_branch_and_a
     };
     let entry = detail["log"].as_array().unwrap().last().unwrap();
     assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Session archived")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ticket_start_continue_and_answer_over_http_with_a_new_session_after_archive() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    set_quick_provider(&env);
+    let project_dir = env._dir.path().join("start-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let (status, project) = send(app, "POST", "/api/project", json!({"path": project_dir.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{project}");
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (status, created) = send(
+        app,
+        "POST",
+        "/api/ticket",
+        json!({"title": "Search", "goal": "Go faster.", "project": project_id, "model": "claude/m"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+
+    let (status, started) = send(app, "POST", &format!("/api/ticket/{id}/start"), json!({"text": "do it"})).await;
+    assert_eq!(status, 200, "{started}");
+    assert_eq!(started["created"], true);
+    let sid = started["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(started["ticket"]["status"], "in_progress");
+    assert_eq!(started["ticket"]["worktree"], Value::Null);
+    wait_no_turn(&env.runtime, &sid).await;
+    let first = message_texts(&env, &sid);
+    assert!(first[0].starts_with(&format!("# {id}: Search\n")), "{}", first[0]);
+    assert!(first[0].contains("## Request\ndo it"), "{}", first[0]);
+    assert!(first[0].contains("File: "), "{}", first[0]);
+    assert!(first[0].contains("Rules:"), "{}", first[0]);
+
+    let (status, continued) = send(app, "POST", &format!("/api/ticket/{id}/start"), json!({})).await;
+    assert_eq!(status, 200, "{continued}");
+    assert_eq!(continued["created"], false);
+    assert_eq!(continued["session"]["id"], sid.as_str());
+    wait_no_turn(&env.runtime, &sid).await;
+    let texts = message_texts(&env, &sid);
+    assert_eq!(texts.last().unwrap(), &format!("Continue with {id}."));
+    let entry = continued["ticket"]["log"].as_array().unwrap().last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Continued")));
+
+    add_question(&id, "Which?");
+    let (status, detail) = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        (response.status, json_body(&response))
+    };
+    assert_eq!(status, 200, "{detail}");
+    assert_eq!(detail["needs_you"]["kind"], "decision");
+    let (status, answered) = send(
+        app,
+        "POST",
+        &format!("/api/ticket/{id}/answer"),
+        json!({"option": 1, "text": "with tests"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{answered}");
+    assert_eq!(answered["created"], false);
+    assert_eq!(answered["session"]["id"], sid.as_str());
+    assert!(answered["ticket"]["needs_you"].is_null());
+    wait_no_turn(&env.runtime, &sid).await;
+    let texts = message_texts(&env, &sid);
+    assert_eq!(texts.last().unwrap(), &format!("Answer to {id}: 1. A\nwith tests"));
+    let log = answered["ticket"]["log"].as_array().unwrap();
+    let user = log.iter().rev().find(|e| e["by"] == "user").unwrap();
+    assert!(user["text"].as_str().unwrap().starts_with("Answered: 1. A"), "{user}");
+    let entry = log.last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Continued")));
+
+    let response = call(app, "POST", &format!("/api/session/{sid}/archive"), auth(), body(json!({}))).await;
+    assert_eq!(response.status, 200, "{}", json_body(&response));
+    add_question(&id, "After archive?");
+    let (status, detail) = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        (response.status, json_body(&response))
+    };
+    assert_eq!(status, 200, "{detail}");
+    assert_eq!(detail["session"]["archived"], true);
+    let (status, answered) =
+        send(app, "POST", &format!("/api/ticket/{id}/answer"), json!({"text": "after archive"})).await;
+    assert_eq!(status, 200, "{answered}");
+    assert_eq!(answered["created"], true);
+    let new_sid = answered["session"]["id"].as_str().unwrap().to_owned();
+    assert_ne!(new_sid, sid);
+    assert_eq!(
+        env.runtime.session(&new_sid).unwrap().directory,
+        project_dir.canonicalize().unwrap().to_string_lossy()
+    );
+    wait_no_turn(&env.runtime, &new_sid).await;
+    let fresh = message_texts(&env, &new_sid);
+    assert!(fresh[0].contains(&format!("Sessions: {sid}")), "{}", fresh[0]);
+    assert!(fresh[0].contains(&format!("## Answer\nAnswer to {id}:\nafter archive")), "{}", fresh[0]);
+    let sessions: Vec<&str> = answered["ticket"]["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["id"].as_str())
+        .collect();
+    assert_eq!(sessions, vec![sid.as_str(), new_sid.as_str()]);
+    let entry = answered["ticket"]["log"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (entry["by"].as_str(), entry["text"].as_str()),
+        (Some("nexus"), Some("Continued in a new session"))
+    );
+
+    std::fs::create_dir_all(env._dir.path().join("global-dir")).unwrap();
+    let (status, created) = send(app, "POST", "/api/ticket", json!({"title": "Global"})).await;
+    assert_eq!(status, 201, "{created}");
+    let gid = created["id"].as_str().unwrap().to_owned();
+    let (status, refused) = send(app, "POST", &format!("/api/ticket/{gid}/start"), json!({})).await;
+    assert_eq!(status, 400, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("directory"), "{refused}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ticket_start_worktree_first_start_recorded_worktree_and_gone_worktree() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    set_quick_provider(&env);
+    let project_dir = env._dir.path().join("wt-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).current_dir(&project_dir).output().expect("git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test"]);
+    std::fs::write(project_dir.join("a.txt"), "one\n").unwrap();
+    git(&["add", "a.txt"]);
+    git(&["commit", "-q", "-m", "first"]);
+    let worktree = env._dir.path().join("wt-task");
+    git(&["worktree", "add", "-q", worktree.to_string_lossy().as_ref(), "-b", "task-branch"]);
+    let worktree = worktree.canonicalize().unwrap();
+    let (status, project) = send(app, "POST", "/api/project", json!({"path": project_dir.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{project}");
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (status, created) =
+        send(app, "POST", "/api/ticket", json!({"title": "Worktree", "project": project_id, "model": "claude/m",
+                                                 "run_in": "worktree"})).await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let (status, started) = send(app, "POST", &format!("/api/ticket/{id}/start"), json!({})).await;
+    assert_eq!(status, 200, "{started}");
+    let first_sid = started["session"]["id"].as_str().unwrap().to_owned();
+    let (status, session) = {
+        let response = call(app, "GET", &format!("/api/session/{first_sid}"), auth(), Vec::new()).await;
+        (response.status, json_body(&response))
+    };
+    assert_eq!(status, 200, "{session}");
+    assert!(!session["worktree_request"].is_null(), "{session}");
+    wait_no_turn(&env.runtime, &first_sid).await;
+    let response = call(app, "POST", &format!("/api/session/{first_sid}/archive"), auth(), body(json!({}))).await;
+    assert_eq!(response.status, 200, "{}", json_body(&response));
+
+    let path = home().join("tickets").join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text.replace("sessions: [", &format!("worktree: {}\nbranch: task-branch\nsessions: [", worktree.display()));
+    std::fs::write(&path, text).unwrap();
+    let (status, in_worktree) = send(app, "POST", &format!("/api/ticket/{id}/start"), json!({})).await;
+    assert_eq!(status, 200, "{in_worktree}");
+    assert_eq!(in_worktree["created"], true);
+    let wt_sid = in_worktree["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(env.runtime.session(&wt_sid).unwrap().directory, worktree.to_string_lossy());
+    assert_eq!(in_worktree["ticket"]["worktree"], json!(worktree.to_string_lossy()));
+    wait_no_turn(&env.runtime, &wt_sid).await;
+    let response = call(app, "POST", &format!("/api/session/{wt_sid}/archive"), auth(), body(json!({}))).await;
+    assert_eq!(response.status, 200, "{}", json_body(&response));
+
+    std::fs::remove_dir_all(&worktree).unwrap();
+    let (status, gone) = send(app, "POST", &format!("/api/ticket/{id}/start"), json!({})).await;
+    assert_eq!(status, 200, "{gone}");
+    assert_eq!(gone["created"], true);
+    let gone_sid = gone["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        env.runtime.session(&gone_sid).unwrap().directory,
+        project_dir.canonicalize().unwrap().to_string_lossy()
+    );
+    assert!(gone["ticket"]["worktree"].is_null() && gone["ticket"]["branch"].is_null(), "{gone}");
+    wait_no_turn(&env.runtime, &gone_sid).await;
+    let brief = message_texts(&env, &gone_sid)[0].clone();
+    assert!(brief.contains("is gone"), "{brief}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ticket_start_refused_prompt_leaves_the_ticket_unchanged_and_no_session() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let project_dir = env._dir.path().join("refused-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let (status, project) = send(app, "POST", "/api/project", json!({"path": project_dir.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{project}");
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (status, created) =
+        send(app, "POST", "/api/ticket", json!({"title": "Refused", "project": project_id})).await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let revision = created["revision"].as_str().unwrap().to_owned();
+    let (status, error) = send(app, "POST", &format!("/api/ticket/{id}/start"), json!({"text": "hello"})).await;
+    assert_eq!(status, 400, "{error}");
+    assert!(error["error"].as_str().unwrap().contains("no model"), "{error}");
+    let detail = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        json_body(&response)
+    };
+    assert_eq!(detail["status"], "todo");
+    assert_eq!(detail["sessions"], json!([]));
+    assert_eq!(detail["log"], json!([]));
+    assert_eq!(detail["revision"], revision);
+    let (_, listed) = {
+        let response = call(app, "GET", &format!("/api/session?project={project_id}"), auth(), Vec::new()).await;
+        (response.status, json_body(&response))
+    };
+    assert_eq!(listed.as_array().map(Vec::len), Some(0), "{listed}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simultaneous_starts_make_one_session_and_a_busy_answer_is_queued() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let provider = Arc::new(HoldProvider { entered: Arc::new(Notify::new()), release: Arc::new(Notify::new()) });
+    let installed: Arc<dyn Provider> = provider.clone();
+    env.runtime.set_providers(Arc::new({
+        let installed = installed.clone();
+        move |_| Some((installed.clone(), "m".to_owned()))
+    }));
+    let project_dir = env._dir.path().join("race-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let (status, project) = send(app, "POST", "/api/project", json!({"path": project_dir.to_string_lossy()})).await;
+    assert_eq!(status, 200, "{project}");
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let (status, created) =
+        send(app, "POST", "/api/ticket", json!({"title": "Race", "project": project_id, "model": "claude/m"})).await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let target = format!("/api/ticket/{id}/start");
+    let one = call(app, "POST", &target, auth(), body(json!({"text": "one"})));
+    let two = call(app, "POST", &target, auth(), body(json!({"text": "two"})));
+    let (first, second) = tokio::join!(one, two);
+    let mut statuses = vec![first.status, second.status];
+    statuses.sort();
+    assert_eq!(statuses, vec![200, 409], "{} {}", json_body(&first), json_body(&second));
+    let ok = if first.status == 200 { &first } else { &second };
+    let started = json_body(ok);
+    assert_eq!(started["created"], true);
+    let sid = started["session"]["id"].as_str().unwrap().to_owned();
+    let (_, listed) = {
+        let response = call(app, "GET", &format!("/api/session?project={project_id}"), auth(), Vec::new()).await;
+        (response.status, json_body(&response))
+    };
+    assert_eq!(listed.as_array().unwrap().iter().filter(|s| s["parent_id"].is_null()).count(), 1, "{listed}");
+
+    add_question(&id, "Busy?");
+    let (status, detail) = {
+        let response = call(app, "GET", &format!("/api/ticket/{id}"), auth(), Vec::new()).await;
+        (response.status, json_body(&response))
+    };
+    assert_eq!(status, 200, "{detail}");
+    assert_eq!(detail["session"]["busy"], true);
+    let (status, answered) =
+        send(app, "POST", &format!("/api/ticket/{id}/answer"), json!({"text": "queued answer"})).await;
+    assert_eq!(status, 200, "{answered}");
+    assert_eq!(answered["created"], false);
+    assert!(answered["ticket"]["needs_you"].is_null());
+    let mut seen = false;
+    for _ in 0..400 {
+        provider.release.notify_one();
+        if message_texts(&env, &sid).iter().any(|text| text.contains("queued answer")) {
+            seen = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(seen, "the queued answer ran after the busy turn");
+    let texts = message_texts(&env, &sid);
+    assert!(texts.iter().any(|text| text == &format!("Answer to {id}:\nqueued answer")), "{texts:?}");
 }

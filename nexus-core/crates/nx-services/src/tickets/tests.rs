@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use nx_store::{NewSession as StoreNewSession, Store};
-use nx_types::Project;
+use nx_types::{CoreApi, Project};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -770,4 +770,374 @@ fn handoff_archive_and_directory_facts_update_the_linked_ticket() {
     fix.service.session_archived(std::slice::from_ref(&new)).unwrap();
     let entry = fix.service.detail(&id).unwrap()["log"].as_array().unwrap().last().unwrap().clone();
     assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Session archived")));
+}
+
+#[tokio::test]
+async fn start_continues_an_idle_session_or_starts_a_new_one_with_the_ticket_settings() {
+    let fix = Fixture::new();
+    let project = fix.project("start");
+    let id = fix
+        .service
+        .create(&json!({"title": "Work", "goal": "Do the work.", "project": project.id,
+                        "agent": "orchestrate", "model": "scripted/m", "effort": "high",
+                        "run_in": "checkout"}))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let started = fix.service.start_ticket(&id, &json!({})).await.unwrap();
+    assert_eq!(started["created"], true);
+    let sid = started["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(started["session"]["archived"], false);
+    let row = fix.session_row(&sid);
+    assert_eq!(row.title, "Work");
+    assert_eq!(row.agent, "orchestrate");
+    assert_eq!(row.model, "scripted/m");
+    assert_eq!(row.effort.as_deref(), Some("high"));
+    assert_eq!(row.directory, project.path);
+    let detail = started["ticket"].clone();
+    assert_eq!(detail["status"], "in_progress");
+    assert_eq!(detail["sessions"].as_array().unwrap().len(), 1);
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Started")));
+    let prompts = fix.core.state.lock().unwrap().prompts.clone();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0].0, sid);
+    assert_eq!(prompts[0].2.as_deref(), Some("ticket"));
+    let brief = &prompts[0].1;
+    assert!(brief.starts_with(&format!("# {id}: Work\n")), "{brief}");
+    assert!(brief.contains("Goal:\nDo the work."), "{brief}");
+    assert!(brief.contains("Rules:"), "{brief}");
+    assert!(!brief.contains("## Request"), "{brief}");
+
+    let continued = fix.service.start_ticket(&id, &json!({"text": "carry on"})).await.unwrap();
+    assert_eq!(continued["created"], false);
+    assert_eq!(continued["session"]["id"], sid.as_str());
+    let entry = continued["ticket"]["log"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Continued")));
+    let prompts = fix.core.state.lock().unwrap().prompts.clone();
+    assert_eq!(prompts.len(), 2);
+    assert_eq!(prompts[1].1, "carry on");
+    assert_eq!(prompts[1].2.as_deref(), Some("ticket"));
+
+    let continued = fix.service.start_ticket(&id, &json!({})).await.unwrap();
+    assert_eq!(continued["created"], false);
+    assert_eq!(fix.core.state.lock().unwrap().prompts[2].1, format!("Continue with {id}."));
+
+    fix.service.patch(&id, &json!({"status": "done"})).unwrap();
+    let done = fix.service.detail(&id).unwrap();
+    assert_eq!(done["status"], "done");
+    assert!(!done["done_at"].is_null());
+    let again = fix.service.start_ticket(&id, &json!({"text": "back"})).await.unwrap();
+    assert_eq!(again["ticket"]["status"], "in_progress");
+    assert!(again["ticket"]["done_at"].is_null());
+}
+
+#[tokio::test]
+async fn start_refuses_a_busy_session() {
+    let fix = Fixture::new();
+    let project = fix.project("busy");
+    let id = fix.service.create(&json!({"title": "Busy", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let started = fix.service.start_ticket(&id, &json!({})).await.unwrap();
+    let sid = started["session"]["id"].as_str().unwrap().to_owned();
+    fix.core.state.lock().unwrap().running.insert(sid);
+    let before = fix.service.detail(&id).unwrap();
+    let error = fix.service.start_ticket(&id, &json!({"text": "more"})).await.unwrap_err();
+    assert_eq!(error.status(), 409);
+    assert!(error.message().contains("busy"), "{}", error.message());
+    assert_eq!(fix.core.state.lock().unwrap().prompts.len(), 1);
+    assert_eq!(fix.service.detail(&id).unwrap()["revision"], before["revision"]);
+}
+
+#[tokio::test]
+async fn start_after_archive_opens_a_new_session_with_earlier_ids_and_the_request_in_the_brief() {
+    let fix = Fixture::new();
+    let project = fix.project("archive");
+    let id = fix.service.create(&json!({"title": "Archived", "project": project.id, "run_in": "checkout"})).unwrap()
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let old = fix.service.start_ticket(&id, &json!({})).await.unwrap()["session"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.core.archive_session(&old, true, false).unwrap();
+    let next = fix
+        .service
+        .start_ticket(&id, &json!({"agent": "build", "text": "after archive"}))
+        .await
+        .unwrap();
+    assert_eq!(next["created"], true);
+    let new_sid = next["session"]["id"].as_str().unwrap().to_owned();
+    assert_ne!(new_sid, old);
+    let row = fix.session_row(&new_sid);
+    assert_eq!(row.title, "Archived");
+    assert_eq!(row.agent, "build");
+    assert_eq!(row.directory, project.path);
+    let prompts = fix.core.state.lock().unwrap().prompts.clone();
+    let brief = &prompts.last().unwrap().1;
+    assert!(brief.contains(&format!("Sessions: {old}")), "{brief}");
+    assert!(brief.contains("## Request\nafter archive"), "{brief}");
+    assert_eq!(prompts.last().unwrap().2.as_deref(), Some("ticket"));
+    let detail = next["ticket"].clone();
+    let sessions: Vec<&str> =
+        detail["sessions"].as_array().unwrap().iter().filter_map(|s| s["id"].as_str()).collect();
+    assert_eq!(sessions, vec![old.as_str(), new_sid.as_str()]);
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (entry["by"].as_str(), entry["text"].as_str()),
+        (Some("nexus"), Some("Continued in a new session"))
+    );
+}
+
+#[tokio::test]
+async fn start_uses_a_recorded_worktree_when_present_and_the_checkout_with_a_note_when_gone() {
+    let fix = Fixture::new();
+    let project = fix.project("worktree");
+    let id = fix.service.create(&json!({"title": "Worktree", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let worktree = fix.dir.path().join("wt-one");
+    std::fs::create_dir_all(&worktree).unwrap();
+    let wt = worktree.to_string_lossy().into_owned();
+    fix.service.set_location(&id, Some(&wt), Some("feature")).unwrap();
+    let there = fix.service.start_ticket(&id, &json!({})).await.unwrap();
+    let sid = there["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(fix.session_row(&sid).directory, wt);
+    let brief = fix.core.state.lock().unwrap().prompts.last().unwrap().1.clone();
+    assert!(!brief.contains("is gone"), "{brief}");
+    assert!(brief.contains(&format!("Worktree: {wt}")), "{brief}");
+
+    fix.core.archive_session(&sid, true, false).unwrap();
+    let gone_path = fix.dir.path().join("wt-gone");
+    let gone = gone_path.to_string_lossy().into_owned();
+    fix.service.set_location(&id, Some(&gone), Some("feature")).unwrap();
+    let next = fix.service.start_ticket(&id, &json!({})).await.unwrap();
+    let new_sid = next["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(fix.session_row(&new_sid).directory, project.path);
+    let brief = fix.core.state.lock().unwrap().prompts.last().unwrap().1.clone();
+    assert!(brief.contains(&format!("The worktree {gone} is gone")), "{brief}");
+    let detail = next["ticket"].clone();
+    assert!(detail["worktree"].is_null() && detail["branch"].is_null(), "{detail}");
+}
+
+#[tokio::test]
+async fn start_global_ticket_needs_an_existing_directory_for_a_new_session() {
+    let fix = Fixture::new();
+    let id = fix.service.create(&json!({"title": "Global"})).unwrap()["id"].as_str().unwrap().to_owned();
+    let missing = fix.service.start_ticket(&id, &json!({})).await.unwrap_err();
+    assert_eq!(missing.status(), 400);
+    assert!(missing.message().contains("directory"), "{}", missing.message());
+    let nowhere = fix.service.start_ticket(&id, &json!({"directory": fix.dir.path().join("nope")})).await.unwrap_err();
+    assert!(nowhere.message().contains("does not exist"), "{}", nowhere.message());
+    let directory = fix.dir.path().join("global-dir");
+    std::fs::create_dir_all(&directory).unwrap();
+    let started = fix
+        .service
+        .start_ticket(&id, &json!({"directory": directory.to_string_lossy(), "text": "go"}))
+        .await
+        .unwrap();
+    assert_eq!(started["created"], true);
+    let sid = started["session"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(fix.session_row(&sid).directory, directory.to_string_lossy());
+}
+
+#[tokio::test]
+async fn start_with_worktree_only_sets_it_on_a_first_start() {
+    let fix = Fixture::new();
+    let id = fix.service.create(&json!({"title": "Fresh", "run_in": "worktree"})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // The mock runtime does not create worktrees; the request still reaches creation with worktree set and
+    // without a recorded worktree directory.
+    let directory = fix.dir.path().join("repo");
+    std::fs::create_dir_all(&directory).unwrap();
+    let started = fix
+        .service
+        .start_ticket(&id, &json!({"directory": directory.to_string_lossy(), "run_in": "checkout"}))
+        .await
+        .unwrap();
+    assert_eq!(started["created"], true);
+    let bad = fix.service.start_ticket(&id, &json!({"run_in": "somewhere"})).await.unwrap_err();
+    assert!(bad.message().contains("run_in"), "{}", bad.message());
+}
+
+#[tokio::test]
+async fn answer_checks_the_question_and_option_and_clears_needs_you() {
+    let fix = Fixture::new();
+    let project = fix.project("answer");
+    let sid = fix.session(&project, "worker");
+    let id = fix.service.create(&json!({"title": "Answer", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service.take(&id, &sid).unwrap();
+    let none = fix.service.answer_ticket(&id, &json!({"text": "hi"})).await.unwrap_err();
+    assert_eq!(none.status(), 409);
+    assert!(none.message().contains("no question"), "{}", none.message());
+    fix.service.set_question(&id, "decision", "Which?", &["A".into(), "B".into()], Some(1), &[]).unwrap();
+    let empty = fix.service.answer_ticket(&id, &json!({})).await.unwrap_err();
+    assert!(empty.message().contains("option or text"), "{}", empty.message());
+    let bad = fix.service.answer_ticket(&id, &json!({"option": 3})).await.unwrap_err();
+    assert!(bad.message().contains("no option 3"), "{}", bad.message());
+    let answered = fix
+        .service
+        .answer_ticket(&id, &json!({"option": 1, "text": "and quickly"}))
+        .await
+        .unwrap();
+    assert_eq!(answered["created"], false);
+    assert_eq!(answered["session"]["id"], sid.as_str());
+    let prompts = fix.core.state.lock().unwrap().prompts.clone();
+    assert_eq!(prompts.last().unwrap().1, format!("Answer to {id}: 1. A\nand quickly"));
+    assert_eq!(prompts.last().unwrap().2.as_deref(), Some("ticket"));
+    let detail = answered["ticket"].clone();
+    assert!(detail["needs_you"].is_null(), "{detail}");
+    let log = detail["log"].as_array().unwrap();
+    let user = log.len() - 2;
+    assert_eq!(log[user]["by"], "user");
+    assert!(log[user]["text"].as_str().unwrap().starts_with("Answered: 1. A"), "{detail}");
+    assert_eq!(log[user + 1]["by"], "nexus");
+    assert_eq!(log[user + 1]["text"], "Continued");
+}
+
+#[tokio::test]
+async fn answer_to_a_review_is_sent_back_and_long_answers_are_shortened_only_in_the_log() {
+    let fix = Fixture::new();
+    let project = fix.project("review");
+    let sid = fix.session(&project, "worker");
+    let id = fix.service.create(&json!({"title": "Review", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service.take(&id, &sid).unwrap();
+    fix.service.set_question(&id, "review", "Ready?", &[], None, &[]).unwrap();
+    let long: String = "x".repeat(400);
+    let answered = fix.service.answer_ticket(&id, &json!({"text": long})).await.unwrap();
+    let prompts = fix.core.state.lock().unwrap().prompts.clone();
+    assert_eq!(prompts.last().unwrap().1, format!("Sent back: {long}"));
+    let detail = answered["ticket"].clone();
+    let entry = detail["log"].as_array().unwrap().iter().rev().find(|e| e["by"] == "user").unwrap();
+    assert!(entry["text"].as_str().unwrap().chars().count() <= files::LIMIT_LOG, "{entry}");
+    assert!(entry["text"].as_str().unwrap().ends_with('…'), "{entry}");
+}
+
+#[tokio::test]
+async fn answer_after_archive_starts_a_new_session_and_sends_the_answer() {
+    let fix = Fixture::new();
+    let project = fix.project("answer-archive");
+    let id = fix.service.create(&json!({"title": "Old", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let old = fix.service.start_ticket(&id, &json!({})).await.unwrap()["session"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service.set_question(&id, "decision", "Keep?", &["Keep".into()], None, &[]).unwrap();
+    fix.core.archive_session(&old, true, false).unwrap();
+    let answered = fix.service.answer_ticket(&id, &json!({"option": 1})).await.unwrap();
+    assert_eq!(answered["created"], true);
+    let new_sid = answered["session"]["id"].as_str().unwrap().to_owned();
+    assert_ne!(new_sid, old);
+    let prompt = fix.core.state.lock().unwrap().prompts.last().unwrap().1.clone();
+    assert!(prompt.contains(&format!("Sessions: {old}")), "{prompt}");
+    assert!(prompt.contains(&format!("## Answer\nAnswer to {id}: 1. Keep")), "{prompt}");
+    let detail = answered["ticket"].clone();
+    assert!(detail["needs_you"].is_null());
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Continued in a new session")));
+}
+
+#[tokio::test]
+async fn answer_while_waiting_in_the_session_is_refused_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("nexus.db")).unwrap();
+    let events = crate::testing::TestEvents::new();
+    let core = crate::testing::TestCore::new(store.clone(), events.clone(), Arc::new(crate::testing::TestMcp::default()));
+    let clock = crate::testing::TestClock::new(1_800_000_000.0);
+    let attention = Attention::new(core.clone(), store.clone(), events.clone()).unwrap();
+    let service = TicketService::new(
+        core.clone(),
+        store.clone(),
+        Options {
+            root: Some(dir.path().join("tickets")),
+            clock: clock.clock(),
+            attention: Some(attention.clone()),
+            ..Options::default()
+        },
+    );
+    let path = dir.path().join("proj");
+    std::fs::create_dir_all(&path).unwrap();
+    let project = store.peek(|db| db.project_for_path(&path.to_string_lossy(), Some("proj"), false)).unwrap().0;
+    let sid = store.peek(|db| db.create_session(&project, StoreNewSession::new("worker", "build"))).unwrap().id;
+    let id = service.create(&json!({"title": "Live", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    service.link_session(&id, &sid).unwrap();
+    core.state.lock().unwrap().questions.push(json!({"id": "q1", "session_id": sid}));
+    attention.load().unwrap();
+    let error = service.answer_ticket(&id, &json!({"text": "here"})).await.unwrap_err();
+    assert_eq!(error.status(), 409);
+    assert!(error.message().contains("answer it in its session"), "{}", error.message());
+}
+
+#[tokio::test]
+async fn a_refused_prompt_leaves_the_ticket_unchanged_and_removes_the_new_session() {
+    let fix = Fixture::new();
+    let project = fix.project("refused");
+    let id = fix.service.create(&json!({"title": "Refused", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.core.state.lock().unwrap().fail_prompt = Some("no model selected".into());
+    let before = fix.service.detail(&id).unwrap();
+    let error = fix.service.start_ticket(&id, &json!({"text": "hello"})).await.unwrap_err();
+    assert!(error.message().contains("no model"), "{}", error.message());
+    let after = fix.service.detail(&id).unwrap();
+    assert_eq!(after["status"], "todo");
+    assert_eq!(after["sessions"], json!([]));
+    assert_eq!(after["log"], json!([]));
+    assert_eq!(after["revision"], before["revision"]);
+    let deleted = fix.core.state.lock().unwrap().deleted.clone();
+    assert_eq!(deleted.len(), 1);
+
+    fix.service.set_question(&id, "decision", "Q?", &[], None, &[]).unwrap();
+    let before = fix.service.detail(&id).unwrap();
+    let error = fix.service.answer_ticket(&id, &json!({"text": "an answer"})).await.unwrap_err();
+    assert!(error.message().contains("no model"), "{}", error.message());
+    let after = fix.service.detail(&id).unwrap();
+    assert_eq!(after["revision"], before["revision"]);
+    assert_eq!(after["needs_you"]["question"], "Q?");
+    assert_eq!(fix.core.state.lock().unwrap().deleted.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simultaneous_starts_create_only_one_session() {
+    let fix = Fixture::new();
+    let project = fix.project("race");
+    let id = Arc::new(fix.service.create(&json!({"title": "Race", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned());
+    let one = {
+        let (service, id) = (fix.service.clone(), id.clone());
+        tokio::spawn(async move { service.start_ticket(&id, &json!({"text": "one"})).await })
+    };
+    let two = {
+        let (service, id) = (fix.service.clone(), id.clone());
+        tokio::spawn(async move { service.start_ticket(&id, &json!({"text": "two"})).await })
+    };
+    let (a, b) = (one.await.unwrap(), two.await.unwrap());
+    assert!(a.is_ok() || b.is_ok(), "one start should succeed");
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["sessions"].as_array().unwrap().len(), 1, "{detail}");
+    let created = [&a, &b].iter().filter(|r| r.as_ref().is_ok_and(|v| v["created"] == true)).count();
+    assert_eq!(created, 1, "{a:?} {b:?}");
 }

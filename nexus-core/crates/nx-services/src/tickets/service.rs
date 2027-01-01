@@ -51,6 +51,7 @@ struct Inner {
     attention: Option<Arc<Attention>>,
     discovery: Mutex<Discovery>,
     write: Mutex<()>,
+    ticket_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     session_state: Mutex<HashMap<String, Value>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     cancel: Mutex<CancellationToken>,
@@ -167,6 +168,7 @@ impl TicketService {
             attention: options.attention,
             discovery: Mutex::default(),
             write: Mutex::default(),
+            ticket_locks: Mutex::default(),
             session_state: Mutex::default(),
             task: Mutex::default(),
             cancel: Mutex::default(),
@@ -219,6 +221,15 @@ impl TicketService {
 
     fn now(&self) -> f64 {
         (self.0.clock)()
+    }
+
+    pub(super) fn core(&self) -> Arc<dyn CoreApi> {
+        self.0.core.clone()
+    }
+
+    pub(super) fn ticket_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = lock(&self.0.ticket_locks);
+        locks.entry(id.to_owned()).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
     }
 
     fn publish_ids(&self, mut ids: Vec<String>) {
@@ -1192,6 +1203,70 @@ impl TicketService {
             }
         }
         best.map(|ticket| json!({"id": ticket.id, "title": ticket.title}))
+    }
+
+    /// Record a start, continue or answer after its prompt was accepted: link the session, move the ticket to
+    /// In progress, optionally clear Needs you or a gone worktree, and log the answer and the fact.
+    pub(super) fn record_turn(
+        &self,
+        id: &str,
+        session_id: &str,
+        new_session: bool,
+        answered: Option<&str>,
+        clear_question: bool,
+        clear_location: bool,
+    ) -> Result<Value> {
+        let session_id = session_id.to_owned();
+        let answered = answered.map(|text| {
+            let full = format!("Answered: {text}");
+            if full.chars().count() > files::LIMIT_LOG {
+                let mut short: String = full.chars().take(files::LIMIT_LOG - 1).collect();
+                short.push('…');
+                short
+            } else {
+                full
+            }
+        });
+        self.update_ticket(id, move |ticket, _service, now| {
+            let first = ticket.sessions.is_empty();
+            if ticket.current_session() != Some(session_id.as_str()) {
+                ticket.sessions.retain(|s| s != &session_id);
+                ticket.sessions.push(session_id.clone());
+            }
+            ticket.status = "in_progress".into();
+            ticket.done_at = None;
+            if clear_question {
+                ticket.needs_you = None;
+                ticket.asked = None;
+                ticket.question.clear();
+                ticket.options.clear();
+                ticket.recommended = None;
+                ticket.images.clear();
+            }
+            if clear_location {
+                ticket.worktree = None;
+                ticket.branch = None;
+            }
+            let time = local_strftime("%Y-%m-%d %H:%M", now);
+            if let Some(text) = &answered {
+                ticket.log.push(LogEntry {
+                    time: time.clone(),
+                    by: "user".into(),
+                    text: text.clone(),
+                    images: Vec::new(),
+                });
+            }
+            let fact = if first {
+                "Started"
+            } else if new_session {
+                "Continued in a new session"
+            } else {
+                "Continued"
+            };
+            ticket.log.push(LogEntry { time, by: "nexus".into(), text: fact.into(), images: Vec::new() });
+            Ok(())
+        })?;
+        self.detail(id)
     }
 
     /// Link this session as the ticket's current session, move it to In progress and log Started.

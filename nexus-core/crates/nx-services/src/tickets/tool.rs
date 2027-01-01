@@ -86,6 +86,11 @@ fn ticket_line(detail: &Value) -> String {
 
 /// The brief: a ticket with its last 20 log entries, path, sessions and the rules to follow.
 pub fn render_brief(detail: &Value) -> String {
+    render_brief_with_note(detail, None)
+}
+
+/// The brief with an optional note for a new session, such as a recorded worktree that is gone.
+pub fn render_brief_with_note(detail: &Value, note: Option<&str>) -> String {
     let mut out = format!("# {}: {}\n", text(&detail["id"]), text(&detail["title"]));
     if let Some(error) = detail["error"].as_str().filter(|e| !e.is_empty()) {
         out.push_str(&format!("Error: {error}\n"));
@@ -136,6 +141,9 @@ pub fn render_brief(detail: &Value) -> String {
         if let Some(branch) = branch {
             out.push_str(&format!("Branch: {branch}\n"));
         }
+    }
+    if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
+        out.push_str(&format!("Note: {}\n", note.trim()));
     }
     if let Some(sessions) = detail["sessions"].as_array().filter(|s| !s.is_empty()) {
         let ids: Vec<&str> = sessions.iter().filter_map(|s| s["id"].as_str()).collect();
