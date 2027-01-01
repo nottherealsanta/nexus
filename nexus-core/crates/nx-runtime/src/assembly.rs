@@ -680,10 +680,7 @@ impl Runtime {
         let settings: Arc<dyn nx_tools::Settings> = Arc::new(ConfigSettings);
         let spec = |name: &str| nx_tools::spec(name).ok_or_else(|| ToolError::new(format!("unknown tool {name}")));
         match tool {
-            "bash" => self
-                .bash_tool(spec("bash")?, &session, &root.id, settings, true, true)
-                .run(args, ctx)
-                .await,
+            "bash" => self.bash_tool(spec("bash")?, &session, &root.id, settings, true, true).run(args, ctx).await,
             "bash_output" => self.bash_output_tool(spec("bash_output")?, &session, &root.id).run(args, ctx).await,
             "bash_kill" => self.bash_kill_tool(spec("bash_kill")?, &root.id).run(args, ctx).await,
             "read" | "grep" | "glob" | "edit" | "patch" | "write" => {

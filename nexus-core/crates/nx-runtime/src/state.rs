@@ -42,6 +42,14 @@ pub struct State {
     pub resume_waiting: HashMap<String, HashSet<String>>,
     /// Parent handing off -> child ids whose delivery waits.
     pub deferred_reports: HashMap<String, Vec<String>>,
+    /// Session id -> its durable rate-limit hold, mirrored while held.
+    pub rate_holds: HashMap<String, nx_store::rate_holds::Hold>,
+    /// Session id -> (attempts, created) of the hold a resume turn is testing; consumed by a new 429 hold.
+    pub rate_hold_carry: HashMap<String, (i64, f64)>,
+    /// Tests inject an epoch here instead of the wall clock for rate-hold times.
+    pub hold_clock: Option<f64>,
+    /// The one timer task that wakes at the nearest due hold.
+    pub rate_hold_timer: Option<(CancellationToken, tokio::task::JoinHandle<()>)>,
     /// Session handing off -> finished shells whose notice waits.
     pub deferred_jobs: HashMap<String, Vec<Arc<nx_tools::bash_jobs::Job>>>,
     /// Child id -> blocks it reported, until its parent's report carries them.

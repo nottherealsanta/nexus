@@ -864,7 +864,11 @@ pub(crate) fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
 /// Why the turn did not complete.
 enum Failure {
     Interrupted,
-    Provider(Value),
+    /// `retry_after` is carried in memory for the rate hold and never written to the stored error.
+    Provider {
+        error: Value,
+        retry_after: Option<f64>,
+    },
     Request(Value),
     DiskFull,
     Internal(String),
@@ -884,9 +888,10 @@ fn failure_of_loop(error: LoopError) -> Failure {
         LoopError::Provider(e) if nx_llm::auth::is_sign_in_failure(&e) => {
             Failure::Request(json!({"kind": "auth", "message": e.message}))
         }
-        LoopError::Provider(e) => {
-            Failure::Provider(json!({"kind": "provider", "message": e.message, "status": e.status, "body": e.body}))
-        }
+        LoopError::Provider(e) => Failure::Provider {
+            error: json!({"kind": "provider", "message": e.message, "status": e.status, "body": e.body}),
+            retry_after: e.retry_after,
+        },
         LoopError::Host(message) => failure_of_host(message),
     }
 }
@@ -1061,9 +1066,10 @@ impl TurnRun {
         match outcome {
             Ok(()) => Ok(()),
             Err(AgentError::Cancelled) => Err(Failure::Interrupted),
-            Err(AgentError::Provider(error)) => Err(Failure::Provider(
-                json!({"kind": "provider", "message": error.message, "status": error.status, "body": error.body}),
-            )),
+            Err(AgentError::Provider(error)) => Err(Failure::Provider {
+                error: json!({"kind": "provider", "message": error.message, "status": error.status, "body": error.body}),
+                retry_after: error.retry_after,
+            }),
             Err(AgentError::Invalid(text)) => Err(Failure::Request(json!({"kind": "request", "message": text}))),
         }
     }
@@ -1132,7 +1138,7 @@ impl TurnRun {
                 "interrupted",
                 None,
             ),
-            Failure::Provider(error) | Failure::Request(error) => (error.clone(), "failed", "failed", None),
+            Failure::Provider { error, .. } | Failure::Request(error) => (error.clone(), "failed", "failed", None),
             Failure::DiskFull => (
                 json!({"kind": "disk_full", "message": diskspace::turn_message()}),
                 "failed",
@@ -1180,7 +1186,7 @@ impl TurnRun {
                     let done = db().interrupt_request(request, None, Some(&message), reasoning);
                     tolerate(id, "interrupt_request", done);
                 }
-                Failure::Provider(_) | Failure::Request(_) => {
+                Failure::Provider { .. } | Failure::Request(_) => {
                     tolerate(id, "fail_request", db().fail_request(request, &error, reasoning));
                 }
             }
@@ -1323,7 +1329,15 @@ impl TurnRun {
         }
         let session = tolerate(id, "reading the session", db().session(sid)).flatten();
         let queued = tolerate(id, "reading the queue", runtime.inputs.queued(sid)).unwrap_or_default();
-        if let Some(next) = queued.first()
+        if runtime.is_rate_held(sid) {
+            // A held session still saves what arrived while the failed turn ran, but starts nothing.
+            if !leftover.is_empty() && session.is_some() {
+                let notices: Vec<Notice> = leftover.into_iter().map(notice_of).collect();
+                let text = notices.iter().map(|n| n.text.as_str()).collect::<Vec<_>>().join("\n\n");
+                let metadata = notices.into_iter().filter_map(|n| n.metadata).collect();
+                tolerate(id, "appending the held notices", runtime.notify_session(sid, &text, metadata, false));
+            }
+        } else if let Some(next) = queued.first()
             && session.is_some()
             && diskspace::critical()
             && !completed
@@ -1415,8 +1429,10 @@ async fn run_turn(run: Arc<TurnRun>, start: TurnStart, cancel: CancellationToken
     let driven = AssertUnwindSafe(run.drive(&start, cancel)).catch_unwind().await;
     let outcome = driven.unwrap_or_else(|panic| Err(Failure::Internal(format!("panic: {}", panic_text(&*panic)))));
     let (mut completed, mut interrupted, mut closed) = (false, false, false);
+    let mut rate_hold: Option<(Option<f64>, String)> = None;
     let recorded = std::panic::catch_unwind(AssertUnwindSafe(|| match outcome {
         Ok(()) => {
+            run.runtime.state().rate_hold_carry.remove(&run.session_id);
             let step = lock(&run.progress).step;
             let done = run.runtime.store.db().finish_turn(&run.turn_id, "completed", step, None);
             match done {
@@ -1430,11 +1446,27 @@ async fn run_turn(run: Arc<TurnRun>, start: TurnStart, cancel: CancellationToken
         Err(failure) => {
             // Queued inputs wait after an interrupt or a crash, not after a provider's refusal.
             let hold = matches!(failure, Failure::Interrupted | Failure::DiskFull | Failure::Internal(_));
-            (false, hold, run.fail(failure, &start))
+            let rate = match &failure {
+                Failure::Provider { error, retry_after } if error["status"].as_u64() == Some(429) => {
+                    Some((*retry_after, lock(&run.progress).model_ref.clone()))
+                }
+                _ => None,
+            };
+            let closed = run.fail(failure, &start);
+            match rate {
+                Some((retry_after, model)) => rate_hold = Some((retry_after, model)),
+                None => {
+                    run.runtime.state().rate_hold_carry.remove(&run.session_id);
+                }
+            }
+            (false, hold, closed)
         }
     }));
     if let Ok(result) = recorded {
         (completed, interrupted, closed) = result;
+    }
+    if let Some((retry_after, model)) = rate_hold {
+        run.runtime.enter_rate_hold(&run.session_id, model, retry_after).await;
     }
     if AssertUnwindSafe(run.finish(closed, completed, interrupted, &start, &turn_cancel)).catch_unwind().await.is_err()
     {

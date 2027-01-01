@@ -385,7 +385,9 @@ impl Runtime {
         // current tool result and before the next model call.
         let manager = session.kind == "manager";
         let busy = self.has_turn(session_id);
-        if session.archived != 0 || (!busy && (!wake || manager)) {
+        // A held session saves notices as context; nothing may start a new turn for it before the hold lifts.
+        let held = self.is_rate_held(session_id);
+        if session.archived != 0 || held || (!busy && (!wake || manager)) {
             let message = Message { role: Role::User, parts: vec![text_part(text)] };
             let metadata: Vec<Value> = notices.into_iter().map(Value::Object).collect();
             let stored = self.store.db().append_message(session_id, &message, None, &metadata)?;
@@ -990,13 +992,7 @@ mod manager_notice_tests {
         fn attention_held(&self) -> HashSet<String> {
             HashSet::new()
         }
-        fn validate_automation(
-            &self,
-            _: &str,
-            _: &Value,
-            _: &Value,
-            _: Option<&str>,
-        ) -> Result<(), String> {
+        fn validate_automation(&self, _: &str, _: &Value, _: &Value, _: Option<&str>) -> Result<(), String> {
             Ok(())
         }
     }
@@ -1053,7 +1049,8 @@ mod manager_notice_tests {
 
     #[tokio::test]
     async fn a_running_manager_turn_delivers_a_job_notice_after_the_tool_result_in_order() {
-        let call = ToolCall { id: "call_1".into(), name: "blocker".into(), arguments: "{}".into(), ..Default::default() };
+        let call =
+            ToolCall { id: "call_1".into(), name: "blocker".into(), arguments: "{}".into(), ..Default::default() };
         let first = vec![
             Ok(Event::PartDone(Part::ToolCall(call))),
             Ok(Event::Done { stop: Stop::ToolCalls, response_id: None, detail: None }),
@@ -1085,8 +1082,7 @@ mod manager_notice_tests {
                 })
             }),
         }) as Arc<dyn Tool>;
-        let (runtime, session, workspace) =
-            setup(provider.clone() as Arc<dyn Provider>, vec![tool]);
+        let (runtime, session, workspace) = setup(provider.clone() as Arc<dyn Provider>, vec![tool]);
         runtime.prompt(&session.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
         tokio::time::timeout(Duration::from_secs(10), entered.notified()).await.expect("tool started");
         assert!(runtime.has_turn(&session.id));
@@ -1119,12 +1115,7 @@ mod manager_notice_tests {
         assert_eq!(message_text(&stored[4]), "finished");
         let requests = provider.requests.lock().unwrap().clone();
         assert_eq!(requests.len(), 2);
-        assert_eq!(
-            roles(&requests[1]),
-            vec![Role::User, Role::Assistant, Role::Tool, Role::User],
-            "{:?}",
-            requests[1]
-        );
+        assert_eq!(roles(&requests[1]), vec![Role::User, Role::Assistant, Role::Tool, Role::User], "{:?}", requests[1]);
         assert!(message_text(&requests[1][3]).contains("Background Shell Done"));
         runtime.shutdown().await;
     }
@@ -1134,8 +1125,7 @@ mod manager_notice_tests {
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let provider = Gated::new(entered.clone(), release.clone());
-        let (runtime, session, workspace) =
-            setup(provider.clone() as Arc<dyn Provider>, Vec::new());
+        let (runtime, session, workspace) = setup(provider.clone() as Arc<dyn Provider>, Vec::new());
         runtime.prompt(&session.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
         tokio::time::timeout(Duration::from_secs(10), entered.notified()).await.expect("response started");
         let started = runtime
@@ -1168,8 +1158,7 @@ mod manager_notice_tests {
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let provider = Gated::new(entered, release);
-        let (runtime, session, workspace) =
-            setup(provider as Arc<dyn Provider>, Vec::new());
+        let (runtime, session, workspace) = setup(provider as Arc<dyn Provider>, Vec::new());
         let started = runtime
             .start_job(
                 &session,

@@ -32,6 +32,7 @@ pub mod preferences;
 pub mod projects;
 pub mod prompt;
 pub mod questions;
+pub mod rate_hold;
 pub mod recovery;
 pub mod registry;
 pub mod services;
@@ -62,6 +63,7 @@ pub struct Runtime {
     pub store: Store,
     pub bus: Bus,
     pub inputs: Inputs,
+    pub rate_holds: nx_store::rate_holds::RateHolds,
     pub(crate) state: Mutex<State>,
     /// Serializes publishing `running_shells` changes across concurrent job starts and finishes.
     pub(crate) shell_count_lock: Mutex<()>,
@@ -73,6 +75,10 @@ pub struct Runtime {
     pub worktree_lock: tokio::sync::Mutex<()>,
     /// Serializes report-route delivery and handoff route moves.
     pub report_lock: tokio::sync::Mutex<()>,
+    /// Serializes rate-hold release with report deferral; never held across an await.
+    rate_hold_gate: Mutex<()>,
+    /// Wakes the rate-hold timer when a hold is taken, moved or released.
+    rate_hold_wake: tokio::sync::Notify,
     pub retry_policy: RetryPolicy,
     pub retention: Arc<retention::Retention>,
     pub perf: perf::Perf,
@@ -117,6 +123,7 @@ impl Runtime {
         use nx_llm::retry::Retry;
         let settings = retention::Settings::from_env();
         let inputs = Inputs::new(store.clone())?;
+        let rate_holds = nx_store::rate_holds::RateHolds::new(store.clone())?;
         let mutation_lifetime = settings.mutation_lifetime;
         let wire_bytes = settings.wire_bytes;
         let retention = Arc::new(retention::Retention::new(store.clone(), bus.clone(), settings));
@@ -144,11 +151,14 @@ impl Runtime {
                 store,
                 bus,
                 inputs,
+                rate_holds,
                 state: Mutex::default(),
                 shell_count_lock: Mutex::default(),
                 file_lock: Default::default(),
                 worktree_lock: Default::default(),
                 report_lock: Default::default(),
+                rate_hold_gate: Mutex::default(),
+                rate_hold_wake: tokio::sync::Notify::new(),
                 retry_policy: RetryPolicy::from_env(),
                 retention,
                 perf: perf::Perf::new(),
@@ -277,6 +287,8 @@ mod features_parity;
 mod handoff_parity;
 #[cfg(test)]
 mod orchestrate_tests;
+#[cfg(test)]
+mod rate_hold_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

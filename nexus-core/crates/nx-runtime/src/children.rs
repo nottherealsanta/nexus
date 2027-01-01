@@ -1289,15 +1289,20 @@ impl Runtime {
     /// A `wait: false` child finished: hand its report to the parent.
     pub(crate) async fn deliver(&self, child_id: &str) -> Result<(), CoreError> {
         let _lock = self.report_lock.lock().await;
-        let Some(parent_id) = self.state().notify.get(child_id).cloned() else { return Ok(()) };
-        if self.state().handoffs.contains(&parent_id) {
+        let parent_id = {
+            // Deferral and a hold's release are serialized so a report racing the release lands in one place.
+            let _gate = self.rate_hold_gate();
             let mut state = self.state();
-            let waiting = state.deferred_reports.entry(parent_id).or_default();
-            if !waiting.iter().any(|id| id == child_id) {
-                waiting.push(child_id.to_owned());
+            let Some(parent_id) = state.notify.get(child_id).cloned() else { return Ok(()) };
+            if state.handoffs.contains(&parent_id) || state.rate_holds.contains_key(&parent_id) {
+                let waiting = state.deferred_reports.entry(parent_id).or_default();
+                if !waiting.iter().any(|id| id == child_id) {
+                    waiting.push(child_id.to_owned());
+                }
+                return Ok(());
             }
-            return Ok(());
-        }
+            parent_id
+        };
         self.state().notify.shift_remove(child_id);
         // Clear the durable route before the notice lands, so a restart never sends it twice.
         self.store.db().set_report_pending(child_id, None)?;
@@ -1370,6 +1375,17 @@ impl Runtime {
     /// Deliver routes a restart recovered: finished children whose parents have not been notified.
     pub fn deliver_pending_reports(&self) -> Result<(), CoreError> {
         for (child_id, parent_id) in self.read_db(|db| db.pending_reports())? {
+            {
+                let _gate = self.rate_hold_gate();
+                let mut state = self.state();
+                if state.rate_holds.contains_key(&parent_id) {
+                    let waiting = state.deferred_reports.entry(parent_id).or_default();
+                    if !waiting.iter().any(|id| id == &child_id) {
+                        waiting.push(child_id.clone());
+                    }
+                    continue;
+                }
+            }
             let routed = self.state().notify.contains_key(&child_id);
             if !routed || self.read_db(|db| db.session(&parent_id))?.is_none() {
                 self.store.db().set_report_pending(&child_id, None)?;
