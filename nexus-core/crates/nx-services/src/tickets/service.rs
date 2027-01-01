@@ -4,16 +4,18 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use nx_base::time::local_strftime;
 use nx_store::Store;
-use nx_types::{CoreApi, CoreError, Publish};
+use nx_types::{CancellationToken, CoreApi, CoreError, Publish};
 use serde_json::{Map, Value, json};
 
 use super::files::{self, Check, Decision, LogEntry, Problem, Ticket};
 use crate::attention::Attention;
 use crate::util::{Clock, lock, system_clock};
+
+pub const TICK_SECONDS: f64 = 5.0;
 
 type Result<T> = std::result::Result<T, CoreError>;
 
@@ -49,6 +51,10 @@ struct Inner {
     attention: Option<Arc<Attention>>,
     discovery: Mutex<Discovery>,
     write: Mutex<()>,
+    session_state: Mutex<HashMap<String, Value>>,
+    task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    cancel: Mutex<CancellationToken>,
+    tick_seconds: f64,
 }
 
 pub struct Options {
@@ -56,11 +62,12 @@ pub struct Options {
     pub root: Option<PathBuf>,
     pub clock: Clock,
     pub attention: Option<Arc<Attention>>,
+    pub tick_seconds: f64,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { root: None, clock: system_clock(), attention: None }
+        Self { root: None, clock: system_clock(), attention: None, tick_seconds: TICK_SECONDS }
     }
 }
 
@@ -160,6 +167,10 @@ impl TicketService {
             attention: options.attention,
             discovery: Mutex::default(),
             write: Mutex::default(),
+            session_state: Mutex::default(),
+            task: Mutex::default(),
+            cancel: Mutex::default(),
+            tick_seconds: options.tick_seconds.max(0.01),
         });
         let weak: Weak<Inner> = Arc::downgrade(&inner);
         let events = inner.core.events();
@@ -175,16 +186,23 @@ impl TicketService {
                 .or_else(|| data["id"].as_str().filter(|_| kind.starts_with("session.")))
                 .or_else(|| data["session"].as_str());
             let Some(sid) = sid else { return };
-            let ids: Vec<String> = {
+            let tickets: Vec<Ticket> = {
                 let discovery = lock(&this.0.discovery);
-                discovery
-                    .found
-                    .tickets
-                    .values()
-                    .filter(|t| t.current_session() == Some(sid))
-                    .map(|t| t.id.clone())
-                    .collect()
+                discovery.found.tickets.values().filter(|t| t.current_session() == Some(sid)).cloned().collect()
             };
+            let mut ids = Vec::new();
+            for ticket in tickets {
+                let visible = this.session_visible(&ticket);
+                let mut state = lock(&this.0.session_state);
+                let changed = match state.get(&ticket.id) {
+                    Some(old) => *old != visible,
+                    None => false,
+                };
+                state.insert(ticket.id.clone(), visible);
+                if changed {
+                    ids.push(ticket.id);
+                }
+            }
             if !ids.is_empty() {
                 this.publish_ids(ids);
             }
@@ -222,6 +240,84 @@ impl TicketService {
             .unwrap_or_default()
     }
 
+    /// What the board shows of a ticket's current session: title, busy, archived and the derived live question.
+    fn session_visible(&self, ticket: &Ticket) -> Value {
+        let Some(sid) = ticket.current_session() else { return Value::Null };
+        let session = self.0.store.peek(|db| db.session(sid)).ok().flatten();
+        let (title, archived) = match session {
+            Some(s) => (s.title, s.archived != 0),
+            None => (String::new(), true),
+        };
+        let live = if ticket.needs_you.is_none() {
+            self.0
+                .attention
+                .as_ref()
+                .and_then(|attention| attention.peek(sid))
+                .filter(|value| value["state"] == "waiting")
+                .map(|value| json!({"question": value["reason"], "asked": value["since"]}))
+        } else {
+            None
+        };
+        json!({
+            "session": sid,
+            "title": title,
+            "busy": self.0.core.is_running(sid),
+            "archived": archived,
+            "live": live,
+        })
+    }
+
+    fn sync_session_state(&self, found: &files::Found) {
+        let mut state = lock(&self.0.session_state);
+        state.retain(|id, _| found.tickets.contains_key(id));
+        for ticket in found.tickets.values() {
+            if ticket.current_session().is_some() {
+                let visible = self.session_visible(ticket);
+                state.insert(ticket.id.clone(), visible);
+            } else {
+                state.remove(&ticket.id);
+            }
+        }
+    }
+
+    /// Re-read ticket files now and then every tick, off the async executor's threads.
+    pub fn start(&self) {
+        if let Err(error) = self.reload(false) {
+            tracing::error!("ticket startup reload failed: {error}");
+        }
+        let mut task = lock(&self.0.task);
+        if task.as_ref().is_some_and(|task| !task.is_finished()) {
+            return;
+        }
+        let cancel = lock(&self.0.cancel).clone();
+        let this = self.clone();
+        let every = self.0.tick_seconds;
+        *task = Some(tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = cancel.cancelled() => return,
+                    _ = tokio::time::sleep(Duration::from_secs_f64(every)) => {}
+                }
+                let this = this.clone();
+                let result = tokio::task::spawn_blocking(move || this.reload(false)).await;
+                match result {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => tracing::error!("ticket reload failed: {error}"),
+                    Err(error) => tracing::error!("ticket reload task failed: {error}"),
+                }
+            }
+        }));
+    }
+
+    pub async fn stop(&self) {
+        let cancel = std::mem::take(&mut *lock(&self.0.cancel));
+        cancel.cancel();
+        let task = lock(&self.0.task).take();
+        if let Some(task) = task {
+            let _ = task.await;
+        }
+    }
+
     // -- reading -----------------------------------------------------------------------------------------------------
 
     /// Re-read the ticket files when any changed (or always with `force`); true when they were read.
@@ -238,6 +334,7 @@ impl TicketService {
         discovery.found = load(&root);
         let new = discovery.found.clone();
         drop(discovery);
+        self.sync_session_state(&new);
         if !first {
             let mut ids = HashSet::new();
             for id in old.tickets.keys().chain(old.problems.keys()) {
@@ -768,12 +865,40 @@ impl TicketService {
                     .filter(|s| files::STATUSES.contains(s))
                     .ok_or_else(|| CoreError::Invalid("status must be todo, in_progress or done".into()))?
                     .to_owned();
+                let old_status = ticket.status.clone();
+                let had_review = ticket.needs_you.as_deref() == Some("review");
+                let had_needs = ticket.needs_you.is_some();
+                let mut entry = None;
                 if status == "done" {
-                    if ticket.status != "done" || ticket.done_at.is_none() {
+                    if old_status != "done" || had_needs {
+                        ticket.needs_you = None;
+                        ticket.asked = None;
+                        ticket.question.clear();
+                        ticket.options.clear();
+                        ticket.recommended = None;
+                        ticket.images.clear();
+                        entry = Some(if had_review { "Accepted" } else { "Moved to Done" });
+                    }
+                    if old_status != "done" || ticket.done_at.is_none() {
                         ticket.done_at = Some(now);
                     }
                 } else {
                     ticket.done_at = None;
+                    if old_status != status {
+                        entry = Some(match status.as_str() {
+                            "todo" => "Moved to To do",
+                            "in_progress" => "Moved to In progress",
+                            _ => "",
+                        });
+                    }
+                }
+                if let Some(text) = entry.filter(|text| !text.is_empty()) {
+                    ticket.log.push(LogEntry {
+                        time: local_strftime("%Y-%m-%d %H:%M", now),
+                        by: "user".into(),
+                        text: text.into(),
+                        images: Vec::new(),
+                    });
                 }
                 ticket.status = status;
             }

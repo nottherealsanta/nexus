@@ -68,6 +68,7 @@ impl Services for ServerServices {
         self.autoarchive.start();
         self.automations.start();
         self.scheduled_sends.start();
+        self.tickets.start();
     }
 
     async fn stop(&self) {
@@ -75,6 +76,7 @@ impl Services for ServerServices {
         self.attention.close().await;
         self.automations.stop().await;
         self.scheduled_sends.stop().await;
+        self.tickets.stop().await;
     }
 
     async fn shutdown_manager(&self) {

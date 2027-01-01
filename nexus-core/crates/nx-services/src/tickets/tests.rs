@@ -21,6 +21,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::ticked(super::service::TICK_SECONDS)
+    }
+
+    fn ticked(tick_seconds: f64) -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = Store::open(dir.path().join("nexus.db")).expect("store");
         let events = TestEvents::new();
@@ -29,7 +33,12 @@ impl Fixture {
         let service = TicketService::new(
             core.clone(),
             store.clone(),
-            Options { root: Some(dir.path().join("tickets")), clock: clock.clock(), attention: None },
+            Options {
+                root: Some(dir.path().join("tickets")),
+                clock: clock.clock(),
+                tick_seconds,
+                ..Options::default()
+            },
         );
         Self { dir, store, core, events, clock, service }
     }
@@ -302,7 +311,12 @@ fn linked_session_events_and_attention_live_question_show_up() {
     let service = TicketService::new(
         core.clone(),
         store.clone(),
-        Options { root: Some(dir.path().join("tickets")), clock: clock.clock(), attention: Some(attention.clone()) },
+        Options {
+            root: Some(dir.path().join("tickets")),
+            clock: clock.clock(),
+            attention: Some(attention.clone()),
+            ..Options::default()
+        },
     );
     let project_path = dir.path().join("proj");
     std::fs::create_dir_all(&project_path).unwrap();
@@ -316,6 +330,7 @@ fn linked_session_events_and_attention_live_question_show_up() {
     service.detail(&id).unwrap();
 
     let before = events.of_kind("ticket.updated").len();
+    core.state.lock().unwrap().running.insert(sid.clone());
     events.fire("session.status", Some(&sid), json!({"id": sid, "status": "busy"}));
     let updates = events.of_kind("ticket.updated");
     assert!(updates.len() > before);
@@ -357,4 +372,112 @@ fn set_now_checks_decisions_question_and_session_linking() {
     let detail = fix.service.clear_question(&id).unwrap();
     assert!(detail["needs_you"].is_null());
     assert!(detail["log"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_hand_edit_is_published_by_the_periodic_tick_without_a_listing() {
+    let fix = Fixture::ticked(0.05);
+    let id = fix.create("Tick");
+    fix.service.start();
+    let before = fix.events.of_kind("ticket.updated").len();
+    let path = fix.root().join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("## Now\n", "## Now\nTick edit.\n")).unwrap();
+    let mut seen = false;
+    for _ in 0..80 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        let events = fix.events.of_kind("ticket.updated");
+        if events.len() > before {
+            assert_eq!(events.last().unwrap()["data"]["ids"], json!([id]));
+            seen = true;
+            break;
+        }
+    }
+    fix.service.stop().await;
+    assert!(seen, "the tick publishes ticket.updated after a hand edit");
+}
+
+#[tokio::test]
+async fn startup_reload_catches_a_session_change_before_the_first_listing() {
+    let fix = Fixture::ticked(10.0);
+    let project = fix.project("startup");
+    let sid = fix.session(&project, "worker");
+    let root = fix.root();
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("NEX-1.md"),
+        "---\nid: NEX-1\ntitle: Startup\nproject: null\nstatus: in_progress\nsessions: [".to_owned()
+            + &sid
+            + "]\ncreated: 2027-01-01T10:00:00+00:00\nupdated: 2027-01-01T10:00:00+00:00\n---\n## Goal\nG\n\n## Now\nN\n",
+    )
+    .unwrap();
+    let fresh = TicketService::new(
+        fix.core.clone(),
+        fix.store.clone(),
+        Options { root: Some(root), clock: fix.clock.clock(), tick_seconds: 10.0, attention: None },
+    );
+    fresh.start();
+    let before = fix.events.of_kind("ticket.updated").len();
+    fix.core.state.lock().unwrap().running.insert(sid.clone());
+    fix.events.fire("session.status", Some(&sid), json!({"id": sid, "status": "busy"}));
+    let events = fix.events.of_kind("ticket.updated");
+    fresh.stop().await;
+    assert_eq!(events.len(), before + 1);
+    assert_eq!(events.last().unwrap()["data"]["ids"], json!(["NEX-1"]));
+}
+
+#[test]
+fn session_events_publish_only_when_the_visible_session_state_changes() {
+    let fix = Fixture::new();
+    let project = fix.project("visible");
+    let sid = fix.session(&project, "worker");
+    let id = fix.service.create(&json!({"title": "Visible", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service.link_session(&id, &sid).unwrap();
+    let before = fix.events.of_kind("ticket.updated").len();
+    for _ in 0..5 {
+        fix.events.fire("session.updated", Some(&sid), json!({"id": sid, "title": "worker"}));
+    }
+    assert_eq!(fix.events.of_kind("ticket.updated").len(), before, "unrelated updates publish nothing");
+    fix.core.state.lock().unwrap().running.insert(sid.clone());
+    fix.events.fire("session.status", Some(&sid), json!({"id": sid, "status": "busy"}));
+    let updates = fix.events.of_kind("ticket.updated");
+    assert_eq!(updates.len(), before + 1, "busy change publishes once");
+    assert_eq!(updates.last().unwrap()["data"]["ids"], json!([id]));
+    fix.events.fire("session.updated", Some(&sid), json!({"id": sid, "title": "worker"}));
+    assert_eq!(fix.events.of_kind("ticket.updated").len(), before + 1);
+    fix.core.state.lock().unwrap().running.remove(&sid);
+    fix.events.fire("session.status", Some(&sid), json!({"id": sid, "status": "idle"}));
+    assert_eq!(fix.events.of_kind("ticket.updated").len(), before + 2);
+}
+
+#[test]
+fn patching_status_logs_and_done_clears_needs_you() {
+    let fix = Fixture::new();
+    let a = fix.create("Decision ticket");
+    fix.service.set_question(&a, "decision", "Which?", &["A".into(), "B".into()], Some(1), &[]).unwrap();
+    let detail = fix.service.patch(&a, &json!({"status": "done"})).unwrap();
+    assert_eq!(detail["status"], "done");
+    assert!(detail["needs_you"].is_null());
+    assert!(!detail["done_at"].is_null());
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("user"), Some("Moved to Done")));
+
+    let b = fix.create("Review ticket");
+    fix.service.set_question(&b, "review", "Looks right?", &[], None, &[]).unwrap();
+    let detail = fix.service.patch(&b, &json!({"status": "done"})).unwrap();
+    assert!(detail["needs_you"].is_null());
+    let entry = detail["log"].as_array().unwrap().last().unwrap();
+    assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("user"), Some("Accepted")));
+
+    let c = fix.create("Status ticket");
+    let detail = fix.service.patch(&c, &json!({"status": "in_progress"})).unwrap();
+    assert_eq!(detail["log"].as_array().unwrap().last().unwrap()["text"], "Moved to In progress");
+    let detail = fix.service.patch(&c, &json!({"status": "todo"})).unwrap();
+    assert_eq!(detail["log"].as_array().unwrap().last().unwrap()["text"], "Moved to To do");
+    let count = detail["log"].as_array().unwrap().len();
+    let detail = fix.service.patch(&c, &json!({"status": "todo"})).unwrap();
+    assert_eq!(detail["log"].as_array().unwrap().len(), count);
 }
