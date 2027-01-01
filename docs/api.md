@@ -423,7 +423,7 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
 
 // Agent (see agents.md)
 {"name": "quick", "description": "…", "source": "builtin", "path": "…/quick.md",
- "mode": "subagent", "color": null, "model": null, "effort": "low", "tools": null, "steps": 20,
+ "mode": "subagent", "color": null, "model": null, "effort": "low", "tools": null, "steps": 40,
  "permission": {}, "builtin": true, "customized": false, "outdated": false, "custom_path": null}
                     // a subagent-capable agent also has "subagent": {pool, fallbacks, …}; an agent with the
                      // `session` tool has "delegates": ["scout", "quick", "build"] (clients warn while one has no model)
