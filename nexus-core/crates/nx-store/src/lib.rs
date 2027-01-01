@@ -15,6 +15,7 @@ pub mod live;
 mod maintenance;
 pub mod payloads;
 mod projects;
+pub mod rate_holds;
 pub mod retention;
 mod search;
 mod sessions;
