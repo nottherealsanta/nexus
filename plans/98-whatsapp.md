@@ -1,7 +1,7 @@
 # 98 — Nexus on WhatsApp
 
-State: linked to a real account on 2027-01-01; A1 has two checks left; A2 and A3 (the user's direct chat) are being
-built. Nexus gets its own WhatsApp account: the
+State: linked to a real account on 2027-01-01; A1 has two checks left. The user's direct chat (A2 and the first half of
+A3) is on `main` and passed against a scratch Core; not yet used on the real account. Nexus gets its own WhatsApp account: the
 user texts it, adds it to group chats, and it can talk with people there. The phone that Nexus operates is a separate
 plan, [100](100-phone.md).
 
@@ -112,9 +112,14 @@ user may reach it, and its answers never go to a group.
       Left: (1) a reply to its message without a mention has not been seen arriving; the log now shows whether a
       message quotes another. (2) Creating a group with the number in it was not logged, because only `Add` was
       handled; `Create` now is, not yet seen live.
-- [ ] A2. Core: the message API above with a `whatsapp` origin. Tests: forwarded and quoted text cannot act or confirm.
-- [ ] A3. Bridge: the user's direct chat end to end, text only. Then `nexus whatsapp link|status|unlink`, start with
-      Nexus and restart after a crash, and `nexus-whatsapp` as a component.
+- [x] A2. Core: the message API above with a `whatsapp` origin. Tests: forwarded and quoted text cannot act or confirm.
+      Done 2027-01-01 (`43bd0f5d`). The turn input tells the Manager to write the answer out, because its cards cannot
+      be seen on WhatsApp.
+- [ ] A3. Bridge: the user's direct chat end to end, text only. Built 2027-01-01 (`nexus-whatsapp` `0994803`, local
+      only): answers in order, retried until sent, never posted twice, and a plain sentence when something failed. Its
+      ignored `real_core` test ran against a scratch Core. Left: move the state to `$NEXUS10_HOME/whatsapp`, restart
+      Core, and try it on the real account. Then `nexus whatsapp link|status|unlink`, start with Nexus and restart
+      after a crash, and `nexus-whatsapp` as a component, which needs a GitHub repository.
 - [ ] A4. Groups: the restricted session kind, adding messages without a turn, enable, trigger, context, limits. Tests:
       a stranger or group member never reaches the Manager; the chat agent cannot call any other tool.
 - [ ] A5. Message someone first: the user sees the exact recipient and text, and approves that one message.

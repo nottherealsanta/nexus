@@ -25,7 +25,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 26 | [Release 0.26: the Core in Rust](26_release/README.md) | Merged and released `v0.26.0` (2026-12-27) | Daily use for some days ([not verified](26_release/status.md#not-verified)), then remove the Python Core (step 7) |
 | 25 | [Release 0.25.0: Nexus as an IDE and Rune UI/UX](25-release/README.md) | Released `v0.25.0` (2026-12-25) | Make GitHub CI green; device checks (12); follow-ups of 19, 23 and 25 |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
-| 98 | [Nexus on WhatsApp](98-whatsapp.md) | Linked to the real account; most A1 checks passed | Two A1 group checks, then the user's answers on scope; then A2 |
+| 98 | [Nexus on WhatsApp](98-whatsapp.md) | The user's direct chat is on `main`; not yet used on the real account | Restart Core, switch the bridge over and try it; then start it with Nexus, and groups |
 | 99 | [Harness reliability: what past sessions lose time to](99-harness-reliability.md) | On `main` (2027-01-01), not released | Use it for a week, then run its "Measure afterwards" queries (≥ 2027-01-08) |
 | 100 | [A phone for Nexus](100-phone.md) | Research done, design proposed; nothing approved to build | The user names the tasks and apps, and decides on the kind of phone |
 | 97 | [Desktop light mode review](97-light-mode/index.html) | Standalone mockup only; open the HTML locally | Review the macOS and web layouts before implementation |
