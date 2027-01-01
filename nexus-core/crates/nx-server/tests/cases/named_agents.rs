@@ -884,7 +884,7 @@ async fn a_toolbox_refuses_nested_code_tools_and_basics_stay_available() {
         }
         let user = last_user_text(request);
         if user.contains("nested") {
-            return tool_call_events(vec![("code", json!({"code": "web_search(query='anything')"}))]);
+            return tool_call_events(vec![("code", json!({"code": "await web_search(query='anything')"}))]);
         }
         if user.contains("soul") {
             return tool_call_events(vec![
