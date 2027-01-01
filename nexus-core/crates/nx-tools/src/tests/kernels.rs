@@ -658,6 +658,12 @@ async fn shared_store_limits_validation_errors_and_restart_wording() {
             && restarted.contains("values shared before the restart are lost because they are kept in memory only"),
         "{restarted}"
     );
+    let again = Cell::new(&ctx, "shared('ok')").run(&kernels).await;
+    assert!(
+        again.contains("KeyError")
+            && again.contains("values shared before the restart are lost because they are kept in memory only"),
+        "{again}"
+    );
     kernels.shutdown().await;
 }
 

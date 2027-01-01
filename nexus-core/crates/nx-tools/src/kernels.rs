@@ -846,8 +846,8 @@ impl Kernels {
         let generation = locked(&kernel.state).generation;
         let lost_possible = run.tree_created < self.0.started
             || generation.is_some_and(|generation| {
-                let previous = locked(&self.0.registry).store_gens.insert(run.tree.clone(), generation);
-                previous.is_some_and(|old| old != generation)
+                let mut registry = locked(&self.0.registry);
+                *registry.store_gens.entry(run.tree.clone()).or_insert(generation) != generation
             });
         let message = json!({"op": "feed", "kernel": kernel.id, "code": code, "names": names,
             "root": run.tree, "caller": run.caller, "lost_possible": lost_possible});
