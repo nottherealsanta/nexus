@@ -4,6 +4,7 @@
 
 pub mod automations;
 pub mod browser;
+pub mod channel;
 pub mod config;
 pub mod events;
 pub mod fs;
@@ -662,6 +663,8 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: POST, pattern: "/api/manager/live/start", wrapped: true, handler: manager::live_start },
         RouteSpec { methods: POST, pattern: "/api/manager/say", wrapped: true, handler: manager::say },
         RouteSpec { methods: POST, pattern: "/api/manager/cancel", wrapped: true, handler: manager::cancel },
+        RouteSpec { methods: GET_POST, pattern: "/api/channel/message", wrapped: true, handler: channel::message },
+        RouteSpec { methods: GET, pattern: "/api/channel/chats", wrapped: true, handler: channel::chats },
         RouteSpec { methods: POST, pattern: "/api/manager/activity", wrapped: true, handler: manager::activity },
         RouteSpec {
             methods: POST,

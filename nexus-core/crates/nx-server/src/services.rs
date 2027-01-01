@@ -56,6 +56,7 @@ pub(crate) struct ServerServices {
     pub(crate) scheduled_sends: ScheduledSendService,
     pub(crate) views: Arc<crate::manager::SharedViews>,
     pub(crate) manager: Arc<nx_manager::service::ManagerService>,
+    pub(crate) channel: Arc<nx_manager::channel::ChannelService>,
     pub(crate) usage: Arc<UsageCache>,
 }
 
@@ -85,6 +86,10 @@ impl Services for ServerServices {
 
     fn manager_agent(&self, session: &Session) -> Result<Option<nx_types::AgentSpec>, CoreError> {
         self.manager.build_agent(session).map(Some).map_err(CoreError::Invalid)
+    }
+
+    fn channel_agent(&self, session: &Session) -> Result<Option<nx_types::AgentSpec>, CoreError> {
+        self.channel.build_agent(session).map(Some)
     }
 
     fn automation_tag(&self, session_id: &str) -> Result<Option<Value>, CoreError> {
@@ -172,8 +177,17 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let attention = Attention::new(core, runtime.store.clone(), events)?;
     let views = crate::manager::SharedViews::new();
     let manager = crate::manager::install(runtime, views.clone())?;
-    let installed =
-        Arc::new(ServerServices { attention, autoarchive, automations, scheduled_sends, views, manager, usage });
+    let channel = nx_manager::channel::ChannelService::new(manager.clone());
+    let installed = Arc::new(ServerServices {
+        attention,
+        autoarchive,
+        automations,
+        scheduled_sends,
+        views,
+        manager,
+        channel,
+        usage,
+    });
     {
         let mut table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         table.retain(|_, weak| weak.strong_count() > 0);

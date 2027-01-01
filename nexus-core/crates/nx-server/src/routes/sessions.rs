@@ -166,12 +166,12 @@ pub fn sessions(app: Arc<App>, mut ctx: Ctx) -> Reply {
         }
         let project_id = ctx.query.get("project").unwrap_or("").to_owned();
         let kind = ctx.query.get("kind").unwrap_or("user");
-        if !matches!(kind, "user" | "manager") {
-            return Err(invalid("kind must be 'user' or 'manager'"));
+        if !matches!(kind, "user" | "manager" | "chat") {
+            return Err(invalid("kind must be 'user', 'manager' or 'chat'"));
         }
         let directory = ctx.query.get("directory").unwrap_or("");
-        if kind == "manager" && (!project_id.is_empty() || !directory.is_empty()) {
-            return Err(invalid("Manager sessions do not belong to a project"));
+        if matches!(kind, "manager" | "chat") && (!project_id.is_empty() || !directory.is_empty()) {
+            return Err(invalid("this session kind does not belong to a project"));
         }
         let project_id = if !directory.is_empty() {
             Some(app.runtime.open_project(directory, None, false)?.id)
@@ -585,6 +585,13 @@ pub fn prompt(app: Arc<App>, mut ctx: Ctx) -> Reply {
         let mutation = ctx.mutation.take();
         let key = mutation.as_ref().map(|mutation| mutation.key.clone());
         let found = app.runtime.session(&sid)?;
+        if found.kind == "chat" {
+            return Err(CoreError::Conflict {
+                message: "WhatsApp chat sessions can only be prompted by the channel bridge".into(),
+                code: Some("chat_read_only".into()),
+                payload: None,
+            });
+        }
         if found.kind == "manager" {
             let wrong_mode = match body.get("mode") {
                 None => false,

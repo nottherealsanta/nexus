@@ -173,6 +173,16 @@ fn route_table_matches_python() {
         }
     }
     registered.extend(routes::WEBSOCKETS.iter().map(|path| ("WS".to_owned(), (*path).to_owned())));
+    // Channel routes are a Nexus 0.10 addition with no Python Core counterpart.
+    let channel_routes = [
+        ("GET", "/api/channel/message"),
+        ("HEAD", "/api/channel/message"),
+        ("POST", "/api/channel/message"),
+        ("GET", "/api/channel/chats"),
+        ("HEAD", "/api/channel/chats"),
+    ];
+    registered.retain(|route| !channel_routes.contains(&(route.0.as_str(), route.1.as_str())));
+    order.retain(|path| !path.starts_with("/api/channel/"));
     let mut pending: Vec<(String, String)> = Vec::new();
     for (method, path) in routes::PENDING {
         pending.push(((*method).to_owned(), (*path).to_owned()));
