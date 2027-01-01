@@ -130,5 +130,23 @@
   "ledger": "`session` started every sub agent in the parent's directory",
   "old": "\"title\": {\n            \"type\": \"string\",\n            \"description\": \"Short title for the sub agent\"\n          }",
   "new": "\"title\": {\n            \"type\": \"string\",\n            \"description\": \"Short title for the sub agent\"\n          },\n          \"directory\": {\n            \"type\": \"string\",\n            \"description\": \"Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree.\"\n          }"
+ },
+ {
+  "reason": "the Manager runs as Nex in the frozen prompt and new episode titles",
+  "ledger": "The Manager had one fixed soul and memory under",
+  "old": "You are the Manager in Nexus",
+  "new": "You are Nex, in Nexus"
+ },
+ {
+  "reason": "new manager episode title in JSON",
+  "ledger": "The Manager had one fixed soul and memory under",
+  "old": "\"title\": \"Manager\"",
+  "new": "\"title\": \"Nex\""
+ },
+ {
+  "reason": "new manager episode title in compact JSON",
+  "ledger": "The Manager had one fixed soul and memory under",
+  "old": "\"title\":\"Manager\"",
+  "new": "\"title\":\"Nex\""
  }
 ]
