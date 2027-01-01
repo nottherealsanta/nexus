@@ -103,7 +103,8 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 Each Manager session has `Session.kind == "manager"`, is titled `Nex` and carries `general_agent: "nex"` in its
 session JSON (old episodes included); WhatsApp chat sessions carry `"knuth"`, others `null`. Manager session JSON and
 `/api/snapshot` rows also carry `last_user_message` (the plain words of the user's own last message, one line, at most
-80 characters, `null` when none) and `ticket: null`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
+80 characters, `null` when none; utterances that are only yes, no or thanks are skipped in favour of the newest
+other utterance, or the newest when all are so) and `ticket: null`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
 endpoints include them. Manager episodes are archived by the ordinary idle sweep one hour after the last message
 (the configurable `[sessions] auto_archive_idle_seconds`); the next Manager turn after the archive starts a new
@@ -114,7 +115,8 @@ Several General agents run at once (step 2 of [plan 103](../plans/103-named-agen
 `nx-manager/src/registry.rs` builds one `ManagerService` per agent under `general/<id>/`, each with its own
 conversation, queue, worker, turn, confirmations, baselines, revisions, rate limits and recap. Config, provider
 consent, stores, events, MCP, search, audit (each row carries the agent id) and WhatsApp channel services are
-shared. Voice stays Nex's; every `/api/manager/*` route means Nex unchanged, and `/api/general/agents/{id}/session`,
+shared. Voice stays Nex's; every `/api/manager/*` route means Nex except `POST`/`GET /api/manager/message` for
+`origin: "whatsapp"`, which go to Knuth (except ids Nex already holds in memory), and `/api/general/agents/{id}/session`,
 `/memory` and `/character` handle other agents ([general-agents.md](general-agents.md)). Session ownership is the
 snapshot's `agent.id` (old sessions are Nex's), so each agent's current episode, episode preference
 (`manager.episode.<id>`, Nex keeps `manager.episode`), recap and archive rollover only see its own sessions.
@@ -434,6 +436,11 @@ refused.
 | speak progress | `report_progress` |
 | MCP (only with global `[mcp.servers]`) | `mcp_tool_search`, `mcp_call` |
 
+Nex's `find_sessions`, `read_session` and `search_conversations` never find or read `kind: "chat"` (WhatsApp) sessions;
+Knuth reads them with his `whatsapp` toolbox (`whatsapp_chats`, `read_whatsapp`), and `read_session` on a chat tells
+Nex to ask Knuth with `ask_agent`. `whatsapp_chats` is only in Knuth's toolboxes; Nex's tool definitions stay
+byte-for-byte unchanged.
+
 The Manager's `open_project` and `open_session` reuse the navigation handshake. `open_project` also accepts a
 `path` (or `~` path) instead of a registered `name`: it registers that folder through `Runtime::open_project` and
 then navigates as usual. Once registered it always succeeds: if no client screen holds the call or navigation is
@@ -557,7 +564,12 @@ of 500.
 
 A local process hands over one message with `POST /api/manager/message` and reads the result with `GET
 /api/manager/message?origin=whatsapp&message_id=&wait=` ([api.md](api.md#the-manager)). It needs no voice call or
-client stream: the turn runs in the current unarchived Manager episode or creates one. A normal message is the
+client stream. The message runs in Knuth's service (the direct WhatsApp chat with the user), not Nex's: Nex's
+conversation, memory and pending confirmations are untouched, Nex voice works meanwhile, and Knuth answers from his
+own current conversation. An id Nex already accepted and still holds in memory stays answered from Nex's records
+(both `GET` and a repeated `POST`), and a broken Knuth agent file falls back to the built-in Knuth. Duplicates behave
+as before: the same `(origin, message_id)` returns the existing record and never runs twice. The turn runs in that
+service's current unarchived episode or creates one. A normal message is the
 user's own typed words (`source = "typed"`, full authority; a texted "yes" confirms a pending risky call exactly as
 typed text does), and its stored user message carries `via: "whatsapp"` as the message origin. `forwarded: true`
 uses the new source `forwarded`, which is in `SOURCES` but not `USER_SOURCES`, so it cannot act, confirm or clear a
@@ -565,11 +577,14 @@ confirmation and does not count as a user utterance; its turn note says it was s
 by a notification. `quoted` text goes into its own neutralised `<whatsapp_quoted>` data block that says whether the
 quoted message was the user's own or someone else's; it is never part of `turn.heard`, so a quoted "yes" cannot
 confirm anything. The per-turn input (never the frozen prompt or tool definitions) tells the model the message came
-from WhatsApp and that only its final message is sent there as plain text, so it writes the answer out instead of
+from WhatsApp ("This message came from WhatsApp…") and that only its final message is sent there as plain text, so
+it writes the answer out instead of
 showing a card, and keeps it short and self-contained. When the turn ends with a `To confirm:` block, the block is
 part of the stored final assistant message and of the completed `text`, as it is on typed turns. Every accepted
 message reaches `completed`, `failed` or `interrupted`; dropped, cancelled, stopped or
-taken-over turns and the tier-1 local path do too. Records live in memory only, keeping the last 256 finished ones.
+taken-over turns and the tier-1 local path do too. A completed WhatsApp turn with no assistant text (for example a
+long handover still waiting) still sends a final message: `I don't have an answer yet; I'll follow up as soon as I
+do.` Records live in memory only, keeping the last 256 finished ones.
 
 Known limit, by design: authority is "the user spoke", not "the user asked for this". A typed or transcribed
 utterance authorises ordinary acts (send, start, interrupt, archive), so a model steered by injected session text

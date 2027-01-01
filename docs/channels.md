@@ -2,8 +2,8 @@
 
 Channel chats are restricted Nexus sessions for WhatsApp group chats and approved direct chats. A separate WhatsApp
 bridge process posts messages to Core; Core does not connect to WhatsApp, does not start the bridge and never sends a
-message on its own. The direct chat with the user stays on the Manager (`/api/manager/message`, [manager.md](manager.md));
-the channel API serves every other chat (`plans/98-whatsapp.md` has the product design).
+message on its own. The direct chat with the user goes to Knuth's service through `/api/manager/message`
+([manager.md](manager.md)); the channel API serves every other chat (`plans/98-whatsapp.md` has the product design).
 
 ## Endpoints
 
@@ -79,11 +79,16 @@ it when a later message reports a new name. The session belongs to a hidden `Cha
 `$NEXUS10_HOME/channels` and has its own empty, owner-only (`0700`) `chat-<hex>` directory; that directory is never
 registered as a project.
 
-A chat session has a frozen snapshot with exactly two tools, `web_search` and `web_fetch`, and the fixed prompt in
-`nx-manager/src/channel_prompt.txt`. It has no MCP servers, skills, workspace controls, subagents, questions, memory,
-soul, `AGENTS.md`, project files, workspace path, environment or user name. The model, effort and fallback come from
-the Manager settings; there are no channel settings. The live tools are bound from the two-tool list, and any other
-tool call is refused as an unknown tool at run time.
+A chat session has a frozen snapshot with exactly two tools, `web_search` and `web_fetch`, and the prompt in
+`nx-manager/src/channel_prompt.txt`: it begins `You are Knuth, an AI assistant on WhatsApp, part of Nexus.` and
+includes Knuth's character body (from `general/knuth/agent.md` or the built-in fallback) with the safety sentence,
+frozen when the session starts. Nothing else of Knuth is in it: no memory, peers, toolbox text or user name. Because
+the model in a group or friend chat sees the character, nothing private belongs in Knuth's character
+([general-agents.md](general-agents.md)). A character edit applies to the next chat session, never a running one.
+The session has no MCP servers, skills, workspace controls, subagents, questions, memory, soul block, `AGENTS.md`,
+project files, workspace path, environment or user name. The model, effort and fallback come from the Manager
+settings; there are no channel settings. The live tools are bound from the two-tool list, and any other tool call is
+refused as an unknown tool at run time.
 
 `web_fetch` refuses loopback, private and link-local addresses, and checks every redirect hop. `web_search` uses the
 configured local search service.
@@ -92,11 +97,15 @@ Chat sessions are read-only outside the channel worker:
 
 * `POST /api/session/{id}/prompt` (409 `chat_read_only`), `/continue`, `/fork`, model/agent/directory updates and
   `workspace-tools` are refused; the shell route and directory changes are refused too.
-* The Manager's `find_sessions` finds them and marks the project `WhatsApp chat`, and `read_session` reads them with
-  their handle suffixed `(WhatsApp chat)` inside the usual `<session_data>` block. Every Manager act on a chat
-  (`send_to_session`, `interrupt_session`, `answer_question`, `decide_approval`, `archive_session`,
-  `unarchive_session`, and starting a session in the hidden project) is refused; the Manager's prompt and tool
-  definitions are unchanged.
+* Knuth reads chats and messages through his `whatsapp` toolbox: `whatsapp_chats {query?}` lists chats (handle,
+  name, kind, message count, last message time, whether someone asked today) and `read_whatsapp {chat, limit?,
+  before?}` reads up to 100 (default 30) newest messages by name, handle or chat id, returning candidates when a
+  chat name is ambiguous; results are fenced as session data and taint Knuth like outside text. The Manager (Nex)
+  tools `find_sessions`, `read_session` and `search_conversations` no longer find or read `chat` sessions;
+  `read_session` on a chat tells the agent to ask Knuth with `ask_agent`, and Nex's prompt and tool definitions are
+  unchanged. Every Manager act on a chat (`send_to_session`, `interrupt_session`, `answer_question`,
+  `decide_approval`, `archive_session`, `unarchive_session`, and starting a session in the hidden project) is
+  refused.
 * Ordinary `GET /api/session` lists (`kind=user`, the default) do not include chats. `GET /api/session?kind=chat`
   lists them (`kind: "chat"`); `kind=chat` cannot be combined with `project` or `directory`. `GET /api/session/{id}`,
   `/message`, `/event` and `/snapshot` stay readable. Project rails and snapshot lists omit the hidden channel

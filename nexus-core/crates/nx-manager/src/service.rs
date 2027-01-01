@@ -1935,6 +1935,12 @@ impl ManagerService {
         Ok(view)
     }
 
+    /// Whether this service accepted a message with this `(origin, message_id)` and still holds its record.
+    pub fn message_exists(&self, origin: &str, message_id: &str) -> bool {
+        let key = MessageKey::manager(origin, message_id);
+        lock_state(self).messages.record(&key).is_some()
+    }
+
     /// Wait for an accepted message, up to `wait` seconds, and return its current record.
     pub async fn message_status(&self, origin: &str, message_id: &str, wait: f64) -> Option<Value> {
         let key = MessageKey::manager(origin, message_id);
@@ -2906,7 +2912,10 @@ impl ManagerService {
                         self.publish_state(&updated);
                     }
                     if let Some(key) = &initial.message {
-                        let text = runtime_turn_id.as_deref().and_then(|id| self.turn_last_text(id));
+                        let text = runtime_turn_id.as_deref().and_then(|id| self.turn_last_text(id)).or_else(|| {
+                            (initial.via.as_deref() == Some("whatsapp"))
+                                .then(|| "I don't have an answer yet; I'll follow up as soon as I do.".to_owned())
+                        });
                         self.finish_message(key, "completed", text, None);
                     }
                 }

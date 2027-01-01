@@ -81,7 +81,7 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 | `screen` | See and show things on the user's screen |
 | `meetings` | Meetings: what was said and what is coming up (no tools yet; the prompt does not mention them) |
 | `location` | Where the user is (no tools yet; the prompt does not mention them) |
-| `whatsapp` | WhatsApp chats and groups (no tools yet; the prompt does not mention them) |
+| `whatsapp` | WhatsApp chats and groups |
 
 | Toolbox | Tools |
 | --- | --- |
@@ -92,6 +92,7 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 | `web` | `web_search`, `web_fetch` |
 | `browser` | `browser_exec`, `browser_screenshot` |
 | `connections` | MCP tools (`mcp_tool_search`, `mcp_call`) |
+| `whatsapp` | `whatsapp_chats`, `read_whatsapp` |
 | `screen` | `show`, `clear_stage`, `navigate`, `open_website`, `open_project`, `open_session`, `current_view` |
 
 `start_recording` sits with `sessions`: it records a meeting or a session on the user's machine, and there is no
@@ -102,18 +103,24 @@ recorder toolbox yet.
 Nex uses one whole `nx-manager/src/prompt.txt`, byte for byte as it was at `2b589f6c` (tested with its sha256).
 Every other agent gets `agent_prompt.txt` filled with its name, description, character text and only its own
 toolbox files, inserted at `{toolboxes}` in toolbox order (`nx-manager/src/toolbox_prompts/`: `sessions`,
-`computer`, `web`, `browser`, `connections`, `screen`). Toolboxes with no tools (`meetings`, `location`,
-`whatsapp`) have no prompt file and add nothing; `voice` is not a prompt file because only Nex has it. Character
-text includes the safety sentence Core adds outside every file. The `nexus_state` block about sessions is sent only
-to agents with the `sessions` toolbox.
+`computer`, `web`, `browser`, `connections`, `whatsapp`, `screen`). Toolboxes with no tools (`meetings`,
+`location`) have no prompt file and add nothing; `voice` is not a prompt file because only Nex has it. The
+`whatsapp.txt` prompt is at most three sentences, says `whatsapp_chats` and `read_whatsapp` are read-only, and says
+Knuth cannot send messages yet and must say so when asked. Character text includes the safety sentence Core adds
+outside every file. The `nexus_state` block about sessions is sent only to agents with the `sessions` toolbox.
+
+Knuth's character body is also inserted into every WhatsApp group and friend chat prompt (frozen when that chat
+session starts), so the model in those chats sees it. Nothing private belongs in Knuth's character: no memory,
+secrets, family details or anything a group member should not read.
 
 ## Peers
 
 Every agent's frozen prompt lists the other usable agents as `Name (id): description`, followed by: "They remember
 things you do not: what the user told them stays with them. Before you say you do not know something about the user
-or what they said, ask the agent who most likely heard it." Knuth stays out of the list until his service runs
-(`PEERS_HIDDEN` in `nx-manager/src/prompt.rs`); with no peers there is no section. For Nex the section is appended
-after the unchanged `prompt.txt`. Adding an agent shows it from the next conversation, never in a running one.
+or what they said, ask the agent who most likely heard it." Knuth is in the list like every other usable agent
+(there is no hidden peer), and `ask_agent` reaches him; with no peers there is no section. For Nex the section is
+appended after the unchanged `prompt.txt`. Adding an agent shows it from the next conversation, never in a running
+one.
 
 `ask_agent {agent, request}` is in every General agent's basics and never in `chat` sessions. `agent` is an id or
 name, `request` 1–2,000 characters; at most five asks run in one turn. It returns JSON
@@ -162,10 +169,11 @@ and confirmed calls carry the chain.
 Core marks a General agent's conversation as tainted as soon as it receives text from outside, from what was
 delivered, never from the model: the result of any tool except the explicit non-tainting list in
 `nx-manager/src/taint.rs` (unknown tools taint, including `web_search`, `web_fetch`, `browser_exec`,
-`browser_screenshot`, `mcp_call`, `read_session`, `search_conversations` and other session or chat text readers), a
-forwarded or quoted message, a request from a tainted conversation, or an answer or late result from a tainted
-conversation. `ask_agent` alone is decided by the answer's source. The mark lasts for the life of the conversation,
-is stored durably in the existing preference table, and a rollover recap carries it to the next conversation.
+`browser_screenshot`, `mcp_call`, `read_session`, `search_conversations`, `whatsapp_chats`, `read_whatsapp` and
+other session or chat text readers), a forwarded or quoted message, a request from a tainted conversation, or an
+answer or late result from a tainted conversation. `ask_agent` alone is decided by the answer's source. The mark
+lasts for the life of the conversation, is stored durably in the existing preference table, and a rollover recap
+carries it to the next conversation.
 
 From a tainted conversation, `ask_agent` to an agent with the `computer`, `sessions` or `connections` toolbox does
 not start. Core stores it as a pending confirmation of the asking agent and returns `needs_confirmation` with
@@ -201,7 +209,9 @@ agent's current episode is archived, asking for its current conversation rolls o
 `continued_from`, whose first turn carries the recap of its own archived episode. `general_agent` in session JSON is
 the real owner (`nex` for old Manager sessions, `knuth` for chat sessions, `null` otherwise). Manager session JSON
 and snapshot rows also carry `last_user_message`: the plain words of the user's own last message, on one line and at
-most 80 characters, or `null` when none. General agents get only their toolboxes' tools, so they do not get the
+most 80 characters, or `null` when none. Utterances that are only a yes, a no or thanks (using the same clear
+yes/no rules as confirmations and a short thanks list) are skipped in favour of the newest other utterance, or the
+newest utterance when all are like that. General agents get only their toolboxes' tools, so they do not get the
 `ticket` tool yet; ticket links, ticket tools and ticket notices (including the forgotten-update notice) never reach
 Manager or chat sessions, and chat sessions never have ticket text or ticket route effects.
 
@@ -245,4 +255,5 @@ On startup, once, when `general/nex` does not exist and `manager/` does:
 | `GET/PUT /api/general/agents/{id}/character` | like `GET/PUT /api/manager/soul` for `general/<id>/agent.md` body: `{text, revision, limit, applies}`; `applies` is `next_conversation` for non-Nex and `next_voice_call` for Nex; PUT keeps the frontmatter and creates a user copy of a built-in first; 409 conflict/unavailable, 404 unknown |
 | `POST /api/session/{id}/prompt` | for a Manager session, routes the text-only prompt to the owning agent's service; 409 `agent_unavailable` when that agent is broken or removed |
 
-`POST /api/manager/message` is unchanged and always means Nex.
+`POST` and `GET /api/manager/message` for `origin: "whatsapp"` mean Knuth's service, except an id Nex already holds
+in memory, which stays with Nex's records; see [manager.md](manager.md) and [api.md](api.md#the-manager).
