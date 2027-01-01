@@ -25,6 +25,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | [loop.md](loop.md) | The agent loop: steps, tool execution, errors, approval |
 | [development.md](development.md) | uv, tests, ruff, repo layout, docs rules |
 | [agents.md](agents.md) | Agent files: frontmatter, where they load from, session snapshots and `AGENTS.md` |
+| [general-agents.md](general-agents.md) | General agents on disk: built-ins Nex, Annie and Knuth, toolboxes, migration and the read-only API |
 | [layout.md](layout.md) | Tabs, groups and splits in the TUI and NSH: layout tree, tab kinds, open/split/join/drag/close, restore, narrow widths, keys |
 | [inspector.md](inspector.md) | The session inspector web page: four levels of detail down to raw events |
 | [manager.md](manager.md) | The Manager: a voice agent above all sessions; hidden episodes, tools, authority guards, retrieval, cards, navigation, the scripted model |
@@ -60,6 +61,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | Steps, max steps, approval callback, tool errors | [loop.md](loop.md) |
 | Running tests, lint, uv, repo layout | [development.md](development.md) |
 | Agents, their prompts, tools and preferred models | [agents.md](agents.md) |
+| General agents: Nex, Annie, Knuth, agent files and toolboxes | [general-agents.md](general-agents.md) |
 | Session snapshots, frozen prompts, `AGENTS.md` | [agents.md](agents.md#session-snapshots), [agents.md](agents.md#the-instruction-file) |
 | Seeing what happened in a session, down to the wire | [inspector.md](inspector.md) |
 | Child sessions, who launched whom | [daemon.md](daemon.md#session-trees-who-launched-whom) |

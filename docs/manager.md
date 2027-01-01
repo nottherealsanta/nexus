@@ -30,7 +30,7 @@ describe Rune (and NSH where it is frozen).
 - **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
   "go back" always works. A new session starts in a worktree only when the user asks.
 - **Memory is about the user and their world.** Lasting facts live in one user-editable Markdown file,
-  `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`): preferences, people, places, devices,
+  `$NEXUS10_HOME/general/nex/memory.md` (default `~/.nexus/general/nex/memory.md`): preferences, people, places, devices,
   accounts and regional sites, repositories or projects that matter and what they are for, how the user likes
   things done, and corrections of the Manager's mistakes. The Manager reads it into `<manager_memory>` on the first
   turn of each episode and edits it only with `remember`/`forget` (the user's words, audited). It calls `remember`
@@ -40,15 +40,18 @@ describe Rune (and NSH where it is frozen).
   `remember`/`forget` in the episode does not need re-sending. A missing file says nothing is saved yet and to use
   `remember`. Every voice call also reads it at call open into `<user_memory>` (not refreshed mid-call).
   `GET/PUT /api/manager/memory` is the clients' free-text editor, opened from Settings > Manager > **Memory**.
-- **Soul is for the voice and the Manager.** `$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md`
-  when absent) holds the assistant's personality. It is injected at voice call open as `<soul>` into both Cascade
+- **Soul is for the voice and Nex.** The Manager runs as the agent **Nex** ([general-agents.md](general-agents.md)).
+  The body of `$NEXUS10_HOME/general/nex/agent.md` holds Nex's personality; Core adds the safety sentence from
+  `default_soul.md` outside the file. It is injected at voice call open as `<soul>` into both Cascade
   and GPT-Live, and into the Manager's own user-side context on the first turn of each episode next to
   `<manager_memory>` (never the frozen system prompt). When the file changes mid-episode (Settings, a tool or on
   disk), the next Manager turn appends the current block once. The prompt says the `<soul>` block shapes tone only
   and never what the Manager may do, its truthfulness or its tool rules; tag-like text is neutralised. The Manager
-  reads it with the frozen `read_soul` tool and changes it with `edit_soul(text)` (full new content, the user's
-  words, audited; applies from the next voice call and the next Manager turn). `GET/PUT /api/manager/soul` is the
-  clients' free-text editor, opened from Settings > Manager > **Soul**.
+  reads it with the frozen `read_soul` tool and changes it with `edit_soul(text)` (full new body, the frontmatter
+  stays, the user's words, audited; applies from the next voice call and the next Manager turn). A built-in without
+  a user copy first gets one. `GET/PUT /api/manager/soul` is the clients' free-text editor, opened from Settings >
+  Manager > **Soul**. `model` and `effort` in Nex's `agent.md` are reported and ignored: the Manager's model and
+  effort stay `[manager]` settings.
 - **Fresh voice context per call (user decision 2026-12-19).** Every new Cascade or GPT-Live call starts a fresh
   conversation with only its instructions/system prompt plus `<soul>` and `<user_memory>` injected at call open.
   Previous call messages, `<previous_calls>`, and persisted voice history are never resumed, and nothing is written
@@ -97,7 +100,8 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 
 ## General and Manager sessions
 
-Each Manager session has `Session.kind == "manager"`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
+Each Manager session has `Session.kind == "manager"`, is titled `Nex` and carries `general_agent: "nex"` in its
+session JSON (old episodes included); WhatsApp chat sessions carry `"knuth"`, others `null`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
 endpoints include them. Manager episodes are archived by the ordinary idle sweep one hour after the last message
 (the configurable `[sessions] auto_archive_idle_seconds`); the next Manager turn after the archive starts a new
@@ -109,7 +113,7 @@ The Manager uses `manager.model` (default `copilot/gpt-6-luna`), `manager.fallba
 New Manager episodes run with the user's home folder as their working directory; absolute and `~` paths work in
 every tool. Home `AGENTS.md` is not auto-loaded (the Manager reads a project's `AGENTS.md` explicitly with
 `project_brief` or `read`); only global skills (`~/.agents/skills`) are discovered at episode creation. Manager
-files stay in `$NEXUS10_HOME/manager` (`memory.md` and `soul.md`), and episodes are identified by
+files stay in `$NEXUS10_HOME/general/nex` (`memory.md` and the body of `agent.md`), and episodes are identified by
 `Session.kind == "manager"`, never by their directory.
 
 ## Voice handoff (duplex)
@@ -307,7 +311,7 @@ step limit is the ordinary session default, 500. Existing episodes keep their fr
 
 ## Memory
 
-`$NEXUS10_HOME/manager/memory.md` is one user-editable Markdown file of lasting facts about the user and their
+`$NEXUS10_HOME/general/nex/memory.md` is one user-editable Markdown file of lasting facts about the user and their
 world: preferences, people, places, devices, accounts, regional sites (such as which country's store the user
 uses), repositories or projects that matter and what they are for, how the user likes things done, and corrections
 of the Manager's mistakes. Each line the Manager saves is a bullet with its date and source episode id, e.g. `-
@@ -326,18 +330,23 @@ to mention it briefly. There is no automatic memory pass after a call. Prompt ch
 
 ## Soul
 
-`$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md` when absent) is the assistant's personality.
+The Manager runs as the agent **Nex**. Its character is the body of `$NEXUS10_HOME/general/nex/agent.md`, or the
+embedded built-in Nex when there is no user copy ([general-agents.md](general-agents.md)). Core adds the safety
+sentence from `default_soul.md` outside the file. The old `manager/soul.md` and `manager/memory.md` are copied to
+`general/nex` once on startup when `general/nex` does not exist; the old files stay unchanged.
 Every new voice call reads it at call open and includes it as `<soul>` in its instructions/system prompt, and the
 Manager's first turn of each episode carries `<soul>` next to `<manager_memory>` in the user-side context, never in
-the frozen system prompt. When `soul.md` changes since the episode last received it (edited in Settings, by a tool
+the frozen system prompt. When it changes since the episode last received it (edited in Settings, by a tool
 or on disk), the next Manager turn appends the current `<soul>` block once. The prompt says the soul shapes tone
 only and never what the Manager may do, its truthfulness or its tool rules, and tag-like text (including
 `</soul>`) is neutralised so the file cannot close the block. The Manager can read it with `read_soul` and replace
-it with `edit_soul` (full content, the user's words, audited; applies to the next voice call and the next Manager
-turn). A voice call logs a warning naming the file if soul or memory cannot be read and still starts; its recording
+its body with `edit_soul` (full content, the frontmatter stays, the user's words, audited; applies to the next
+voice call and the next Manager turn; a built-in without a user copy is first created). A voice call logs a
+warning naming the file if soul or memory cannot be read and still starts; its recording
 gets one `voice.context` event with character counts and sha256 of the soul and memory used. `GET /api/manager/context`
 shows the exact instructions text of the current or last call plus the Manager's own `<soul>` and
-`<manager_memory>` blocks.
+`<manager_memory>` blocks. Nex's frozen prompt starts "You are Nex, in Nexus"; its model and effort stay
+`[manager]` settings.
 
 The first turn of an episode gets a state snapshot (projects, needs the user, running, finished in 24 h, five rows
 each, "and N more" when clipped). Later turns get only what changed since the previous turn
