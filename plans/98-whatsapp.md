@@ -1,6 +1,6 @@
 # 98 — Nexus on WhatsApp
 
-State: A1 is built and waits for the user to register the number and link it. Nexus gets its own WhatsApp account: the
+State: linked to a real account on 2027-01-01; A1 has two checks left. Nexus gets its own WhatsApp account: the
 user texts it, adds it to group chats, and it can talk with people there. The phone that Nexus operates is a separate
 plan, [100](100-phone.md).
 
@@ -98,8 +98,13 @@ user may reach it, and its answers never go to a group.
 
 - [ ] A1. Spike outside Core: link the number, echo direct messages, detect being added to a group, an @mention and a
       reply, resolve the user's identity in both, survive a restart without a new QR code. Pick the library.
-      Built with `whatsapp-rust` 0.9.0 in `~/repos/nexus-whatsapp` (local only, `2e42b01`). Not verified on a real
-      account yet: pairing, mentions, replies, identity in groups, restart.
+      Built with `whatsapp-rust` 0.9.0 in `~/repos/nexus-whatsapp` (local only, `9c065d6`).
+      Passed on the real account 2027-01-01: pairing, owner code, direct echo, an answer in a group, silence without a
+      trigger, silence for an unapproved person, the same phone and linked id for the user in both chats, and a
+      reconnect after a hard kill without a QR code.
+      Left: (1) three of the user's four kinds of group message were logged, so either one was lost or a reply
+      without a mention was not recognised; the log now tells these apart. (2) Creating a group with the number in it
+      was not logged, because only `Add` was handled; `Create` now is, not yet seen live.
 - [ ] A2. Core: Manager entry with `whatsapp` origin, and the chat agent with its frozen catalog. Tests: a stranger, a
       group member and forwarded text never reach the Manager; the chat agent cannot call any other tool.
 - [ ] A3. Bridge: direct chat end to end, `nexus whatsapp link|status|unlink`, text only.
