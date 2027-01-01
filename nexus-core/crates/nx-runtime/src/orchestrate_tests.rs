@@ -517,3 +517,192 @@ async fn a_kept_waited_child_that_is_handing_off_reports_only_from_its_new_sessi
     assert!(reports[0].contains(&new.id), "{}", reports[0]);
     runtime.shutdown().await;
 }
+
+fn root_session_in(
+    root: &Arc<Runtime>,
+    project: &nx_types::Project,
+    directory: &std::path::Path,
+    agent: &str,
+    permission: &str,
+) -> Session {
+    let fields = NewSession {
+        title: Some("root".into()),
+        model: Some("codex/scripted".into()),
+        permission: Some(permission.into()),
+        agent: Some(agent.into()),
+        directory: Some(directory.to_string_lossy().into_owned()),
+        ..NewSession::default()
+    };
+    root.create_session(project, &fields, None, None).unwrap()
+}
+
+fn resolved(path: &std::path::Path) -> String {
+    nx_types::resolve_path(path).to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn session_directory_absolute_starts_child_there_with_its_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    let target = dir.path().join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("AGENTS.md"), "INSTRUCTIONS FROM TARGET\n").unwrap();
+
+    runtime
+        .launch(
+            &root.id,
+            &json!({"agent": "build", "prompt": "work", "wait": false, "directory": target.to_string_lossy()}),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    let child = until(|| child_of(&runtime, &root.id)).await;
+    assert_eq!(child.directory, resolved(&target));
+    assert_eq!(child.project_id, root.project_id);
+    let snapshot = runtime.snapshot_for(&child).unwrap();
+    assert_eq!(snapshot["instruction_file"]["path"], json!(resolved(&target.join("AGENTS.md"))));
+    assert_eq!(snapshot["instruction_file"]["content"], "INSTRUCTIONS FROM TARGET\n");
+    assert!(snapshot["system_prompt"].as_str().unwrap().contains("INSTRUCTIONS FROM TARGET"));
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn session_directory_relative_resolves_against_parent_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let parent_dir = dir.path().join("parent");
+    let child_dir = parent_dir.join("child");
+    std::fs::create_dir_all(&child_dir).unwrap();
+    let root = root_session_in(&runtime, &project, &parent_dir, "orchestrate", "allow");
+
+    runtime
+        .launch(
+            &root.id,
+            &json!({"agent": "build", "prompt": "work", "wait": false, "directory": "child"}),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    let child = until(|| child_of(&runtime, &root.id)).await;
+    assert_eq!(child.directory, resolved(&child_dir));
+    assert_eq!(child.project_id, root.project_id);
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn session_directory_missing_or_file_fails_and_creates_no_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    let missing = dir.path().join("missing");
+    let file = dir.path().join("a-file");
+    std::fs::write(&file, "not a directory").unwrap();
+
+    for (path, bad) in [(&missing, "missing"), (&file, "a-file")] {
+        let error = runtime
+            .launch(
+                &root.id,
+                &json!({"agent": "build", "prompt": "work", "wait": false, "directory": dir.path().join(bad).to_string_lossy()}),
+                None,
+                false,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(&resolved(path)), "{error}");
+        assert!(error.contains("is not an existing directory"), "{error}");
+        assert!(child_of(&runtime, &root.id).is_none());
+    }
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn session_directory_omitted_uses_parent_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let parent_dir = dir.path().join("parent");
+    std::fs::create_dir_all(&parent_dir).unwrap();
+    let root = root_session_in(&runtime, &project, &parent_dir, "orchestrate", "allow");
+
+    runtime.launch(&root.id, &json!({"agent": "build", "prompt": "work", "wait": false}), None, false).await.unwrap();
+    let child = until(|| child_of(&runtime, &root.id)).await;
+    assert_eq!(child.directory, root.directory);
+    assert_eq!(child.project_id, root.project_id);
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn fork_with_directory_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime_with(|_| Reply::Text("done".into()));
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    let target = dir.path().join("target");
+    std::fs::create_dir_all(&target).unwrap();
+
+    let error = runtime
+        .launch(
+            &root.id,
+            &json!({"agent": "fork", "prompt": "check", "directory": target.to_string_lossy()}),
+            None,
+            true,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("`fork` does not take directory"), "{error}");
+    assert!(child_of(&runtime, &root.id).is_none());
+    runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn session_directory_child_write_lands_in_directory_end_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("worktree");
+    std::fs::create_dir_all(&target).unwrap();
+    let target_text = target.to_string_lossy().into_owned();
+    let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let runtime = runtime_with({
+        let (slot, target_text) = (slot.clone(), target_text.clone());
+        move |request| {
+            if parent_of(request, &slot) {
+                if has_tool_call(request) {
+                    return Reply::Text("ack".into());
+                }
+                return Reply::Call {
+                    id: "c1".into(),
+                    name: "session".into(),
+                    arguments: json!({"agent": "build", "prompt": "write the file", "wait": true, "directory": target_text}),
+                };
+            }
+            if has_tool_call(request) {
+                return Reply::Text("done".into());
+            }
+            Reply::Call {
+                id: "w1".into(),
+                name: "write".into(),
+                arguments: json!({"path": "relative.txt", "content": "hello from child\n"}),
+            }
+        }
+    });
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    *slot.lock().unwrap() = Some(root.id.clone());
+
+    runtime.prompt(&root.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
+    let child = until(|| child_of(&runtime, &root.id)).await;
+    until(|| target.join("relative.txt").is_file().then_some(())).await;
+    until(|| has_assistant(&runtime, &child.id, "done").then_some(())).await;
+    assert_eq!(std::fs::read_to_string(target.join("relative.txt")).unwrap(), "hello from child\n");
+    let results = tool_results(&runtime, &child.id);
+    assert!(!results.iter().any(|o| o.contains("outside the workspace")), "{results:?}");
+    assert!(results.iter().any(|o| o.contains("relative.txt")), "{results:?}");
+    runtime.shutdown().await;
+}

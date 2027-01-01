@@ -665,6 +665,16 @@ impl Runtime {
                 return Err(ToolError::new("refused: this session has no `code` tool, so it has no kernel to share"));
             }
         }
+        let directory = match args.get("directory") {
+            None => None,
+            Some(_) if agent == nx_config::agents::FORK_AGENT => {
+                return Err(ToolError::new("`fork` does not take directory"));
+            }
+            Some(directory) => {
+                let target = self.resolve_session_directory(directory, &parent.directory).map_err(tool_error)?;
+                Some(target.to_string_lossy().into_owned())
+            }
+        };
         let prompt = args.get("prompt").and_then(Value::as_str).unwrap_or_default();
         let title = args.get("title").and_then(Value::as_str).filter(|t| !t.is_empty());
         let child = if agent == nx_config::agents::FORK_AGENT {
@@ -693,6 +703,7 @@ impl Runtime {
                 parent_call_id: call_id.map(str::to_owned),
                 launched_by: Some("agent".into()),
                 disabled_tools: Some(disabled),
+                directory,
                 ..nx_types::NewSession::default()
             };
             self.create_session_ready(&project, fields, None, true).await.map_err(tool_error)?

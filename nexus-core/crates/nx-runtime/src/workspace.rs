@@ -61,6 +61,19 @@ impl Runtime {
         Ok(())
     }
 
+    /// Resolve and validate a directory for this base: existing, and not being removed.
+    pub(crate) fn resolve_session_directory(&self, directory: &Value, base: &str) -> CoreResult<PathBuf> {
+        let Some(directory) = directory.as_str().filter(|d| !d.trim().is_empty()) else {
+            return Err(invalid("directory must be a non-empty string"));
+        };
+        let target = workspace_control::resolve_directory(directory, base).map_err(invalid)?;
+        self.check_removing_worktree(&target)?;
+        if !target.is_dir() {
+            return Err(invalid(format!("{} is not an existing directory", target.display())));
+        }
+        Ok(target)
+    }
+
     fn move_instructions(&self, session: &Session, record: &Value) -> CoreResult<String> {
         let full = snapshots::instruction_section(record);
         if record["status"] != "loaded" || self.read_db(|db| db.compaction(&session.id))?.is_some() {
@@ -121,18 +134,7 @@ impl Runtime {
         directory: &Value,
         source: &str,
     ) -> CoreResult<Option<Value>> {
-        let Some(directory) = directory.as_str().filter(|d| !d.trim().is_empty()) else {
-            return Err(invalid("directory must be a non-empty string"));
-        };
-        let mut target = nx_base::paths::expand_user(directory);
-        if !target.is_absolute() {
-            target = Path::new(&session.directory).join(target); // relative to where the session works now
-        }
-        let target = resolve(target);
-        self.check_removing_worktree(&target)?;
-        if !target.is_dir() {
-            return Err(invalid(format!("{} is not an existing directory", target.display())));
-        }
+        let target = self.resolve_session_directory(directory, &session.directory)?;
         let previous = resolved(&session.directory);
         let current = target.to_string_lossy().into_owned();
         if current == previous {

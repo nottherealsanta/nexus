@@ -236,7 +236,9 @@ pub(crate) fn session_definition(child_agents: &Value) -> Value {
                      "description": "Block until the sub agent answers. Defaults to false (run in background)."},
             "share_kernel": {"type": "boolean", "default": false,
                              "description": "Give the sub agent the caller's code kernel (requires wait=true and a code tool)."},
-            "title": {"type": "string", "description": "Short title for the sub agent"}},
+            "title": {"type": "string", "description": "Short title for the sub agent"},
+            "directory": {"type": "string",
+                          "description": "Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree."}},
             "required": ["agent", "prompt"]}),
     )
 }

@@ -3,6 +3,8 @@
 //! These are control-plane tools, not task tools: they change Nexus state, never files. No permission setting
 //! guards them. Legacy activation never asks a question, moves the session or changes its frozen system prompt.
 
+use std::path::{Path, PathBuf};
+
 use nx_base::json::{PyOptions, py_dumps};
 use serde_json::{Value, json};
 
@@ -76,6 +78,18 @@ fn render_definition(name: &str) -> String {
         item["description"].as_str().unwrap_or(""),
         py_dumps(&item["parameters"], &options)
     )
+}
+
+/// Resolve a directory argument like `change_session_directory`: expand user, relative to `base`, resolved.
+pub fn resolve_directory(directory: &str, base: &str) -> Result<PathBuf, String> {
+    if directory.trim().is_empty() {
+        return Err("directory must be a non-empty string".into());
+    }
+    let mut target = nx_base::paths::expand_user(directory);
+    if !target.is_absolute() {
+        target = Path::new(base).join(target);
+    }
+    Ok(nx_types::resolve_path(&target))
 }
 
 /// The model-visible result of `expose_workspace_tools`.

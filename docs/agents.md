@@ -147,9 +147,10 @@ No other session, child or install without a session id gets a notice.
 
 ## The instruction file
 
-The starting context also includes exactly one instruction file:
-`<session.directory>/AGENTS.md`. Ancestor and nested directories are not
-searched. Its path, status and actual content are a labelled `# Instructions
+The starting context also includes exactly one instruction file: the nearest
+`AGENTS.md` in `<session.directory>` or a parent directory up to the Git root
+(the first directory containing `.git`). Nested directories are not searched.
+Its path, status and actual content are a labelled `# Instructions
 file` section in `instructions`, separate from the agent's own prompt, and both
 are visible in the inspector's Requests level.
 

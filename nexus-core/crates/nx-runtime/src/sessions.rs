@@ -764,7 +764,7 @@ impl Runtime {
             effort = remembered.or(configured_effort);
         }
         let directory = match &parent {
-            Some(parent) => parent.directory.clone(),
+            Some(parent) => filled(&fields.directory).unwrap_or_else(|| parent.directory.clone()),
             None => filled(&fields.directory).unwrap_or_else(|| project.path.clone()),
         };
         self.check_removing_worktree(Path::new(&directory))?;
@@ -922,7 +922,11 @@ impl Runtime {
             model: model.unwrap_or_default(),
             permission: permission.filter(|p| !p.is_empty()).unwrap_or_else(|| "allow".into()),
             effort: effort.filter(|e| !e.is_empty()),
-            parent,
+            // The store takes a child's directory from its parent value; keep the real parent unchanged.
+            parent: parent.map(|mut parent| {
+                parent.directory = directory.clone();
+                parent
+            }),
             parent_call_id: fields.parent_call_id.clone(),
             launched_by: fields.launched_by.clone().unwrap_or_else(|| "user".into()),
             disabled_tools: disabled_tools.unwrap_or_default(),

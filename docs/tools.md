@@ -142,9 +142,13 @@ them, never `automation`; depth 2 and forks get none. `fork {prompt, wait?, titl
 max_steps?}` is read-only, defaults to 16 steps in total (the final no-tool report step
 included), rejects `max_steps` outside 1-16, and clips its report at 4,000 characters
 with a notice; named children keep the 30,000-character limit.
-`session {agent, prompt, wait?, share_kernel?, title?}` accepts `share_kernel: true` with
+`session {agent, prompt, wait?, share_kernel?, title?, directory?}` accepts `share_kernel: true` with
 `wait: true` to give the sub agent the caller's `code` kernel so it works on the caller's variables;
-it is refused when `wait` is false or the caller has no `code` tool. The descriptions tell the
+it is refused when `wait` is false or the caller has no `code` tool. `directory` (absolute, `~`, or
+relative to the parent's directory) must be an existing directory that is not being removed; the
+child starts there, keeps the parent's project (agents, config) and reads its instruction file and
+snapshot from that directory. Omitted, the child starts in the parent's directory. `fork` does not
+take `directory`. The descriptions tell the
 model to read files with `read` and search with `grep`/`glob` (not `cat`/`head`/`tail`/`sed -n`),
 start git review with `git diff --stat`, use quiet test/build flags and search stored output in
 `outputs`, read `fork` as a short read-only task with the caller's context, and give a fresh sub agent
