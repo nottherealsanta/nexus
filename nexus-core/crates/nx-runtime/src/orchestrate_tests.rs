@@ -908,3 +908,69 @@ async fn archive_delete_drop_shared_store_and_root_handoff_keeps_it() {
     assert_eq!(new["entries"][0]["name"], json!("kept"), "{new}");
     runtime.shutdown().await;
 }
+
+
+#[tokio::test]
+async fn root_handoff_with_carried_child_moves_the_shared_store_and_child_handoff_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let child_id: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let slot = child_id.clone();
+    let runtime = runtime_with(move |request| {
+        if has_text(request, "The context window of this session is nearly full") {
+            if has_text(request, "Carry sub agents:") {
+                let id = slot.lock().unwrap().clone().unwrap_or_else(|| "none".into());
+                return Reply::Text(format!("## Goal\ncarry the child\n\nCarry sub agents: {id}"));
+            }
+            return Reply::Text("## Goal\nhandoff\n".into());
+        }
+        if !has_code_tool(request) {
+            return Reply::Text("title".into());
+        }
+        if has_text(request, "root context") {
+            return Reply::Text("root ack".into());
+        }
+        if has_tool_call(request) {
+            return Reply::Text("child done".into());
+        }
+        Reply::Call {
+            id: "c1".into(),
+            name: "code".into(),
+            arguments: json!({"code": "share('from_child', [1, 2])\n'ok'"}),
+        }
+    });
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project, "orchestrate", "allow");
+    runtime.prompt(&root.id, Prompt { text: "root context".into(), ..Prompt::default() }).unwrap();
+    until(|| (has_assistant(&runtime, &root.id, "root ack") && !runtime.has_turn(&root.id)).then_some(())).await;
+    let report = runtime
+        .launch(&root.id, &json!({"agent": "build", "prompt": "share a value", "wait": true}), None, true)
+        .await
+        .unwrap();
+    assert!(report.contains("child done") && report.contains("shared: from_child"), "{report}");
+    let child = child_of(&runtime, &root.id).unwrap();
+    *child_id.lock().unwrap() = Some(child.id.clone());
+
+    let result = runtime.handoff(&root.id, "user").await.unwrap();
+    let new_id = result["to"].as_str().unwrap().to_owned();
+    let old = runtime.kernels.shared_payload(&root.id).await;
+    assert!(old["entries"].as_array().unwrap().is_empty(), "{old}");
+    let view = runtime.shared_view(&new_id).await.unwrap();
+    assert_eq!(view["entries"][0]["name"], json!("from_child"), "{view}");
+    let successor = runtime.session(&new_id).unwrap();
+    let got = run_code_direct(&runtime, &successor, "print(shared('from_child'))").await;
+    assert!(got.contains("[1, 2]"), "{got}");
+    let child_now = runtime.session(&child.id).unwrap();
+    assert_eq!(child_now.carried_to.as_deref(), Some(new_id.as_str()));
+    let got = run_code_direct(&runtime, &child_now, "print(shared('from_child'))").await;
+    assert!(got.contains("[1, 2]"), "carried child: {got}");
+    let line = runtime.shared_report_line(&child.id).await;
+    assert!(line.contains("from_child"), "{line}");
+
+    let child_handoff = runtime.handoff(&child.id, "user").await.unwrap();
+    let new_child = child_handoff["to"].as_str().unwrap().to_owned();
+    let kept = runtime.kernels.shared_payload(&new_id).await;
+    assert_eq!(kept["entries"][0]["name"], json!("from_child"), "{kept}");
+    let moved = runtime.kernels.shared_payload(&new_child).await;
+    assert!(moved["entries"].as_array().unwrap().is_empty(), "{moved}");
+    runtime.shutdown().await;
+}

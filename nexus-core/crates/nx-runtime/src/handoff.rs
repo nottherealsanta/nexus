@@ -164,6 +164,13 @@ fn set_carried_to(path: &Path, session_id: &str, to: Option<&str>) -> CoreResult
     Ok(())
 }
 
+fn set_parent(path: &Path, session_id: &str, to: &str) -> CoreResult<()> {
+    let conn = Connection::open(path).map_err(internal)?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(internal)?;
+    conn.execute("update session set parent_id = ? where id = ?", params![to, session_id]).map_err(internal)?;
+    Ok(())
+}
+
 fn candidate_cutoff(path: &Path, session: &Session) -> CoreResult<f64> {
     let conn = Connection::open(path).map_err(internal)?;
     conn.busy_timeout(Duration::from_secs(5)).map_err(internal)?;
@@ -750,8 +757,11 @@ impl Runtime {
         parsed: &nx_llm::oneshot::Handoff,
         had_candidates: bool,
     ) -> CoreResult<(String, Vec<String>)> {
-        if !had_candidates {
+        let is_root = self.store.db().session(old_id)?.is_some_and(|session| session.parent_id.is_none());
+        if is_root {
             self.kernels.move_shared(old_id, new_id).await;
+        }
+        if !had_candidates {
             return Ok((String::new(), Vec::new()));
         }
         let candidate_ids: std::collections::HashSet<&str> = listed.iter().map(|item| item.id.as_str()).collect();
@@ -793,6 +803,9 @@ impl Runtime {
                 let offered = candidate_ids.contains(child.id.as_str());
                 if chosen.contains(&child.id) {
                     set_carried_to(self.store.path(), &child.id, Some(new_id))?;
+                    if is_root {
+                        set_parent(self.store.path(), &child.id, new_id)?;
+                    }
                     if pending {
                         self.route_report(&child.id, new_id)?;
                     }
