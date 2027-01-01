@@ -71,6 +71,7 @@ struct HeapState {
     stored: Vec<(String, usize)>,
     aliases: Vec<(String, String)>,
     has_outputs: bool,
+    version: u64,
 }
 
 #[derive(Default)]
@@ -85,6 +86,7 @@ struct State {
     stored: Vec<(String, usize)>,   // `outputs` keys (oldest first) and chars
     aliases: Vec<(String, String)>, // "bash:last" / "code:last" -> the key it points at
     has_outputs: bool,
+    version: u64,
     /// Heap metadata as of the last checkpoint; copied to a child at launch without locking the cell.
     committed: HeapState,
     /// A launched child's snapshot bytes, loaded on its first cell.
@@ -108,6 +110,7 @@ impl State {
             stored: self.stored.clone(),
             aliases: self.aliases.clone(),
             has_outputs: self.has_outputs,
+            version: self.version,
         }
     }
 
@@ -119,6 +122,7 @@ impl State {
         self.stored = heap.stored;
         self.aliases = heap.aliases;
         self.has_outputs = heap.has_outputs;
+        self.version = heap.version;
     }
 }
 
@@ -423,9 +427,11 @@ impl Kernels {
         if !self.registered(kernel) || locked(&kernel.state).slot.is_none() {
             return Ok(());
         }
-        self.request(kernel, json!({"op": "checkpoint"})).await.map_err(|f| ToolError(f.message))?;
+        let reply = self.request(kernel, json!({"op": "checkpoint"})).await.map_err(|f| ToolError(f.message))?;
+        let version = reply["version"].as_u64().unwrap_or(0);
         let mut state = locked(&kernel.state);
         state.slot = None;
+        state.version = version;
         state.committed = state.heap();
         Ok(())
     }
@@ -504,17 +510,31 @@ impl Kernels {
         if locked(&kernel.state).generation.is_none() {
             return Ok(());
         }
-        let Ok(reply) = self.request(&kernel, json!({"op": "snapshot"})).await else { return Ok(()) };
-        let Some(encoded) = reply["snapshot"].as_str() else { return Ok(()) };
-        let snapshot = base64::engine::general_purpose::STANDARD
-            .decode(encoded)
-            .map_err(|e| ToolError(format!("invalid snapshot: {e}")))?;
-        let heap = locked(&kernel.state).committed.clone();
-        let mut registry = locked(&self.0.registry);
-        registry.pending.retain(|(id, _)| id != child);
-        registry.pending.push_back((child.to_owned(), PendingCopy { snapshot, heap }));
-        while registry.pending.len() > MAX_PENDING_COPIES {
-            registry.pending.pop_front();
+        for attempt in 0..=5 {
+            let Ok(reply) = self.request(&kernel, json!({"op": "snapshot"})).await else { return Ok(()) };
+            let Some(encoded) = reply["snapshot"].as_str() else { return Ok(()) };
+            let version = reply["version"].as_u64().unwrap_or(0);
+            let snapshot = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .map_err(|e| ToolError(format!("invalid snapshot: {e}")))?;
+            let heap = locked(&kernel.state).committed.clone();
+            if heap.version != version {
+                if attempt < 5 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    continue;
+                }
+                tracing::warn!(
+                    "copying kernel {parent_kernel} for child {child} failed: checkpoint version stayed mismatched; child will start empty"
+                );
+                return Ok(());
+            }
+            let mut registry = locked(&self.0.registry);
+            registry.pending.retain(|(id, _)| id != child);
+            registry.pending.push_back((child.to_owned(), PendingCopy { snapshot, heap }));
+            while registry.pending.len() > MAX_PENDING_COPIES {
+                registry.pending.pop_front();
+            }
+            return Ok(());
         }
         Ok(())
     }

@@ -1,5 +1,7 @@
 //! `test_kernels.py`, against the real sidecar.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use nx_types::{FnTool, Tool, ToolSpec};
 
 use super::*;
@@ -693,6 +695,61 @@ async fn another_session_tree_cannot_see_values_even_through_a_borrowed_kernel()
     assert!(from_b.contains("Out [2]: 1"), "{from_b}");
     let not_in_a = Cell::new(&ctx, "shared('from_b')").session("a").tree("treeA").run(&kernels).await;
     assert!(not_in_a.contains("KeyError"), "{not_in_a}");
+    kernels.shutdown().await;
+}
+
+#[tokio::test]
+async fn launch_copies_racing_parent_checkpoints_match_heap_and_metadata() {
+    let (_dir, ctx) = temp();
+    let kernels = Kernels::new(None);
+    let parent = kernels.select("root", "root", None).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let parent_task = tokio::spawn({
+        let kernels = kernels.clone();
+        let ctx = ctx.clone();
+        let stop = stop.clone();
+        async move {
+            for n in 1..=200u64 {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                let code = format!("i = {n}\nprint('{n}:' + 'x' * 120000)");
+                let out = Cell::new(&ctx, &code).run(&kernels).await;
+                assert!(!out.starts_with("error:"), "{out}");
+            }
+        }
+    });
+    until("the first parent checkpoint", || {
+        kernels.get(&parent.id).ok().is_some_and(|kernel| kernel.json(false)["cell_count"].as_u64() >= Some(2))
+    })
+    .await;
+    let mut children = Vec::new();
+    for c in 0..40u64 {
+        let child = format!("race{c}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        kernels.copy_to_child(&parent.id, &child).await;
+        children.push(child);
+    }
+    stop.store(true, Ordering::Relaxed);
+    parent_task.await.unwrap();
+    for child in children {
+        let kernel = kernels.select(&child, &child, None).unwrap();
+        let meta = kernels.get(&kernel.id).unwrap().json(false);
+        let meta_i = meta["variables"]
+            .as_array()
+            .and_then(|vars| vars.iter().find(|v| v["name"] == "i"))
+            .and_then(|v| v["repr"].as_str())
+            .and_then(|s| s.parse::<u64>().ok());
+        let code = "print('i', i)\nprint('has', ('code:In[' + str(i) + ']') in outputs)\nprint('y' * 12000)";
+        let out = Cell::new(&ctx, code).session(&child).tree("root").run(&kernels).await;
+        assert!(!out.starts_with("error:"), "{child}: {out}");
+        assert!(out.contains("has True"), "{child}: {out}");
+        let actual = out
+            .lines()
+            .find_map(|line| line.strip_prefix("i "))
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        assert!(meta_i.is_some() && meta_i == actual, "{child}: metadata {meta_i:?}, heap {actual:?}, {out}");
+    }
     kernels.shutdown().await;
 }
 

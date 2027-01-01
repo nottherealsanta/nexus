@@ -266,6 +266,7 @@ class Kernel:
         self.key = key
         self.worker: Any = None
         self.snapshot: bytes | None = None
+        self.snapshot_version = 0
         self.lookup: dict[str, Any] = {}
         self.request: int | None = None  # the feed now running
         self.gather_ready = False
@@ -382,10 +383,14 @@ class Host:
         if op == "checkpoint":
             # Restore a finished heap, never replay source or side-effecting tool calls.
             kernel.snapshot = await kernel.worker.dump()
+            kernel.snapshot_version += 1
             await self.release(kernel)
-            return {}
+            return {"version": kernel.snapshot_version}
         if op == "snapshot":
-            return {"snapshot": None if kernel.snapshot is None else base64.b64encode(kernel.snapshot).decode("ascii")}
+            return {
+                "snapshot": None if kernel.snapshot is None else base64.b64encode(kernel.snapshot).decode("ascii"),
+                "version": kernel.snapshot_version,
+            }
         if op == "feed":
             return await self.feed(kernel, request)
         if op == "set":
