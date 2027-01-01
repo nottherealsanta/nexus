@@ -908,7 +908,7 @@ impl Runtime {
     /// The report line naming values the child or its descendants shared and that are still in the store.
     pub(crate) async fn shared_report_line(&self, child_id: &str) -> String {
         let Ok(child) = self.session(child_id) else { return String::new() };
-        let Ok(root) = self.root(&child) else { return String::new() };
+        let Ok(root) = self.shared_store_root(&child) else { return String::new() };
         let Some(entries) = self.kernels.shared_entries(&root.id).await else { return String::new() };
         let mut writers = HashSet::from([child_id.to_owned()]);
         if let Ok(rows) = self.read_db(|db| db.descendants(child_id)) {

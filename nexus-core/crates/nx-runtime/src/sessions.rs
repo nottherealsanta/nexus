@@ -1542,9 +1542,25 @@ impl Runtime {
         Ok(())
     }
 
+    /// The session whose id keys the shared store: up by a non-empty `carried_to`, else `parent_id`.
+    pub(crate) fn shared_store_root(&self, session: &Session) -> CoreResult<Session> {
+        let mut current = session.clone();
+        let mut seen = HashSet::new();
+        while seen.insert(current.id.clone()) {
+            let up = current
+                .carried_to
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .or_else(|| current.parent_id.as_deref().filter(|id| !id.is_empty()));
+            let Some(up) = up else { return Ok(current) };
+            current = self.session(up)?;
+        }
+        Err(internal(format!("session cycle finding the shared store root of {}", session.id)))
+    }
+
     pub async fn shared_view(&self, session_id: &str) -> CoreResult<Value> {
         let session = self.session(session_id)?;
-        let root = self.root(&session)?;
+        let root = self.shared_store_root(&session)?;
         Ok(self.kernels.shared_payload(&root.id).await)
     }
 

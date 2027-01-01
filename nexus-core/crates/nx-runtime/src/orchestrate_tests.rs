@@ -708,7 +708,7 @@ async fn session_directory_child_write_lands_in_directory_end_to_end() {
 }
 
 async fn run_code_direct(runtime: &Runtime, session: &Session, code: &str) -> String {
-    let tree = runtime.root(session).unwrap();
+    let tree = runtime.shared_store_root(session).unwrap();
     let ctx = nx_types::ToolContext::new(std::path::PathBuf::from(&session.directory));
     let run = nx_tools::kernels::Run {
         root: session.id.clone(),
@@ -928,8 +928,18 @@ async fn root_handoff_with_carried_child_moves_the_shared_store_and_child_handof
         if has_text(request, "root context") {
             return Reply::Text("root ack".into());
         }
+        if has_text(request, "child context") {
+            return Reply::Text("child ack".into());
+        }
         if has_tool_call(request) {
             return Reply::Text("child done".into());
+        }
+        if has_text(request, "grandchild") {
+            return Reply::Call {
+                id: "g1".into(),
+                name: "code".into(),
+                arguments: json!({"code": "print(shared('from_child'))\nshare('from_grandchild', [3])\n'ok'"}),
+            };
         }
         Reply::Call {
             id: "c1".into(),
@@ -948,28 +958,84 @@ async fn root_handoff_with_carried_child_moves_the_shared_store_and_child_handof
     assert!(report.contains("child done") && report.contains("shared: from_child"), "{report}");
     let child = child_of(&runtime, &root.id).unwrap();
     *child_id.lock().unwrap() = Some(child.id.clone());
+    let names = |payload: &Value| -> Vec<String> {
+        payload["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["name"].as_str().map(str::to_owned))
+            .collect()
+    };
 
     let result = runtime.handoff(&root.id, "user").await.unwrap();
     let new_id = result["to"].as_str().unwrap().to_owned();
     let old = runtime.kernels.shared_payload(&root.id).await;
     assert!(old["entries"].as_array().unwrap().is_empty(), "{old}");
     let view = runtime.shared_view(&new_id).await.unwrap();
-    assert_eq!(view["entries"][0]["name"], json!("from_child"), "{view}");
+    assert!(names(&view).contains(&"from_child".into()), "{view}");
     let successor = runtime.session(&new_id).unwrap();
     let got = run_code_direct(&runtime, &successor, "print(shared('from_child'))").await;
     assert!(got.contains("[1, 2]"), "{got}");
     let child_now = runtime.session(&child.id).unwrap();
+    assert_eq!(child_now.parent_id.as_deref(), Some(root.id.as_str()));
     assert_eq!(child_now.carried_to.as_deref(), Some(new_id.as_str()));
     let got = run_code_direct(&runtime, &child_now, "print(shared('from_child'))").await;
     assert!(got.contains("[1, 2]"), "carried child: {got}");
     let line = runtime.shared_report_line(&child.id).await;
     assert!(line.contains("from_child"), "{line}");
 
+    let grandchild = runtime
+        .launch(
+            &child.id,
+            &json!({"agent": "quick", "prompt": "grandchild reads and writes", "wait": true}),
+            None,
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(grandchild.contains("child done") && grandchild.contains("shared: from_grandchild"), "{grandchild}");
+    let view = runtime.shared_view(&new_id).await.unwrap();
+    let stored = names(&view);
+    assert!(stored.contains(&"from_child".into()) && stored.contains(&"from_grandchild".into()), "{view}");
+    let got = run_code_direct(
+        &runtime,
+        &runtime.session(&child.id).unwrap(),
+        "print(shared('from_child'), shared('from_grandchild'))",
+    )
+    .await;
+    assert!(got.contains("[1, 2] [3]"), "{got}");
+
+    runtime.prompt(&child.id, Prompt { text: "child context".into(), ..Prompt::default() }).unwrap();
+    until(|| (has_assistant(&runtime, &child.id, "child ack") && !runtime.has_turn(&child.id)).then_some(())).await;
+    let second = runtime.handoff(&new_id, "user").await.unwrap();
+    let second_id = second["to"].as_str().unwrap().to_owned();
+    let old_new = runtime.kernels.shared_payload(&new_id).await;
+    assert!(old_new["entries"].as_array().unwrap().is_empty(), "{old_new}");
+    let view = runtime.shared_view(&second_id).await.unwrap();
+    let stored = names(&view);
+    assert!(stored.contains(&"from_child".into()) && stored.contains(&"from_grandchild".into()), "{view}");
+    let child_now = runtime.session(&child.id).unwrap();
+    assert_eq!(child_now.parent_id.as_deref(), Some(root.id.as_str()));
+    assert_eq!(child_now.carried_to.as_deref(), Some(second_id.as_str()));
+    let got = run_code_direct(&runtime, &child_now, "print(shared('from_child'), shared('from_grandchild'))").await;
+    assert!(got.contains("[1, 2] [3]"), "carried child after second handoff: {got}");
+
     let child_handoff = runtime.handoff(&child.id, "user").await.unwrap();
     let new_child = child_handoff["to"].as_str().unwrap().to_owned();
-    let kept = runtime.kernels.shared_payload(&new_id).await;
-    assert_eq!(kept["entries"][0]["name"], json!("from_child"), "{kept}");
+    let kept = runtime.kernels.shared_payload(&second_id).await;
+    let kept_names = names(&kept);
+    assert!(kept_names.contains(&"from_child".into()) && kept_names.contains(&"from_grandchild".into()), "{kept}");
     let moved = runtime.kernels.shared_payload(&new_child).await;
     assert!(moved["entries"].as_array().unwrap().is_empty(), "{moved}");
+    until(|| {
+        let ids = runtime.read_db(|db| db.tree_ids(&root.id)).unwrap();
+        let active = runtime.active_sessions();
+        (!ids.iter().any(|id| active.contains(id))).then_some(())
+    })
+    .await;
+    runtime.archive_session(&root.id, true, false).unwrap();
+    let after_archive = runtime.shared_view(&second_id).await.unwrap();
+    let stored = names(&after_archive);
+    assert!(stored.contains(&"from_child".into()) && stored.contains(&"from_grandchild".into()), "{after_archive}");
     runtime.shutdown().await;
 }
