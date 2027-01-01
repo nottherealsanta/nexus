@@ -32,6 +32,8 @@ mod browser;
 mod live;
 #[path = "cases/manager_fallback.rs"]
 mod manager_fallback;
+#[path = "cases/manager_message.rs"]
+mod manager_message;
 
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";

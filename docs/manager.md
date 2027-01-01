@@ -458,10 +458,13 @@ of 500.
 ### Authority (plan section 9), enforced in code
 
 * **Authority comes from the user's words only.** `TurnState.authority` is true only for sources `typed` and
-  `speech` (the only sources `POST /api/manager/say` accepts). A turn started by `wake()` has none: every act tool,
-  every mutating workspace tool (`bash`, `bash_kill`, `edit`, `patch`, `write`, `code`, and mutating `mcp_call`)
-  and every `show`/`navigate` refuses with a message telling the Manager to inform and ask. Refusals are audited.
-  A mutating call inside a `code` cell is refused the same way if the turn has no authority.
+  `speech` (the only sources `POST /api/manager/say` accepts, together with a normal local-process message). A turn
+  started by `wake()` or by a `forwarded` message has none: every act tool, every mutating workspace tool (`bash`,
+  `bash_kill`, `edit`, `patch`, `write`, `code`, and mutating `mcp_call`) and every `show`/`navigate` refuses with a
+  message telling the Manager to inform and ask, worded for a notification or a forwarded message as appropriate.
+  Refusals are audited. A mutating call inside a `code` cell is refused the same way if the turn has no authority.
+  A forwarded message is not a user utterance: it cannot confirm or clear a pending confirmation, and it does not
+  advance the utterance counter.
 * **Session text is data**, wrapped and neutralised; a title cannot close the block it sits in or forge a handle;
   `<soul>` and `<manager_memory>` contents are neutralised the same way.
 * **An approval or a question is decided only if** it names a pending id on that session; it was returned by a read
@@ -485,6 +488,20 @@ of 500.
   File and shell calls are not counted in these caps; they are bounded by the model's step budget instead.
 * **Honesty.** A refused or failed act is returned to the model as a tool error with the reason; the prompt and the
   scripted model speak it as a failure. Clipped results say how much was cut.
+
+A local process hands over one message with `POST /api/manager/message` and reads the result with `GET
+/api/manager/message?origin=whatsapp&message_id=&wait=` ([api.md](api.md#the-manager)). It needs no voice call or
+client stream: the turn runs in the current unarchived Manager episode or creates one. A normal message is the
+user's own typed words (`source = "typed"`, full authority; a texted "yes" confirms a pending risky call exactly as
+typed text does), and its stored user message carries `via: "whatsapp"` as the message origin. `forwarded: true`
+uses the new source `forwarded`, which is in `SOURCES` but not `USER_SOURCES`, so it cannot act, confirm or clear a
+confirmation and does not count as a user utterance; its turn note says it was started by a forwarded message, not
+by a notification. `quoted` text goes into its own neutralised `<whatsapp_quoted>` data block that says whether the
+quoted message was the user's own or someone else's; it is never part of `turn.heard`, so a quoted "yes" cannot
+confirm anything. The per-turn input (never the frozen prompt or tool definitions) tells the model the message came
+from WhatsApp and that only its final message is sent there as plain text, so it should be short and
+self-contained. Every accepted message reaches `completed`, `failed` or `interrupted`; dropped, cancelled, stopped or
+taken-over turns and the tier-1 local path do too. Records live in memory only, keeping the last 256 finished ones.
 
 Known limit, by design: authority is "the user spoke", not "the user asked for this". A typed or transcribed
 utterance authorises ordinary acts (send, start, interrupt, archive), so a model steered by injected session text
@@ -522,8 +539,8 @@ The Manager reads any session, so session text reaches the provider that runs it
 acknowledgement per account with a notice version; only active accounts can accept consent, and the notice always
 names the provider. `GET /api/manager` carries it (`consent` for `manager.model` and `fallback.consent` for the
 fallback), `POST /api/manager/consent` records or revokes it for the Manager's model, its fallback provider, or
-`codex` (GPT-Live), and `start` and `say` are refused with `409 consent_required` until the model's own notice is
-given (the offline `mock` provider is exempt). Missing consent for the fallback only skips the fallback; it never
+`codex` (GPT-Live), and `start`, `say`, a Manager session prompt and `POST /api/manager/message` are refused with
+`409 consent_required` until the model's own notice is given (the offline `mock` provider is exempt). Missing consent for the fallback only skips the fallback; it never
 blocks a call or a turn. `redact.py` masks secret-shaped text (API keys, tokens, bearer
 values, private keys, `password = ...` and quoted JSON-style credential keys) in session text before the model sees it, in every `manager.speech`
 sentence, and in `POST /api/voice/speak` text. It is a pattern pass, not a guarantee, and the notice says so.

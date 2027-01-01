@@ -1,8 +1,8 @@
 //! One Manager turn: what began it, what it may do, and how its words become speech.
 //!
 //! `TurnState` carries the authority of section 9. A turn that begins with the user's own words (`typed` or
-//! `speech`) may act; one that does not (a notification `wake`) may only inform and ask. The tools check this in
-//! code, so it holds when the prompt fails.
+//! `speech`) may act; one that does not (a notification `wake`, a `forwarded` message) may only inform and ask.
+//! The tools check this in code, so it holds when the prompt fails.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -12,7 +12,7 @@ use crate::retrieval::Clock;
 
 /// Sources that carry the user's own words. Everything else is informational only.
 pub const USER_SOURCES: [&str; 2] = ["typed", "speech"];
-pub const SOURCES: [&str; 3] = ["typed", "speech", "wake"];
+pub const SOURCES: [&str; 4] = ["typed", "speech", "wake", "forwarded"];
 const MAX_CHUNK_CHARS: usize = 400;
 
 /// The Manager's current turn.
@@ -43,6 +43,9 @@ pub struct TurnState {
     pub local: Option<crate::menu::Binding>,
     pub voice_transcript: Option<String>,
     pub voice_hint: Option<String>,
+    pub via: Option<String>,
+    pub quoted: Option<crate::service::QuotedMessage>,
+    pub message: Option<crate::service::MessageKey>,
 }
 
 impl TurnState {

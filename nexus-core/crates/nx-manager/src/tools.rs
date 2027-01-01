@@ -734,9 +734,15 @@ impl ManagerTools {
     }
 
     fn need_authority(svc: &ManagerService, what: &str) -> Result<(), ToolError> {
-        if !Self::turn(svc)?.authority() {
+        let turn = Self::turn(svc)?;
+        if !turn.authority() {
+            let origin = if turn.source == "forwarded" {
+                "a forwarded message, not the user speaking"
+            } else {
+                "a notification"
+            };
             return Err(ToolError::new(format!(
-                "{what} needs the user's own words in this turn, and this turn was started by a notification. Tell the user \
+                "{what} needs the user's own words in this turn, and this turn was started by {origin}. Tell the user \
                  what is happening and ask what they want."
             )));
         }

@@ -1288,6 +1288,14 @@
  },
  {
   "methods": [
+   "GET",
+   "HEAD",
+   "POST"
+  ],
+  "path": "/api/manager/message"
+ },
+ {
+  "methods": [
    "POST"
   ],
   "path": "/api/manager/live/stop"

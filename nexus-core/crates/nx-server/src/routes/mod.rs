@@ -654,6 +654,7 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: GET_PUT, pattern: "/api/manager/memory", wrapped: true, handler: manager::memory },
         RouteSpec { methods: POST, pattern: "/api/manager/consent", wrapped: true, handler: manager::consent },
         RouteSpec { methods: GET_POST, pattern: "/api/manager/session", wrapped: true, handler: manager::session },
+        RouteSpec { methods: GET_POST, pattern: "/api/manager/message", wrapped: true, handler: manager::message },
         RouteSpec { methods: POST, pattern: "/api/manager/live/stop", wrapped: true, handler: manager::live_stop },
         RouteSpec { methods: POST, pattern: "/api/manager/start", wrapped: true, handler: manager::start },
         RouteSpec { methods: POST, pattern: "/api/manager/wake", wrapped: true, handler: manager::wake },

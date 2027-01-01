@@ -362,6 +362,40 @@ pub fn say(app: Arc<App>, mut ctx: Ctx) -> Reply {
     })
 }
 
+pub fn message(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        if ctx.method == "POST" {
+            let body = ctx.body().await?;
+            let result = manager(&app)?.send_message(&Value::Object(body)).await.map_err(say_error)?;
+            return Ok(HttpResponse::json(202, &result));
+        }
+        let origin = ctx.query_param("origin");
+        if origin != "whatsapp" {
+            return Err(CoreError::Invalid("origin must be 'whatsapp'".into()));
+        }
+        let message_id = ctx.query_param("message_id");
+        let id_len = message_id.chars().count();
+        if !(1..=200).contains(&id_len) {
+            return Err(CoreError::Invalid("message_id must be a string of 1-200 characters".into()));
+        }
+        let wait = match ctx.query.get("wait") {
+            None => 0.0,
+            Some(raw) => {
+                let wait: f64 =
+                    raw.parse().map_err(|_| CoreError::Invalid("wait must be a number from 0 to 30".into()))?;
+                if !wait.is_finite() || !(0.0..=30.0).contains(&wait) {
+                    return Err(CoreError::Invalid("wait must be a number from 0 to 30".into()));
+                }
+                wait
+            }
+        };
+        let Some(result) = manager(&app)?.message_status(origin, message_id, wait).await else {
+            return Err(CoreError::NotFound("no message with that id".into()));
+        };
+        ok_no_store(&result)
+    })
+}
+
 pub fn cancel(app: Arc<App>, mut ctx: Ctx) -> Reply {
     Box::pin(async move {
         let body = ctx.body().await?;

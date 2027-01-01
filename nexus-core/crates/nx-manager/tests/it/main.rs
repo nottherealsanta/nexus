@@ -11,6 +11,7 @@ mod essentials;
 mod fallback;
 mod guards;
 mod memory;
+mod message;
 mod modal;
 mod parity;
 mod project_brief;

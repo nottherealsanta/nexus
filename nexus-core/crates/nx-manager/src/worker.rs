@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::service::{Call, Forbidden, ManagerService, Utterance, VoiceFront, lock_state};
+use crate::service::{Call, Forbidden, ManagerService, MessageKey, Utterance, VoiceFront, lock_state};
 use crate::turn::{TurnState, USER_SOURCES};
 
 pub(crate) struct Worker {
@@ -35,6 +35,7 @@ struct TurnGuard<'a> {
     call_id: String,
     turn_id: String,
     delegation_id: Option<String>,
+    message: Option<MessageKey>,
 }
 
 impl Drop for TurnGuard<'_> {
@@ -51,6 +52,9 @@ impl Drop for TurnGuard<'_> {
             let error = state.call.as_ref().filter(|c| c.call_id == self.call_id).and_then(|c| c.error.clone());
             (turn, state.live.clone(), error)
         };
+        if let Some(message) = &self.message {
+            self.service.finish_message(message, "interrupted", None, None);
+        }
         self.service.note_activity(Some(&self.call_id));
         if let Some(live) = live {
             let spoke = turn.as_ref().is_some_and(|t| !t.spoken.is_empty());
@@ -88,8 +92,14 @@ impl ManagerService {
                     () = wake.notified() => continue,
                 }
             };
+            let message = utterance.message.clone();
             tokio::select! {
-                () = cancel.cancelled() => return,
+                () = cancel.cancelled() => {
+                    if let Some(message) = &message {
+                        self.finish_message(message, "interrupted", None, None);
+                    }
+                    return;
+                }
                 () = self.run_turn(&call, utterance) => {}
             }
             if call.typed_only {
@@ -112,36 +122,61 @@ impl ManagerService {
     pub(crate) async fn run_turn(&self, call: &Call, utterance: Utterance) {
         let turn_id = utterance.turn_id.clone();
         let delegation_id = utterance.delegation_id.clone();
-        {
+        let message_key = utterance.message.clone();
+        let active = {
             let mut state = lock_state(self);
-            let turns = {
-                let Some(current) = state.call.as_mut().filter(|c| c.active && c.call_id == call.call_id) else {
-                    return;
+            let active = state.call.as_ref().is_some_and(|c| c.active && c.call_id == call.call_id);
+            if active {
+                let turns = {
+                    let current = state.call.as_mut().filter(|c| c.active && c.call_id == call.call_id);
+                    match current {
+                        Some(current) => {
+                            current.turns += 1;
+                            current.turns
+                        }
+                        None => 0,
+                    }
                 };
-                current.turns += 1;
-                current.turns
-            };
-            let from_user = USER_SOURCES.contains(&utterance.source.as_str());
-            if from_user {
-                state.user_utterances += 1;
-                if crate::tools::ManagerTools::clear_no(&utterance.text) {
-                    let previous = state.user_utterances.saturating_sub(1);
-                    let removed = state.confirmations.discard_asked_at(previous);
-                    state.confirmation_order.retain(|key| !removed.contains(key));
+                let from_user = USER_SOURCES.contains(&utterance.source.as_str());
+                if from_user {
+                    state.user_utterances += 1;
+                    if crate::tools::ManagerTools::clear_no(&utterance.text) {
+                        let previous = state.user_utterances.saturating_sub(1);
+                        let removed = state.confirmations.discard_asked_at(previous);
+                        state.confirmation_order.retain(|key| !removed.contains(key));
+                    }
                 }
+                let utterance_number = state.user_utterances;
+                let mut turn = TurnState::new(utterance.turn_id, utterance.source, utterance.text, turns);
+                turn.utterance = utterance_number;
+                turn.delegation_id = utterance.delegation_id;
+                turn.episode_id = utterance.episode_id;
+                turn.voice_transcript = utterance.voice_transcript;
+                turn.voice_hint = utterance.voice_hint;
+                turn.local = utterance.local;
+                turn.via = utterance.via;
+                turn.quoted = utterance.quoted;
+                turn.message = utterance.message;
+                state.turn = Some(turn);
             }
-            let utterance_number = state.user_utterances;
-            let mut turn = TurnState::new(utterance.turn_id, utterance.source, utterance.text, turns);
-            turn.utterance = utterance_number;
-            turn.delegation_id = utterance.delegation_id;
-            turn.episode_id = utterance.episode_id;
-            turn.voice_transcript = utterance.voice_transcript;
-            turn.voice_hint = utterance.voice_hint;
-            turn.local = utterance.local;
-            state.turn = Some(turn);
+            active
+        };
+        if !active {
+            if let Some(key) = &message_key {
+                self.finish_message(key, "interrupted", None, None);
+            }
+            return;
         }
-        let _guard =
-            TurnGuard { service: self, call_id: call.call_id.clone(), turn_id: turn_id.clone(), delegation_id };
+        if let Some(key) = &message_key {
+            self.set_message_running(key);
+        }
+        let _guard = TurnGuard {
+            service: self,
+            call_id: call.call_id.clone(),
+            turn_id: turn_id.clone(),
+            delegation_id,
+            message: message_key.clone(),
+        };
         self.set_phase(&call.call_id, "thinking");
         let message = match AssertUnwindSafe(self.execute(call, &turn_id)).catch_unwind().await {
             Ok(Ok(())) => return,
@@ -149,7 +184,16 @@ impl ManagerService {
             Err(_) => "the turn stopped on an internal error".to_owned(),
         };
         tracing::warn!(error = %crate::redact::redact(&message), "manager turn failed");
-        self.fail(call, &turn_id, "manager_error", &message, "Try again; if it keeps failing, run nexus doctor.");
+        let fix = "Try again; if it keeps failing, run nexus doctor.";
+        self.fail(call, &turn_id, "manager_error", &message, fix);
+        if let Some(key) = &message_key {
+            self.finish_message(
+                key,
+                "failed",
+                None,
+                Some(json!({"code": "manager_error", "message": message, "fix": fix})),
+            );
+        }
     }
 
     /// Seconds of silence after which an idle call ends.
@@ -203,7 +247,7 @@ impl ManagerService {
     /// Mark the call ended and take its voice and worker. Synchronous.
     pub(crate) fn retire(&self, call: &Call, publish: bool) -> Retired {
         let episode = self.preferred_episode_id();
-        let (retired, ended) = {
+        let (retired, ended, dropped, turn_message) = {
             let mut state = lock_state(self);
             let ended = state.call.as_mut().filter(|c| c.call_id == call.call_id).map(|c| {
                 c.active = false;
@@ -215,15 +259,21 @@ impl ManagerService {
             }
             Self::carry_voice_transcript(&mut state);
             state.live_starting = false;
-            state.queue.clear();
+            let dropped: Vec<Utterance> = state.queue.drain(..).collect();
             state.voice_work.clear();
+            let mut turn_message = None;
             let interrupt = state.turn.as_mut().and_then(|turn| {
-                let episode = turn.episode_id.clone().or(episode)?;
                 turn.cancelled = true;
+                turn_message = turn.message.clone();
+                let episode = turn.episode_id.clone().or(episode)?;
                 Some((episode, turn.turn_id.clone()))
             });
-            (Retired { voice: state.live.take(), worker: state.worker.take(), interrupt }, ended)
+            (Retired { voice: state.live.take(), worker: state.worker.take(), interrupt }, ended, dropped, turn_message)
         };
+        self.interrupt_utterances(&dropped);
+        if let Some(message) = &turn_message {
+            self.finish_message(message, "interrupted", None, None);
+        }
         self.holder_view.reset();
         self.stage.forget_card();
         if publish && let Some(ended) = ended {
@@ -284,10 +334,10 @@ impl ManagerService {
     /// Barge-in: stop speech now; cancel the turn only if nothing has had side effects.
     pub async fn cancel(&self, stream_id: &str) -> Result<Value, Forbidden> {
         let call = self.holder(stream_id)?;
-        let (turn_id, live, dropped) = {
+        let (turn_id, live, dropped, dropped_utterances) = {
             let mut state = lock_state(self);
-            let dropped = state.queue.len();
-            state.queue.clear();
+            let dropped_utterances: Vec<Utterance> = state.queue.drain(..).collect();
+            let dropped = dropped_utterances.len();
             if let Some(current) = state.call.as_mut() {
                 current.speaking = false;
             }
@@ -296,8 +346,9 @@ impl ManagerService {
                 turn.muted = true;
                 turn.turn_id.clone()
             });
-            (turn_id, live, dropped)
+            (turn_id, live, dropped, dropped_utterances)
         };
+        self.interrupt_utterances(&dropped_utterances);
         let Some(turn_id) = turn_id else {
             return Ok(json!({"cancelled": false, "muted": false, "dropped": dropped}));
         };
@@ -305,7 +356,7 @@ impl ManagerService {
             live.stop_speaking().await;
         }
         let fallback = self.current_episode_id();
-        let episode = {
+        let (episode, cancelled_message) = {
             let mut state = lock_state(self);
             match state.turn.as_mut().filter(|t| t.turn_id == turn_id) {
                 Some(turn) if turn.acted => {
@@ -314,11 +365,14 @@ impl ManagerService {
                 }
                 Some(turn) => {
                     turn.cancelled = true;
-                    turn.episode_id.clone().or(fallback)
+                    (turn.episode_id.clone().or(fallback), turn.message.clone())
                 }
-                None => None,
+                None => (None, None),
             }
         };
+        if let Some(message) = &cancelled_message {
+            self.finish_message(message, "interrupted", None, None);
+        }
         if let Some(episode) = episode
             && let Err(error) = self.runtime.interrupt(&episode, "the turn was interrupted").await
         {

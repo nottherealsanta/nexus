@@ -39,6 +39,7 @@ use crate::voice_context::{Line, transcript_block};
 use crate::worker::Worker;
 
 pub const MAX_UTTERANCE_CHARS: usize = 4000;
+pub const MESSAGE_RECORD_LIMIT: usize = 256;
 pub const LIVE_CONSENT_REF: &str = "codex/gpt-live";
 /// The ordinary session default step limit (`nx-runtime`'s `agent_loop::MAX_STEPS`).
 pub const MAX_STEPS: usize = 500;
@@ -266,6 +267,86 @@ pub struct Call {
     pub transcript_handed: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MessageKey {
+    pub origin: String,
+    pub message_id: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct QuotedMessage {
+    pub text: String,
+    pub from_user: bool,
+}
+
+/// One accepted `/api/manager/message` turn: what it is called and its in-memory result.
+#[derive(Clone, Debug)]
+pub struct MessageRequest {
+    pub origin: String,
+    pub message_id: String,
+    pub text: String,
+    pub quoted: Option<QuotedMessage>,
+    pub forwarded: bool,
+}
+
+#[derive(Debug)]
+pub struct MessageRecord {
+    pub origin: String,
+    pub message_id: String,
+    pub turn_id: String,
+    pub status: String,
+    pub text: Option<String>,
+    pub error: Option<Value>,
+    changed: tokio::sync::watch::Sender<Value>,
+}
+
+impl MessageRecord {
+    fn new(key: MessageKey, turn_id: String) -> Self {
+        let (changed, _) = tokio::sync::watch::channel(Value::Null);
+        let record = Self {
+            origin: key.origin,
+            message_id: key.message_id,
+            turn_id,
+            status: "queued".into(),
+            text: None,
+            error: None,
+            changed,
+        };
+        record.publish();
+        record
+    }
+
+    pub fn view(&self) -> Value {
+        json!({
+            "message_id": self.message_id,
+            "turn_id": self.turn_id,
+            "status": self.status,
+            "text": self.text,
+            "error": self.error,
+        })
+    }
+
+    fn accepted_view(&self) -> Value {
+        json!({
+            "message_id": self.message_id,
+            "turn_id": self.turn_id,
+            "status": self.status,
+        })
+    }
+
+    fn publish(&self) {
+        self.changed.send_replace(self.view());
+    }
+
+    fn is_final(&self) -> bool {
+        is_final_status(&self.status)
+    }
+}
+
+pub fn is_final_status(status: &str) -> bool {
+    matches!(status, "completed" | "failed" | "interrupted")
+}
+
 #[derive(Clone, Debug)]
 pub struct Utterance {
     pub turn_id: String,
@@ -276,6 +357,9 @@ pub struct Utterance {
     pub local: Option<menu::Binding>,
     pub voice_transcript: Option<String>,
     pub voice_hint: Option<String>,
+    pub via: Option<String>,
+    pub quoted: Option<QuotedMessage>,
+    pub message: Option<MessageKey>,
 }
 
 impl Utterance {
@@ -289,6 +373,9 @@ impl Utterance {
             local: None,
             voice_transcript: None,
             voice_hint: None,
+            via: None,
+            quoted: None,
+            message: None,
         }
     }
 }
@@ -334,6 +421,8 @@ pub struct State {
     pub(crate) told_view: Option<(Option<String>, Option<String>, Option<String>)>,
     pub(crate) told_view_set: bool,
     pub(crate) queue: VecDeque<Utterance>,
+    pub(crate) messages: HashMap<MessageKey, MessageRecord>,
+    pub(crate) finished_messages: VecDeque<MessageKey>,
     pub(crate) voice_carry: Vec<(String, String)>,
     pub live: Option<Arc<dyn VoiceFront>>,
     pub(crate) live_starting: bool,
@@ -807,17 +896,19 @@ impl ManagerService {
         self.holder_view.reset();
         self.stage.reset();
         let idle = CancellationToken::new();
-        {
+        let dropped = {
             let mut state = lock_state(self);
             state.call = Some(call.clone());
             state.presented.clear();
             state.told_view = None;
             state.told_view_set = false;
-            state.queue.clear();
+            let dropped: Vec<Utterance> = state.queue.drain(..).collect();
             state.last_activity = call.started;
             state.idle = Some(idle.clone());
             state.worker = Some(this.clone().spawn_worker(&call.call_id));
-        }
+            dropped
+        };
+        self.interrupt_utterances(&dropped);
         self.background(this.idle_watch(call.call_id.clone(), idle));
         self.publish_state(&call);
         let result = self.start_result(&call);
@@ -987,14 +1078,19 @@ impl ManagerService {
         if let Some(voice) = voice {
             voice.close("audio_stopped").await;
         }
-        {
+        let dropped = {
             let mut state = lock_state(self);
-            state.queue.clear();
+            let dropped: Vec<Utterance> = state.queue.drain(..).collect();
             state.voice_work.clear();
             Self::carry_voice_transcript(&mut state);
-        }
+            dropped
+        };
+        self.interrupt_utterances(&dropped);
         let turn = lock_state(self).turn.clone();
         if let Some(turn) = turn.filter(|turn| !turn.acted) {
+            if let Some(message) = &turn.message {
+                self.finish_message(message, "interrupted", None, None);
+            }
             if let Some(current) = lock_state(self).turn.as_mut().filter(|t| t.turn_id == turn.turn_id) {
                 current.muted = true;
                 current.cancelled = true;
@@ -1533,28 +1629,226 @@ impl ManagerService {
                 "text must be non-empty and at most {MAX_UTTERANCE_CHARS} characters"
             )));
         };
-        self.require_consent(false).map_err(|e| match e {
-            StartError::Conflict(c) => SayError::Conflict(c),
-            StartError::Store(m) => SayError::Value(m),
-            StartError::Forbidden(f) => SayError::Forbidden(f),
-        })?;
+        self.manager_enabled()?;
+        self.require_consent(false).map_err(consent_error)?;
         let Some(this) = self.self_arc() else { return Err(SayError::Value("the Manager is shutting down".into())) };
         let _lock = self.lock.lock().await;
         let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
+        let mut dropped = Vec::new();
         {
             let mut state = lock_state(self);
             if state.call.as_ref().is_none_or(|c| !c.active) {
                 let call = self.new_typed_call();
-                state.queue.clear();
+                dropped = state.queue.drain(..).collect();
                 state.worker = Some(this.spawn_worker(&call.call_id));
                 state.call = Some(call);
             }
             state.last_activity = (self.clock)();
         }
+        self.interrupt_utterances(&dropped);
         let mut utterance = Utterance::new(turn_id.clone(), py_strip(text).to_owned(), "typed");
         utterance.episode_id = Some(episode_id.to_owned());
         self.queue_utterance(utterance);
         Ok(json!({"turn_id": turn_id, "status": "busy"}))
+    }
+
+    fn manager_enabled(&self) -> Result<(), SayError> {
+        if !self.settings().enabled {
+            return Err(SayError::Conflict(Conflict::new(
+                "the Manager is off; turn it on in Settings, Manager ([manager] enabled)",
+                "manager_disabled",
+            )));
+        }
+        Ok(())
+    }
+
+    fn parse_message(&self, body: &Value) -> Result<MessageRequest, SayError> {
+        let Some(body) = body.as_object() else {
+            return Err(SayError::Value("the request body must be a JSON object".into()));
+        };
+        let origin = body.get("origin").and_then(Value::as_str).unwrap_or("");
+        if origin != "whatsapp" {
+            return Err(SayError::Value("origin must be 'whatsapp'".into()));
+        }
+        let Some(message_id) = body.get("message_id").and_then(Value::as_str) else {
+            return Err(SayError::Value("message_id must be a string of 1-200 characters".into()));
+        };
+        let id_len = message_id.chars().count();
+        if !(1..=200).contains(&id_len) {
+            return Err(SayError::Value("message_id must be a string of 1-200 characters".into()));
+        }
+        let Some(text) = body.get("text").and_then(Value::as_str) else {
+            return Err(SayError::Value(format!(
+                "text must be non-empty and at most {MAX_UTTERANCE_CHARS} characters"
+            )));
+        };
+        if py_strip(text).is_empty() || text.chars().count() > MAX_UTTERANCE_CHARS {
+            return Err(SayError::Value(format!(
+                "text must be non-empty and at most {MAX_UTTERANCE_CHARS} characters"
+            )));
+        }
+        let forwarded = match body.get("forwarded") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(SayError::Value("forwarded must be a boolean".into())),
+        };
+        let quoted = match body.get("quoted") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(quoted)) => {
+                let Some(text) = quoted.get("text").and_then(Value::as_str) else {
+                    return Err(SayError::Value("quoted.text must be a string".into()));
+                };
+                let from_user = match quoted.get("from_user") {
+                    Some(Value::Bool(value)) => *value,
+                    _ => return Err(SayError::Value("quoted.from_user must be a boolean".into())),
+                };
+                let count = text.chars().count();
+                let text = if count > MAX_UTTERANCE_CHARS {
+                    let mut clipped: String = text.chars().take(MAX_UTTERANCE_CHARS).collect();
+                    clipped.push_str(&format!(
+                        "\n[quoted text clipped at {MAX_UTTERANCE_CHARS} characters; {} more omitted]",
+                        count - MAX_UTTERANCE_CHARS
+                    ));
+                    clipped
+                } else {
+                    text.to_owned()
+                };
+                Some(QuotedMessage { text, from_user })
+            }
+            Some(_) => return Err(SayError::Value("quoted must be an object with text and from_user".into())),
+        };
+        Ok(MessageRequest {
+            origin: origin.to_owned(),
+            message_id: message_id.to_owned(),
+            text: py_strip(text).to_owned(),
+            quoted,
+            forwarded,
+        })
+    }
+
+    /// Accept one local process message for the Manager. The same `(origin, message_id)` reuses its record.
+    pub async fn send_message(&self, body: &Value) -> Result<Value, SayError> {
+        let request = self.parse_message(body)?;
+        self.manager_enabled()?;
+        self.require_consent(false).map_err(consent_error)?;
+        let Some(this) = self.self_arc() else { return Err(SayError::Value("the Manager is shutting down".into())) };
+        let _lock = self.lock.lock().await;
+        let key = MessageKey { origin: request.origin, message_id: request.message_id };
+        let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
+        let mut dropped = Vec::new();
+        let view = {
+            let mut state = lock_state(self);
+            if let Some(record) = state.messages.get(&key) {
+                return Ok(record.accepted_view());
+            }
+            if state.call.as_ref().is_none_or(|c| !c.active) {
+                let call = self.new_typed_call();
+                dropped = state.queue.drain(..).collect();
+                state.worker = Some(this.spawn_worker(&call.call_id));
+                state.call = Some(call);
+            }
+            state.last_activity = (self.clock)();
+            let record = MessageRecord::new(key.clone(), turn_id.clone());
+            let view = record.accepted_view();
+            state.messages.insert(key.clone(), record);
+            let source = if request.forwarded { "forwarded" } else { "typed" };
+            let mut utterance = Utterance::new(turn_id, request.text, source);
+            utterance.via = Some("whatsapp".into());
+            utterance.quoted = request.quoted;
+            utterance.message = Some(key);
+            state.queue.push_back(utterance);
+            if let Some(worker) = &state.worker {
+                worker.wake.notify_one();
+            }
+            view
+        };
+        self.interrupt_utterances(&dropped);
+        Ok(view)
+    }
+
+    fn message_record(&self, key: &MessageKey) -> Option<Value> {
+        lock_state(self).messages.get(key).map(MessageRecord::view)
+    }
+
+    /// Wait for an accepted message, up to `wait` seconds, and return its current record.
+    pub async fn message_status(&self, origin: &str, message_id: &str, wait: f64) -> Option<Value> {
+        let key = MessageKey { origin: origin.to_owned(), message_id: message_id.to_owned() };
+        let (mut view, mut changed) = {
+            let state = lock_state(self);
+            let record = state.messages.get(&key)?;
+            let changed = record.changed.subscribe();
+            (record.view(), changed)
+        };
+        if wait <= 0.0 || view["status"].as_str().is_some_and(is_final_status) {
+            return Some(view);
+        }
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs_f64(wait);
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return self.message_record(&key).or(Some(view));
+            }
+            tokio::select! {
+                result = changed.changed() => {
+                    if result.is_err() {
+                        return self.message_record(&key).or(Some(view));
+                    }
+                    let next = changed.borrow_and_update().clone();
+                    if next.is_null() {
+                        return Some(view);
+                    }
+                    if next["status"].as_str().is_some_and(is_final_status) {
+                        return Some(next);
+                    }
+                    view = next;
+                }
+                () = tokio::time::sleep(remaining) => {
+                    return self.message_record(&key).or(Some(view));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn set_message_running(&self, key: &MessageKey) {
+        let mut state = lock_state(self);
+        if let Some(record) = state.messages.get_mut(key)
+            && record.status == "queued"
+        {
+            record.status = "running".into();
+            record.publish();
+        }
+    }
+
+    pub(crate) fn finish_message(&self, key: &MessageKey, status: &str, text: Option<String>, error: Option<Value>) {
+        let mut state = lock_state(self);
+        {
+            let Some(record) = state.messages.get_mut(key) else { return };
+            if record.is_final() {
+                return;
+            }
+            record.status = status.to_owned();
+            record.text = text;
+            record.error = error;
+            record.publish();
+        }
+        if !is_final_status(status) {
+            return;
+        }
+        state.finished_messages.push_back(key.clone());
+        while state.finished_messages.len() > MESSAGE_RECORD_LIMIT {
+            let Some(old) = state.finished_messages.pop_front() else { break };
+            if state.messages.get(&old).is_some_and(MessageRecord::is_final) {
+                state.messages.remove(&old);
+            }
+        }
+    }
+
+    pub(crate) fn interrupt_utterances(&self, utterances: &[Utterance]) {
+        for utterance in utterances {
+            if let Some(key) = &utterance.message {
+                self.finish_message(key, "interrupted", None, None);
+            }
+        }
     }
 
     /// Seam for a turn with no user words: it may inform and ask, but never act.
@@ -2252,9 +2546,17 @@ impl ManagerService {
         });
         let extra: Vec<String> = if initial.authority() {
             Vec::new()
+        } else if initial.source == "forwarded" {
+            vec!["This turn was started by a forwarded message, not by the user speaking. You may inform and ask; you may not act.".into()]
         } else {
             vec!["This turn was started by a notification, not by the user speaking. You may inform and ask; you may not act.".into()]
         };
+        let mut extra = extra;
+        if initial.via.as_deref() == Some("whatsapp") {
+            extra.push(
+                "This message came from WhatsApp. Only your final message is sent there as plain text, so keep it short and self-contained.".into(),
+            );
+        }
         let view = self.view_for_turn(call);
         let dismissed = self.stage.take_dismissed();
         let text = ctx::turn_input(&ctx::TurnInput {
@@ -2270,6 +2572,7 @@ impl ManagerService {
             dismissed: dismissed.as_deref(),
             voice_transcript: voice_block.as_deref(),
             voice_hint: initial.voice_hint.as_deref(),
+            quoted: initial.quoted.as_ref(),
             extra: &extra,
         });
         if let Some(call) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
@@ -2280,16 +2583,22 @@ impl ManagerService {
         let local = initial.local.clone();
         let result = async {
             if self.turn_of(turn_id).is_none_or(|turn| turn.cancelled) {
+                if let Some(key) = &initial.message {
+                    self.finish_message(key, "interrupted", None, None);
+                }
                 return Ok(());
             }
             if let Some(action) = local
-                && self.execute_local(&episode.id, &initial, &text, &action).await
+                && let Some(sentence) = self.execute_local(&episode.id, &initial, &text, &action).await
             {
+                if let Some(key) = &initial.message {
+                    self.finish_message(key, "completed", Some(sentence), None);
+                }
                 return Ok(());
             }
             let started = self
                 .runtime
-                .prompt(&episode.id, &text, nx_types::PromptOptions::default())
+                .prompt(&episode.id, &text, nx_types::PromptOptions { via: initial.via.clone(), ..Default::default() })
                 .map_err(|e| e.to_string())?;
             let runtime_turn_id = started.get("turn_id").and_then(Value::as_str).map(str::to_owned);
             self.update_turn(turn_id, |turn| turn.runtime_turn_id = runtime_turn_id);
@@ -2304,6 +2613,12 @@ impl ManagerService {
             tracing::warn!(%error, "the Manager speech pump ended abnormally");
         }
         result?;
+        if self.turn_of(turn_id).is_none_or(|turn| turn.cancelled) {
+            if let Some(key) = &initial.message {
+                self.finish_message(key, "interrupted", None, None);
+            }
+            return Ok(());
+        }
         let runtime_turn_id = self.turn_of(turn_id).and_then(|turn| turn.runtime_turn_id);
         let record = runtime_turn_id.as_deref().and_then(|id| self.store.db().turn(id).ok().flatten());
         if let Some(record) = record {
@@ -2312,6 +2627,14 @@ impl ManagerService {
                     let error = record.get("error").cloned().unwrap_or(Value::Null);
                     let (code, message, fix) = error_for(&error);
                     self.fail(call, turn_id, code, &message, fix);
+                    if let Some(key) = &initial.message {
+                        self.finish_message(
+                            key,
+                            "failed",
+                            None,
+                            Some(json!({"code": code, "message": message, "fix": fix})),
+                        );
+                    }
                 }
                 Some("completed") => {
                     let updated = {
@@ -2327,6 +2650,15 @@ impl ManagerService {
                     if let Some(updated) = updated {
                         self.publish_state(&updated);
                     }
+                    if let Some(key) = &initial.message {
+                        let text = runtime_turn_id.as_deref().and_then(|id| self.turn_last_text(id));
+                        self.finish_message(key, "completed", text, None);
+                    }
+                }
+                Some("interrupted") => {
+                    if let Some(key) = &initial.message {
+                        self.finish_message(key, "interrupted", None, None);
+                    }
                 }
                 _ => {}
             }
@@ -2334,14 +2666,63 @@ impl ManagerService {
         Ok(())
     }
 
-    async fn execute_local(&self, episode_id: &str, turn: &TurnState, text: &str, action: &menu::Binding) -> bool {
+    /// The last assistant message of a runtime turn that has text: its text parts joined as stored.
+    fn turn_last_text(&self, turn_id: &str) -> Option<String> {
+        let turn = self.store.db().turn(turn_id).ok().flatten()?;
+        let session_id = turn.get("session_id").and_then(Value::as_str)?;
+        let start_seq = turn.get("start_seq").and_then(Value::as_i64)?;
+        let started = turn.get("started").and_then(Value::as_f64).unwrap_or(0.0);
+        let through = self
+            .store
+            .db()
+            .turns_for_session(session_id)
+            .ok()?
+            .into_iter()
+            .filter_map(|other| {
+                let id = other.get("id").and_then(Value::as_str)?;
+                let at = other.get("started").and_then(Value::as_f64).unwrap_or(0.0);
+                (at > started || (at == started && id > turn_id))
+                    .then(|| other.get("start_seq").and_then(Value::as_i64))?
+            })
+            .min();
+        let messages = self.store.db().messages(session_id).ok()?;
+        for stored in messages.into_iter().rev() {
+            if stored.message.role != nx_types::Role::Assistant {
+                continue;
+            }
+            if stored.seq <= start_seq || through.is_some_and(|through| stored.seq > through) {
+                continue;
+            }
+            let joined: String = stored
+                .message
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    nx_types::Part::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            if !py_strip(&joined).is_empty() {
+                return Some(joined);
+            }
+        }
+        None
+    }
+
+    async fn execute_local(
+        &self,
+        episode_id: &str,
+        turn: &TurnState,
+        text: &str,
+        action: &menu::Binding,
+    ) -> Option<String> {
         let tools = self.tools.clone();
         let args = match action.action.as_str() {
             "answer" => json!({"handle": action.handle, "question": action.request_id, "answers": [
                 {"question_id": action.question_id, "selected": [action.option_id]}]}),
             "decide" => json!({"handle": action.handle, "approval": action.request_id, "allow": action.allow}),
             "relay" => json!({"handle": action.handle, "text": turn.heard}),
-            _ => return false,
+            _ => return None,
         };
         let called = match action.action.as_str() {
             "answer" => tools.answer_question(self, &args).await,
@@ -2350,7 +2731,7 @@ impl ManagerService {
         };
         if let Err(error) = called {
             tracing::info!(%error, "tier-1 action refused");
-            return false;
+            return None;
         }
         let sentence = match action.action.as_str() {
             "answer" => format!("Answered {}: {}.", action.handle, action.label),
@@ -2363,12 +2744,15 @@ impl ManagerService {
             _ => format!("Sent your words to {}.", action.handle),
         };
         let sentence = redact(&sentence);
-        for (role, content) in [(nx_types::Role::User, text.to_owned()), (nx_types::Role::Assistant, sentence)] {
+        for (role, content) in [(nx_types::Role::User, text.to_owned()), (nx_types::Role::Assistant, sentence.clone())]
+        {
             let message = nx_types::Message::new(role, vec![nx_types::Part::Text(nx_types::Text::new(content))]);
-            let Ok(stored) = self.store.db().append_message(episode_id, &message, None, &[]) else { return false };
+            let Ok(stored) = self.store.db().append_message(episode_id, &message, turn.via.as_deref(), &[]) else {
+                return None;
+            };
             let _ = self.runtime.publish_message(episode_id, &stored);
         }
-        true
+        Some(sentence)
     }
 
     /// A bounded debug excerpt, never a conversation/history surface.
@@ -2667,6 +3051,14 @@ fn error_for(error: &Value) -> (&'static str, String, &'static str) {
         return ("model_failed", message, "Try again in a moment, or choose another model in Settings, Manager.");
     }
     ("model_unavailable", message, "Choose a model in Settings, Manager.")
+}
+
+fn consent_error(error: StartError) -> SayError {
+    match error {
+        StartError::Conflict(c) => SayError::Conflict(c),
+        StartError::Store(m) => SayError::Value(m),
+        StartError::Forbidden(f) => SayError::Forbidden(f),
+    }
 }
 
 #[derive(Debug)]

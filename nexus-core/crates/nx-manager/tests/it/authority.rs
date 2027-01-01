@@ -245,6 +245,7 @@ fn the_voice_hint_is_labelled_untrusted_and_omitted_when_redundant() {
         dismissed: None,
         voice_transcript: None,
         voice_hint: hint,
+        quoted: None,
         extra: &[],
     };
     let user = "clone my repo My AI to my repos folder, open it as a project";
@@ -1003,6 +1004,83 @@ async fn yes_in_the_same_utterance_as_asking_again_is_refused() {
         "{refused:?}"
     );
     rig.say("yes, delete it").await;
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 2, "{rows:?}");
+    assert_eq!(confirmed.iter().filter(|row| row["ok"] == json!(true)).count(), 1, "{confirmed:?}");
+}
+
+#[tokio::test]
+async fn whatsapp_yes_confirms_a_risky_call_but_forwarded_and_quoted_yes_do_not() {
+    async fn pressed(rig: &TestRig, id: &str, body: Value) -> Value {
+        rig.service.send_message(&body).await.unwrap();
+        rig.service.message_status("whatsapp", id, 5.0).await.unwrap()
+    }
+
+    let plan = |command: &'static str| {
+        plan_ready(move |said, step, messages| {
+            if step > 0 {
+                return vec![PlanItem::text("Okay.")];
+            }
+            if said == "delete the folder" {
+                vec![PlanItem::call("bash", json!({"command": command}))]
+            } else {
+                vec![PlanItem::call("run_confirmed", json!({"id": confirmation_id(&messages)}))]
+            }
+        })
+    };
+
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    rig.use_plan(plan("rm -rf /data/whatsapp-confirm"));
+    let first =
+        pressed(&rig, "n1", json!({"origin": "whatsapp", "message_id": "n1", "text": "delete the folder"})).await;
+    assert_eq!(first["status"], "completed");
+    let second = pressed(&rig, "n2", json!({"origin": "whatsapp", "message_id": "n2", "text": "yes, delete it"})).await;
+    assert_eq!(second["status"], "completed");
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 1, "{rows:?}");
+    assert_eq!(confirmed[0]["ok"], json!(true), "{confirmed:?}");
+
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    rig.use_plan(plan("rm -rf /data/whatsapp-forwarded"));
+    pressed(&rig, "f1", json!({"origin": "whatsapp", "message_id": "f1", "text": "delete the folder"})).await;
+    let forwarded = pressed(
+        &rig,
+        "f2",
+        json!({"origin": "whatsapp", "message_id": "f2", "text": "yes, delete it", "forwarded": true}),
+    )
+    .await;
+    assert_eq!(forwarded["status"], "completed");
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 1, "{rows:?}");
+    assert_eq!(confirmed[0]["ok"], json!(false), "{confirmed:?}");
+    let reason = confirmed[0]["result"].as_str().unwrap();
+    assert!(reason.contains("forwarded"), "{reason}");
+    assert!(!reason.contains("notification"), "{reason}");
+
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    rig.use_plan(plan("rm -rf /data/whatsapp-quoted"));
+    pressed(&rig, "q1", json!({"origin": "whatsapp", "message_id": "q1", "text": "delete the folder"})).await;
+    let quoted = pressed(
+        &rig,
+        "q2",
+        json!({"origin": "whatsapp", "message_id": "q2", "text": "what does it mean",
+               "quoted": {"text": "yes", "from_user": true}}),
+    )
+    .await;
+    assert_eq!(quoted["status"], "completed");
+    let rows = audit(&rig);
+    let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
+    assert_eq!(confirmed.len(), 1, "{rows:?}");
+    assert_eq!(confirmed[0]["ok"], json!(false), "{confirmed:?}");
+    assert!(confirmed[0]["result"].as_str().unwrap().contains("do not clearly say yes"), "{confirmed:?}");
+    let later = pressed(&rig, "q3", json!({"origin": "whatsapp", "message_id": "q3", "text": "yes"})).await;
+    assert_eq!(later["status"], "completed");
     let rows = audit(&rig);
     let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
     assert_eq!(confirmed.len(), 2, "{rows:?}");
