@@ -19,7 +19,7 @@ use futures::stream::FuturesUnordered;
 use futures::{FutureExt, StreamExt};
 use indexmap::IndexMap;
 use nx_config::hooks::{HookOutcome, HookRunner};
-use nx_llm::retry::{Retry, is_network};
+use nx_llm::retry::{Retry, broken_after_output, incomplete_stream, is_network};
 use nx_types::{
     CancellationToken, Event, Message, Part, Provider, ProviderError, Request, RetryPolicy, Role, SaveMedia, Stop,
     Text, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolResult,
@@ -96,7 +96,9 @@ pub enum LoopEvent {
         stop: String,
         steps: usize,
     },
-    /// A retryable pre-stream failure. `phase` is `waiting_network` while the connection is down.
+    /// A retryable pre-stream failure, or a broken sub agent response discarded after output
+    /// (`phase = "retry_response"`, `discarded = true`). `phase` is `waiting_network` while the connection
+    /// is down.
     RetryScheduled {
         attempt: u32,
         next_attempt: u32,
@@ -107,6 +109,7 @@ pub enum LoopEvent {
         retry_after: Option<f64>,
         max_attempts: u32,
         phase: &'static str,
+        discarded: bool,
     },
     RetryStarted {
         attempt: u32,
@@ -534,6 +537,21 @@ async fn settle(
 /// Phase timings of a turn start: called with the phase name and seconds spent.
 pub type PhaseTiming = Arc<dyn Fn(&str, f64) + Send + Sync>;
 
+/// What one step's response has collected so far. A discarded attempt resets it.
+struct Draft {
+    parts: Vec<Part>,
+    stop: &'static str,
+    tokens: Option<i64>,
+    discards: u32,
+    discarded: bool,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self { parts: Vec::new(), stop: "other", tokens: None, discards: 0, discarded: false }
+    }
+}
+
 pub struct Agent {
     pub provider: Arc<dyn Provider>,
     pub model: String,
@@ -564,6 +582,8 @@ pub struct Agent {
     pub max_tool_calls: Option<usize>,
     pub max_tool_seconds: Option<f64>,
     pub retain_tools_on_budget: bool,
+    /// How many broken responses after output a step may discard and request again (sub agents only).
+    pub redo_broken_steps: u32,
     budget: Arc<Mutex<Budget>>,
     hook_notes: Arc<Mutex<Vec<String>>>,
     nested_events: Arc<Mutex<Vec<HookFired>>>,
@@ -597,6 +617,7 @@ impl Agent {
             max_tool_calls: None,
             max_tool_seconds: None,
             retain_tools_on_budget: false,
+            redo_broken_steps: 0,
             budget: Arc::default(),
             hook_notes: Arc::default(),
             nested_events: Arc::default(),
@@ -900,19 +921,17 @@ impl Agent {
         host: &dyn Host,
         cancel: &CancellationToken,
     ) -> Result<(Vec<Part>, &'static str, Option<i64>), LoopError> {
-        let mut parts = Vec::new();
-        let mut stop = "other";
-        let mut tokens = None;
+        let mut draft = Draft::default();
         loop {
             let mut received = false;
-            let attempt = self.stream_with_retry(host, cancel, &mut received, &mut parts, &mut stop, &mut tokens).await;
+            let attempt = self.stream_with_retry(host, cancel, &mut received, &mut draft).await;
             let error = match attempt {
-                Ok(()) => return Ok((parts, stop, tokens)),
+                Ok(()) => return Ok((draft.parts, draft.stop, draft.tokens)),
                 Err(LoopError::Provider(error)) => error,
                 Err(other) => return Err(other),
             };
             // A network failure never switches models: the connection is the problem, not the model.
-            if received || self.fallback_models.is_empty() || is_network(&error) {
+            if received || draft.discarded || self.fallback_models.is_empty() || is_network(&error) {
                 let mut error = error;
                 if let Some(primary) = self.fallback_from.as_deref().filter(|primary| *primary != self.model_ref) {
                     error.message =
@@ -941,16 +960,15 @@ impl Agent {
         }
     }
 
-    /// One provider request, retried only before any response stream event. Every attempt's wire traffic
-    /// is emitted, and every attempt sends the request built here.
+    /// One provider request, retried before any response stream event or, for an eligible sub agent, with
+    /// the partial response discarded after output. Every attempt's wire traffic is emitted, and every
+    /// attempt sends the request built here.
     async fn stream_with_retry(
         &self,
         host: &dyn Host,
         cancel: &CancellationToken,
         received: &mut bool,
-        parts: &mut Vec<Part>,
-        stop: &mut &'static str,
-        tokens: &mut Option<i64>,
+        draft: &mut Draft,
     ) -> Result<(), LoopError> {
         let policy = &self.retry_policy;
         let request = self.request(host); // freeze model, tools and context across backoff
@@ -960,25 +978,67 @@ impl Agent {
             failed = failed.saturating_add(1);
             host.cache_dispatch(&self.provider, &request, &self.model_ref).await;
             let mut stream = self.provider.stream(request.clone());
+            let mut finished = false;
             let error = loop {
                 let item = cancel.run_until_cancelled(stream.next()).await.ok_or(LoopError::Cancelled)?;
                 let event = match item {
-                    None => return Ok(()),
-                    Some(Err(error)) => break error,
+                    None => break None,
+                    Some(Err(error)) => break Some(error),
                     Some(Ok(event)) => event,
                 };
                 if !matches!(event, Event::WireRequest { .. } | Event::WireResponse { .. }) {
                     *received = true;
                 }
                 match &event {
-                    Event::PartDone(part) => parts.push(part.clone()),
-                    Event::Done { stop: reason, .. } => *stop = stop_name(*reason),
-                    Event::Usage(usage) => *tokens = Some(usage.input_tokens),
+                    Event::PartDone(part) => draft.parts.push(part.clone()),
+                    Event::Done { stop: reason, .. } => {
+                        draft.stop = stop_name(*reason);
+                        finished = true;
+                    }
+                    Event::Usage(usage) => draft.tokens = Some(usage.input_tokens),
                     _ => {}
                 }
                 host.emit(LoopEvent::Provider(event)).await?;
             };
             drop(stream);
+            // An eligible sub agent treats a stream that ended without its finish marker as broken.
+            let error = match error {
+                Some(error) => Some(error),
+                None if !finished && *received && self.redo_broken_steps > 0 => {
+                    Some(incomplete_stream("stream ended without its finish marker"))
+                }
+                None => None,
+            };
+            let Some(error) = error else { return Ok(()) };
+            if *received && self.redo_broken_steps > 0 && broken_after_output(&error) {
+                if draft.discards < self.redo_broken_steps {
+                    draft.discards += 1;
+                    draft.discarded = true;
+                    let delay = policy.discard_delay(draft.discards, None);
+                    let id = attempt_id();
+                    draft.parts.clear();
+                    draft.stop = "other";
+                    draft.tokens = None;
+                    *received = false;
+                    host.emit(LoopEvent::RetryScheduled {
+                        attempt: failed,
+                        next_attempt: failed + 1,
+                        attempt_id: id.clone(),
+                        delay,
+                        reason: error.message.clone(),
+                        status: error.status,
+                        retry_after: error.retry_after,
+                        max_attempts: policy.max_attempts,
+                        phase: "retry_response",
+                        discarded: true,
+                    })
+                    .await?;
+                    sleep(delay, cancel).await?;
+                    host.emit(LoopEvent::RetryStarted { attempt: failed + 1, attempt_id: id }).await?;
+                    continue;
+                }
+                return Err(LoopError::Provider(error));
+            }
             let retryable = !*received && policy.retryable(&error);
             if retryable && is_network(&error) {
                 // Wait for the network on the same model; only an interrupt ends this.
@@ -994,6 +1054,7 @@ impl Agent {
                     retry_after: None,
                     max_attempts: policy.max_attempts,
                     phase: "waiting_network",
+                    discarded: false,
                 })
                 .await?;
                 sleep(delay, cancel).await?;
@@ -1027,6 +1088,7 @@ impl Agent {
                 retry_after: error.retry_after,
                 max_attempts: policy.max_attempts,
                 phase: "retry",
+                discarded: false,
             })
             .await?;
             sleep(delay, cancel).await?;

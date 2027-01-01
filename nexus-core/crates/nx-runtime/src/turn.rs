@@ -550,12 +550,16 @@ impl TurnRun {
                 self.runtime.state().cache_blocked.insert(self.session_id.clone(), blocked);
                 self.runtime.cache_waiting(&self.session_id).await;
             }
-            LoopEvent::RetryScheduled { attempt_id, next_attempt, delay, reason, .. } => {
+            LoopEvent::RetryScheduled { attempt_id, next_attempt, delay, reason, discarded, .. } => {
                 let (failed, request) = {
                     let mut p = lock(&self.progress);
                     let failed = p.active_attempt.replace(attempt_id.clone());
                     p.speed.start_attempt();
                     (p.output_tokens, p.reasoning_tokens) = (None, None);
+                    if *discarded {
+                        p.request_parts.clear();
+                        p.clock = ReasoningClock::default();
+                    }
                     (failed, p.active_request.clone())
                 };
                 let (id, next, delay, reason) = (attempt_id.clone(), *next_attempt as i64, *delay, reason.clone());
@@ -566,6 +570,20 @@ impl TurnRun {
                     db.start_attempt(&turn_id, &session_id, request.as_deref(), &id, next, Some(delay), Some(&reason))
                 })
                 .await?;
+                if *discarded {
+                    // The discarded partial response must not survive in live state or its checkpoint.
+                    let request = self
+                        .runtime
+                        .state()
+                        .live_partials
+                        .get(&self.session_id)
+                        .map(|partial| partial.request_id.clone());
+                    if let Some(request) = request {
+                        self.runtime.state().live_partials.insert(self.session_id.clone(), LivePartial::new(request));
+                    }
+                    self.save_partial().await?;
+                    lock(&self.progress).last_partial_save = Some(Instant::now());
+                }
             }
             LoopEvent::RetryStarted { attempt_id, .. } => {
                 lock(&self.progress).speed.start_attempt();
@@ -671,9 +689,16 @@ fn event_json(event: LoopEvent) -> Value {
             retry_after,
             max_attempts,
             phase,
-        } => json!({"type": "retry_scheduled", "attempt": attempt, "next_attempt": next_attempt,
-            "attempt_id": attempt_id, "delay": delay, "reason": reason, "status": status,
-            "retry_after": retry_after, "max_attempts": max_attempts, "phase": phase}),
+            discarded,
+        } => {
+            let mut value = json!({"type": "retry_scheduled", "attempt": attempt, "next_attempt": next_attempt,
+                "attempt_id": attempt_id, "delay": delay, "reason": reason, "status": status,
+                "retry_after": retry_after, "max_attempts": max_attempts, "phase": phase});
+            if discarded {
+                value["discarded"] = true.into();
+            }
+            value
+        }
         LoopEvent::RetryStarted { attempt, attempt_id } => {
             json!({"type": "retry_started", "attempt": attempt, "attempt_id": attempt_id})
         }
@@ -903,6 +928,13 @@ impl TurnRun {
                 let history = runtime.store.db().messages(&self.session_id).map_err(|e| setup(e.into()))?;
                 built.agent.messages = history.into_iter().map(|m| m.message).collect();
                 built.agent.turn_id = Some(self.turn_id.clone());
+                built.agent.redo_broken_steps =
+                    if session.parent_id.is_some() && !session.fork.as_deref().is_some_and(|fork| !fork.is_empty()) {
+                        // Sub agents (not forks) may resend a step whose stream broke after output.
+                        2
+                    } else {
+                        0
+                    };
                 let run = self.clone();
                 let timing: crate::agent_loop::PhaseTiming =
                     Arc::new(move |name: &str, seconds: f64| run.note_phase(name, seconds));

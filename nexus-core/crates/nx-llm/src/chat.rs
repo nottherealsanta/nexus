@@ -189,7 +189,13 @@ pub fn events_for_chunk(chunk: &Value, state: &mut State, origin: &str) -> Resul
     if let Some(error) = chunk.get("error").filter(|e| e.is_object()) {
         let code = some(error, "code").or_else(|| some(error, "type")).map(py_str).unwrap_or_default();
         let message = str_or_empty(error, "message");
-        return Err(ProviderError::new(format!("{origin}: stream error {code}: {}", head(&message, ERROR_BODY_CHARS))));
+        let text = format!("{origin}: stream error {code}: {}", head(&message, ERROR_BODY_CHARS));
+        let status = error.get("status").and_then(Value::as_u64).and_then(|status| u16::try_from(status).ok());
+        let error_code = error.get("code").and_then(Value::as_u64);
+        if status.is_none() && error_code.is_some_and(|code| (400..500).contains(&code)) {
+            return Err(crate::retry::client_stream_error(text));
+        }
+        return Err(crate::retry::stream_error(text, status));
     }
     if state.response_id.is_none() {
         state.response_id = some(chunk, "id").map(py_str);
@@ -351,7 +357,7 @@ impl ChatProvider {
             }
         }
         if !ended && state.finish.is_none() {
-            return Err(ProviderError::new(format!(
+            return Err(crate::retry::incomplete_stream(format!(
                 "{name}: stream ended before a finish_reason or [DONE]; the reply may be cut off"
             )));
         }

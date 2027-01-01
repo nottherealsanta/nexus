@@ -74,7 +74,9 @@ are retained for replay with generating-model provenance; foreign-model thinking
 Wire requests redact credentials and HTTP errors retain status/retry timing and an allowlisted error type rather
 than possibly echoed secrets. HTTP 429 is reported as a rate limit, not evidence that direct mode is unsupported;
 service messages and raw error bodies are never retained, and error-body parsing is bounded to 64 KiB.
-Incomplete streams fail, with no provider fallback. Tool schemas require an object root; unsupported root
+Incomplete streams fail, with no provider fallback: a root or fork fails its turn, while a sub agent's step
+may be sent again after discarding the partial response (see [loop.md](loop.md)). HTTP 520 and 524 are
+retryable before output. Tool schemas require an object root; unsupported root
 `oneOf`/`anyOf`/`allOf` constraints move into the schema description, with object branches folded into usable property
 declarations. Recursive wire-only normalization retains supported structural keywords and moves unsupported constraints
 into each node's description; literal values and property names are untouched, and unspecified/open maps stay open.

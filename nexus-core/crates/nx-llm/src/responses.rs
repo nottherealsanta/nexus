@@ -235,10 +235,13 @@ pub fn events_for(name: &str, data: &Value, state: &mut State, origin: &str) -> 
             let error = some(data, "error").or_else(|| some(obj(data, "response"), "error")).unwrap_or(&Value::Null);
             let code = some(error, "code").or_else(|| some(error, "type")).map(py_str).unwrap_or(kind.clone());
             let message = str_or_empty(error, "message");
-            return Err(ProviderError::new(format!(
-                "{origin}: stream error {code}: {}",
-                head(&message, ERROR_BODY_CHARS)
-            )));
+            let text = format!("{origin}: stream error {code}: {}", head(&message, ERROR_BODY_CHARS));
+            let status = error.get("status").and_then(Value::as_u64).and_then(|status| u16::try_from(status).ok());
+            let error_code = error.get("code").and_then(Value::as_u64);
+            if status.is_none() && error_code.is_some_and(|code| (400..500).contains(&code)) {
+                return Err(crate::retry::client_stream_error(text));
+            }
+            return Err(crate::retry::stream_error(text, status));
         }
         "response.output_item.added" => {
             let item = obj(data, "item");
@@ -394,7 +397,7 @@ impl ResponsesProvider {
             }
         }
         if !finished {
-            return Err(ProviderError::new(format!("{name}: stream ended before response.completed")));
+            return Err(crate::retry::incomplete_stream(format!("{name}: stream ended before response.completed")));
         }
         Ok(())
     }

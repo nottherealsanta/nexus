@@ -2,19 +2,78 @@
 //!
 //! A retry here is one more attempt at the *same* provider request inside one agent step. Only a failure
 //! before any response stream event has been received is retried, and only a transport failure or an
-//! explicitly transient HTTP status. Once a stream event has arrived, failure is terminal for the step.
+//! explicitly transient HTTP status. Once a stream event has arrived, failure is terminal for the step,
+//! except that a sub agent's loop may discard a broken response and send the step again
+//! (`broken_after_output`).
 
 use nx_types::{Phase, ProviderError, RetryPolicy};
 
-pub const TRANSIENT_STATUS: [u16; 4] = [429, 502, 503, 504];
+pub const TRANSIENT_STATUS: [u16; 6] = [429, 502, 503, 504, 520, 524];
 pub const MAX_ATTEMPTS_CEILING: u32 = 10;
 pub const MAX_WAIT_CEILING: f64 = 300.0;
 pub const MAX_ELAPSED_CEILING: f64 = 900.0;
+/// How long a broken sub agent response waits before the step is sent again.
+pub const DISCARD_WAITS: [f64; 2] = [2.0, 10.0];
+/// Class token: the provider reported a stream error event.
+const STREAM_ERROR_KIND: &str = "StreamError";
+/// Class token: the stream ended before its finish marker.
+const INCOMPLETE_STREAM_KIND: &str = "IncompleteStream";
+/// Class token: a provider stream error event that names a 4xx code and no HTTP status.
+const CLIENT_STREAM_ERROR_KIND: &str = "ClientStreamError";
 
 /// The connection itself failed (DNS, connect, read, timeout, dropped stream): no HTTP response was
 /// received. Never true for any HTTP status, auth errors or malformed streams.
 pub fn is_network(error: &ProviderError) -> bool {
     error.phase == Phase::Transport && error.status.is_none() && error.network_kind.is_some()
+}
+
+/// A provider stream error event. `status` is the HTTP status it names, when it names one.
+pub fn stream_error(message: impl Into<String>, status: Option<u16>) -> ProviderError {
+    ProviderError {
+        message: message.into(),
+        status,
+        phase: Phase::Stream,
+        network_kind: Some(STREAM_ERROR_KIND.into()),
+        ..ProviderError::default()
+    }
+}
+
+/// A provider stream error event that names a 4xx error code: never discarded and retried.
+pub fn client_stream_error(message: impl Into<String>) -> ProviderError {
+    ProviderError {
+        message: message.into(),
+        phase: Phase::Stream,
+        network_kind: Some(CLIENT_STREAM_ERROR_KIND.into()),
+        ..ProviderError::default()
+    }
+}
+
+/// A stream that ended without its finish marker.
+pub fn incomplete_stream(message: impl Into<String>) -> ProviderError {
+    ProviderError {
+        message: message.into(),
+        phase: Phase::Stream,
+        network_kind: Some(INCOMPLETE_STREAM_KIND.into()),
+        ..ProviderError::default()
+    }
+}
+
+/// Whether a failure after response output arrived may discard that partial response and send the same
+/// step again: a transport failure (including a read timeout or cut in the body), an incomplete stream,
+/// a provider stream error event without a status, or a status of 500 or more. Never a 4xx, a sign-in
+/// failure or a decoding error.
+pub fn broken_after_output(error: &ProviderError) -> bool {
+    if let Some(status) = error.status {
+        return status >= 500;
+    }
+    if is_network(error) {
+        return true;
+    }
+    let kind = error.network_kind.as_deref();
+    if kind == Some(STREAM_ERROR_KIND) || kind == Some(INCOMPLETE_STREAM_KIND) {
+        return true;
+    }
+    error.phase == Phase::Stream && kind.is_some() && !crate::auth::is_sign_in_failure(error)
 }
 
 fn random() -> f64 {
@@ -30,6 +89,8 @@ pub trait Retry: Sized {
     fn retryable(&self, error: &ProviderError) -> bool;
     /// The wait before retrying a network failure: capped, jittered, never giving up.
     fn network_delay(&self, failed_attempt: u32, draw: Option<f64>) -> f64;
+    /// The wait before resending a step whose response broke after output: 2 s, then 10 s, jittered.
+    fn discard_delay(&self, discard: u32, draw: Option<f64>) -> f64;
     /// The wait before the next attempt, or `None` when the budget cannot fit it.
     fn delay(
         &self,
@@ -70,6 +131,12 @@ impl Retry for RetryPolicy {
     fn network_delay(&self, failed_attempt: u32, draw: Option<f64>) -> f64 {
         let draw = draw.unwrap_or_else(random);
         (backoff(self.base_delay, failed_attempt) * (0.5 + draw / 2.0)).min(self.max_wait).max(0.0)
+    }
+
+    fn discard_delay(&self, discard: u32, draw: Option<f64>) -> f64 {
+        let draw = draw.unwrap_or_else(random);
+        let base = DISCARD_WAITS[discard.saturating_sub(1).min(DISCARD_WAITS.len() as u32 - 1) as usize];
+        (base * (0.5 + draw / 2.0)).max(0.0)
     }
 
     fn delay(

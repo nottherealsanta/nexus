@@ -963,17 +963,27 @@ and before the next model call; `queue` starts a later turn. See
 
 A provider request is retried within its agent step only when the failure
 happens **before any response stream event** and is a transport error, `429`,
-`502`, `503` or `504`. Authentication, validation, cancellation, persistence
-and unknown errors are terminal. An HTTP `Retry-After` is honored when it fits
-the remaining budget; otherwise the retry stops and reports it.
+`502`, `503`, `504`, `520` or `524`. Authentication, validation, cancellation,
+persistence and unknown errors are terminal. An HTTP `Retry-After` is honored
+when it fits the remaining budget; otherwise the retry stops and reports it.
 
 Defaults (`NEXUS_RETRY_MAX_ATTEMPTS`, `NEXUS_RETRY_BASE_DELAY`,
 `NEXUS_RETRY_MAX_WAIT`, `NEXUS_RETRY_MAX_ELAPSED`): 3 attempts total,
 exponential backoff with jitter from 1 s, at most 30 s per wait and 60 s of
 retry time per step. Each attempt is recorded in `turn_attempt` and visible as
 `retry_scheduled` / `retry_started` / `retry_exhausted` events with the attempt
-number, delay, status, provider message and `Retry-After`. Once a stream event
-arrives, failure is terminal; its partial output stays diagnostic. No retry
+number, delay, status, provider message and `Retry-After`. For a sub agent (a
+session with a parent that is not a fork) a stream that breaks **after output**
+may discard that partial response and send the same step again on the same
+model, at most twice per step: a transport failure, an incomplete stream, a
+provider stream error event without a status, or a status of 500 or more (never
+a 4xx, refusal, decoding error or cancellation). The failed attempt is a failed
+`turn_attempt` and the event carries `phase: "retry_response"` and
+`discarded: true`; the live partial and its checkpoint are cleared before the
+wait (2 s, then 10 s, jittered). After such a discard the step never switches
+models, and a third broken response fails with the last error. For roots,
+forks and other streams, once a stream event arrives failure is terminal; its
+partial output stays diagnostic. No retry
 ever re-runs a tool, an outer `code` cell, a background command, approval or
 question, and a daemon restart never resumes a pending retry. A settings change
 waits for the next logical request; `self.request()` is unchanged across a
@@ -1376,7 +1386,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `question.asked` | pending question request (`id`, `session_id`, `call_id`, `questions`, `created`) |
 | `question.replied` | `{id, session_id, call_id, outcome: "answered" or "cancelled", answers, reason?}` |
 | `turn.recovered` | a turn a daemon restart interrupted: its outcome, restored messages, tool classifications, cancelled waits and lost runtime state (see [Crash recovery](#crash-recovery)) |
-| `retry_scheduled` / `retry_started` / `retry_exhausted` | one provider retry transition: `{attempt, next_attempt?, attempt_id, delay?, reason, status?, retry_after?, max_attempts, phase}`; `phase` is `retry` or `waiting_network` (the connection is down: unbounded waits, same model, no fallback; clients show "Waiting for network · retrying in Ns") |
+| `retry_scheduled` / `retry_started` / `retry_exhausted` | one provider retry transition: `{attempt, next_attempt?, attempt_id, delay?, reason, status?, retry_after?, max_attempts, phase, discarded?}`; `phase` is `retry`, `waiting_network` (the connection is down: unbounded waits, same model, no fallback; clients show "Waiting for network · retrying in Ns") or `retry_response` (a sub agent discarded a broken partial response: `discarded: true`, same model, 2 s then 10 s) |
 | `model_fallback` | a child or the Manager switched after a pre-response failure: `{previous, model, reason}`; a context message also announces the switch |
 | `log.retention` | a global retention pass: `{at, elapsed_ms, events: {removed, floor, head, protected, pinned, batches, retained_bytes, over_budget}, wire: {expired, expired_bytes, wire_bytes, over_budget, blocked}, migration, turn_links, scheduled, turns, mutations, storage, blockers, worked, settings}` |
 | `session.notified` | `{from, text, notice}`: a `wait: false` child finished, and its answer goes to this (parent) session. `notice` is the structured subagent metadata clients also receive on the stored message |

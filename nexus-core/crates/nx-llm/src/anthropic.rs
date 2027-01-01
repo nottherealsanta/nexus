@@ -625,7 +625,14 @@ impl MessagesState {
             return self.fail("event after message_stop");
         }
         match kind {
-            "error" => return self.fail("Messages stream error"),
+            "error" => {
+                let status = data
+                    .get("error")
+                    .and_then(|error| error.get("status"))
+                    .and_then(Value::as_u64)
+                    .and_then(|status| u16::try_from(status).ok());
+                return Err(crate::retry::stream_error(format!("{}: Messages stream error", self.origin), status));
+            }
             "message_start" => {
                 if self.started {
                     return self.fail("duplicate message_start");
@@ -906,7 +913,7 @@ impl AnthropicProvider {
             }
         }
         if !state.ended {
-            return Err(ProviderError::new(format!("{name}: stream ended before message_stop")));
+            return Err(crate::retry::incomplete_stream(format!("{name}: stream ended before message_stop")));
         }
         Ok(())
     }

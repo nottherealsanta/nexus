@@ -494,11 +494,15 @@ updates accept `If-Match` or `expected_revision` and reject stale values with
 409 before changing anything. A keyed update replay happens before the revision
 recheck.
 
-Provider retries are bounded and pre-stream: transport, 429, 502/503/504 only,
-with jittered backoff. Each attempt is a `turn_attempt` row and a visible
-`retry_scheduled`/`retry_started`/`retry_exhausted` event. Partial streams and
-completed tools are never replayed automatically. `GET /api/info` reports the
-active policy.
+Provider retries are bounded and pre-stream: transport, 429, 502/503/504, 520
+and 524 only, with jittered backoff. Each attempt is a `turn_attempt` row and a
+visible `retry_scheduled`/`retry_started`/`retry_exhausted` event. A sub agent
+(not a root or a fork) whose stream breaks after output may have that step sent
+again on the same model at most twice: its partial response is discarded, its
+live partial and checkpoint cleared, and the retry is a `retry_scheduled` event
+with `phase: "retry_response"` and `discarded: true` (2 s, then 10 s). Completed
+tools are never replayed automatically, and other partial streams stay
+diagnostic. `GET /api/info` reports the active policy.
 
 ## Session archiving
 

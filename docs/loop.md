@@ -68,7 +68,17 @@ attached) for `POST …/prompt`, through the same turn lifecycle.
       pre-stream failure yields `RetryScheduled`, waits, then `RetryStarted`
       and tries the frozen request again; settings changes wait for the next
       logical request. No response stream event may have been
-      received yet. `RetryExhausted` says why no further attempt fits the
+      received yet, except that a **sub agent** (a session with a parent that is not a fork)
+      may discard a response that broke after output arrived: a transport failure, a stream
+      that ended without its finish marker, a provider stream error event without a status,
+      or a status of 500 or more (never a 4xx, refusal, decoding error or cancellation). It
+      drops that attempt's parts, stop and tokens, clears the live partial and its checkpoint,
+      yields `RetryScheduled(phase="retry_response", discarded=true)`, waits 2 s then 10 s
+      with the policy's jitter, yields `RetryStarted` and sends the same frozen request on the
+      same model, at most twice per step. The next broken response fails with the last error.
+      After a discard the step never switches models; a pre-output failure keeps its own retry
+      policy and does not count. Roots, forks and external workers never discard a response.
+      `RetryExhausted` says why no further attempt fits the
       budget. A **network failure** (`ProviderError.network_kind` set from an
       `httpx.TransportError`; `is_network()` in `nexus/retry.py`; never an HTTP
       status, auth or stream error) is different: the wrapper never gives up. It
