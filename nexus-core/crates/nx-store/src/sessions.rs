@@ -175,8 +175,8 @@ impl Db {
                 None => project.path.clone(),
             },
         };
-        if !matches!(new.kind.as_str(), "user" | "manager" | "btw") {
-            return Err(Error::value("kind must be 'user', 'manager' or 'btw'"));
+        if !matches!(new.kind.as_str(), "user" | "manager" | "btw" | "chat") {
+            return Err(Error::value("kind must be 'user', 'manager', 'btw' or 'chat'"));
         }
         let last_user = new
             .inherit
@@ -333,7 +333,7 @@ impl Db {
     pub fn sessions(&self, project_id: Option<&str>, archived: &str, kind: Option<&str>) -> Result<Vec<Session>> {
         let mut clause = archive_clause(archived)?.to_owned();
         if let Some(kind) = kind {
-            if !matches!(kind, "user" | "manager" | "detached" | "btw") {
+            if !matches!(kind, "user" | "manager" | "detached" | "btw" | "chat") {
                 return Err(Error::value("invalid session kind"));
             }
             clause.push_str(&format!(" and kind = '{kind}'"));
