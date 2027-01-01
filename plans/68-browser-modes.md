@@ -22,7 +22,7 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
 
 ## Steps
 
-1. [ ] Show/hide semantics (D1): pages start hidden; Rune tab on show; standalone window only without the app. *(in progress with the item-2 build: Rune tab instead of the standalone window)*
+1. [x] Show/hide semantics (D1): pages start hidden; Rune tab on show; standalone window only without the app. In the Rust Core (`nx-browser/src/service.rs`) and Rune (`browser_pane.rs`); found built in the audit of 2027-01-02, live check below.
 2. [x] Soft-yield shared control (D2): Core `browser.py`/`runtime.py` control state and approval removed; Rune `browser_ui.rs`, `browser_live/viewer.rs` input gating; agent-activity marker; docs/tools.md handover section rewritten. Core waits while the session's tab has user input within 1.5 s and fails after 30 s of continuous input; `browser.activity` drives the marker and the yield pill; the extension bar and background worker no longer take or hand back. The TUI's hand-back approval-card variant is gone too.
 3. [x] Native comment mode + Agentation toolbar (D3, D4): Core hit-test endpoints (point, rect, text selection, pause animations); Rune `browser_comment.rs` overlay/toolbar/pending list; picker JS reduced to what is still needed.
    - **Core side done (2026-12-07).** `browser_hittest.py` / `browser_hittest.js` run a guarded hit tester in the
@@ -52,7 +52,7 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
    - **Live pane (2026-12-08):** remove the redundant title, URL, browser status and Close tab strip above the live page;
      the tab strip remains. Screenshot fallback controls remain available when no live surface is connected.
 4. [x] User browser (D5–D7): brand detection (macOS first), Settings rows, `"user"` tool value, attach via the running browser's remote debugging, clear errors. All eight macOS profiles are covered with mock endpoints; live attach and each brand's toggle remain unverified. Custom executables use an explicit user-data directory (user decision 2026-12-07).
-5. [ ] Docs: docs/tools.md, porting-ledger rows for the removed handover and `chrome` → `user`.
+5. [x] Docs: docs/tools.md, porting-ledger rows for the removed handover and `chrome` → `user`.
 
 ## Not verified
 

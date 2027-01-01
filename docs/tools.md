@@ -97,6 +97,8 @@ The kernel-only [`lsp` function](#the-lsp-function) is auto-approved like `read`
   cover the next call. A `deny` rule still refuses ([automations.md](automations.md#creating-and-changing-automations)).
   An automation's run never has the `automation` tool; it has `notify` instead, which never asks
   ([automations.md](automations.md#notifications)).
+  The `ticket` control tool changes only tickets and starts no agent, so it never asks, even under an ask rule; a
+  `deny` rule still refuses it ([tickets.md](tickets.md#the-ticket-tool)).
 * **Live and frozen.** Config rules are re-read when the file changes, so an
   edit applies to running sessions at their next call. Agent rules are part of
   the session's frozen agent snapshot.
@@ -136,7 +138,7 @@ sees, never silent.
 agent's allowlist: an agent file's `delegates` list, or every sub-agent-eligible agent
 when it has none (`build` lists `[quick, scout]`; `orchestrate` uses the default).
 Control tools are exposed by depth when the session is created and frozen in its
-snapshot: depth 0 gets the agent's grant; depth 1 (a `build` child) gets `session` and
+snapshot: depth 0 gets the agent's grant and the `ticket` tool; depth 1 (a `build` child) gets `session` and
 `fork` (plus `message_session` and the listing/inspecting tools) when its agent grants
 them, never `automation`; depth 2 and forks get none. `fork {prompt, wait?, title?,
 max_steps?}` is read-only, defaults to 16 steps in total (the final no-tool report step
@@ -157,7 +159,7 @@ a complete short task.
 **Approval.** Tools do not ask for permission. The loop calls an `approve` callback before each
 call ([loop.md](loop.md#approval)). The daemon auto-approves `read`, `bash_output`,
 `bash_kill`, `ask`, `edit`, `write`, the outer `code` call, the `session`, `fork`,
-`message_session` and `escalate` control tools and every workspace control tool; `edit` and `write`
+`message_session`, `escalate` and `ticket` control tools and every workspace control tool; `edit` and `write`
 are approval-free inside the session directory by fixed policy, with no setting
 to change that. `bash` (including `background`) still asks unless the session's
 permission is `allow` (`--yes`), which is the default for new sessions. `ask`

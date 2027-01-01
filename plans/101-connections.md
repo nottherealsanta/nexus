@@ -48,6 +48,9 @@ flowchart LR
   asks for approval, and reports back.
 - **Areas** are where work happens. Coding is the first and is already built. Food, shopping and money are further ones.
 
+**When an agent acts without being spoken to** is its own part: routines, built on automations
+([104](104-routines.md)). An agent messages the user first only for what the user asked for.
+
 ## An area is a project that is not about code
 
 A Nexus project is already a folder with instructions, connections, agents, automations and sessions. That is what an
@@ -113,11 +116,13 @@ The phone ([100](100-phone.md)) is the last resort, for apps with no connection 
 
 ## Order of work
 
-- [ ] 1. The user agrees with the idea above, or changes it.
-- [ ] 2. One area by hand on the test Nexus, with what exists today, to see what really is missing. Recommended:
-      **Food with Swiggy**: an official connection, small amounts, cash on delivery, and a result one can see.
-- [ ] 3. Hearing back (1 above) and look, prepare, commit (2 above), designed from what step 2 showed.
-- [ ] 4. A second, read-only area: orders and deliveries from email.
+- [ ] 1. Land what is in flight: [tickets](102-tickets.md), then WhatsApp groups ([98](98-whatsapp.md)), then named agents
+      ([103](103-named-agents.md)), whose branch already contains the groups.
+- [ ] 2. **The umbrella reminder, end to end** on the test Nexus ([104](104-routines.md)): Annie, one routine, one WhatsApp
+      message. It tests the whole chain without money or a new account.
+- [ ] 3. Read-only: calendar, then orders and deliveries from email.
+- [ ] 4. Look, prepare, commit (2 above), before the first area that can commit. Food is left out for now (user,
+      2027-01-01).
 - [ ] 5. WhatsApp joins the Nexus the user uses every day, after some days without a lost, repeated or misordered
       message, groups that hold against attempts to break out, and recovery from sleep, network loss and restarts.
 - [ ] 6. Areas in Rune. Then money, read-only.
@@ -125,8 +130,8 @@ The phone ([100](100-phone.md)) is the last resort, for apps with no connection 
 ## Choices for the user
 
 1. May the Manager message the user when work they asked for is done or needs a yes? The whole idea needs it.
-   Recommended: yes, for nothing else, with quiet hours.
-2. Which area comes first?
+   **Answered (2027-01-01): yes, when the user asked for it.** That includes things to watch for ([104](104-routines.md)).
+2. Which area comes first? **Answered (2027-01-01): not food for now;** the umbrella reminder is first.
 
 Answered by the user (2027-01-01), see [103](103-named-agents.md): agents know each other and hand work over; memories are
 not shared; Nex answers by voice at the computer.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a Board of tickets for work that outlives a session, per project and across projects, on desktop, web and phone. An agent keeps its ticket up to date, asks for your decision there, and only you move a ticket to Done. Answering continues the work, in a new session if the old one was archived. Tickets are Markdown files in `~/.nexus/tickets/`.
 - Let the Manager do small jobs itself: run commands, read and edit files, clone a repository and open it as a project. It starts a session for real coding or long work. New Manager conversations work from your home folder; open ones keep their old tools.
 - Ask for a spoken yes before the Manager does something it recognises as risky, such as pushing commits. It recognises risk by patterns, not with a sandbox, so it can miss one, for example inside a script. The Manager no longer opens permission prompts; a `deny` rule still denies.
 - Let the Manager continue on a second model when the first fails before answering. The default is `codex/gpt-6-luna`, used only if you are signed in and accepted its Manager privacy notice; set `[manager] fallback_model = ""` to turn it off.
@@ -10,7 +11,8 @@
 - Keep an orchestrator's sub agents running when you interrupt the orchestrator.
 - Fix attaching to your own Chrome through its WebSocket address.
 - Stop commands, terminals, external workers and the `code` tool from inheriting files and connections that Core has open.
-- Redesign the phone with the Ledger look, make long session lists faster, and keep unsent drafts across reloads in the phone web app (Rune).
+- A new look on desktop, phone and in the terminal, with subtle corners. Sessions that need you and that work come first, rows show only a branch or worktree that is not main and how many subagents work (`2/12`), and session tabs share the top bar. The phone's dark theme is black.
+- Make long session lists faster, and keep unsent drafts across reloads in the phone web app (Rune).
 - Mark sessions that have background commands running (Rune).
 - Show the context percentage above the send button, and move sync and publish into Source Control (Rune).
 - Quieten the notification badge in both clients; in Rune, a middle-click marks everything read.

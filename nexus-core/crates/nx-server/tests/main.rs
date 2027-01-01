@@ -36,6 +36,8 @@ mod manager_fallback;
 mod manager_message;
 #[path = "cases/named_agents.rs"]
 mod named_agents;
+#[path = "cases/ticket.rs"]
+mod ticket;
 
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";
@@ -175,27 +177,18 @@ fn route_table_matches_python() {
         }
     }
     registered.extend(routes::WEBSOCKETS.iter().map(|path| ("WS".to_owned(), (*path).to_owned())));
-    // Channel and general-agent routes are Nexus 0.10 additions with no Python Core counterpart.
-    let channel_routes = [
-        ("GET", "/api/channel/message"),
-        ("HEAD", "/api/channel/message"),
-        ("POST", "/api/channel/message"),
-        ("GET", "/api/channel/chats"),
-        ("HEAD", "/api/channel/chats"),
-        ("GET", "/api/general/agents"),
-        ("HEAD", "/api/general/agents"),
-        ("GET", "/api/general/agents/{id}"),
-        ("HEAD", "/api/general/agents/{id}"),
-        ("POST", "/api/general/agents/{id}/session"),
-        ("GET", "/api/general/agents/{id}/memory"),
-        ("HEAD", "/api/general/agents/{id}/memory"),
-        ("PUT", "/api/general/agents/{id}/memory"),
-        ("GET", "/api/general/agents/{id}/character"),
-        ("HEAD", "/api/general/agents/{id}/character"),
-        ("PUT", "/api/general/agents/{id}/character"),
-    ];
-    registered.retain(|route| !channel_routes.contains(&(route.0.as_str(), route.1.as_str())));
-    order.retain(|path| !path.starts_with("/api/channel/") && !path.starts_with("/api/general/"));
+    for (method, path) in routes::RUST_ONLY {
+        assert!(
+            registered.iter().any(|route| route == &((*method).to_owned(), (*path).to_owned())
+                || (*method == "GET" && route.0 == "HEAD" && route.1 == *path)),
+            "RUST_ONLY route {method} {path} is not registered"
+        );
+    }
+    registered.retain(|route| {
+        !routes::RUST_ONLY
+            .iter()
+            .any(|(method, path)| route.1 == *path && (route.0 == *method || (*method == "GET" && route.0 == "HEAD")))
+    });
     let mut pending: Vec<(String, String)> = Vec::new();
     for (method, path) in routes::PENDING {
         pending.push(((*method).to_owned(), (*path).to_owned()));

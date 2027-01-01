@@ -444,6 +444,7 @@ impl Runtime {
         put("last_user_message_at", json!(s.last_user_message_at));
         put("run_started_at", json!(s.run_started_at));
         put("attention", json!(services.and_then(|services| services.attention_peek(&s.id))));
+        put("ticket", json!(services.and_then(|services| services.ticket_for_session(&s.id))));
         // A child's spend, for its card in the parent; no ledger query for root sessions.
         if s.parent_id.is_some() {
             let unknown = worker.as_ref().is_some_and(|w| w.get("usage").is_none_or(Value::is_null));
@@ -1240,6 +1241,7 @@ impl Runtime {
                 workspace: Some(kept("workspace").unwrap_or_else(|| json!({"entry": false, "activated": false}))),
                 directory_changes: kept("directory_changes"),
                 automation: kept("automation"),
+                ticket: Some(previous.as_ref().and_then(|p| p.get("ticket")).and_then(Value::as_bool).unwrap_or(false)),
                 carry: previous.as_ref().map(extras),
                 depth: Some(self.depth(&current)?),
                 ..Build::new(&project, &current.directory, agent, found)
@@ -1534,6 +1536,11 @@ impl Runtime {
             self.emit(kind, data, Some(session_id))?;
         }
         if archived && changed {
+            if let Some(services) = self.services()
+                && let Err(error) = services.ticket_archived(&ids)
+            {
+                tracing::warn!("ticket archive log for {session_id}: {error:?}");
+            }
             self.fire_session_end(&self.session(session_id)?);
         }
         if archived {
@@ -1719,6 +1726,11 @@ impl Runtime {
         let data = json!({"root": root, "sessions": actual, "archived": true, "revisions": revisions});
         let to = nx_types::Publish { session_id: Some(root.to_owned()), ..Default::default() };
         nx_types::EventSink::apublish(&self.bus, "session.archived", data, to).await?;
+        if let Some(services) = self.services()
+            && let Err(error) = services.ticket_archived(&actual)
+        {
+            tracing::warn!("ticket archive log for {root}: {error:?}");
+        }
         self.fire_session_end(&session);
         self.release_kernels(root, &actual.into_iter().collect())?;
         Ok(true)

@@ -21,6 +21,7 @@ pub mod services;
 pub mod sessions;
 pub mod sessions_extra;
 pub mod terminals;
+pub mod tickets;
 pub mod tools;
 pub mod voice;
 
@@ -37,6 +38,29 @@ const GET_DELETE: &[&str] = &["GET", "DELETE"];
 /// API is still missing). Each one is a real Python route; `tests/routes.rs` proves `specs() + PENDING`
 /// equals Python's table. Move an entry into `specs()` in Python order when its handler lands.
 pub const PENDING: &[(&str, &str)] = &[];
+
+/// Routes this Rust Core adds beyond the Python server's table (plans/102-tickets.md, channel and General agents).
+pub const RUST_ONLY: &[(&str, &str)] = &[
+    ("GET", "/api/channel/message"),
+    ("POST", "/api/channel/message"),
+    ("GET", "/api/channel/chats"),
+    ("GET", "/api/general/agents"),
+    ("GET", "/api/general/agents/{id}"),
+    ("POST", "/api/general/agents/{id}/session"),
+    ("GET", "/api/general/agents/{id}/memory"),
+    ("PUT", "/api/general/agents/{id}/memory"),
+    ("GET", "/api/general/agents/{id}/character"),
+    ("PUT", "/api/general/agents/{id}/character"),
+    ("GET", "/api/ticket"),
+    ("POST", "/api/ticket"),
+    ("GET", "/api/ticket/{id}"),
+    ("PATCH", "/api/ticket/{id}"),
+    ("DELETE", "/api/ticket/{id}"),
+    ("POST", "/api/ticket/{id}/comment"),
+    ("POST", "/api/ticket/{id}/start"),
+    ("POST", "/api/ticket/{id}/answer"),
+    ("GET", "/api/ticket/{id}/file/{name}"),
+];
 
 /// WebSocket routes; `router` adds them, since a plain request to one is a 404.
 pub const WEBSOCKETS: &[&str] = &["/api/browser/ext/connect", "/api/manager/live/audio"];
@@ -784,5 +808,36 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: POST, pattern: "/api/wake", wrapped: true, handler: live::detect },
         RouteSpec { methods: POST, pattern: "/api/wake/acknowledge", wrapped: true, handler: live::acknowledge },
         RouteSpec { methods: GET_POST, pattern: "/api/voice/playback", wrapped: true, handler: live::playback },
+        RouteSpec { methods: &["GET", "POST"], pattern: "/api/ticket", wrapped: true, handler: tickets::tickets },
+        RouteSpec {
+            methods: &["GET", "PATCH", "DELETE"],
+            pattern: "/api/ticket/{id}",
+            wrapped: true,
+            handler: tickets::ticket_one,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/ticket/{id}/comment",
+            wrapped: true,
+            handler: tickets::ticket_comment,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/ticket/{id}/start",
+            wrapped: true,
+            handler: tickets::ticket_start,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/ticket/{id}/answer",
+            wrapped: true,
+            handler: tickets::ticket_answer,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/ticket/{id}/file/{name}",
+            wrapped: true,
+            handler: tickets::ticket_file,
+        },
     ]
 }

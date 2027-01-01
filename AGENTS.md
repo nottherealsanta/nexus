@@ -38,6 +38,8 @@ file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberat
   checked by `interface/check_manifest.py`). The TUI loses nothing unless the user says so. The clients are separate
   repositories: land both client commits, then bump both pins in one Prime commit. Any other client-specific
   difference needs the user's approval first and a porting ledger row.
+- **Follow [DESIGN.md](DESIGN.md) for anything visible**: colours, corners, marks, rows, buttons and wording. Use its
+  tokens (`interface/theme.toml`) instead of new values, and change it in the same change as a rule it states.
 - **Nexus uses Rune as its client** (user decision 2026-12-05): `nexus web|macos|build|pwa|ios` in `scripts/nexus`
   launch Rune; the frozen `nexus-nsh` (no new features; keep it building) is reachable as
   `nexus nsh web|macos|pwa|ios` for reference. Port NSH features to `nexus-rune`, phone and iOS included. NSH pins

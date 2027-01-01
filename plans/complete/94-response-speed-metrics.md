@@ -1,5 +1,7 @@
 # Response speed metrics
 
+Status 2027-01-02: **complete**. The client steps had landed on 2026-12-20 without being ticked here.
+
 Core measures output tokens per second for every standard provider model request, persists it per request, and exposes it
 in summaries and live while streaming. External workers (`claude-code`, `agy`) and the Claude Agent SDK adapter are out of
 scope and record `null`.
@@ -26,10 +28,13 @@ scope and record `null`.
 
 - [x] Core: schema columns, migration, runtime measurement, persisted summary fields, live ephemeral event, codec shape,
       docs (`docs/stream-events.md`, `docs/llm-providers.md`, `docs/api.md`) and tests.
-- [ ] TUI: show live response speed during streaming and per-request `output_tps` in request summaries (paired with Rune).
-- [ ] Rune: same client surface as TUI (paired in one change).
-- [ ] Verify paired client screenshots and manifest checks.
+- [x] TUI: live speed beside Working, and `Speed: N tok/s` in Turn details, weighted over the turn's requests (2026-12-20,
+      `2965e76`, `c47e9be`).
+- [x] Rune: the same (2026-12-20, `231f3d7`).
+- [x] Manifest and theme checks, and the clients' focused tests, pass (2027-01-02).
 
 ## Not verified
 
-- No live provider call was made; Core is covered by scripted unit/runtime tests.
+- Paired screenshots. The scripted Core used for them is the Python one, which does not send `request_speed`. Checked
+  instead on the real Rust Core (2027-01-02): live events arrive while streaming, and 9,311 of 9,409 requests completed in
+  24 hours have an `output_tps`.

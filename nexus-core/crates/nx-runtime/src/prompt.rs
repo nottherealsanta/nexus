@@ -24,6 +24,7 @@ pub(crate) struct TurnStart {
     pub input_id: Option<String>,
     pub via: Option<String>,
     pub notices: Vec<Map<String, Value>>,
+    pub ticket_notice: bool,
 }
 
 /// The arguments of `Runtime.prompt`.
@@ -43,6 +44,7 @@ pub struct Prompt {
     pub via: Option<String>,
     pub notices: Vec<Map<String, Value>>,
     pub notice: bool,
+    pub ticket_notice: bool,
 }
 
 #[derive(Default)]
@@ -54,6 +56,7 @@ struct Begin {
     queued: bool,
     notices: Vec<Map<String, Value>>,
     notice: bool,
+    ticket_notice: bool,
 }
 
 fn has_images(images: &Value) -> bool {
@@ -126,6 +129,9 @@ impl Runtime {
         if begin.notice {
             data.insert("notice".into(), true.into());
         }
+        if begin.ticket_notice {
+            data.insert("ticket_notice".into(), true.into());
+        }
         if let Some(continuation) = &begin.continuation {
             data.insert("continuation".into(), continuation.clone());
         }
@@ -145,6 +151,9 @@ impl Runtime {
             self.checks().turn_started(session, &turn_id, typed_now);
         }
         let mut status = json!({"status": "busy", "turn_id": turn_id, "origin": origin});
+        if begin.ticket_notice {
+            status["ticket_notice"] = true.into();
+        }
         if let Some(continuation) = &begin.continuation {
             status["continuation"] = continuation.clone();
             if !continuation["reconciliation"].is_null() {
@@ -164,6 +173,7 @@ impl Runtime {
             input_id: begin.input_id,
             via: begin.via,
             notices: begin.notices,
+            ticket_notice: begin.ticket_notice,
         };
         self.shared().start_task(session_id, &turn_id, start);
         if let Some(parent) = parent_idle {
@@ -295,6 +305,7 @@ impl Runtime {
                 via: args.via,
                 notices: args.notices,
                 notice: args.notice,
+                ticket_notice: args.ticket_notice,
                 ..Begin::default()
             },
         )?;
@@ -452,6 +463,19 @@ impl Runtime {
         notices: Vec<Map<String, Value>>,
     ) -> CoreResult<Value> {
         self.prompt(session_id, Prompt { text: text.to_owned(), notices, notice: true, ..Prompt::default() })
+    }
+
+    /// A forgotten-update notice: like `prompt_notice`, and its turn does not count as new finished work.
+    pub(crate) fn prompt_ticket_notice(
+        &self,
+        session_id: &str,
+        text: &str,
+        notices: Vec<Map<String, Value>>,
+    ) -> CoreResult<Value> {
+        self.prompt(
+            session_id,
+            Prompt { text: text.to_owned(), notices, notice: true, ticket_notice: true, ..Prompt::default() },
+        )
     }
 
     pub(crate) fn resume_marker(session: &Session) -> Option<Value> {

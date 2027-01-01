@@ -209,6 +209,11 @@ check and keeps the files and their state. `check_model` (provider/model, defaul
 conditions and `batch: auto` when a file names none; empty tries each `[context] title_models` entry in turn. Both are
 read on every scheduler tick.
 
+## `[tickets]` settings
+
+`tool` (boolean, default true): offer the `ticket` control tool to new sessions ([tickets.md](tickets.md#the-ticket-tool));
+`false` leaves it out of new sessions. Existing sessions keep their frozen tools, and there is no client setting.
+
 ## `[mcp]` settings
 
 `full_definitions` (boolean, default false) and `max_listed_tools` (integer 1 to 1000, default

@@ -7,6 +7,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 
 | Doc | About |
 | --- | --- |
+| [../DESIGN.md](../DESIGN.md) | How Nexus looks: principles, every colour, corners, type, marks, rows, cards, message box, Board, phone, wording, do and don't |
 | [components.md](components.md) | Nexus Prime: the component table, how git submodules and Cargo pins compose them, changing and pinning a component, `nexus components`, browser engines, porting old branches, another variant |
 | [llm-providers.md](llm-providers.md) | The provider table, both dialects, Claude's Agent SDK, quirks, replay, redaction, errors, examples |
 | [external-workers.md](external-workers.md) | External workers: Claude Code (PTY) and Antigravity (ACP) CLIs as labelled child sessions; switch, routing, the worker card (timeline exception D2), guards, recovery, tested versions |
@@ -35,6 +36,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | [files.md](files.md) | Host-scoped file routes, the trusted-local rule, caps, stat and project detection, fuzzy file search, recent files |
 | [daemon.md](daemon.md) | The daemon, projects, sessions, turns, approvals, questions, crash recovery, session archiving, the CLI as a client |
 | [automations.md](automations.md) | Automations: scheduled, condition-gated agent runs; files, conditions, firings, runs, the `automation` tool and its approvals |
+| [tickets.md](tickets.md) | Tickets: Markdown files in `~/.nexus/tickets/`, their ids and pictures, limits, hand edits, broken files and the `ticket` tool |
 | [scheduled-sends.md](scheduled-sends.md) | Scheduled sends: one user message saved for a future time and sent to a new session; states, routes, firing and the event |
 
 ## Find it by task
@@ -66,6 +68,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | Seeing what happened in a session, down to the wire | [inspector.md](inspector.md) |
 | Child sessions, who launched whom | [daemon.md](daemon.md#session-trees-who-launched-whom) |
 | Scheduled automations, their conditions, runs and the `automation` tool | [automations.md](automations.md) |
+| Tickets: the file format, ids, pictures, limits, the `ticket` tool and session links | [tickets.md](tickets.md), [api.md](api.md#tickets) |
 | Scheduling a message to a new session for later | [scheduled-sends.md](scheduled-sends.md), [api.md](api.md#scheduled-sends) |
 | Archiving a session tree, list filters, notices while archived | [daemon.md](daemon.md#session-archiving), [api.md](api.md#archive-and-session-lists) |
 | Exporting a transcript or a structured session/tree document | [api.md](api.md#session-export), [daemon.md](daemon.md#session-export) |

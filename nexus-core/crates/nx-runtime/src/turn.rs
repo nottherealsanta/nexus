@@ -1390,6 +1390,9 @@ impl TurnRun {
                 .as_ref()
                 .is_some_and(|s| tolerate(id, "reading busy state", runtime.session_busy(s)).unwrap_or(false));
             let mut idle = json!({"status": if busy { "busy" } else { "idle" }, "turn_id": id, "origin": start.origin});
+            if start.ticket_notice {
+                idle["ticket_notice"] = true.into();
+            }
             if busy {
                 idle["turn_finished"] = true.into();
             }
@@ -1423,6 +1426,12 @@ impl TurnRun {
                 state.background.retain(|handle| !handle.is_finished());
                 state.background.push(task);
             }
+        }
+        if completed {
+            tolerate(id, "checking the ticket notice", crate::ticket_notice::after_turn(runtime, sid));
+        }
+        if let Some(services) = runtime.services() {
+            services.turn_settled(sid);
         }
         let session = tolerate(id, "reading the session", db().session(sid)).flatten();
         if let Some(parent) = session.and_then(|s| s.parent_id)

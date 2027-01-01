@@ -117,9 +117,11 @@ pub const INSPECT_TOOL: &str = "inspect_session";
 pub const ESCALATE_TOOL: &str = "escalate";
 /// An automation's run session only (plan 56); never granted by an agent file.
 pub const NOTIFY_TOOL: &str = "notify";
+/// Tickets for work that outlives a session (plan 102); frozen for new root sessions, never granted by an agent file.
+pub const TICKET_TOOL: &str = "ticket";
 /// Every control tool, whether granted by an agent or always available: none of these is ever bound
 /// inside a `code` cell.
-pub const NEXUS_CONTROL_TOOLS: [&str; 13] = [
+pub const NEXUS_CONTROL_TOOLS: [&str; 14] = [
     "session",
     FORK_TOOL,
     MESSAGE_TOOL,
@@ -128,6 +130,7 @@ pub const NEXUS_CONTROL_TOOLS: [&str; 13] = [
     ESCALATE_TOOL,
     AUTOMATION_TOOL,
     NOTIFY_TOOL,
+    TICKET_TOOL,
     "expose_workspace_tools",
     "change_session_directory",
     "worktree",
