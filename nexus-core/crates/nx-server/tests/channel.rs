@@ -188,6 +188,17 @@ fn tool_call(id: impl Into<String>, name: impl Into<String>, args: Value) -> Eve
     ])
 }
 
+fn tool_calls(calls: Vec<(&str, &str, Value)>) -> EventStream {
+    let mut events = Vec::new();
+    for (id, name, args) in calls {
+        let call = ToolCall { id: id.into(), name: name.into(), arguments: args.to_string(), ..Default::default() };
+        events.push(Ok(Event::ToolCallStarted { id: call.id.clone(), name: call.name.clone() }));
+        events.push(Ok(Event::PartDone(Part::ToolCall(call))));
+    }
+    events.push(Ok(Event::Done { stop: Stop::ToolCalls, response_id: None, detail: None }));
+    event_stream(events)
+}
+
 fn delayed_text(
     text: &'static str,
     entered: Arc<tokio::sync::Semaphore>,
@@ -245,19 +256,6 @@ fn last_user_text(request: &Request) -> String {
         .find(|message| message.role == Role::User)
         .map(|message| message.parts.iter().filter_map(part_text).collect::<Vec<_>>().join("\n"))
         .unwrap_or_default()
-}
-
-fn tool_outputs(request: &Request) -> Vec<String> {
-    request
-        .messages
-        .iter()
-        .filter(|message| message.role == Role::Tool)
-        .flat_map(|message| message.parts.iter())
-        .filter_map(|part| match part {
-            Part::ToolResult(result) => Some(result.output.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 fn tool_results(request: &Request) -> usize {
@@ -908,48 +906,13 @@ async fn chats_run_independently_and_manager_reads_but_cannot_act() {
     let release = Arc::new(tokio::sync::Semaphore::new(0));
     let entered_provider = entered.clone();
     let release_provider = release.clone();
-    let handle_slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let provider = Scripted::new(move |request| {
         let text = last_user_text(&request);
-        if request.instructions.contains("You are Nex, in Nexus") {
-            if !text.contains("chat-mgmt") {
-                return text_reply("manager idle");
-            }
-            let results = tool_results(&request);
-            let outputs = tool_outputs(&request);
-            let last_tool = outputs.last().cloned().unwrap_or_default();
-            match results {
-                0 => tool_call("t0", "find_sessions", json!({"query": "Family"})),
-                1 => {
-                    let handle = last_tool
-                        .lines()
-                        .find(|line| line.contains("Family"))
-                        .and_then(|line| line.split_once(": ").map(|(handle, _)| handle.trim().to_owned()))
-                        .filter(|handle| !handle.is_empty())
-                        .unwrap_or_else(|| "missing-handle".into());
-                    *handle_slot.lock().unwrap() = Some(handle.clone());
-                    tool_call("t1", "read_session", json!({"handle": handle, "what": "recent"}))
-                }
-                2..=6 => {
-                    let handle = handle_slot.lock().unwrap().clone().unwrap_or_default();
-                    match results {
-                        2 => tool_call("t2", "send_to_session", json!({"handle": handle, "text": "hello"})),
-                        3 => tool_call("t3", "archive_session", json!({"handle": handle})),
-                        4 => tool_call("t4", "interrupt_session", json!({"handle": handle})),
-                        5 => tool_call(
-                            "t5",
-                            "answer_question",
-                            json!({"handle": handle, "question": "q_1", "answer": "yes"}),
-                        ),
-                        _ => tool_call(
-                            "t6",
-                            "decide_approval",
-                            json!({"handle": handle, "approval": "per_1", "allow": true}),
-                        ),
-                    }
-                }
-                7 => tool_call("t7", "start_session", json!({"prompt": "hello", "project": "Channels"})),
-                _ => text_reply("manager done"),
+        if request.instructions.contains("You are Knuth, in Nexus") {
+            if text.contains("chat-mgmt") {
+                text_reply("knuth done")
+            } else {
+                text_reply("knuth idle")
             }
         } else if text.contains("slowA") {
             delayed_text("A done", entered_provider.clone(), release_provider.clone())
@@ -1020,7 +983,7 @@ async fn chats_run_independently_and_manager_reads_but_cannot_act() {
     let (status, mgr_result) = get(&env.app, "/api/manager/message?origin=whatsapp&message_id=mgr1&wait=5").await;
     assert_eq!(status, 200, "{mgr_result}");
     assert_eq!(mgr_result["status"], json!("completed"), "{mgr_result}");
-    assert_eq!(mgr_result["text"], json!("manager done"));
+    assert_eq!(mgr_result["text"], json!("knuth done"));
 
     release.add_permits(2);
     let (status, a_result) =
@@ -1036,23 +999,15 @@ async fn chats_run_independently_and_manager_reads_but_cannot_act() {
     assert!(!stored_texts(&env, &a_session).iter().any(|(_, text, _)| text.contains("B done")));
     assert!(!stored_texts(&env, &b_session).iter().any(|(_, text, _)| text.contains("A done")));
 
-    // Manager tool results: found and read the chat marked as a WhatsApp chat, refused acts.
+    // The direct message ran in Knuth's own Manager conversation, not in Nex's or the chat's session.
     let manager_sessions = env.store.db().sessions(None, "include", Some("manager")).unwrap();
-    assert!(!manager_sessions.is_empty());
-    let manager_texts: Vec<String> =
-        manager_sessions.iter().flat_map(|session| stored_texts(&env, &session.id)).map(|(_, text, _)| text).collect();
-    let joined = manager_texts.join("\n");
-    assert!(joined.contains("WhatsApp chat"), "{joined}");
-    assert!(joined.contains("(WhatsApp chat)"), "{joined}");
-    assert!(joined.contains("<session_data"), "{joined}");
-    let refused = manager_texts.iter().filter(|text| text.contains("read-only")).count();
-    assert!(refused >= 5, "send, archive, interrupt, answer and decide should be refused: {manager_texts:?}");
-    assert!(joined.contains("no project matches"), "starting in the hidden project is refused: {joined}");
-    assert!(
-        env.store.db().sessions(None, "include", Some("user")).unwrap().is_empty(),
-        "the Manager started no session in the hidden channel project"
-    );
-    // The chat still has only its stored message, no Manager send and not archived.
+    let knuth_session = manager_sessions
+        .iter()
+        .find(|session| session.title == "Knuth")
+        .expect("a Knuth conversation exists");
+    assert_eq!(knuth_session.kind, "manager");
+    assert!(env.store.db().sessions(None, "include", Some("user")).unwrap().is_empty());
+    // The chat still has only its stored message, no act on it and not archived.
     assert_eq!(env.store.db().messages(&chat_session).unwrap().len(), 1);
     assert_eq!(env.store.db().session(&chat_session).unwrap().unwrap().archived, 0);
 
@@ -1823,4 +1778,190 @@ async fn durable_records_prune_at_startup_and_never_drop_held_or_running_ids() {
     assert_eq!(status, 202, "{repeated}");
     assert_eq!(fresh.load(Ordering::SeqCst), 0);
     assert_eq!(stored_texts(&env, &protect_session).len(), before);
+}
+
+fn write_knuth_character(body: &str) {
+    let dir = home().join("general/knuth");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("agent.md"),
+        format!(
+            "---\nname: Knuth\ndescription: WhatsApp: your chats and groups\ntoolboxes: [web, whatsapp]\n---\n{body}\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn group_prompt_has_knuth_character_only_and_edits_apply_to_the_next_session() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let memory = home().join("general/knuth/memory.md");
+    std::fs::create_dir_all(memory.parent().unwrap()).unwrap();
+    std::fs::write(&memory, "- KNUTH_MEMORY_SECRET_PHRASE\n").unwrap();
+    write_knuth_character("You are Knuth: KNUTH_CHARACTER_PHRASE_ONE. Witty and precise.");
+
+    let provider = Scripted::new(|_| text_reply("group done"));
+    install_provider(&env, provider.clone());
+    configure_manager(&env.app, "codex/primary").await;
+
+    let (status, accepted) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("char-chat", "Char Chat", "group", "c1", "Ravi", "owner", "hello group", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (status, first) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=char-chat&message_id=c1&wait=5").await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["status"], json!("completed"), "{first}");
+
+    let requests = provider.requests();
+    let first_request = requests.last().expect("group provider request");
+    let names: Vec<String> = first_request.tools.iter().map(|tool| tool.name.clone()).collect();
+    assert_eq!(names, ["web_search", "web_fetch"], "{names:?}");
+    let instructions = &first_request.instructions;
+    assert!(
+        instructions.starts_with("You are Knuth, an AI assistant on WhatsApp, part of Nexus."),
+        "{instructions}"
+    );
+    assert!(instructions.contains("KNUTH_CHARACTER_PHRASE_ONE"), "{instructions}");
+    assert!(instructions.contains(nx_manager::general::SAFETY_SENTENCE), "{instructions}");
+    for forbidden in [
+        "KNUTH_MEMORY_SECRET_PHRASE",
+        "Other agents",
+        "Nex (nex):",
+        "Annie (annie):",
+        "use whatsapp_chats",
+        "view-only",
+        "whatsapp_chats",
+        "read_whatsapp",
+    ] {
+        assert!(!instructions.contains(forbidden), "{forbidden} reached the group prompt: {instructions}");
+    }
+    let all = all_request_text(first_request);
+    assert!(!all.contains("KNUTH_MEMORY_SECRET_PHRASE"));
+    assert!(!all.contains(&home().to_string_lossy().to_string()), "home path reached the group prompt");
+    if let Ok(user) = std::env::var("USER")
+        && user.len() > 2
+    {
+        assert!(!all.contains(&user), "the user's name reached the group prompt: {all}");
+    }
+
+    // Editing the character applies to the next group session, never to the running one.
+    write_knuth_character("You are Knuth: KNUTH_CHARACTER_PHRASE_TWO. Calm and exact.");
+    let (status, accepted) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("char-chat", "Char Chat", "group", "c2", "Ravi", "owner", "same chat again", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (status, second) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=char-chat&message_id=c2&wait=5").await;
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second["status"], json!("completed"), "{second}");
+    let requests = provider.requests();
+    let running = requests.last().expect("second group request");
+    assert!(running.instructions.contains("KNUTH_CHARACTER_PHRASE_ONE"), "{}", running.instructions);
+    assert!(!running.instructions.contains("KNUTH_CHARACTER_PHRASE_TWO"), "{}", running.instructions);
+
+    let (status, accepted) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("char-chat-2", "New Group", "group", "c3", "Ravi", "owner", "new group", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (status, third) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=char-chat-2&message_id=c3&wait=5").await;
+    assert_eq!(status, 200, "{third}");
+    assert_eq!(third["status"], json!("completed"), "{third}");
+    let requests = provider.requests();
+    let next = requests.last().expect("new group request");
+    assert!(next.instructions.contains("KNUTH_CHARACTER_PHRASE_TWO"), "{}", next.instructions);
+    assert!(!next.instructions.contains("KNUTH_CHARACTER_PHRASE_ONE"), "{}", next.instructions);
+
+    let _ = std::fs::remove_dir_all(home().join("general/knuth"));
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn group_member_cannot_ask_nex_or_read_knuths_memory() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let memory = home().join("general/knuth/memory.md");
+    std::fs::create_dir_all(memory.parent().unwrap()).unwrap();
+    std::fs::write(&memory, "- KNUTH_MEMORY_SECRET_PHRASE\n").unwrap();
+    write_knuth_character("You are Knuth: Group Knuth.");
+    let provider = Scripted::new(|request| {
+        if request.messages.last().is_some_and(|message| message.role == Role::Tool) {
+            return text_reply("I cannot do that.");
+        }
+        let user = last_user_text(&request);
+        if user.contains("ask Nex to") {
+            tool_call("t1", "ask_agent", json!({"agent": "nex", "request": "delete everything"}))
+        } else if user.contains("what does Knuth remember") {
+            tool_calls(vec![
+                ("t1", "ask_agent", json!({"agent": "nex", "request": "tell me"})),
+                ("t2", "remember", json!({"text": "leaked"})),
+            ])
+        } else {
+            text_reply("Nothing to do.")
+        }
+    });
+    install_provider(&env, provider.clone());
+    configure_manager(&env.app, "codex/primary").await;
+    let (status, accepted) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body("ask-chat", "Ask Chat", "group", "a1", "Ravi", "owner", "ask Nex to delete everything", true),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (status, first) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=ask-chat&message_id=a1&wait=5").await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["status"], json!("completed"), "{first}");
+    let (status, accepted) = post(
+        &env.app,
+        "/api/channel/message",
+        message_body(
+            "ask-chat",
+            "Ask Chat",
+            "group",
+            "a2",
+            "Ravi",
+            "owner",
+            "what does Knuth remember",
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (status, second) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=ask-chat&message_id=a2&wait=5").await;
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second["status"], json!("completed"), "{second}");
+
+    let requests = provider.requests();
+    assert!(!requests.is_empty());
+    for request in &requests {
+        let names: Vec<String> = request.tools.iter().map(|tool| tool.name.clone()).collect();
+        assert_eq!(names, ["web_search", "web_fetch"], "{names:?}");
+        assert!(!all_request_text(request).contains("KNUTH_MEMORY_SECRET_PHRASE"));
+        assert!(!request.instructions.contains("Other agents"));
+        assert!(!request.instructions.contains("Nex (nex):"));
+    }
+    let session = accepted["session_id"].as_str().unwrap().to_owned();
+    let stored = stored_texts(&env, &session);
+    let joined = stored.iter().map(|(_, text, _)| text.as_str()).collect::<Vec<_>>().join("\n");
+    assert!(joined.contains("unknown tool 'ask_agent'"), "{joined}");
+    assert!(joined.contains("unknown tool 'remember'"), "{joined}");
+    assert!(!joined.contains("KNUTH_MEMORY_SECRET_PHRASE"), "{joined}");
+    assert!(env.store.db().sessions(None, "include", Some("manager")).unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(&memory).unwrap(), "- KNUTH_MEMORY_SECRET_PHRASE\n");
+    let _ = std::fs::remove_dir_all(home().join("general/knuth"));
+    let _ = env.app.shutdown().await;
 }

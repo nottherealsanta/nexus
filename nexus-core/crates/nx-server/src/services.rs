@@ -249,6 +249,7 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let manager_registry = crate::manager::install(runtime, views.clone())?;
     let manager = manager_registry.nex().map_err(CoreError::Internal)?;
     let channel = nx_manager::channel::ChannelService::new(manager.clone());
+    manager_registry.set_channel(channel.clone());
     let installed = Arc::new(ServerServices {
         attention,
         autoarchive,

@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::consent;
 use crate::context as ctx;
 use crate::files::{memory as memory_mod, soul as soul_mod};
-use crate::menu::{AFFIRMATIVE, FILLER, NEGATIVE, YES_TRAILERS};
+use crate::menu::{AFFIRMATIVE, FILLER, YES_TRAILERS};
 use crate::redact::redact;
 use crate::retrieval::{RankingContext, RetrievalError, tokens};
 use crate::risk::{self, Confirmations, Pending, Risk, RiskContext, RiskKind};
@@ -590,72 +590,16 @@ impl ManagerTools {
     /// The existing yes/no-negation rule used for approvals and confirmations. A yes inside a longer
     /// answer counts only at its start or when the answer is just the yes phrase.
     fn clear_yes(heard: &str) -> bool {
-        let words = tokens(Some(heard));
-        if words.is_empty() || words.iter().any(|w| NEGATIVE.contains(&w.as_str())) {
-            return false;
-        }
-        let has_yes = words.iter().any(|w| AFFIRMATIVE.contains(&w.as_str()))
-            || (words.iter().any(|w| w == "do") && words.iter().any(|w| w == "it"));
-        if !has_yes {
-            return false;
-        }
-        let starts_yes = AFFIRMATIVE.contains(&words[0].as_str())
-            || words.first().is_some_and(|w| w == "do") && words.get(1).is_some_and(|w| w == "it");
-        let tail: Vec<&String> = words.iter().skip(if words[0] == "do" { 2 } else { 1 }).collect();
-        if starts_yes
-            && (tail.iter().all(|word| Self::yes_tail(word))
-                || (tail.len() > 1 && tail.iter().any(|word| Self::yes_trigger(word))))
-        {
-            return true;
-        }
-        words.iter().all(|word| Self::yes_tail(word))
+        nx_base::confirmation::clear_yes(heard)
     }
 
     fn yes_tail(word: &str) -> bool {
         FILLER.contains(&word) || YES_TRAILERS.contains(&word) || AFFIRMATIVE.contains(&word) || word == "s"
     }
 
-    fn yes_trigger(word: &str) -> bool {
-        matches!(
-            word,
-            "delete"
-                | "remove"
-                | "run"
-                | "push"
-                | "send"
-                | "write"
-                | "edit"
-                | "start"
-                | "stop"
-                | "open"
-                | "close"
-                | "place"
-                | "pay"
-                | "buy"
-                | "book"
-                | "order"
-                | "create"
-                | "update"
-                | "share"
-                | "publish"
-                | "deploy"
-                | "call"
-                | "schedule"
-                | "set"
-                | "change"
-        ) || (Self::yes_tail(word)
-            && !matches!(
-                word,
-                "please" | "thanks" | "thank" | "you" | "i" | "can" | "say" | "said" | "so" | "well" | "uh" | "um"
-                    | "a" | "the" | "to"
-            ))
-    }
-
     /// A clear no under the same rule, without a clear yes.
     pub(crate) fn clear_no(heard: &str) -> bool {
-        let words: HashSet<String> = tokens(Some(heard)).into_iter().collect();
-        let negative = words.iter().any(|w| NEGATIVE.contains(&w.as_str()));
-        negative && !Self::clear_yes(heard)
+        nx_base::confirmation::clear_no(heard)
     }
 
     fn bare_yes(heard: &str) -> bool {
@@ -1039,6 +983,8 @@ impl ManagerTools {
             "mcp_tool_search" => self.mcp_tool_search(svc, &args).await,
             "mcp_call" => self.mcp_call(svc, &args).await,
             "ask_agent" => crate::peers::ask_agent(svc, &args).await,
+            "whatsapp_chats" => self.whatsapp_chats(svc, &args).await,
+            "read_whatsapp" => self.read_whatsapp(svc, &args).await,
             _ => Err(ToolError::new(format!("unknown Manager tool {name}"))),
         }
     }
@@ -1070,6 +1016,48 @@ impl ManagerTools {
             )));
         }
         Ok(())
+    }
+
+    fn whatsapp_channel(
+        svc: &ManagerService,
+    ) -> Result<Arc<crate::channel::ChannelService>, ToolError> {
+        svc.registry_arc()
+            .and_then(|registry| registry.channel())
+            .ok_or_else(|| ToolError::new("the WhatsApp channel service is not available"))
+    }
+
+    pub async fn whatsapp_chats(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let query = match args.get("query") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) => Some(text.as_str()).filter(|text| !py_strip(text).is_empty()),
+            Some(_) => return Err(ToolError::new("query must be text")),
+        };
+        Ok(Self::whatsapp_channel(svc)?.whatsapp_chats(query))
+    }
+
+    pub async fn read_whatsapp(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let Some(chat) = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .map(py_strip)
+            .filter(|chat| !chat.is_empty())
+        else {
+            return Err(ToolError::new("chat must be a non-empty chat name or handle"));
+        };
+        let limit = match args.get("limit") {
+            None | Some(Value::Null) => 30,
+            Some(Value::Number(number)) => {
+                let Some(value) = number.as_i64().filter(|value| *value >= 1) else {
+                    return Err(ToolError::new("limit must be an integer from 1 to 100"));
+                };
+                value.min(100) as usize
+            }
+            Some(_) => return Err(ToolError::new("limit must be an integer from 1 to 100")),
+        };
+        let before = args.get("before").filter(|value| !value.is_null());
+        Self::whatsapp_channel(svc)?
+            .read_whatsapp(chat, limit, before)
+            .map_err(ToolError::new)
     }
 
     fn handle(svc: &ManagerService, session: &Session) -> String {
@@ -1149,7 +1137,10 @@ impl ManagerTools {
             }
         };
         match svc.store.db().session(&session_id).ok().flatten() {
-            Some(session) if matches!(session.kind.as_str(), "user" | "chat") => Ok(session),
+            Some(session) if session.kind == "user" => Ok(session),
+            Some(session) if session.kind == "chat" => Err(ToolError::new(
+                "WhatsApp chats belong to Knuth; ask Knuth with ask_agent",
+            )),
             _ => Err(ToolError::new("that session no longer exists")),
         }
     }
@@ -1502,8 +1493,7 @@ impl ManagerTools {
             Some(_) => return Err(ToolError::new("limit must be a positive number")),
         };
         let state = args.get("state").and_then(Value::as_str).filter(|s| !s.is_empty());
-        let mut sessions = svc.store.db().sessions(None, "include", Some("user")).unwrap_or_default();
-        sessions.extend(svc.store.db().sessions(None, "include", Some("chat")).unwrap_or_default());
+        let sessions = svc.store.db().sessions(None, "include", Some("user")).unwrap_or_default();
         let states = if state.is_some() {
             Some(svc.states(&sessions).into_iter().map(|(k, v)| (k, v.to_owned())).collect())
         } else {
@@ -1520,7 +1510,7 @@ impl ManagerTools {
             context: Self::context(svc),
             include_archived: true,
             widen: true,
-            include_chat: true,
+            include_chat: false,
         };
         let result = svc.retriever.find_sessions(&find).map_err(|e| match e {
             RetrievalError::ProjectNotFound(m)
@@ -1533,19 +1523,11 @@ impl ManagerTools {
             .results
             .iter()
             .map(|item| {
-                let is_chat = svc
-                    .store
-                    .db()
-                    .session(&item.session_id)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|session| session.kind == "chat");
-                let project = if is_chat { "WhatsApp chat".to_owned() } else { item.project_name.clone() };
                 format!(
                     "{}: {} in {}, {}{}, {}; matched {}",
                     item.handle,
                     ctx::quoted(&item.title, 80),
-                    project,
+                    item.project_name,
                     states.get(&item.session_id).copied().unwrap_or("unknown").replace('_', " "),
                     if item.archived { ", archived" } else { "" },
                     age(item.age_days * 86400.0),
@@ -1651,10 +1633,7 @@ impl ManagerTools {
 
     pub async fn read_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let session = self.session(svc, args)?;
-        let handle = {
-            let base = Self::handle(svc, &session);
-            if session.kind == "chat" { format!("{base} (WhatsApp chat)") } else { base }
-        };
+        let handle = Self::handle(svc, &session);
         let what = args.get("what").and_then(Value::as_str).unwrap_or("");
         if !READ_WHAT.contains(&what) {
             return Err(ToolError::new(format!("what must be one of: {}", READ_WHAT.join(", "))));
@@ -1805,6 +1784,9 @@ impl ManagerTools {
         for hit in hits {
             let Some(id) = hit.get("session_id").and_then(Value::as_str) else { continue };
             let Some(episode) = svc.store.db().session(id).ok().flatten() else { continue };
+            if episode.kind != "manager" {
+                continue;
+            }
             if since.is_some_and(|s| episode.updated < s) {
                 continue;
             }

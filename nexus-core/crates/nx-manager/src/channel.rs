@@ -83,6 +83,15 @@ struct Chat {
     processing: bool,
 }
 
+#[derive(Clone)]
+struct ChatInfo {
+    chat_id: String,
+    name: String,
+    kind: String,
+    session_id: Option<String>,
+    last_at: f64,
+}
+
 struct ChatTaskGuard {
     service: Arc<ChannelService>,
     chat_id: String,
@@ -219,6 +228,85 @@ fn clip_quoted(text: &str) -> String {
         count - QUOTED_CHARS
     ));
     clipped
+}
+
+/// The group/friend prompt: Knuth's name and current character, frozen when the session starts, and nothing
+/// else of him (no memory, peers or toolbox text).
+fn chat_prompt() -> String {
+    let home = nx_base::paths::home().unwrap_or_else(|_| nx_base::paths::user_home());
+    let body = crate::general::load(&home)
+        .find("knuth")
+        .map(|agent| agent.body.clone())
+        .or_else(|| crate::general::builtin_agent("knuth").map(|agent| agent.body))
+        .unwrap_or_default();
+    let character = crate::general::character_text(&body);
+    CHAT_PROMPT.replace("{character}", &character)
+}
+
+fn decode_attribute(value: &str) -> String {
+    value.replace("&quot;", "\"").replace("&amp;", "&")
+}
+
+fn fence_attribute(line: &str, name: &str) -> Option<String> {
+    let marker = format!(" {name}=\"");
+    let start = line.find(&marker)? + marker.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    Some(decode_attribute(&rest[..end]))
+}
+
+/// One stored `<whatsapp_message>`: sender, role, displayed time and body text.
+fn parse_fenced_message(text: &str, fallback_time: f64) -> Option<(String, String, String, String)> {
+    let mut lines = text.lines();
+    let first = lines.next()?;
+    if !first.starts_with("<whatsapp_message") {
+        return None;
+    }
+    let sender = fence_attribute(first, "sender").unwrap_or_default();
+    let role = fence_attribute(first, "role").unwrap_or_default();
+    let time = fence_attribute(first, "time")
+        .or_else(|| format_time(fallback_time))
+        .unwrap_or_else(|| "unknown".into());
+    let mut body: Vec<&str> = lines.collect();
+    while body.last().is_some_and(|line| line.trim().is_empty() || line.trim() == "</whatsapp_message>") {
+        body.pop();
+    }
+    Some((sender, role, time, body.join("\n")))
+}
+
+#[derive(Clone, Copy)]
+enum ReadBefore {
+    Seq(i64),
+    Time(f64),
+}
+
+fn parse_before(value: Option<&Value>, now: f64) -> Result<Option<ReadBefore>, String> {
+    let value = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value) => value,
+    };
+    let number = match value {
+        Value::Number(number) => number.as_f64().filter(|n| n.is_finite()),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if let Ok(number) = trimmed.parse::<f64>() {
+                number.is_finite().then_some(number)
+            } else {
+                let cutoff = crate::tools::parse_since(Some(value), now)
+                    .map_err(|_| "before must be a message number, a time such as 2h or 2026-11-01, or a Unix time".to_owned())?;
+                return Ok(cutoff.map(ReadBefore::Time));
+            }
+        }
+        _ => None,
+    };
+    let Some(number) = number else {
+        return Err("before must be a message number, a time such as 2h or 2026-11-01, or a Unix time".into());
+    };
+    Ok(Some(if number >= 1_000_000_000.0 {
+        ReadBefore::Time(number)
+    } else {
+        ReadBefore::Seq(number as i64)
+    }))
 }
 
 fn fenced_message(message: &Inbound) -> String {
@@ -806,6 +894,7 @@ impl ChannelService {
                 definitions.insert(name.to_owned(), nx_types::snapshot::tool_record(&spec));
             }
         }
+        let prompt = chat_prompt();
         let mut snapshot = json!({
             "version": nx_types::snapshot::SNAPSHOT_VERSION,
             "origin": "chat",
@@ -840,8 +929,8 @@ impl ChannelService {
             "current_instruction_file": Value::Null,
             "child_agents": [],
             "directory_changes": [],
-            "agent_prompt": CHAT_PROMPT,
-            "system_prompt": CHAT_PROMPT,
+            "agent_prompt": prompt.clone(),
+            "system_prompt": prompt,
         });
         if let Some(record) = self.manager.fallback_snapshot_record(reference) {
             snapshot["model_fallbacks"] = record;
@@ -1433,6 +1522,193 @@ impl ChannelService {
             "text": durable["text"],
             "error": durable["error"],
         }))
+    }
+
+    fn chat_infos(&self) -> Vec<ChatInfo> {
+        let state = lock(&self.state);
+        state
+            .chats
+            .values()
+            .map(|chat| ChatInfo {
+                chat_id: chat.chat_id.clone(),
+                name: chat.name.clone(),
+                kind: chat.kind.clone(),
+                session_id: chat.session_id.clone(),
+                last_at: chat.last_at,
+            })
+            .collect()
+    }
+
+    fn handle_for_chat(&self, info: &ChatInfo) -> Option<String> {
+        let session_id = info.session_id.as_deref()?;
+        let session = self.manager.store.db().session(session_id).ok().flatten()?;
+        Some(self.manager.retriever.handle_for(&session))
+    }
+
+    fn session_chain_has(&self, session_id: Option<&str>, wanted: &str) -> bool {
+        let mut next = session_id.map(str::to_owned);
+        let mut seen = HashSet::new();
+        while let Some(id) = next.filter(|id| seen.insert(id.clone())) {
+            if id == wanted {
+                return true;
+            }
+            next = self.manager.store.db().session(&id).ok().flatten().and_then(|session| session.continued_from);
+        }
+        false
+    }
+
+    fn resolve_chat(&self, reference: &str) -> Result<ChatInfo, String> {
+        let reference = nx_base::compat::py_strip(reference);
+        if reference.is_empty() {
+            return Err("chat must be a non-empty chat name or handle".into());
+        }
+        let infos = self.chat_infos();
+        let lowered = reference.to_lowercase();
+        let by_name: Vec<&ChatInfo> = infos.iter().filter(|info| info.name.to_lowercase() == lowered).collect();
+        if by_name.len() > 1 {
+            let candidates: Vec<String> = by_name
+                .iter()
+                .map(|info| {
+                    let handle = self.handle_for_chat(info).unwrap_or_else(|| info.chat_id.clone());
+                    format!(
+                        "- {handle}: {} ({}, chat_id {})",
+                        crate::context::quoted(&info.name, 80),
+                        info.kind,
+                        info.chat_id
+                    )
+                })
+                .collect();
+            return Err(format!(
+                "the chat name {} is ambiguous; use its handle or chat id:\n{}",
+                crate::context::quoted(reference, 80),
+                candidates.join("\n")
+            ));
+        }
+        if let Some(session_id) = self.manager.handles.resolve(reference) {
+            let matched: Vec<&ChatInfo> = infos
+                .iter()
+                .filter(|info| self.session_chain_has(info.session_id.as_deref(), &session_id))
+                .collect();
+            if let [only] = matched.as_slice() {
+                return Ok((*only).clone());
+            }
+        }
+        if let Some(only) = infos.iter().find(|info| info.chat_id == reference) {
+            return Ok(only.clone());
+        }
+        match by_name.as_slice() {
+            [only] => Ok((*only).clone()),
+            _ => Err(format!(
+                "no WhatsApp chat is called {}; use whatsapp_chats to list chats",
+                crate::context::quoted(reference, 80)
+            )),
+        }
+    }
+
+    /// `whatsapp_chats`: every chat (or those matching `query`) as one line with name, kind, message count, last
+    /// message time and whether someone asked something today.
+    pub fn whatsapp_chats(&self, query: Option<&str>) -> String {
+        let needle = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty());
+        let mut infos: Vec<ChatInfo> = self
+            .chat_infos()
+            .into_iter()
+            .filter(|info| {
+                needle.as_ref().is_none_or(|needle| {
+                    info.name.to_lowercase().contains(needle) || info.chat_id.to_lowercase().contains(needle)
+                })
+            })
+            .collect();
+        infos.sort_by(|a, b| b.last_at.total_cmp(&a.last_at).then_with(|| a.chat_id.cmp(&b.chat_id)));
+        if infos.is_empty() {
+            return "No WhatsApp chats found.".into();
+        }
+        let mut lines = vec!["WhatsApp chats (newest first):".to_owned()];
+        for info in infos {
+            let messages = info
+                .session_id
+                .as_deref()
+                .and_then(|id| self.manager.store.db().messages(id).ok().map(|items| items.len()))
+                .unwrap_or(0);
+            let asked_today = info
+                .session_id
+                .as_deref()
+                .is_some_and(|id| self.count_answers_today(id) > 0);
+            let handle = self.handle_for_chat(&info).unwrap_or_else(|| info.chat_id.clone());
+            let last = format_time(info.last_at).unwrap_or_else(|| "unknown".into());
+            lines.push(format!(
+                "- {handle}: {} ({}), {messages} messages, last {last}, someone asked today: {}",
+                crate::context::quoted(&info.name, 80),
+                info.kind,
+                if asked_today { "yes" } else { "no" }
+            ));
+        }
+        lines.join("\n")
+    }
+
+    /// `read_whatsapp`: the newest messages of one chat, fenced as session data.
+    pub fn read_whatsapp(&self, chat: &str, limit: usize, before: Option<&Value>) -> Result<String, String> {
+        let info = self.resolve_chat(chat)?;
+        let Some(session_id) = info.session_id.as_deref() else {
+            return Ok(format!("{} has no messages yet.", crate::context::quoted(&info.name, 80)));
+        };
+        let session = self
+            .manager
+            .store
+            .db()
+            .session(session_id)
+            .ok()
+            .flatten()
+            .ok_or_else(|| format!("the chat {} has no session", crate::context::quoted(&info.name, 80)))?;
+        let handle = self.manager.retriever.handle_for(&session);
+        let limit = limit.clamp(1, 100);
+        let before = parse_before(before, nx_base::time::now())?;
+        let messages = self.manager.store.db().messages(&session.id).unwrap_or_default();
+        let mut rows: Vec<(i64, f64, String)> = Vec::new();
+        for stored in messages {
+            let text = message_text(&stored);
+            let trimmed = text.trim();
+            if trimmed.is_empty() || trimmed.starts_with("[Nexus notice:") {
+                continue;
+            }
+            match stored.message.role {
+                Role::User => {
+                    if let Some((sender, role, time, body)) = parse_fenced_message(trimmed, stored.created) {
+                        let body = body.trim();
+                        if body.is_empty() {
+                            continue;
+                        }
+                        rows.push((
+                            stored.seq,
+                            stored.created,
+                            format!("[{time}] #{} {sender} ({role}): {body}", stored.seq),
+                        ));
+                    }
+                }
+                Role::Assistant => {
+                    let time = format_time(stored.created).unwrap_or_else(|| "unknown".into());
+                    rows.push((
+                        stored.seq,
+                        stored.created,
+                        format!("[{time}] #{} Knuth (assistant): {trimmed}", stored.seq),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if let Some(before) = before {
+            rows.retain(|(seq, created, _)| match before {
+                ReadBefore::Seq(number) => *seq < number,
+                ReadBefore::Time(time) => *created < time,
+            });
+        }
+        if rows.len() > limit {
+            rows.drain(..rows.len() - limit);
+        }
+        if rows.is_empty() {
+            return Ok(format!("{} has no messages yet.", crate::context::quoted(&info.name, 80)));
+        }
+        let body: Vec<String> = rows.into_iter().map(|(_, _, line)| line).collect();
+        Ok(crate::context::data_block(&handle, &body.join("\n"), "messages"))
     }
 
     pub fn chats(&self) -> Value {

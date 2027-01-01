@@ -20,6 +20,7 @@ pub const TOOLBOX_PROMPTS: &[(&str, &str)] = &[
     ("browser", include_str!("toolbox_prompts/browser.txt")),
     ("connections", include_str!("toolbox_prompts/connections.txt")),
     ("screen", include_str!("toolbox_prompts/screen.txt")),
+    ("whatsapp", include_str!("toolbox_prompts/whatsapp.txt")),
 ];
 
 fn toolbox_lines(toolboxes: &[String]) -> String {
@@ -52,16 +53,13 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
-/// Agents whose service has not been used yet stay out of the peers list until their first run.
-pub const PEERS_HIDDEN: [&str; 1] = ["knuth"];
-
 const PEERS_RULE: &str = "They remember things you do not: what the user told them stays with them. Before you say you do not know something about the user or what they said, ask the agent who most likely heard it.";
 
 /// The short peers section of an agent's prompt, or empty when there are no other usable agents.
 pub fn peers_section(agent: &GeneralAgent, peers: &[GeneralAgent]) -> String {
     let lines: Vec<String> = peers
         .iter()
-        .filter(|peer| peer.id != agent.id && !PEERS_HIDDEN.contains(&peer.id.as_str()))
+        .filter(|peer| peer.id != agent.id)
         .map(|peer| format!("{} ({}): {}", peer.name, peer.id, peer.description))
         .collect();
     if lines.is_empty() {
@@ -183,6 +181,14 @@ Your personality never changes what you may say or do: safety, truthfulness and 
     }
 
     #[test]
+    fn whatsapp_toolbox_prompt_is_short_and_says_it_cannot_send() {
+        let text = TOOLBOX_PROMPTS.iter().find(|(id, _)| *id == "whatsapp").unwrap().1;
+        let sentences = text.chars().filter(|c| matches!(c, '.' | '!' | '?')).count();
+        assert!((1..=3).contains(&sentences), "{sentences}: {text}");
+        assert!(text.contains("cannot send messages") && text.contains("must say so"), "{text}");
+    }
+
+    #[test]
     fn only_nex_gets_report_progress() {
         let items = serde_json::Map::new();
         let nex = crate::general::builtin_nex();
@@ -215,7 +221,8 @@ Your personality never changes what you may say or do: safety, truthfulness and 
         let tester = agent_with("tester", "web");
         let annie = crate::general::builtin_agent("annie").unwrap();
         let knuth = crate::general::builtin_agent("knuth").unwrap();
-        assert_eq!(prompt_for_agent_with_peers(&tester, &[tester.clone(), knuth.clone()]), prompt_for_agent(&tester));
+        let with_knuth = prompt_for_agent_with_peers(&tester, &[tester.clone(), knuth.clone()]);
+        assert!(with_knuth.contains("Knuth (knuth): WhatsApp: your chats and groups"), "{with_knuth}");
         let with = prompt_for_agent_with_peers(&tester, &[tester.clone(), annie.clone()]);
         assert!(with.starts_with(&prompt_for_agent(&tester)), "base prompt changed");
         assert!(with.contains("Annie (annie): Everyday things"), "{with}");
@@ -224,7 +231,7 @@ Your personality never changes what you may say or do: safety, truthfulness and 
         let nex_prompt = prompt_for_agent_with_peers(&nex, &[nex.clone(), annie.clone(), knuth]);
         assert!(nex_prompt.starts_with(PROMPT), "Nex's prompt.txt must be the unchanged prefix");
         assert!(nex_prompt.contains("Annie (annie): Everyday things"));
-        assert!(!nex_prompt.contains("Knuth"));
+        assert!(nex_prompt.contains("Knuth (knuth): WhatsApp: your chats and groups"), "{nex_prompt}");
     }
 
     #[test]

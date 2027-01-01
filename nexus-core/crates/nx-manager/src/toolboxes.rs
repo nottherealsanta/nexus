@@ -48,6 +48,8 @@ pub const TOOLBOX_TOOLS: &[(&str, &str)] = &[
     ("browser_screenshot", "browser"),
     ("mcp_tool_search", "connections"),
     ("mcp_call", "connections"),
+    ("whatsapp_chats", "whatsapp"),
+    ("read_whatsapp", "whatsapp"),
     ("show", "screen"),
     ("clear_stage", "screen"),
     ("navigate", "screen"),
@@ -115,7 +117,11 @@ mod tests {
         };
         let all = names_of(crate::definitions::definitions());
         for name in &all {
-            assert!(allows("nex", &nex.toolboxes, name), "Nex's toolboxes miss {name}");
+            if toolbox_of(name) == Some("whatsapp") {
+                assert!(!allows("nex", &nex.toolboxes, name), "Nex must not get WhatsApp tool {name}");
+            } else {
+                assert!(allows("nex", &nex.toolboxes, name), "Nex's toolboxes miss {name}");
+            }
         }
         let annie = allows(
             "annie",
@@ -131,22 +137,40 @@ mod tests {
         assert!(allows("nex", &[], "report_progress"));
         assert!(!allows("annie", &[], "report_progress"));
         assert_eq!(toolbox_of("report_progress"), Some(VOICE));
-        // Nex's filtered definitions are exactly the full catalog, in order.
+        // Nex's filtered definitions are the full catalog minus the WhatsApp-only tools, in order.
         let items = serde_json::Map::new();
+        let expected: Vec<serde_json::Value> = crate::definitions::definitions_for(&items)
+            .into_iter()
+            .filter(|definition| {
+                definition
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|name| allows("nex", &nex.toolboxes, name))
+            })
+            .collect();
         assert_eq!(
             serde_json::to_string(&filtered).unwrap(),
-            serde_json::to_string(&crate::definitions::definitions_for(&items)).unwrap()
+            serde_json::to_string(&expected).unwrap()
         );
     }
 
     #[test]
-    fn nex_definitions_are_the_full_catalog_byte_for_byte() {
+    fn nex_definitions_keep_every_other_catalog_tool_byte_for_byte() {
         let nex = crate::general::builtin_nex();
         let items = serde_json::Map::new();
         let filtered = crate::definitions::definitions_for_agent(&items, "nex", &nex.toolboxes);
+        let expected: Vec<serde_json::Value> = crate::definitions::definitions_for(&items)
+            .into_iter()
+            .filter(|definition| {
+                definition
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|name| allows("nex", &nex.toolboxes, name))
+            })
+            .collect();
         assert_eq!(
             serde_json::to_string(&filtered).unwrap(),
-            serde_json::to_string(&crate::definitions::definitions_for(&items)).unwrap()
+            serde_json::to_string(&expected).unwrap()
         );
     }
 }

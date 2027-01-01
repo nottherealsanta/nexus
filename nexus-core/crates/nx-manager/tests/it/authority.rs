@@ -9,7 +9,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use nx_manager::context::{TurnInput, data_block, neutralize, quoted, turn_input};
 use nx_manager::service::ExternalTools;
-use nx_manager::tools::definitions;
 use nx_manager::turn::TurnState;
 use nx_types::{CoreApi, Message, Part, Role, Session, Tool, ToolContext, ToolError, ToolOutput};
 use serde_json::{Map, Value, json};
@@ -774,7 +773,11 @@ async fn clipping_is_announced_in_read_results() {
 
 #[tokio::test]
 async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletion_tools() {
-    let defs = definitions();
+    let defs = nx_manager::definitions::definitions_for_agent(
+        &Map::new(),
+        "nex",
+        &nx_manager::general::builtin_nex().toolboxes,
+    );
     let names: HashSet<String> = defs.iter().filter_map(|d| d["name"].as_str().map(str::to_owned)).collect();
     let expected: HashSet<String> = [
         "overview",

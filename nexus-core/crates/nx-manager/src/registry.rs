@@ -67,6 +67,7 @@ pub struct Registry {
     initialized: AtomicBool,
     /// Directed edges asker -> asked while a turn is blocked waiting for an asked turn.
     wait_graph: Mutex<Vec<(String, String)>>,
+    channel: Mutex<Option<Arc<crate::channel::ChannelService>>>,
 }
 
 impl Registry {
@@ -88,6 +89,7 @@ impl Registry {
             refresh_lock: Mutex::new(()),
             initialized: AtomicBool::new(false),
             wait_graph: Mutex::new(Vec::new()),
+            channel: Mutex::new(None),
         });
         registry.refresh();
         Ok(registry)
@@ -206,6 +208,14 @@ impl Registry {
 
     pub fn peers(&self) -> Vec<GeneralAgent> {
         self.agents().agents
+    }
+
+    pub fn set_channel(&self, channel: Arc<crate::channel::ChannelService>) {
+        *self.channel.lock().unwrap_or_else(|e| e.into_inner()) = Some(channel);
+    }
+
+    pub fn channel(&self) -> Option<Arc<crate::channel::ChannelService>> {
+        self.channel.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn problem_for(&self, id: &str) -> Option<String> {
