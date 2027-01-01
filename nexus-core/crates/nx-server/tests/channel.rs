@@ -13,8 +13,6 @@ use nx_store::Store;
 use nx_store::bus::Bus;
 use nx_types::{Event, EventStream, Message, Part, Provider, ProviderError, Request, Role, Stop, Text, ToolCall};
 use serde_json::{Value, json};
-use tokio::io::AsyncReadExt;
-use tokio::net::TcpListener;
 
 const TOKEN: &str = "t0ken";
 const URL: &str = "http://127.0.0.1:4747";
@@ -26,6 +24,13 @@ fn home() -> &'static PathBuf {
         // SAFETY: set once before any test reads the environment.
         unsafe { std::env::set_var("NEXUS10_HOME", &dir) };
         std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("chmod");
+        let config = dir.join("config.toml");
+        std::fs::write(
+            &config,
+            "[context]\ntitle_models = []\n\n[web]\nsearch_url = \"http://search.invalid/search\"\n",
+        )
+        .expect("write config");
+        std::fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o600)).expect("chmod config");
         dir
     })
 }
@@ -667,8 +672,10 @@ async fn held_messages_wait_for_tool_end_and_interrupt_in_order() {
     let env = env();
     let fail_entered = Arc::new(tokio::sync::Semaphore::new(0));
     let fail_release = Arc::new(tokio::sync::Semaphore::new(0));
+    let stalled = Arc::new(tokio::sync::Semaphore::new(0));
     let fail_entered_provider = fail_entered.clone();
     let fail_release_provider = fail_release.clone();
+    let stalled_provider = stalled.clone();
     let provider = Scripted::new(move |request| {
         let text = last_user_text(&request);
         let results = tool_results(&request);
@@ -684,28 +691,24 @@ async fn held_messages_wait_for_tool_end_and_interrupt_in_order() {
                 .flat_map(futures::stream::iter),
             );
         }
-        if text.contains("block-tool") && results == 0 {
-            tool_call("block1", "web_search", json!({"query": "hold"}))
-        } else {
-            text_reply("ok")
+        if text.contains("block-tool") {
+            if results == 0 {
+                return tool_call("block1", "web_fetch", json!({"url": "http://127.0.0.1:9/secret"}));
+            }
+            let entered = stalled_provider.clone();
+            return Box::pin(
+                futures::stream::once(async move {
+                    entered.add_permits(1);
+                    std::future::pending::<()>().await;
+                    Vec::new()
+                })
+                .flat_map(futures::stream::iter),
+            );
         }
+        text_reply("ok")
     });
     install_provider(&env, provider.clone());
     configure_manager(&env.app, "codex/primary").await;
-
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let accepted = Arc::new(tokio::sync::Semaphore::new(0));
-    let accepted_signal = accepted.clone();
-    tokio::spawn(async move {
-        if let Ok((mut socket, _)) = listener.accept().await {
-            accepted_signal.add_permits(1);
-            let mut buffer = [0u8; 4096];
-            let _ = socket.read(&mut buffer).await;
-            tokio::time::sleep(Duration::from_secs(20)).await;
-        }
-    });
-    patch_config(&env.app, json!({"web.search_url": format!("http://127.0.0.1:{port}/search")})).await;
 
     let (status, accepted_body) = post(
         &env.app,
@@ -715,9 +718,9 @@ async fn held_messages_wait_for_tool_end_and_interrupt_in_order() {
     .await;
     assert_eq!(status, 202, "{accepted_body}");
     let session_id = accepted_body["session_id"].as_str().unwrap().to_owned();
-    tokio::time::timeout(Duration::from_secs(5), accepted.acquire()).await.unwrap().unwrap().forget();
+    tokio::time::timeout(Duration::from_secs(5), stalled.acquire()).await.unwrap().unwrap().forget();
 
-    // Two stored messages arrive while the tool call is blocked: held, not inserted yet.
+    // Two stored messages arrive while the turn is stalled after the tool result: held, not inserted yet.
     for (id, text) in [("b1", "first held"), ("c1", "second held")] {
         let (status, body) = post(
             &env.app,
