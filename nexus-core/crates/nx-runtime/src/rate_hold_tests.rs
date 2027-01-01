@@ -1006,7 +1006,7 @@ async fn rate_hold_ignores_child_automation_and_manager_sessions() {
         .unwrap();
     for session in [&child, &automation] {
         let sid = session.id.clone();
-        runtime.prompt(&sid, Prompt { text: format!("go-{sid}").into(), ..Prompt::default() }).unwrap();
+        runtime.prompt(&sid, Prompt { text: format!("go-{sid}"), ..Prompt::default() }).unwrap();
         until(|| {
             let turns = runtime.store.db().turns_for_session(&sid).unwrap();
             (!runtime.has_turn(&sid) && turns.iter().any(|t| t["status"] == "failed")).then_some(())
@@ -1180,7 +1180,7 @@ async fn rate_hold_failed_resume_turn_restores_the_hold() {
         let state = runtime.state();
         state.rate_hold_attempts.get(&root.id).copied() == Some(1)
             && state.rate_holds.contains_key(&root.id)
-            && state.rate_hold_retry_at.get(&root.id).is_some()
+            && state.rate_hold_retry_at.contains_key(&root.id)
     })
     .await;
     let restored = hold_of(&runtime, &root.id).unwrap();
