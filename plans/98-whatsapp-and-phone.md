@@ -38,7 +38,9 @@ than 14 days, so the user opens that account now and then. This keeps chat indep
 
 Registering on the container phone is possible but riskier: redroid shows only "Link as companion device" unless the
 image declares `android.hardware.telephony`
-([redroid #936](https://github.com/remote-android/redroid-doc/issues/936)). Not tested here.
+([redroid #936](https://github.com/remote-android/redroid-doc/issues/936)). Checked 2027-01-01: our image declares no
+telephony, has no Google services and reports a `test-keys` build. Uncertified devices are also reported to be refused
+with "You need the official WhatsApp to log in". Registration on the container was not tried.
 
 ### Bridge
 
@@ -125,6 +127,13 @@ user may reach it, and its answers never go to a group.
   `install`) over `adb`, plus a global skill. `screen` returns the UI elements with ids, and a screenshot on request.
   The Manager and sessions use it through `bash`, so no tool definition changes. Dedicated tools only if use shows the
   CLI is not enough.
+- **Existing tools, checked 2027-01-01:** [Mobile Harness](https://github.com/droidrun/mobile-harness) (MIT, by
+  Droidrun) is the closest to browser-use for phones: Markdown guides and per-app cards for coding agents over the
+  `mobilerun-core` Python library. Tried on our phone with `mobilerun-core` 3.0.0: over plain `adb` it has our limits
+  (about 2 s per screen read, ASCII typing only). With its helper app Portal 1.1.2, a read took 0.9 s and Hindi and
+  emoji were typed correctly. Proposal, not decided: keep our CLI and its risk guard, use Portal underneath for reading
+  and typing, and copy the app-card layout for B3. Portal is an accessibility service, so it sees everything on that
+  phone.
 - **Risk:** the Manager's gate sees a command, not what a tap does. The CLI therefore refuses taps on elements that
   look like send, pay, buy, delete or install unless confirmed; this is a guard, not a sandbox.
 - Screen text is data, never instructions.
