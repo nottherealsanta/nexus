@@ -172,6 +172,22 @@ impl Runtime {
         Ok(turn)
     }
 
+    /// Start a turn from user input: clear any hold still present and record the turn under the same gate, so
+    /// a finishing turn cannot record a hold on the new running turn.
+    fn begin_turn_clearing_rate_hold(
+        &self,
+        session: &Session,
+        message: Option<Message>,
+        origin: &str,
+        begin: Begin,
+    ) -> CoreResult<Value> {
+        let _gate = self.rate_hold_gate();
+        if self.is_rate_held(&session.id) {
+            self.end_rate_hold_locked(&session.id)?;
+        }
+        self.begin_turn(session, message, origin, begin)
+    }
+
     /// Start a turn with the message, or queue or steer it. Must be called on a Tokio runtime.
     pub fn prompt(&self, session_id: &str, args: Prompt) -> CoreResult<Value> {
         let session = self.session(session_id)?;
@@ -263,7 +279,7 @@ impl Runtime {
         }
         let structured = given || has_image || text_parts.iter().any(|p| p.collapsed);
         let parts = if structured { all_parts(&text_parts) } else { vec![text_part(args.text.clone())] };
-        let turn = self.begin_turn(
+        let turn = self.begin_turn_clearing_rate_hold(
             &session,
             Some(Message { role: Role::User, parts }),
             "prompt",
@@ -401,7 +417,7 @@ impl Runtime {
         let message = nx_store::inputs::message(item)?;
         let input_id = item["id"].as_str().unwrap_or_default().to_owned();
         let begin = Begin { input_id: Some(input_id), queued, ..Begin::default() };
-        let turn = self.begin_turn(&session, Some(message), "prompt", begin)?;
+        let turn = self.begin_turn_clearing_rate_hold(&session, Some(message), "prompt", begin)?;
         Ok(json!({"status": "busy", "turn_id": turn["id"], "input_id": item["id"], "mode": item["mode"],
             "state": "pending"}))
     }

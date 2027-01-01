@@ -97,6 +97,19 @@ struct FakeServices {
     usage: Mutex<Option<Value>>,
     clock: Clock,
     refreshed: AtomicUsize,
+    usage_gate: Mutex<Option<UsageGate>>,
+}
+
+struct UsageGate {
+    started: Arc<Notify>,
+    release: CancellationToken,
+}
+
+fn block_usage(services: &FakeServices) -> (Arc<Notify>, CancellationToken) {
+    let started = Arc::new(Notify::new());
+    let release = CancellationToken::new();
+    *services.usage_gate.lock().unwrap() = Some(UsageGate { started: started.clone(), release: release.clone() });
+    (started, release)
 }
 
 #[async_trait]
@@ -120,6 +133,11 @@ impl Services for FakeServices {
         Ok(())
     }
     async fn usage_snapshot(&self, max_age: f64) -> Option<Value> {
+        let gate = self.usage_gate.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.started.notify_one();
+            gate.release.cancelled().await;
+        }
         let mut snapshot = self.usage.lock().unwrap().clone()?;
         let now = *self.clock.lock().unwrap();
         let fetched = snapshot["fetched"].as_f64().unwrap_or(0.0);
@@ -153,8 +171,12 @@ fn scripted_runtime(
     runtime.set_background_requests(false);
     let provider_for_runtime: Arc<dyn Provider> = provider.clone();
     runtime.set_providers(Arc::new(move |_| Some((provider_for_runtime.clone(), "scripted".into()))));
-    let services =
-        Arc::new(FakeServices { usage: Mutex::new(None), clock: clock.clone(), refreshed: AtomicUsize::default() });
+    let services = Arc::new(FakeServices {
+        usage: Mutex::new(None),
+        clock: clock.clone(),
+        refreshed: AtomicUsize::default(),
+        usage_gate: Mutex::new(None),
+    });
     runtime.set_services(services.clone());
     (runtime, provider, clock, services)
 }
@@ -175,7 +197,12 @@ fn runtime_on_store(
     runtime.set_background_requests(false);
     let provider_for_runtime: Arc<dyn Provider> = provider.clone();
     runtime.set_providers(Arc::new(move |_| Some((provider_for_runtime.clone(), "scripted".into()))));
-    let services = Arc::new(FakeServices { usage: Mutex::new(usage), clock, refreshed: AtomicUsize::default() });
+    let services = Arc::new(FakeServices {
+        usage: Mutex::new(usage),
+        clock,
+        refreshed: AtomicUsize::default(),
+        usage_gate: Mutex::new(None),
+    });
     runtime.set_services(services.clone());
     (runtime, provider, services)
 }
@@ -941,7 +968,8 @@ async fn rate_hold_far_due_never_resumes_but_a_user_message_still_works() {
     assert_eq!(hold.due, None);
     let events = rate_hold_events(&runtime, &root.id);
     assert_eq!(events[0]["held"], true);
-    assert_eq!(events[0]["until"], Value::Null);
+    assert_eq!(events[0]["until"], json!(t0 + 120.0), "published first with the provisional due");
+    assert_eq!(events.last().unwrap()["until"], Value::Null, "then with the capped due");
     let json = runtime.session_json(&root).unwrap();
     assert_eq!(json["rate_hold"]["until"], Value::Null);
     set_now(&runtime, &clock, t0 + 13.0 * 3600.0 + 10_000.0);
@@ -1235,6 +1263,217 @@ async fn rate_hold_wall_clock_jump_past_due_resumes_within_one_check_interval() 
     assert_eq!(turns(&runtime, &root.id), 2, "the jump past due resumed within the check interval");
     assert_eq!(hold_of(&runtime, &root.id), None);
     assert_eq!(root_requests(&provider, &root.id).len(), 2);
+    runtime.shutdown().await;
+}
+
+fn full_usage(t0: f64) -> Value {
+    json!({
+        "fetched": t0,
+        "providers": [{
+            "id": "codex",
+            "base": "codex",
+            "label": "Codex",
+            "windows": [
+                {"label": "5h", "used_percent": 100.0, "resets_at": t0 + 900.0},
+                {"label": "week", "used_percent": 10.0, "resets_at": t0 + 900.0 + 86_400.0},
+            ],
+        }],
+    })
+}
+
+fn child_of(runtime: &Arc<Runtime>, project: &nx_types::Project, root: &Session) -> Session {
+    runtime
+        .create_session(
+            project,
+            &NewSession {
+                title: Some("child".into()),
+                model: Some("codex/scripted".into()),
+                permission: Some("allow".into()),
+                agent: Some("build".into()),
+                parent: Some(root.clone()),
+                launched_by: Some("agent".into()),
+                ..NewSession::default()
+            },
+            None,
+            None,
+        )
+        .unwrap()
+}
+
+/// While the usage refresh blocks, the provisional hold already defers a child report and starts no turn.
+#[tokio::test]
+async fn rate_hold_refresh_defers_a_child_report_arriving_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refresh-child.db");
+    let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let (runtime, provider, clock, services) = scripted_runtime(&path, {
+        let slot = slot.clone();
+        move |request| {
+            if slot.lock().unwrap().as_deref().is_some_and(|root| is_root(request, root)) {
+                return Reply::Fail { status: 429, retry_after: None };
+            }
+            Reply::Text("child answer".into())
+        }
+    });
+    let t0 = *clock.lock().unwrap();
+    *services.usage.lock().unwrap() = Some(full_usage(t0));
+    let (started, release) = block_usage(&services);
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project);
+    *slot.lock().unwrap() = Some(root.id.clone());
+    runtime.prompt(&root.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), started.notified()).await.expect("usage refresh did not start");
+    assert_eq!(hold_of(&runtime, &root.id).unwrap().due, Some(t0 + 120.0), "provisional unknown backoff is recorded");
+    assert_eq!(turns(&runtime, &root.id), 1);
+    let requests_before = root_requests(&provider, &root.id).len();
+    assert_eq!(requests_before, 1);
+
+    let child = child_of(&runtime, &project, &root);
+    runtime.route_report(&child.id, &root.id).unwrap();
+    runtime.prompt(&child.id, Prompt { text: "work".into(), ..Prompt::default() }).unwrap();
+    until(|| {
+        runtime
+            .state()
+            .deferred_reports
+            .get(&root.id)
+            .is_some_and(|ids| ids.iter().any(|id| id == &child.id))
+            .then_some(())
+    })
+    .await;
+    assert_eq!(turns(&runtime, &root.id), 1, "a report arriving during the refresh starts no turn");
+    assert_eq!(root_requests(&provider, &root.id).len(), requests_before);
+    assert!(report_messages(&runtime, &root.id).is_empty(), "the report stays held");
+
+    release.cancel();
+    until(|| hold_of(&runtime, &root.id).is_some_and(|hold| hold.due == Some(t0 + 930.0))).await;
+    assert_eq!(turns(&runtime, &root.id), 1);
+    assert!(report_messages(&runtime, &root.id).is_empty());
+    runtime.shutdown().await;
+}
+
+/// A user message during the refresh clears the provisional hold; the late reset update finds no hold.
+#[tokio::test]
+async fn rate_hold_refresh_user_message_clears_hold_and_ignores_late_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refresh-user.db");
+    let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let (runtime, provider, clock, services) = scripted_runtime(&path, {
+        let slot = slot.clone();
+        move |request| {
+            if slot.lock().unwrap().as_deref().is_some_and(|root| is_root(request, root)) {
+                if user_text(request).contains("carry on") {
+                    return Reply::Text("ok".into());
+                }
+                return Reply::Fail { status: 429, retry_after: None };
+            }
+            Reply::Text("child answer".into())
+        }
+    });
+    let t0 = *clock.lock().unwrap();
+    *services.usage.lock().unwrap() = Some(full_usage(t0));
+    let (started, release) = block_usage(&services);
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project);
+    *slot.lock().unwrap() = Some(root.id.clone());
+    runtime.start_rate_hold_timer();
+    runtime.prompt(&root.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), started.notified()).await.expect("usage refresh did not start");
+    assert_eq!(hold_of(&runtime, &root.id).unwrap().due, Some(t0 + 120.0));
+
+    let child = child_of(&runtime, &project, &root);
+    runtime.route_report(&child.id, &root.id).unwrap();
+    runtime.prompt(&child.id, Prompt { text: "work".into(), ..Prompt::default() }).unwrap();
+    until(|| {
+        runtime
+            .state()
+            .deferred_reports
+            .get(&root.id)
+            .is_some_and(|ids| ids.iter().any(|id| id == &child.id))
+            .then_some(())
+    })
+    .await;
+
+    runtime.prompt(&root.id, Prompt { text: "carry on".into(), ..Prompt::default() }).unwrap();
+    until(|| (turns(&runtime, &root.id) == 2 && runtime.state().turns.is_empty()).then_some(())).await;
+    let requests = root_requests(&provider, &root.id);
+    assert_eq!(requests.len(), 2);
+    let texts = all_user_texts(requests.last().unwrap());
+    let report = texts.iter().position(|text| text.contains("child answer")).expect("report in context");
+    let message = texts.iter().position(|text| text.contains("carry on")).expect("user message in context");
+    assert!(report < message, "{texts:?}");
+    assert_eq!(hold_of(&runtime, &root.id), None);
+    assert_eq!(report_messages(&runtime, &root.id).len(), 1);
+    assert_eq!(
+        rate_hold_events(&runtime, &root.id).iter().map(|event| event["held"].as_bool().unwrap()).collect::<Vec<_>>(),
+        vec![true, false]
+    );
+
+    release.cancel();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(hold_of(&runtime, &root.id), None, "the late reset must not recreate the hold");
+    assert!(!runtime.is_rate_held(&root.id));
+    set_now(&runtime, &clock, t0 + 930.0);
+    wake(&runtime);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(turns(&runtime, &root.id), 2, "no timer resume happens");
+    assert_eq!(root_requests(&provider, &root.id).len(), 2);
+    assert_eq!(
+        rate_hold_events(&runtime, &root.id).iter().map(|event| event["held"].as_bool().unwrap()).collect::<Vec<_>>(),
+        vec![true, false]
+    );
+    runtime.shutdown().await;
+}
+
+/// The normal case: the hold is published provisionally, then once more when the usage reset sets `until`.
+#[tokio::test]
+async fn rate_hold_refresh_updates_until_to_the_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refresh-normal.db");
+    let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let (runtime, _provider, clock, services) = scripted_runtime(&path, {
+        let slot = slot.clone();
+        move |request| {
+            if slot.lock().unwrap().as_deref().is_some_and(|root| is_root(request, root)) {
+                return Reply::Fail { status: 429, retry_after: None };
+            }
+            Reply::Text("unused".into())
+        }
+    });
+    let t0 = *clock.lock().unwrap();
+    *services.usage.lock().unwrap() = Some(full_usage(t0));
+    let (started, release) = block_usage(&services);
+    let project = open(&runtime, &dir);
+    let root = root_session(&runtime, &project);
+    *slot.lock().unwrap() = Some(root.id.clone());
+    runtime.prompt(&root.id, Prompt { text: "go".into(), ..Prompt::default() }).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), started.notified()).await.expect("usage refresh did not start");
+    let provisional = hold_of(&runtime, &root.id).unwrap();
+    assert_eq!(provisional.due, Some(t0 + 120.0));
+    assert_eq!(provisional.attempts, 0);
+    assert_eq!(provisional.created, t0);
+    assert_eq!(provisional.model, "codex/scripted");
+    assert_eq!(
+        rate_hold_events(&runtime, &root.id),
+        vec![json!({"held": true, "until": t0 + 120.0, "model": "codex/scripted", "reason": "rate_limit"})]
+    );
+
+    release.cancel();
+    until(|| hold_of(&runtime, &root.id).is_some_and(|hold| hold.due == Some(t0 + 930.0))).await;
+    let updated = hold_of(&runtime, &root.id).unwrap();
+    assert_eq!(updated.attempts, 0);
+    assert_eq!(updated.created, t0);
+    assert_eq!(updated.model, "codex/scripted");
+    assert_eq!(
+        rate_hold_events(&runtime, &root.id),
+        vec![
+            json!({"held": true, "until": t0 + 120.0, "model": "codex/scripted", "reason": "rate_limit"}),
+            json!({"held": true, "until": t0 + 930.0, "model": "codex/scripted", "reason": "rate_limit"}),
+        ]
+    );
+    assert_eq!(
+        runtime.session_json(&root).unwrap()["rate_hold"],
+        json!({"until": t0 + 930.0, "model": "codex/scripted", "reason": "rate_limit"})
+    );
     runtime.shutdown().await;
 }
 

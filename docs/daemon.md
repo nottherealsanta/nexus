@@ -508,16 +508,20 @@ diagnostic. `GET /api/info` reports the active policy.
 **Provider rate-limit holds.** A root user session (`parent_id` null, kind
 `user`, launched by `user`) whose turn fails with provider HTTP 429 gets a
 durable hold in `rate_hold` and in memory. Children, forks, the Manager,
-automation runs and scheduled sends behave as before. While held, finished
-child reports stay on their durable `report_to` route (`deferred_reports`, like
-a handoff) and notices already in the failed turn's inbox are saved as messages
-without waking; no notice starts a turn. The due time is the error's
-`Retry-After` when at least 60 s, else the latest `resets_at` among usage windows
-of the failing provider/account with `used_percent >= 99` (the usage snapshot is
-refreshed once when older than 5 minutes), else the unknown backoff 2, 5, 10,
-20, then 30 minutes by attempts; a known reset gets 30 s added. A due more than
-12 h away, or 24 h after the hold's first failure, becomes `null` (reports stay
-held, nothing resumes by itself). `NEXUS_RATE_HOLD_MIN_SECONDS`,
+automation runs and scheduled sends behave as before. The hold is recorded
+first, synchronously and under the rate-hold gate, with a provisional due: the
+error's `Retry-After` when at least 60 s, else the unknown backoff 2, 5, 10, 20,
+then 30 minutes by attempts. Only when `Retry-After` did not decide it, the
+daemon refreshes the usage snapshot (once, bounded to 10 s) and updates `due` to
+the latest `resets_at` among usage windows of the failing provider/account with
+`used_percent >= 99` plus 30 s, but only if the same hold (same session, `created`
+and `attempts`) still exists under the gate; a released hold is not recreated. A
+new turn already running under the gate gets no hold. A due more than 12 h away,
+or 24 h after the hold's first failure, becomes `null` (reports stay held,
+nothing resumes by itself). While held, finished child reports stay on their
+durable `report_to` route (`deferred_reports`, like a handoff) and notices
+already in the failed turn's inbox are saved as messages without waking; no
+notice starts a turn. `NEXUS_RATE_HOLD_MIN_SECONDS`,
 `NEXUS_RATE_HOLD_RETRY_AFTER_MIN` and `NEXUS_RATE_HOLD_GRACE_SECONDS` inject the
 minimum, threshold and grace for tests.
 
@@ -533,12 +537,15 @@ session, in memory); if `prompt_notice` fails after the row was deleted, the
 hold row is restored with the same `created` and `attempts`.
 
 A user message ends the hold: the row is cleared, held reports are appended
-first, then the user's message runs as one turn with no extra notice. Stop,
+first, then the user's message runs as one turn with no extra notice; clearing
+and recording the turn happen under the same gate, so a finishing turn cannot
+put a hold on it. Stop,
 archive, delete and `/compact` clear it the same way (reports appended without
 waking, nothing starts). Changing the model alone does nothing. Each change
-publishes `session.rate_hold` (`{held, until, model, reason}`), and session JSON
-carries an optional `rate_hold` key (`{until, model, reason}`) only while held.
-The error body is never stored or logged.
+publishes `session.rate_hold` (`{held, until, model, reason}`): once with the
+provisional due after the first record, and once more only when the usage reset
+changes `until`. Session JSON carries an optional `rate_hold` key (`{until,
+model, reason}`) only while held. The error body is never stored or logged.
 
 ## Session archiving
 

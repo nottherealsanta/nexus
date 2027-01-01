@@ -22,6 +22,8 @@ const ONE_DAY: f64 = 24.0 * 3600.0;
 const RETRY_PAUSE: f64 = 30.0;
 /// The timer sleeps in chunks so computer sleep cannot push a due resume hours late.
 const CHECK_INTERVAL: f64 = 60.0;
+/// Bound on the usage snapshot refresh that can refine a provisional due time.
+const USAGE_REFRESH_BOUND: f64 = 10.0;
 
 fn env_number(name: &str, default: f64) -> f64 {
     std::env::var(name)
@@ -128,29 +130,66 @@ impl Runtime {
         let (attempts, created) = prior.map_or((0, now), |(attempts, created)| (attempts + 1, created));
         let model =
             if model.is_empty() { self.model_ref(session_id).ok().flatten().unwrap_or_default() } else { model };
-        let mut due = match retry_after.filter(|wait| *wait >= retry_after_min()) {
-            Some(wait) => Some(now + wait + grace()),
-            None => match self.usage_reset(&model).await {
-                Some(reset) => Some(reset + grace()),
-                None => Some(now + unknown_delay(attempts)),
-            },
+        let cap = |due: f64| {
+            if due > now + TWELVE_HOURS || now - created > ONE_DAY { None } else { Some(due) }
         };
-        if due.is_some_and(|due| due > now + TWELVE_HOURS) || now - created > ONE_DAY {
-            due = None;
-        }
-        let hold = Hold { session_id: session_id.to_owned(), due, reason: REASON.to_owned(), model, attempts, created };
-        let _gate = self.rate_hold_gate();
-        if let Err(error) = self.rate_holds.set(&hold) {
-            tracing::warn!("recording the rate hold of {session_id} failed: {error}");
-            return;
-        }
+        let decided = retry_after.filter(|wait| *wait >= retry_after_min());
+        let provisional = match decided {
+            Some(wait) => now + wait + grace(),
+            None => now + unknown_delay(attempts),
+        };
+        let hold = Hold {
+            session_id: session_id.to_owned(),
+            due: cap(provisional),
+            reason: REASON.to_owned(),
+            model: model.clone(),
+            attempts,
+            created,
+        };
         {
+            let _gate = self.rate_hold_gate();
+            if self.has_turn(session_id) {
+                return;
+            }
+            if let Err(error) = self.rate_holds.set(&hold) {
+                tracing::warn!("recording the rate hold of {session_id} failed: {error}");
+                return;
+            }
             let mut state = self.state();
             state.rate_holds.insert(session_id.to_owned(), hold.clone());
             state.rate_hold_retry_at.remove(session_id);
         }
-        drop(_gate);
         self.publish_rate_hold(session_id, true, Some(&hold));
+        self.rate_hold_wake.notify_one();
+        if decided.is_some() {
+            return;
+        }
+        let Ok(Some(reset)) =
+            tokio::time::timeout(Duration::from_secs_f64(USAGE_REFRESH_BOUND), self.usage_reset(&model)).await
+        else {
+            return;
+        };
+        let updated = Hold { due: cap(reset + grace()), ..hold.clone() };
+        if updated.due == hold.due {
+            return;
+        }
+        {
+            let _gate = self.rate_hold_gate();
+            let same = self
+                .state()
+                .rate_holds
+                .get(session_id)
+                .is_some_and(|current| current.created == hold.created && current.attempts == hold.attempts);
+            if !same {
+                return;
+            }
+            if let Err(error) = self.rate_holds.set(&updated) {
+                tracing::warn!("updating the rate hold of {session_id} failed: {error}");
+                return;
+            }
+            self.state().rate_holds.insert(session_id.to_owned(), updated.clone());
+        }
+        self.publish_rate_hold(session_id, true, Some(&updated));
         self.rate_hold_wake.notify_one();
     }
 
@@ -190,6 +229,16 @@ impl Runtime {
         carry: bool,
     ) -> CoreResult<Option<Released>> {
         let _gate = self.rate_hold_gate();
+        self.release_rate_hold_locked(session_id, due_by, carry)
+    }
+
+    /// `release_rate_hold` with the rate-hold gate already held.
+    pub(crate) fn release_rate_hold_locked(
+        &self,
+        session_id: &str,
+        due_by: Option<f64>,
+        carry: bool,
+    ) -> CoreResult<Option<Released>> {
         if !self.state().rate_holds.contains_key(session_id) {
             return Ok(None);
         }
@@ -258,7 +307,13 @@ impl Runtime {
     /// End a hold because of an explicit user action (message, Stop, archive, delete, compact): append its held
     /// reports without waking and start nothing. Returns whether a hold was cleared.
     pub(crate) fn end_rate_hold(&self, session_id: &str) -> CoreResult<bool> {
-        let Some(released) = self.release_rate_hold(session_id, None, false)? else { return Ok(false) };
+        let _gate = self.rate_hold_gate();
+        self.end_rate_hold_locked(session_id)
+    }
+
+    /// `end_rate_hold` with the rate-hold gate already held.
+    pub(crate) fn end_rate_hold_locked(&self, session_id: &str) -> CoreResult<bool> {
+        let Some(released) = self.release_rate_hold_locked(session_id, None, false)? else { return Ok(false) };
         self.publish_released(session_id, &released);
         self.rate_hold_wake.notify_one();
         Ok(true)
