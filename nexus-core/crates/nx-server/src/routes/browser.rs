@@ -177,9 +177,14 @@ pub fn session_image(app: Arc<App>, ctx: Ctx) -> Reply {
             Path::new(&base).join(&text)
         });
         let id = session.id.clone();
+        // A client draws a reply while it streams. Read the live parts first: they go once the message is stored.
+        let live = app.runtime.live_parts(&id);
         let messages = app.runtime.store.r(move |db| db.messages(&id)).await.map_err(CoreError::from)?;
-        let referenced =
-            blocking(move || messages.iter().any(|stored| mentions(&stored.message.to_json()["parts"], &src))).await?;
+        let referenced = blocking(move || {
+            live.iter().any(|part| mentions(part, &src))
+                || messages.iter().any(|stored| mentions(&stored.message.to_json()["parts"], &src))
+        })
+        .await?;
         if !referenced {
             return Ok(HttpResponse::error(403, "src is not referenced by this session's messages"));
         }

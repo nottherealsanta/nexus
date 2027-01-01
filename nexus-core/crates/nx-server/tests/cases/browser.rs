@@ -285,6 +285,54 @@ async fn a_session_serves_only_local_images_its_messages_name() {
     assert_eq!(image("ses_nope", "a.png").await.0, 404);
 }
 
+/// Streams one reply naming an image and never finishes it.
+struct Unfinished;
+
+impl Provider for Unfinished {
+    fn name(&self) -> &str {
+        "unfinished"
+    }
+
+    fn body(&self, _: &Request) -> Result<Value, ProviderError> {
+        Ok(json!({}))
+    }
+
+    fn stream(&self, _: Request) -> ProviderEvents {
+        use futures::StreamExt;
+        let text = ["Here: ![shot](sho", "t.png) and more"].map(|text| Ok(Event::TextDelta { text: text.into() }));
+        Box::pin(futures::stream::iter(text).chain(futures::stream::pending()))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_is_served_while_the_reply_naming_it_still_streams() {
+    let env = env();
+    env.runtime.set_providers(Arc::new(|_| Some((Arc::new(Unfinished) as Arc<dyn Provider>, "m".to_owned()))));
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("shot.png"), b"image").unwrap();
+    std::fs::write(dir.path().join("other.png"), b"image").unwrap();
+    let project = env.runtime.open_project(&dir.path().to_string_lossy(), None, false).unwrap();
+    let fields = nx_types::NewSession { model: Some("claude/m".into()), ..nx_types::NewSession::default() };
+    let sid = env.runtime.create_session(&project, &fields, None, None).unwrap().id;
+    let image = |src: &str| {
+        let (app, target) = (env.app.clone(), format!("/api/session/{sid}/image?src={src}"));
+        async move { call(&app, "GET", &target, auth(), Vec::new()).await.status }
+    };
+    assert_eq!(image("shot.png").await, 403);
+    let (status, answer) = post(&env.app, &format!("/api/session/{sid}/prompt"), json!({"text": "show me"})).await;
+    assert!(status < 300, "{status} {answer}");
+    within(async {
+        while image("shot.png").await != 200 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    let stored = env.store.peek(|db| db.messages(&sid)).unwrap();
+    assert!(stored.iter().all(|m| m.message.role != Role::Assistant), "the reply was already stored");
+    assert_eq!(image("other.png").await, 403);
+    env.runtime.interrupt(&sid, None).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn language_server_switches_write_only_that_switch() {
     let _guard = settings_lock().lock().await;

@@ -199,6 +199,11 @@ impl Runtime {
         self.state().turns.contains_key(session_id)
     }
 
+    /// The parts of the response being streamed now, which no stored message holds yet.
+    pub fn live_parts(&self, session_id: &str) -> Vec<serde_json::Value> {
+        self.state().live_partials.get(session_id).map_or_else(Vec::new, |partial| partial.parts.clone())
+    }
+
     pub fn set_services(&self, services: Arc<dyn Services>) {
         let _ = self.services.set(services);
     }

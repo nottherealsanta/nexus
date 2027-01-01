@@ -2180,8 +2180,9 @@ contents.
 `GET /api/session/{id}/image?src=` serves the image behind a markdown `![alt](src)` in a session's messages, even
 when it lives outside the session directory (for example `../Spiral-v4-images/…`, a sibling worktree). Unlike
 `file/raw`, which is confined to a root and rejects `..`, this endpoint is bounded by the conversation instead:
-the raw `src` string must occur in the text of that session's own messages, otherwise 403. That keeps it from being
-an arbitrary file read for anyone holding the API token, while still resolving what the model actually wrote.
+the raw `src` string must occur in the text of that session's own messages, or in the reply it is streaming now
+(clients draw images before the message is stored), otherwise 403. That keeps it from being an arbitrary file read
+for anyone holding the API token, while still resolving what the model actually wrote.
 
 `src` is resolved by stripping an optional `file://` prefix, percent-decoding, expanding a leading `~`, joining a
 relative path to the session directory (project path as fallback) and normalizing. Any other scheme (`http(s):`,
