@@ -145,7 +145,11 @@ user may reach it, and its answers never go to a group.
       derived image makes it a real directory. Open: other containers on the same network can reach its `adb`.
       **If it does not boot:** run the Android emulator in a container with `--virtualization` (also untested), then the
       installed emulator as a plain process, which is not a container and needs the user's agreement.
-- [ ] B2. `nexus phone` CLI and its tests.
+- [x] B2. Phone CLI and its tests. Done 2027-01-01 as the `nexus-phone` binary in `~/repos/nexus-phone` (local only,
+      `5fd1b0c`): screen list, tap, long-press, swipe, type, key, open, apps, install, wait. Reading the screen takes
+      about 2 s. The risk guard covers the tapped element, its row and the text inside it, in English only; `key
+      enter` is not guarded, so a message could be sent that way. Typing is printable ASCII only. Open: launch it as
+      `nexus phone`.
 - [ ] B3. Skill; try three real tasks end to end and record failures.
 - [ ] B4. Live phone view in Rune. Not scheduled.
 
