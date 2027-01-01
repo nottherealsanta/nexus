@@ -282,7 +282,25 @@ impl Runtime {
         }
         let running_shells = self.running_shell_counts()?;
         let batch = Batch { children, continued, snapshots, handoffs, stopped, directories, running_shells };
-        let render = |s: &Session| self.session_json_with(s, Some(&batch));
+        let manager_sessions: Vec<Session> = sessions.iter().filter(|s| s.kind == "manager").cloned().collect();
+        let manager_rows: HashMap<String, Value> = if manager_sessions.is_empty() {
+            HashMap::new()
+        } else {
+            let services = self.services.get().ok_or_else(|| internal("the Manager is not available"))?;
+            manager_sessions
+                .iter()
+                .map(|session| session.id.clone())
+                .zip(services.manager_session_jsons(&manager_sessions)?)
+                .collect()
+        };
+        let render = |s: &Session| {
+            if s.kind == "manager"
+                && let Some(row) = manager_rows.get(&s.id)
+            {
+                return Ok(row.clone());
+            }
+            self.session_json_with(s, Some(&batch))
+        };
         let mut out = String::from("[");
         for (i, session) in sessions.iter().enumerate() {
             if i != 0 {
@@ -444,7 +462,12 @@ impl Runtime {
         put("last_user_message_at", json!(s.last_user_message_at));
         put("run_started_at", json!(s.run_started_at));
         put("attention", json!(services.and_then(|services| services.attention_peek(&s.id))));
-        put("ticket", json!(services.and_then(|services| services.ticket_for_session(&s.id))));
+        let ticket = if s.kind == "chat" {
+            Value::Null
+        } else {
+            json!(services.and_then(|services| services.ticket_for_session(&s.id)))
+        };
+        put("ticket", ticket);
         // A child's spend, for its card in the parent; no ledger query for root sessions.
         if s.parent_id.is_some() {
             let unknown = worker.as_ref().is_some_and(|w| w.get("usage").is_none_or(Value::is_null));

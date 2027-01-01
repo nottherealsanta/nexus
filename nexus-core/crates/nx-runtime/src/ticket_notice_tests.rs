@@ -497,3 +497,22 @@ async fn a_nested_code_call_counts_as_a_change() {
     assert!(notice.is_some(), "nested edit should count");
     h.runtime.shutdown().await;
 }
+
+#[tokio::test]
+async fn manager_and_chat_sessions_never_get_a_forgotten_update_notice() {
+    let h = harness(false, vec![say("extra")]).await;
+    let project = h.store.db().project(&h.session.project_id).unwrap().unwrap();
+    for kind in ["manager", "chat"] {
+        let mut new = StoreNewSession::new("Non-ticket session", "build");
+        new.kind = kind.into();
+        new.snapshot = Some(json!({
+            "agent": {"id": "nex"},
+            "tools": ["ticket", "edit"],
+            "tool_definitions": {"ticket": {"name": "ticket"}},
+        }));
+        let session = h.store.db().create_session(&project, new).unwrap();
+        h.services.ticket.lock().unwrap().linked = Some(session.id.clone());
+        assert!(ticket_notice::due(&h.runtime, &session.id).unwrap().is_none(), "{kind}");
+    }
+    h.runtime.shutdown().await;
+}

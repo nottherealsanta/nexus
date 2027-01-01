@@ -101,7 +101,9 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 ## General and Manager sessions
 
 Each Manager session has `Session.kind == "manager"`, is titled `Nex` and carries `general_agent: "nex"` in its
-session JSON (old episodes included); WhatsApp chat sessions carry `"knuth"`, others `null`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
+session JSON (old episodes included); WhatsApp chat sessions carry `"knuth"`, others `null`. Manager session JSON and
+`/api/snapshot` rows also carry `last_user_message` (the plain words of the user's own last message, one line, at most
+80 characters, `null` when none) and `ticket: null`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
 endpoints include them. Manager episodes are archived by the ordinary idle sweep one hour after the last message
 (the configurable `[sessions] auto_archive_idle_seconds`); the next Manager turn after the archive starts a new

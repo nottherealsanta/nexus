@@ -18,6 +18,13 @@ pub trait Services: Send + Sync {
     async fn shutdown_manager(&self);
     /// `manager.session_json`.
     fn manager_session_json(&self, session: &nx_types::Session) -> Result<serde_json::Value, nx_types::CoreError>;
+    /// `manager.session_jsons`: many Manager session summaries with batched lookups.
+    fn manager_session_jsons(
+        &self,
+        sessions: &[nx_types::Session],
+    ) -> Result<Vec<serde_json::Value>, nx_types::CoreError> {
+        sessions.iter().map(|session| self.manager_session_json(session)).collect()
+    }
     /// `manager.build_agent`: the frozen snapshot's provider, prompt and tools, the episode's messages and
     /// `max_steps 10` as an [`nx_types::AgentSpec`]. `None` when no Manager is wired.
     fn manager_agent(&self, _session: &nx_types::Session) -> Result<Option<nx_types::AgentSpec>, nx_types::CoreError> {

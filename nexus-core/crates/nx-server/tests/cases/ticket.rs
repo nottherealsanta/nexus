@@ -142,6 +142,10 @@ impl Provider for TurnEndProvider {
                 .collect::<String>()
         });
         let fail = prompt.as_deref().is_some_and(|text| text.contains("fail"));
+        let expected = prompt.as_deref().is_some_and(|text| matches!(text, "complete" | "fail" | "interrupt"));
+        if !expected {
+            return Box::pin(futures::stream::iter(quick_events("done")));
+        }
         let (entered, release) = (self.entered.clone(), self.release.clone());
         let wait = async move {
             entered.notify_one();
@@ -224,6 +228,7 @@ fn add_question(id: &str, question: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ticket_routes_create_list_patch_comment_hand_edit_picture_and_delete() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -334,6 +339,7 @@ async fn ticket_routes_create_list_patch_comment_hand_edit_picture_and_delete() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn linked_ticket_is_in_session_json_and_core_updates_worktree_branch_and_archive_log() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -407,6 +413,7 @@ async fn linked_ticket_is_in_session_json_and_core_updates_worktree_branch_and_a
 
 #[tokio::test(flavor = "multi_thread")]
 async fn fork_keeps_the_ticket_definition_and_a_ticket_call_is_refused_without_changes() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -446,6 +453,7 @@ async fn fork_keeps_the_ticket_definition_and_a_ticket_call_is_refused_without_c
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ticket_start_continue_and_answer_over_http_with_a_new_session_after_archive() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -567,6 +575,7 @@ async fn ticket_start_continue_and_answer_over_http_with_a_new_session_after_arc
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ticket_start_worktree_first_start_recorded_worktree_and_gone_worktree() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -638,6 +647,7 @@ async fn ticket_start_worktree_first_start_recorded_worktree_and_gone_worktree()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ticket_start_refused_prompt_leaves_the_ticket_unchanged_and_no_session() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -671,6 +681,7 @@ async fn ticket_start_refused_prompt_leaves_the_ticket_unchanged_and_no_session(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn simultaneous_starts_make_one_session_and_a_busy_answer_is_queued() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -734,6 +745,7 @@ async fn simultaneous_starts_make_one_session_and_a_busy_answer_is_queued() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_that_calls_the_ticket_tool_at_once_finds_it_and_a_new_question_survives_its_answer() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;
@@ -773,6 +785,7 @@ async fn a_turn_that_calls_the_ticket_tool_at_once_finds_it_and_a_new_question_s
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ticket_updated_at_turn_end_is_followed_by_an_idle_fetch_for_every_turn_outcome() {
+    let _settings = settings_lock().lock().await;
     let _serial = ticket_test_lock().lock().await;
     let env = env();
     let app = &env.app;

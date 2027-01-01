@@ -91,6 +91,10 @@ impl Services for ServerServices {
         Ok(self.manager.session_json(session))
     }
 
+    fn manager_session_jsons(&self, sessions: &[Session]) -> Result<Vec<Value>, CoreError> {
+        Ok(self.manager.session_jsons(sessions))
+    }
+
     fn manager_agent(&self, session: &Session) -> Result<Option<nx_types::AgentSpec>, CoreError> {
         let service = self.registry.service_for_session(session).map_err(CoreError::Invalid)?;
         service.build_agent(session).map(Some).map_err(CoreError::Invalid)

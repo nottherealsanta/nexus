@@ -1,8 +1,10 @@
 //! Consistent read models: the state snapshot, turn summaries and the open bundle.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use nx_base::json::{append_orjson, dumps_owned};
+use regex::Regex;
 use rusqlite::params_from_iter;
 use serde_json::{Map, Value, json};
 
@@ -26,12 +28,26 @@ impl Db {
             // `worker` (an external worker child's launch facts, frozen in its snapshot) rides on the row so a
             // client that rebuilds from this snapshot labels the child as `session.updated` does.
             let mut sessions = self.maps(
-                "select s.*, json_extract(ss.data, '$.worker') as worker, (select max(m.created) from message m  where m.session_id = s.id and m.role = 'user' and m.notices is null) as last_user_message_at, (select max(t.started) from turn t  where t.session_id = s.id and coalesce(json_extract(t.data, '$.notice'), 0) = 0  and coalesce((select m.notices from message m   where m.session_id = t.session_id and m.seq > t.start_seq and m.role = 'user'   order by m.seq limit 1), '') = '') as run_started_at from session s left join session_snapshot ss on ss.session_id = s.id where s.kind in ('user', 'manager') order by s.updated desc",
+                "select s.*, json_extract(ss.data, '$.worker') as worker, (select max(m.created) from message m  where m.session_id = s.id and m.role = 'user' and m.notices is null) as last_user_message_at, (select max(t.started) from turn t  where t.session_id = s.id and coalesce(json_extract(t.data, '$.notice'), 0) = 0  and coalesce((select m.notices from message m   where m.session_id = t.session_id and m.seq > t.start_seq and m.role = 'user'   order by m.seq limit 1), '') = '') as run_started_at, json_extract(ss.data, '$.agent.id') as snapshot_agent from session s left join session_snapshot ss on ss.session_id = s.id where s.kind in ('user', 'manager') order by s.updated desc",
                 [],
             )?;
+            let manager_ids: Vec<String> = sessions
+                .iter()
+                .filter(|item| str_of(item, "kind") == "manager")
+                .map(|item| str_of(item, "id").to_owned())
+                .collect();
+            let previews = self.last_user_messages(&manager_ids)?;
             for item in &mut sessions {
+                let snapshot_agent = item.remove("snapshot_agent").and_then(|value| value.as_str().map(str::to_owned));
                 if str_of(item, "kind") == "manager" {
+                    let id = str_of(item, "id").to_owned();
                     item.insert("project_id".into(), Value::Null);
+                    let owner = snapshot_agent
+                        .filter(|id| !id.is_empty())
+                        .unwrap_or_else(|| "nex".to_owned());
+                    item.insert("general_agent".into(), json!(owner));
+                    item.insert("last_user_message".into(), json!(previews.get(&id)));
+                    item.insert("ticket".into(), Value::Null);
                 }
                 let worker = json_column(item, "worker", Value::Null)?;
                 item.insert("worker".into(), display_worker(worker));
@@ -49,6 +65,39 @@ impl Db {
                 "projects": projects, "sessions": sessions, "selected": selected,
             }))
         })
+    }
+
+    /// The last plain user message preview for each of these Manager sessions, in one query.
+    pub fn last_user_messages(&self, session_ids: &[String]) -> Result<HashMap<String, String>> {
+        if session_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let marks = marks(session_ids.len());
+        let rows: Vec<(String, String)> = self.rows(
+            &format!(
+                "select session_id, parts from message where session_id in ({marks}) and role = 'user' \
+                 and notices is null and (delivery is null or delivery != 'handoff') \
+                 order by session_id, seq desc"
+            ),
+            params_from_iter(session_ids),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let mut out = HashMap::new();
+        for (session_id, parts) in rows {
+            if out.contains_key(&session_id) {
+                continue;
+            }
+            let Ok(Value::Array(items)) = parse(&parts) else { continue };
+            let text: String = items
+                .iter()
+                .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .collect();
+            if let Some(preview) = last_user_message_preview(&text) {
+                out.insert(session_id, preview);
+            }
+        }
+        Ok(out)
     }
 
     /// One page of turn summaries, oldest to newest, with the session's ledger.
@@ -300,5 +349,78 @@ impl Db {
                 Ok(out.into())
             })
             .collect()
+    }
+}
+
+/// Plain words of a Manager turn's stored user message, one line and at most 80 characters.
+fn last_user_message_preview(text: &str) -> Option<String> {
+    static SAID: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?s)<user_said\b([^>]*)>(.*?)</user_said>").ok());
+    static SOURCE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"source="([^"]*)""#).ok());
+    if text.contains("<asked_by") {
+        return None;
+    }
+    let raw = if text.contains("<user_said") {
+        let caps = SAID.as_ref()?.captures(text)?;
+        let source = SOURCE.as_ref()?.captures(&caps[1]).and_then(|c| c.get(1)).map(|m| m.as_str());
+        if !matches!(source, Some("typed" | "speech")) {
+            return None;
+        }
+        caps[2].to_owned()
+    } else {
+        let trimmed = text.trim_start();
+        if trimmed.starts_with("[Nexus notice:")
+            || trimmed.starts_with("[Nexus recovery:")
+            || trimmed.starts_with("[Notification:")
+            || trimmed.starts_with("→ Background")
+        {
+            return None;
+        }
+        text.to_owned()
+    };
+    let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_empty() {
+        return None;
+    }
+    if flat.chars().count() <= 80 {
+        return Some(flat);
+    }
+    let short: String = flat.chars().take(79).collect();
+    Some(format!("{}…", short.trim_end()))
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::last_user_message_preview;
+
+    #[test]
+    fn preview_uses_only_the_users_own_typed_or_spoken_words_on_one_line() {
+        let typed = "<manager_memory>\nsecret\n</manager_memory>\n<user_said source=\"typed\">\n  First line\n\tsecond  line  \n</user_said>";
+        assert_eq!(last_user_message_preview(typed).as_deref(), Some("First line second line"));
+        let speech = "<user_said source=\"speech\">\nspoken words\n</user_said>";
+        assert_eq!(last_user_message_preview(speech).as_deref(), Some("spoken words"));
+        let quoted = "<user_said source=\"typed\">\nhello\n</user_said>\n<whatsapp_quoted from_user=\"false\">\nignore me\n</whatsapp_quoted>";
+        assert_eq!(last_user_message_preview(quoted).as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn preview_skips_forwards_asks_notices_and_plain_other_sources() {
+        assert_eq!(last_user_message_preview("<user_said source=\"forwarded\">\nyes\n</user_said>"), None);
+        assert_eq!(last_user_message_preview("<user_said source=\"wake\">\nwake\n</user_said>"), None);
+        let asked = "<user_said source=\"typed\">\nold words\n</user_said>\n<asked_by agent=\"annie\">\nrequest\n</asked_by>";
+        assert_eq!(last_user_message_preview(asked), None);
+        assert_eq!(last_user_message_preview("[Nexus notice: update the ticket] do it"), None);
+        assert_eq!(last_user_message_preview("plain seed message"), Some("plain seed message".into()));
+    }
+
+    #[test]
+    fn preview_is_bounded_to_80_characters_with_an_ellipsis() {
+        let long = "é".repeat(100);
+        let preview = last_user_message_preview(&format!("<user_said source=\"typed\">\n{long}\n</user_said>")).unwrap();
+        assert_eq!(preview.chars().count(), 80);
+        assert!(preview.ends_with('…'));
+        assert_eq!(preview.chars().filter(|c| *c == 'é').count(), 79);
+        let exact = "a".repeat(80);
+        assert_eq!(last_user_message_preview(&exact), Some(exact));
     }
 }

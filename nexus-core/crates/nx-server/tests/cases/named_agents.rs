@@ -360,10 +360,18 @@ async fn annie_request_has_her_character_memory_no_nex_and_forbidden_tools_never
     let session_id = annie["id"].as_str().unwrap().to_owned();
     assert_eq!(annie["title"], json!("Annie"));
     assert_eq!(annie["general_agent"], json!("annie"));
+    assert_eq!(annie["ticket"], Value::Null);
+    assert!(!annie["tools"].as_array().unwrap().iter().any(|tool| tool == "ticket"), "{annie}");
     prompt(&env.app, &session_id, "hello").await;
     wait_text(&env, &session_id, "Annie answers.").await;
 
     let request = provider.requests().into_iter().find(|r| r.instructions.contains("You are Annie")).unwrap();
+    assert!(!request.tools.iter().any(|tool| tool.name == "ticket"), "ticket offered to Annie");
+    assert!(!request.instructions.to_lowercase().contains("ticket"), "ticket text reached Annie");
+    let stored_snapshot = env.store.db().snapshot(&session_id).unwrap().unwrap();
+    assert!(stored_snapshot.get("ticket").is_none(), "{stored_snapshot}");
+    assert!(stored_snapshot["tool_definitions"].get("ticket").is_none(), "{stored_snapshot}");
+    assert!(!stored_snapshot["tools"].as_array().unwrap().iter().any(|tool| tool == "ticket"));
     let annie = nx_manager::general::builtin_agent("annie").unwrap();
     assert!(request.instructions.contains(&annie.body), "character missing: {}", request.instructions);
     assert!(request.instructions.starts_with("You are Annie, in Nexus: Everyday things"));
@@ -406,6 +414,88 @@ async fn annie_request_has_her_character_memory_no_nex_and_forbidden_tools_never
             let _ = std::fs::remove_file(&nex_memory);
         }
     }
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn manager_session_json_and_snapshot_carry_general_agent_and_last_user_message() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie = ensure_session(&env.app, "annie", false).await;
+    let id = annie["id"].as_str().unwrap().to_owned();
+    assert_eq!(annie["general_agent"], json!("annie"));
+    assert_eq!(annie["last_user_message"], Value::Null);
+    assert_eq!(annie["ticket"], Value::Null);
+
+    let (status, fetched) = get_json(&env.app, &format!("/api/session/{id}")).await;
+    assert_eq!(status, 200, "{fetched}");
+    assert_eq!(fetched["general_agent"], json!("annie"));
+    assert_eq!(fetched["last_user_message"], Value::Null);
+    assert_eq!(fetched["ticket"], Value::Null);
+
+    let session = env.store.db().session(&id).unwrap().unwrap();
+    let append = |text: String| {
+        let message = nx_types::Message::new(
+            Role::User,
+            vec![nx_types::Part::Text(nx_types::Text::new(text))],
+        );
+        env.store.db().append_message(&session.id, &message, None, &[]).unwrap();
+    };
+    async fn check_manager_preview(app: &Arc<App>, id: &str, expected: &str) {
+        let (status, fetched) = get_json(app, &format!("/api/session/{id}")).await;
+        assert_eq!(status, 200, "{fetched}");
+        assert_eq!(fetched["last_user_message"], json!(expected), "{fetched}");
+        assert_eq!(fetched["general_agent"], json!("annie"));
+        assert_eq!(fetched["ticket"], Value::Null);
+
+        let (status, listed) = get_json(app, "/api/session?kind=manager").await;
+        assert_eq!(status, 200, "{listed}");
+        let row = listed.as_array().unwrap().iter().find(|row| row["id"] == json!(id)).unwrap();
+        assert_eq!(row["general_agent"], json!("annie"));
+        assert_eq!(row["last_user_message"], json!(expected));
+        assert_eq!(row["ticket"], Value::Null);
+
+        let (status, snapshot) = get_json(app, "/api/snapshot").await;
+        assert_eq!(status, 200, "{snapshot}");
+        let row = snapshot["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == json!(id))
+            .unwrap_or_else(|| panic!("manager row missing: {snapshot}"));
+        assert_eq!(row["general_agent"], json!("annie"));
+        assert_eq!(row["last_user_message"], json!(expected));
+        assert_eq!(row["ticket"], Value::Null);
+    }
+
+    append(
+        "<manager_memory>\nprivate memory\n</manager_memory>\n<user_said source=\"typed\">\n  First line\n\tsecond  line  \n</user_said>".into(),
+    );
+    check_manager_preview(&env.app, &id, "First line second line").await;
+
+    // Another agent's ask, a forwarded message and quoted text are not the user's own last words.
+    append("<asked_by agent=\"nex\">\nrequest\n</asked_by>\n<user_said source=\"typed\">\nold asked words\n</user_said>".into());
+    check_manager_preview(&env.app, &id, "First line second line").await;
+    append("<user_said source=\"forwarded\">\nforwarded words\n</user_said>".into());
+    check_manager_preview(&env.app, &id, "First line second line").await;
+    append(
+        "<whatsapp_quoted from_user=\"false\">\nquoted text\n</whatsapp_quoted>\n<user_said source=\"typed\">\nfrom WhatsApp\n</user_said>".into(),
+    );
+    check_manager_preview(&env.app, &id, "from WhatsApp").await;
+    append("<user_said source=\"speech\">\nspoken words here\n</user_said>".into());
+    check_manager_preview(&env.app, &id, "spoken words here").await;
+
+    append(format!("<user_said source=\"typed\">\n{}\n</user_said>", "Long    word\n".repeat(12)));
+    let (status, fetched) = get_json(&env.app, &format!("/api/session/{id}")).await;
+    assert_eq!(status, 200, "{fetched}");
+    let preview = fetched["last_user_message"].as_str().unwrap();
+    assert_eq!(preview.chars().count(), 80, "{preview}");
+    assert!(!preview.contains('\n') && !preview.contains('\t'), "{preview}");
+    assert!(preview.ends_with('…'), "{preview}");
+    let (_, snapshot) = get_json(&env.app, "/api/snapshot").await;
+    let row = snapshot["sessions"].as_array().unwrap().iter().find(|row| row["id"] == json!(id)).unwrap();
+    assert_eq!(row["last_user_message"], json!(preview));
     let _ = env.app.shutdown().await;
 }
 

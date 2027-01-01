@@ -72,6 +72,9 @@ async fn a_manager_episode_is_in_snapshot_but_not_user_only_store_queries() {
     let sessions = snapshot["sessions"].as_array().unwrap();
     let listed = sessions.iter().find(|s| s["id"] == json!(episode.id)).expect("episode in snapshot");
     assert!(listed["project_id"].is_null(), "{listed}");
+    assert_eq!(listed["general_agent"], json!("nex"));
+    assert_eq!(listed["last_user_message"], json!("what's going on?"));
+    assert!(listed["ticket"].is_null());
     assert_eq!(
         snapshot["projects"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect::<Vec<_>>(),
         vec![json!("nexus")]
@@ -160,6 +163,7 @@ async fn a_manager_session_json_is_minimal_and_never_a_user_session() {
     assert_eq!(rig.service.session_json(&old)["general_agent"], json!("nex"));
     assert_eq!(data["model"], json!("mock/manager_demo"));
     assert_eq!(data["children"], json!([]));
+    assert_eq!(data["last_user_message"], json!("what's going on?"));
     assert!(data.get("snapshot").is_none(), "{data}");
 }
 

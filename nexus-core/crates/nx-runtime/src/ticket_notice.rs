@@ -34,7 +34,7 @@ pub(crate) fn due(runtime: &Runtime, session_id: &str) -> CoreResult<Option<Tick
     let ticket_id = linked["id"].as_str().unwrap_or_default().to_owned();
 
     let Some(session) = runtime.store.db().session(session_id)? else { return Ok(None) };
-    if session.parent_id.is_some() || session.archived != 0 {
+    if session.kind != "user" || session.parent_id.is_some() || session.archived != 0 {
         return Ok(None);
     }
     if runtime.has_turn(session_id)

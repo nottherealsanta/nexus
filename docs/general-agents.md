@@ -199,7 +199,11 @@ locked state. Session ownership is recorded in the existing snapshot `agent` rec
 before named agents, and snapshots without it, belong to Nex. New episodes are titled with the agent's name. When an
 agent's current episode is archived, asking for its current conversation rolls over to a new episode linked by
 `continued_from`, whose first turn carries the recap of its own archived episode. `general_agent` in session JSON is
-the real owner (`nex` for old Manager sessions, `knuth` for chat sessions, `null` otherwise).
+the real owner (`nex` for old Manager sessions, `knuth` for chat sessions, `null` otherwise). Manager session JSON
+and snapshot rows also carry `last_user_message`: the plain words of the user's own last message, on one line and at
+most 80 characters, or `null` when none. General agents get only their toolboxes' tools, so they do not get the
+`ticket` tool yet; ticket links, ticket tools and ticket notices (including the forgotten-update notice) never reach
+Manager or chat sessions, and chat sessions never have ticket text or ticket route effects.
 
 ## Nex is the Manager
 

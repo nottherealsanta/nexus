@@ -189,6 +189,7 @@ fn route_table_matches_python() {
             .iter()
             .any(|(method, path)| route.1 == *path && (route.0 == *method || (*method == "GET" && route.0 == "HEAD")))
     });
+    order.retain(|path| !routes::RUST_ONLY.iter().any(|(_, rust)| *rust == path));
     let mut pending: Vec<(String, String)> = Vec::new();
     for (method, path) in routes::PENDING {
         pending.push(((*method).to_owned(), (*path).to_owned()));

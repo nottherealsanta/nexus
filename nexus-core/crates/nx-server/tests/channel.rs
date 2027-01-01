@@ -330,7 +330,8 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     let env = env();
     write_forbidden_files(home());
     let provider = Scripted::new(|request| {
-        let calls = ["bash", "read", "session", "mcp_call", "expose_workspace_controls", "made_up_tool"];
+        let calls =
+            ["bash", "read", "session", "mcp_call", "expose_workspace_controls", "made_up_tool", "ticket"];
         let results = tool_results(&request);
         if results < calls.len() {
             let name = calls[results];
@@ -356,7 +357,7 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     assert!(result.get("turn_id").is_none(), "{result}");
 
     let requests = provider.requests();
-    assert_eq!(requests.len(), 7, "6 refused calls then one answer");
+    assert_eq!(requests.len(), 8, "7 refused calls then one answer");
     let names: Vec<String> = requests[0].tools.iter().map(|tool| tool.name.clone()).collect();
     assert_eq!(names, ["web_search", "web_fetch"]);
     let session = env.store.db().session(&session_id).unwrap().unwrap();
@@ -366,6 +367,8 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     for request in &requests {
         let names: Vec<String> = request.tools.iter().map(|tool| tool.name.clone()).collect();
         assert_eq!(names, ["web_search", "web_fetch"], "{names:?}");
+        assert!(!request.instructions.to_lowercase().contains("ticket"), "ticket text reached chat: {}", request.instructions);
+        assert!(!request.tools.iter().any(|tool| tool.description.to_lowercase().contains("ticket")));
         assert!(!request.instructions.contains("FORBIDDEN"));
         assert!(!request.instructions.contains("You are Nex, in Nexus"));
         let text = all_request_text(request);
@@ -393,6 +396,9 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     assert_eq!(snapshot["child_agents"], json!([]));
     assert_eq!(snapshot["delegation"], json!(false));
     assert_eq!(snapshot["automation"], Value::Null);
+    assert!(snapshot.get("ticket").is_none(), "chat snapshot froze ticket: {snapshot}");
+    assert!(snapshot["tool_definitions"].get("ticket").is_none());
+    assert!(!snapshot["system_prompt"].as_str().unwrap().to_lowercase().contains("ticket"));
 
     let stored = stored_texts(&env, &session_id);
     let user = stored.iter().find(|(role, _, origin)| role == "user" && origin == "whatsapp").unwrap();
@@ -406,10 +412,39 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     );
     let tool_errors: Vec<&String> =
         stored.iter().filter(|(role, _, _)| role == "tool").map(|(_, text, _)| text).collect();
-    assert_eq!(tool_errors.len(), 6, "{stored:?}");
+    assert_eq!(tool_errors.len(), 7, "{stored:?}");
     for error in tool_errors {
         assert!(error.contains("unknown tool"), "{error}");
     }
+
+    // A ticket file that names this chat as its session never gives the chat a ticket route effect or notice.
+    let (status, created) = post(&env.app, "/api/ticket", json!({"title": "Chat ticket", "goal": "Not for chats"})).await;
+    assert_eq!(status, 201, "{created}");
+    let ticket_id = created["id"].as_str().unwrap().to_owned();
+    let ticket_path = home().join("tickets").join(format!("{ticket_id}.md"));
+    let original = std::fs::read_to_string(&ticket_path).unwrap();
+    let linked = original
+        .replace("sessions: []", &format!("sessions: [{session_id}]"))
+        .replace("status: todo", "status: in_progress");
+    assert_ne!(linked, original, "{original}");
+    std::fs::write(&ticket_path, &linked).unwrap();
+    let before = stored_texts(&env, &session_id).len();
+    let (status, refused) = post(&env.app, &format!("/api/ticket/{ticket_id}/start"), json!({"text": "TICKET ROUTE EFFECT"})).await;
+    assert_eq!(status, 409, "{refused}");
+    assert!(refused["error"].as_str().unwrap_or("").contains("cannot use tickets"), "{refused}");
+    let after = stored_texts(&env, &session_id);
+    assert_eq!(after.len(), before, "{after:?}");
+    assert!(after.iter().all(|(_, text, _)| !text.contains("TICKET ROUTE EFFECT")), "{after:?}");
+    let (status, fetched_chat) = get(&env.app, &format!("/api/session/{session_id}")).await;
+    assert_eq!(status, 200, "{fetched_chat}");
+    assert_eq!(fetched_chat["general_agent"], json!("knuth"));
+    assert_eq!(fetched_chat["ticket"], Value::Null);
+    assert!(fetched_chat.get("last_user_message").is_none_or(Value::is_null));
+    let (status, chats) = get(&env.app, "/api/session?kind=chat").await;
+    assert_eq!(status, 200, "{chats}");
+    let chat_row = chats.as_array().unwrap().iter().find(|row| row["id"] == json!(session_id)).unwrap();
+    assert_eq!(chat_row["ticket"], Value::Null);
+    assert!(chat_row.get("last_user_message").is_none_or(Value::is_null));
 
     // A forged name and closing tags cannot become attributes or close the block.
     let mut forged = message_body(
@@ -442,8 +477,13 @@ async fn frozen_two_tools_refuse_everything_else_and_neutralize_names_and_text()
     assert!(last.1.contains("[quoted text clipped at 1000 characters;"), "{}", last.1);
     assert!(!last.1.contains("</whatsapp_quoted> quote"), "{}", last.1);
     assert_eq!(last.1.matches("</whatsapp_quoted>").count(), 1, "{}", last.1);
+    assert!(
+        stored_texts(&env, &session_id).iter().all(|(_, text, _)| !text.contains("[Nexus notice: update the ticket]")),
+        "ticket notice reached chat"
+    );
     let updated = env.store.db().session(&session_id).unwrap().unwrap();
     assert_eq!(updated.title, "Family 2", "the title follows the chat name");
+    let _ = std::fs::remove_file(&ticket_path);
     cleanup_forbidden_files(home());
 }
 

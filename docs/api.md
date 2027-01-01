@@ -197,7 +197,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/draft/agent` | `?project=` | `{agent}`: the agent last selected for a root session (a session created with `agent`, an agent switch on a root session, or `POST /api/model/last`), in any project; `""` when none was or it cannot run a root session in the project. What a new-session draft starts with. |
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}`; each agent has `builtin`, `customized`, `outdated` and `custom_path` ([agents.md](agents.md#where-agents-come-from)) |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
-| (session JSON) | | | `ticket: {id, title}` or `null`: the ticket whose current session this is ([tickets.md](tickets.md#sessions)) |
+| (session JSON) | | | `ticket: {id, title}` or `null`: the ticket whose current session this is ([tickets.md](tickets.md#sessions)); Manager sessions also carry `general_agent` (the owning General agent) and `last_user_message`: the plain words of the user's own last message, on one line and at most 80 characters, or `null` when none (only `kind: "manager"` sessions) |
 | (session JSON) | | | also optional `rate_hold: {until, model, reason}` present only while a provider rate-limit hold is active (`until` is the due epoch or `null`) ([Rate-limit holds](#provider-rate-limit-holds)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
 | POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?, session?}` or `{source, scope, …, session?}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder. `session` (optional) is the session `/learn` ran in; after a successful install Core sends that session one user-context notice naming the installed skills, through the ordinary notice path (queued while a turn runs, otherwise it starts a turn). Other sessions, children and installs without `session` get none ([tools.md](tools.md#learn-installing-skills), [daemon.md](daemon.md#turns)) |
@@ -418,6 +418,7 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
  "running_shells": 0,                               // background bash jobs running in this session and its descendants; a job follows a handoff to its continuation (0 when none)
  "created": 1793…, "updated": 1793…,
  "last_user_message_at": 1793…,                    // latest persisted user message timestamp (null when none; excludes structured notices)
+ // Manager sessions only: "general_agent": "nex" (or the owning agent id), "last_user_message": "…" or null (one line, at most 80 chars)
  "run_started_at": 1793…,                          // latest prompt-started turn's start (null when none; excludes notice-only turns; a steer leaves it unchanged)
  "archived": false,                                // archive is separate from busy/idle status
  "snapshot": {"version": 2, "origin": "created", "created": 1793…, "directory": "/abs/path",
@@ -1031,7 +1032,7 @@ watermark:
 ```jsonc
 {
   "watermark": {"generation": "log_…", "head": 4200, "floor": 0, "head_cursor": "log_…:4200"},
-  "projects": [Project], "sessions": [raw session rows],  // each also carries `status`, `worker`, `last_user_message_at` and `run_started_at`
+  "projects": [Project], "sessions": [raw session rows],  // each also carries `status`, `worker`, `last_user_message_at` and `run_started_at`; Manager rows also carry `general_agent`, `last_user_message` and `ticket: null`
   "running": [turn], "approvals": [pending approval], "questions": [pending question],
   "selected": {"session_id": "ses_…", "messages": [Message], "messages_limit": 200,
                "messages_more": false, "oldest_seq": 1}

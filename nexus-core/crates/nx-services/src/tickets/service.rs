@@ -308,7 +308,14 @@ impl TicketService {
 
     fn tickets_for_session(&self, session_id: &str) -> Vec<Ticket> {
         let discovery = lock(&self.0.discovery);
-        discovery.found.tickets.values().filter(|t| t.current_session() == Some(session_id)).cloned().collect()
+        let matching: Vec<Ticket> =
+            discovery.found.tickets.values().filter(|t| t.current_session() == Some(session_id)).cloned().collect();
+        drop(discovery);
+        if matching.is_empty() || !self.session_can_use_tickets(session_id) {
+            Vec::new()
+        } else {
+            matching
+        }
     }
 
     fn record_visible(&self, tickets: &[Ticket]) -> Vec<String> {
@@ -1274,6 +1281,20 @@ impl TicketService {
         self.detail(id)
     }
 
+    fn session_eligible(&self, session_id: &str) -> Option<bool> {
+        let session = self.0.store.peek(|db| db.session(session_id)).ok().flatten()?;
+        Some(session.kind == "user" && session.parent_id.is_none())
+    }
+
+    pub(super) fn session_can_use_tickets(&self, session_id: &str) -> bool {
+        self.session_eligible(session_id).unwrap_or(false)
+    }
+
+    /// A ticket link to an existing chat, Manager, or child session is never acted on.
+    pub(super) fn linked_to_ineligible_session(&self, session_id: &str) -> bool {
+        self.session_eligible(session_id) == Some(false)
+    }
+
     pub fn set_plan(&self, id: &str, plan: Option<&str>) -> Result<Value> {
         let plan = plan.map(str::to_owned);
         self.update_ticket(id, |ticket, _service, _now| {
@@ -1297,6 +1318,11 @@ impl TicketService {
     /// `{id, title}` of the ticket whose current session is `session_id`, if any.
     pub fn ticket_for_session(&self, session_id: &str) -> Option<Value> {
         let found = self.found();
+        if !found.tickets.values().any(|t| t.current_session() == Some(session_id))
+            || !self.session_can_use_tickets(session_id)
+        {
+            return None;
+        }
         let mut best: Option<&Ticket> = None;
         for ticket in found.tickets.values().filter(|t| t.current_session() == Some(session_id)) {
             let better = match best {
@@ -1432,6 +1458,9 @@ impl TicketService {
     /// A handoff moves the link from the old session to the new one and logs Handed off.
     pub fn handoff_link(&self, old_session_id: &str, new_session_id: &str) -> Result<()> {
         self.0.core.session(new_session_id)?;
+        if !self.session_can_use_tickets(new_session_id) {
+            return Ok(());
+        }
         let _guard = lock(&self.0.write);
         let root = self.root()?;
         let ids: Vec<String> = self
@@ -1476,7 +1505,11 @@ impl TicketService {
             .found()
             .tickets
             .values()
-            .filter(|ticket| ticket.current_session().is_some_and(|sid| ids.contains(sid)))
+            .filter(|ticket| {
+                ticket
+                    .current_session()
+                    .is_some_and(|sid| ids.contains(sid) && self.session_can_use_tickets(sid))
+            })
             .map(|ticket| ticket.id.clone())
             .collect();
         if tickets.is_empty() {

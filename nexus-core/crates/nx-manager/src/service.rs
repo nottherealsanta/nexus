@@ -2138,11 +2138,44 @@ impl ManagerService {
 
     pub fn session_summary(&self, session: &Session) -> Value {
         let snapshot = self.store.db().snapshot(&session.id).ok().flatten();
-        let tools = snapshot.as_ref().and_then(|s| s.get("tools")).cloned().unwrap_or_else(|| json!(self.tool_names()));
+        let previews = if session.kind == "manager" {
+            self.store.db().last_user_messages(std::slice::from_ref(&session.id)).unwrap_or_default()
+        } else {
+            HashMap::new()
+        };
+        self.session_summary_from(session, snapshot.as_ref(), previews.get(&session.id).cloned())
+    }
+
+    /// Session JSON for many Manager sessions with one snapshot lookup and one user-message lookup for all.
+    pub fn session_jsons(&self, sessions: &[Session]) -> Vec<Value> {
+        let ids: Vec<String> = sessions.iter().map(|session| session.id.clone()).collect();
+        let snapshots = self.store.db().snapshots_shared(&ids).unwrap_or_default();
+        let previews = self.store.db().last_user_messages(&ids).unwrap_or_default();
+        sessions
+            .iter()
+            .map(|session| {
+                let snapshot = snapshots.get(&session.id).map(|snapshot| snapshot.as_ref());
+                self.session_summary_from(session, snapshot, previews.get(&session.id).cloned())
+            })
+            .collect()
+    }
+
+    fn session_summary_from<S: for<'a> std::ops::Index<&'a str, Output = Value>>(
+        &self,
+        session: &Session,
+        snapshot: Option<&S>,
+        last_user_message: Option<String>,
+    ) -> Value {
+        let tools = snapshot
+            .map(|snapshot| snapshot["tools"].clone())
+            .filter(|tools| !tools.is_null())
+            .unwrap_or_else(|| json!(self.tool_names()));
         let general_agent = if session.kind == "manager" {
             let owner = snapshot
-                .as_ref()
-                .map(crate::general::snapshot_agent_id)
+                .and_then(|snapshot| snapshot["agent"].get("id"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
                 .unwrap_or_else(|| "nex".to_owned());
             json!(owner)
         } else if session.kind == "chat" {
@@ -2165,6 +2198,7 @@ impl ManagerService {
             "last_user_message_at": session.last_user_message_at,
             "run_started_at": session.run_started_at, "children": [],
             "ticket": null,
+            "last_user_message": if session.kind == "manager" { json!(last_user_message) } else { Value::Null },
         })
     }
 
