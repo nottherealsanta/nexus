@@ -6,6 +6,7 @@ Made (user):
 
 | Date | Decision |
 | --- | --- |
+| 2027-01-01 | **WhatsApp and a virtual phone (user):** Nexus gets its own WhatsApp number, whose ban is acceptable, and can be added to other chats; the Android phone it operates is virtual and runs as a container. The user is in India, where Meta's official API does not allow general AI assistants, so the connection is a linked device ([plan 98](98-whatsapp-and-phone.md)). |
 | 2026-12-25 | **Core is rewritten in Rust (user):** the whole Core, in a branch, with everything working; parts such as the kernel may stay Python. Supersedes "Core performance, Python first" (2026-11-17). The Python Core stays in the tree, one environment variable away (`NEXUS_CORE=python`), until the user has used the Rust one with real providers ([plan 26](26_release/README.md)). |
 | 2026-12-22 | **Rune is the preferred client (user):** the TUI stays at its current capabilities. New capabilities land in Rune only; a change to a capability the TUI already has lands in both. This replaces "every UI change lands in both clients" ([client rule](25-release/README.md#client-rule-user-2026-12-22)). |
 | 2026-12-20 | **Manager browser tools (user decision):** the Manager gets the ordinary `browser_exec` and `browser_screenshot` tools (same names and schemas), including screenshot images in its tool results and episode timeline. For `kind == "manager"` episodes the `browser: "user"` path skips the approval prompt (treated as granted, `reason` kept); ordinary sessions keep the approval. |

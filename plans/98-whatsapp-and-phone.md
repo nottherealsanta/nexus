@@ -1,0 +1,147 @@
+# 98 — Nexus on WhatsApp, and a virtual Android phone
+
+State: planning (written 2027-01-01); nothing built. Two independent parts: **A. WhatsApp** (text Nexus, and add it to
+group chats) and **B. `nexus-phone`** (Nexus operates an Android phone running in a container).
+
+## Decisions (user, 2027-01-01)
+
+1. The phone is virtual and runs as a container; no physical Android.
+2. WhatsApp uses a new, dedicated number. A ban of that number is acceptable.
+3. The user is in India, and wants to add the agent to other chats, not only talk to it alone.
+
+Consequence of 3: the official WhatsApp Business API is out. Meta allows general-purpose AI assistants there only in
+[listed markets](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/ai-providers.md/)
+(EU, UK, Brazil, Türkiye); India is not one. Nexus connects as a **linked device**, as WhatsApp Web does. This is
+unofficial and may break WhatsApp's terms.
+
+## Shape
+
+```mermaid
+flowchart LR
+  DM[User's direct chat] --> B[nexus-whatsapp bridge]
+  G[Group chats] --> B
+  B -->|user only| M[Manager: full tools]
+  B -->|anyone in the group| C[Chat agent: web only, one session per group]
+  M -->|nexus phone CLI| P[Android container]
+```
+
+## Part A: WhatsApp
+
+### Account
+
+Register the new number on the user's **iPhone, as WhatsApp's second account** (proposed; the user has not confirmed).
+It is the primary device; the bridge is linked by QR code. Linked devices log out when the primary is unused for more
+than 14 days, so the user opens that account now and then. This keeps chat independent of part B.
+
+Registering on the container phone is possible but riskier: redroid shows only "Link as companion device" unless the
+image declares `android.hardware.telephony`
+([redroid #936](https://github.com/remote-android/redroid-doc/issues/936)). Not tested here.
+
+### Bridge
+
+- A separate process in its own repository, `nexus-whatsapp`, so a protocol break cannot take Core down. Candidate
+  library: `whatsapp-rust` (Rust, MIT, 0.9); fallback `whatsmeow` (Go). Step A1 decides.
+- Its session keys are credentials: stored under `$NEXUS10_HOME`, owner-only, never logged.
+- Duplicate deliveries are dropped by message id. After downtime, messages older than a set age are not answered.
+- Human-scale sending: replies only, one message where possible, rate-limited. Never starts a chat with a stranger.
+
+### Who can do what
+
+**Power follows the chat, not the speaker.** The Manager has shell, files, memory and every session, so nobody but the
+user may reach it, and its answers never go to a group.
+
+| Chat | Agent | Tools and context |
+| --- | --- | --- |
+| Direct chat with the user | the Manager | everything it has today |
+| Group the user enabled | a separate chat agent, one session per group | web search, web fetch, weather; that group's messages only |
+| Direct chat with anyone else | none | ignored |
+
+- The user's messages in a group also get the chat agent. Others' text is in that context and could steer a more
+  powerful agent or make it leak private data in front of the group.
+- The chat agent has no shell, files, code, browser, phone, MCP, skills, memory, soul or session tools. Enforced in
+  Core by its frozen catalog, not by the prompt.
+- Direct messages count as the user's typed words (`TurnState.authority`). Forwarded and quoted text is data, never
+  authority. The existing confirmation for risky calls works by texting "yes" ([97](97-manager-full-tools.md)).
+- The user is matched by WhatsApp's account identity, not display name. Groups may report a linked id instead of a
+  phone number; A1 must show both resolve to the same person.
+
+### Group behaviour
+
+- **Enable:** a group works only if the user added the number, or enabled the group from Nexus. Otherwise the bridge
+  stays silent there.
+- **Trigger:** it answers only when @mentioned or when someone replies to its message.
+- **Context:** the messages since its last answer, labelled by sender and capped with clipping announced. Nothing goes
+  to a model provider until someone triggers it. Its first message in a group says it is an AI and what it reads.
+- **Limits:** turns per group per day, so others cannot run up the user's model usage.
+- WhatsApp cannot add a third party to an existing one-to-one chat; that needs a new group of three.
+
+### Seams in Core
+
+- `ManagerService::typed_session` (`nexus-core/crates/nx-manager/src/service.rs`) already queues typed words without a
+  voice call, but needs an episode id. Add an entry that finds or creates the current episode and carries a
+  `whatsapp` origin.
+- Replies return only to the chat that asked, as text (not `manager.speech` sentence by sentence).
+- One timeline: WhatsApp turns appear in the Manager episode or the group's session, labelled `via WhatsApp`.
+- The Manager is pull-only ([docs/manager.md](../docs/manager.md)), so "text me when it is done" is **not** in this
+  plan; it needs its own decision.
+
+### Steps
+
+- [ ] A1. Spike outside Core: link the number, echo direct messages, detect being added to a group, an @mention and a
+      reply, resolve the user's identity in both, survive a restart without a new QR code. Pick the library.
+- [ ] A2. Core: Manager entry with `whatsapp` origin, and the chat agent with its frozen catalog. Tests: a stranger, a
+      group member and forwarded text never reach the Manager; the chat agent cannot call any other tool.
+- [ ] A3. Bridge: direct chat end to end, `nexus whatsapp link|status|unlink`, text only.
+- [ ] A4. Groups: enable, trigger, context, limits.
+- [ ] A5. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
+
+## Part B: `nexus-phone`
+
+### What was checked on this Mac (2027-01-01)
+
+- Apple M6, 32 GB, macOS 27.2.1, 49 GB disk free. Apple `container` 1.7.1 is running (it hosts SearXNG); no Docker.
+- Android in a container (redroid, arm64 images up to Android 16) shares the Linux kernel and needs binder. The
+  installed 6.18.56 kernel has `# CONFIG_ANDROID_BINDER_IPC is not set` and no module support, so **it cannot run
+  redroid as it is**.
+- `container run --kernel <path>` sets a kernel for one container, and Apple publishes the kernel build. A kernel with
+  binder built in would leave SearXNG on the default one. No report of redroid on Apple `container` was found: this is
+  the main unknown, so it is step B1.
+- `adb`, the Android emulator (37.4.5) and an arm64 AVD are already installed.
+
+### Design
+
+- **Container:** redroid, image pinned by digest, data on a volume. `adb` in redroid is unauthenticated, so its port is
+  never published beyond this machine.
+- **Control:** a `nexus phone` CLI (`start`, `stop`, `status`, `screen`, `tap`, `swipe`, `type`, `key`, `open`,
+  `install`) over `adb`, plus a global skill. `screen` returns the UI elements with ids, and a screenshot on request.
+  The Manager and sessions use it through `bash`, so no tool definition changes. Dedicated tools only if use shows the
+  CLI is not enough.
+- **Risk:** the Manager's gate sees a command, not what a tap does. The CLI therefore refuses taps on elements that
+  look like send, pay, buy, delete or install unless confirmed; this is a guard, not a sandbox.
+- Screen text is data, never instructions.
+
+### Limits
+
+- No Google Play by default: apps are installed from APK files, and apps that need Play services may not work.
+- Expect banking and UPI apps to refuse a virtual phone. Do not put them, or the main Google account, on it.
+- No SIM, so no SMS or phone calls.
+
+### Steps
+
+- [ ] B1. Spike: build the kernel with binder and binderfs, boot redroid. Pass: `sys.boot_completed=1` over `adb`, a
+      screenshot, a tap that opens Settings, data kept across a restart, SearXNG unaffected.
+      **If it does not boot:** run the Android emulator in a container with `--virtualization` (also untested), then the
+      installed emulator as a plain process, which is not a container and needs the user's agreement.
+- [ ] B2. `nexus phone` CLI and its tests.
+- [ ] B3. Skill; try three real tasks end to end and record failures.
+- [ ] B4. Live phone view in Rune. Not scheduled.
+
+## Order
+
+A1 and B1 are independent and run first, in parallel. A1 needs the user for registration and the QR code; B1 needs
+nobody.
+
+## Open questions
+
+1. Is the chat agent's web-only tool set right for groups?
+2. Register on the iPhone as a second account, as proposed?
