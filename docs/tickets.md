@@ -66,9 +66,12 @@ that does not parse is listed with its `error` and never overwritten.
 
 ## The `ticket` tool
 
-New root sessions of primary agents (including automation runs) freeze the `ticket` control tool in their snapshot;
-sub agents, read-only `fork`s, the Manager and existing sessions never get it. It changes only tickets and starts no
-agent, so it never waits for approval (a deny rule still refuses it).
+New root sessions of primary agents (including automation runs) freeze the `ticket` control tool in their snapshot
+when `[tickets] tool` is true (the default; [config.md](config.md#tickets-settings)); `false` leaves it out of new
+sessions. Named sub agents, the Manager and existing sessions never get it. A fork keeps its parent's tool list and
+definitions byte for byte for the prompt cache, but a `ticket` call in a fork (including `/btw`) is refused and changes
+nothing: report back to the parent instead. It changes only tickets and starts no agent, so it never waits for approval
+(a deny rule still refuses it).
 
 The actions are `list` (`status?`, `scope?` `project|global|all`), `get` (`id?`: the brief with the ticket's last 20
 log entries, path, sessions and rules), `create` (`title`, `goal`, `done_when?`, `scope?`: a To do ticket that starts

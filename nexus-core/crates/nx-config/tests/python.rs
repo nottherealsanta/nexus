@@ -64,6 +64,7 @@ fn config_reads_match_python() {
         let mut got = ConfigFile::new(&path).read().unwrap();
         got["values"]["lsp"]["max_memory_mb"] = 0.into();
         got["values"]["voice"]["stt_model"] = "".into();
+        got["values"].as_object_mut().unwrap().shift_remove("tickets");
         let got = json!({"revision": got["revision"], "values": got["values"], "errors": got["errors"]});
         assert_eq!(got.to_string(), case["read"].to_string(), "{}", case["source"]);
     }

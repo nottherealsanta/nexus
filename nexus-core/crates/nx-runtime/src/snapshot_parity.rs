@@ -217,3 +217,58 @@ async fn lifecycle(runtime: &std::sync::Arc<Runtime>, work: &Path) {
     assert!(runtime.session(&kept.id).is_err() && runtime.project(&again.id).is_err());
     assert!(folder.is_dir());
 }
+
+#[test]
+fn ticket_tool_setting_controls_new_sessions() {
+    const SETTING_CHILD: &str = "NX_TICKETS_TOOL_SETTING_CHILD";
+    if std::env::var_os(SETTING_CHILD).is_some() {
+        check_ticket_tool_setting();
+        return;
+    }
+    let dir = tempfile::tempdir().expect("temp dir");
+    let work = dir.path().canonicalize().expect("canonical temp dir");
+    let name = format!(
+        "{}::ticket_tool_setting_controls_new_sessions",
+        module_path!().split_once("::").expect("crate path").1
+    );
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", &name, "--nocapture"])
+        .env(SETTING_CHILD, &work)
+        .env("NEXUS10_HOME", work.join("home"))
+        .env("HOME", work.join("user"))
+        .output()
+        .expect("run the setting check");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && text.contains("1 passed"), "{text}");
+}
+
+fn check_ticket_tool_setting() {
+    let work = std::path::PathBuf::from(std::env::var_os("NX_TICKETS_TOOL_SETTING_CHILD").expect("work dir"));
+    let home = work.join("home");
+    std::fs::create_dir_all(&home).expect("home");
+    let config = home.join("config.toml");
+    let database = work.join("setting.db");
+    prepare_database(&database).expect("prepare");
+    let runtime = Runtime::new(Store::open(&database).expect("store"), Bus::default()).expect("runtime");
+    let folder = work.join("project");
+    std::fs::create_dir_all(folder.join(".git")).expect("git dir");
+    let project = runtime.open_project(&folder.to_string_lossy(), None, false).expect("project");
+    let fields = NewSession { agent: Some("build".into()), ..Default::default() };
+
+    write(&config, "[tickets]\ntool = false\n");
+    let off = runtime.create_session(&project, &fields, None, None).expect("off session");
+    let snapshot = runtime.snapshot_for(&off).expect("off snapshot");
+    assert!(snapshot.get("ticket").is_none());
+    assert!(!snapshot["tools"].as_array().unwrap().contains(&serde_json::json!("ticket")));
+    assert!(snapshot["tool_definitions"].get("ticket").is_none());
+
+    write(&config, "[tickets]\ntool = true\n");
+    let on = runtime.create_session(&project, &fields, None, None).expect("on session");
+    let snapshot = runtime.snapshot_for(&on).expect("on snapshot");
+    assert_eq!(snapshot["ticket"], true);
+    assert!(snapshot["tools"].as_array().unwrap().contains(&serde_json::json!("ticket")));
+    assert_eq!(
+        snapshot["tool_definitions"]["ticket"],
+        nx_types::snapshot::tool_record(&nx_services::tickets::tool::definition())
+    );
+}

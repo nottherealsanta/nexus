@@ -219,7 +219,11 @@ impl Runtime {
                 control.clear();
             }
         }
-        let ticket = ticket.unwrap_or(origin == "created" && !child);
+        let ticket = ticket.unwrap_or_else(|| {
+            origin == "created"
+                && !child
+                && crate::common::config_values().map_or(true, |values| values["tickets"]["tool"] != Value::Bool(false))
+        });
         let state = build.workspace.unwrap_or_else(|| json!({"entry": false, "activated": true}));
         // Do not retrofit the tool into reconstructed history with an unknown request prefix.
         let messaging = json!({

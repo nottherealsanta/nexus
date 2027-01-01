@@ -319,6 +319,11 @@ impl Runtime {
             return Err(ToolError::new("refused: /btw cannot ask the user questions; answer with what you have"));
         }
         if fork && FORK_REFUSED.contains(&tool) {
+            if tool == TICKET_TOOL {
+                return Err(ToolError::new(
+                    "refused: a fork cannot use the ticket tool; report back to the parent instead",
+                ));
+            }
             return Err(ToolError::new(format!(
                 "refused: a fork is read-only, so `{tool}` is unavailable. Report the change you would make, and \
                  the session that forked you makes it."
@@ -454,7 +459,13 @@ impl Runtime {
         } else {
             "the session's permissions need the user's confirmation".to_owned()
         };
-        Ok(ApprovalDecision::Ask(AskInfo { grant, chrome, verdict, reason, manager: session.kind == "manager" }))
+        Ok(ApprovalDecision::Ask(AskInfo {
+            grant,
+            chrome,
+            verdict,
+            reason,
+            manager: session.kind == "manager",
+        }))
     }
 
     /// Whether a call would need the approval prompt, without publishing one or waiting: `None` is allowed,

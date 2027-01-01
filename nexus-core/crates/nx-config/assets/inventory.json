@@ -42,6 +42,9 @@
    "enabled": true,
    "check_model": ""
   },
+  "tickets": {
+   "tool": true
+  },
   "usage": {
    "refresh_minutes": 10
   },
@@ -284,6 +287,10 @@
   "automations.check_model": {
    "type": "string",
    "description": "provider/model for plain-words conditions and batch: auto when a file names none; empty uses context.title_models in turn"
+  },
+  "tickets.tool": {
+   "type": "boolean",
+   "description": "offer the ticket control tool to new sessions; off leaves it out of new sessions"
   },
   "web.search_url": {
    "type": "string",

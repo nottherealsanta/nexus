@@ -201,3 +201,42 @@ async fn linked_ticket_is_in_session_json_and_core_updates_worktree_branch_and_a
     let entry = detail["log"].as_array().unwrap().last().unwrap();
     assert_eq!((entry["by"].as_str(), entry["text"].as_str()), (Some("nexus"), Some("Session archived")));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fork_keeps_the_ticket_definition_and_a_ticket_call_is_refused_without_changes() {
+    let _serial = ticket_test_lock().lock().await;
+    let env = env();
+    let app = &env.app;
+    let project_dir = env._dir.path().join("fork-ticket-project");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let project = env.runtime.open_project(&project_dir.to_string_lossy(), None, false).unwrap();
+    let fields = nx_types::NewSession {
+        agent: Some("build".into()),
+        model: Some("openai/gpt-6-test".into()),
+        ..Default::default()
+    };
+    let root = env.runtime.create_session(&project, &fields, None, None).unwrap();
+    let root_snapshot = env.runtime.snapshot_for(&root).unwrap();
+    assert!(root_snapshot["tool_definitions"].get("ticket").is_some());
+    let before = {
+        let response = call(app, "GET", "/api/ticket", auth(), Vec::new()).await;
+        json_body(&response)
+    };
+
+    for btw in [false, true] {
+        let fork = env.runtime.fork(&root, "check", Some("check"), None, btw, 16).await.unwrap();
+        let snapshot = env.runtime.snapshot_for(&fork).unwrap();
+        assert_eq!(snapshot["tools"], root_snapshot["tools"], "btw={btw}");
+        assert_eq!(snapshot["tool_order"], root_snapshot["tool_order"], "btw={btw}");
+        assert_eq!(snapshot["tool_definitions"], root_snapshot["tool_definitions"], "btw={btw}");
+        let call = nx_types::ToolCall { id: "call_1".into(), name: "ticket".into(), ..Default::default() };
+        let args = json!({"action": "create", "title": "Fork ticket", "goal": "Should not exist", "scope": "global"});
+        let error = env.runtime.approve(&fork.id, &call, &args, false).await.unwrap_err();
+        assert!(error.0.contains("report back to the parent"), "{}", error.0);
+    }
+    let after = {
+        let response = call(app, "GET", "/api/ticket", auth(), Vec::new()).await;
+        json_body(&response)
+    };
+    assert_eq!(after, before, "a refused fork ticket call changed tickets");
+}
