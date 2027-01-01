@@ -209,6 +209,7 @@ impl Runtime {
         let cancel = CancellationToken::new();
         let task = tokio::spawn(retention.run_forever(self.shared(), cancel.clone()));
         self.state().maintenance = Some((cancel, task));
+        self.start_rate_hold_timer();
         if let Some(services) = self.services.get() {
             services.start();
         }
@@ -245,6 +246,11 @@ impl Runtime {
             if let Err(error) = task.await {
                 tracing::warn!("retention stopped badly: {error}");
             }
+        }
+        let timer = self.state().rate_hold_timer.take();
+        if let Some((cancel, task)) = timer {
+            cancel.cancel();
+            let _ = task.await;
         }
         self.jobs.shutdown().await;
         self.kernels.shutdown().await;

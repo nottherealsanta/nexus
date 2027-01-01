@@ -2,12 +2,15 @@
 //! reports and resumes once when the limit resets.
 
 use std::sync::PoisonError;
+use std::time::Duration;
 
-use nx_store::rate_holds::{Hold, RateHolds};
-use nx_types::{CoreResult, Session};
+use nx_store::rate_holds::{Claim, Hold, RateHolds, Report};
+use nx_types::{CoreResult, EventSink, Message, Publish, Role, Session, StoredMessage};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use crate::Runtime;
+use crate::turn::text_part;
 
 pub(crate) const NOTICE: &str = "[Nexus notice: rate limit] The provider limit that stopped the last turn should \
                                       be over. Continue the task; reports that arrived meanwhile are above.";
@@ -78,6 +81,36 @@ impl Runtime {
         Ok(())
     }
 
+    /// The latest reset of a used-up window for the failing provider and account, from the usage snapshot.
+    async fn usage_reset(&self, model: &str) -> Option<f64> {
+        let (provider, base) = match nx_llm::hub::split_ref(model) {
+            Ok((provider, _)) => {
+                let base = nx_llm::accounts::base_of(&provider).unwrap_or_else(|_| provider.clone());
+                (provider, base)
+            }
+            Err(_) => {
+                let provider = model.split_once('/').map_or(model, |(provider, _)| provider).to_owned();
+                (provider.clone(), provider)
+            }
+        };
+        let services = self.services()?.clone();
+        let snapshot = services.usage_snapshot(300.0).await?;
+        let rows = snapshot["providers"].as_array()?;
+        let row = rows
+            .iter()
+            .find(|row| row["id"].as_str() == Some(provider.as_str()))
+            .or_else(|| rows.iter().find(|row| row["base"].as_str() == Some(base.as_str())))?;
+        let mut latest: Option<f64> = None;
+        for window in row["windows"].as_array()? {
+            if window["used_percent"].as_f64().is_some_and(|used| used >= 99.0)
+                && let Some(reset) = window["resets_at"].as_f64()
+            {
+                latest = Some(latest.map_or(reset, |current| current.max(reset)));
+            }
+        }
+        latest
+    }
+
     /// An eligible root session's turn failed with HTTP 429: hold its reports until the limit resets.
     pub(crate) async fn enter_rate_hold(&self, session_id: &str, model: String, retry_after: Option<f64>) {
         let Some(session) = self.read_db(|db| db.session(session_id)).ok().flatten() else { return };
@@ -93,7 +126,10 @@ impl Runtime {
             if model.is_empty() { self.model_ref(session_id).ok().flatten().unwrap_or_default() } else { model };
         let mut due = match retry_after.filter(|wait| *wait >= retry_after_min()) {
             Some(wait) => Some(now + wait + grace()),
-            None => Some(now + unknown_delay(attempts)),
+            None => match self.usage_reset(&model).await {
+                Some(reset) => Some(reset + grace()),
+                None => Some(now + unknown_delay(attempts)),
+            },
         };
         if due.is_some_and(|due| due > now + TWELVE_HOURS) || now - created > ONE_DAY {
             due = None;
@@ -108,4 +144,176 @@ impl Runtime {
         drop(_gate);
         self.rate_hold_wake.notify_one();
     }
+
+    /// Children whose finished reports wait on this session, in arrival order.
+    fn held_report_children(&self, session_id: &str) -> Vec<String> {
+        let mut children = self.state().deferred_reports.get(session_id).cloned().unwrap_or_default();
+        let pending = self.read_db(|db| db.pending_reports()).unwrap_or_default();
+        for (child, parent) in pending {
+            if parent == session_id
+                && !children.contains(&child)
+                && self.read_db(|db| db.session(&child)).ok().flatten().is_some()
+                && !self.has_turn(&child)
+            {
+                children.push(child);
+            }
+        }
+        children.retain(|child| self.read_db(|db| db.session(child)).ok().flatten().is_some());
+        children
+    }
+
+    /// Claim and clear a hold, appending its held reports atomically. `due_by` limits a timer release; `carry`
+    /// keeps attempts and first-failure time for a resume turn that may fail on 429 again.
+    pub(crate) fn release_rate_hold(
+        &self,
+        session_id: &str,
+        due_by: Option<f64>,
+        carry: bool,
+    ) -> CoreResult<Option<Released>> {
+        let _gate = self.rate_hold_gate();
+        if !self.state().rate_holds.contains_key(session_id) {
+            return Ok(None);
+        }
+        let children = self.held_report_children(session_id);
+        let mut reports = Vec::new();
+        let mut notifications = Vec::new();
+        for child_id in children {
+            let Ok(report) = self.child_report(&child_id) else { continue };
+            let text = Runtime::notice_text(&report);
+            let meta = self.child_notice(&child_id).ok();
+            let notices: Vec<Value> = meta.iter().filter(|meta| meta.is_object()).cloned().collect();
+            notifications.push(Notification { child_id: child_id.clone(), text: text.clone(), meta });
+            reports.push(Report {
+                child_id,
+                message: Message { role: Role::User, parts: vec![text_part(text)] },
+                notices,
+            });
+        }
+        let at = self.rate_hold_now();
+        let claimed = self.rate_holds.claim(session_id, &reports, at, due_by)?;
+        match claimed {
+            Claim::Missing => {
+                self.state().rate_holds.remove(session_id);
+                Ok(None)
+            }
+            Claim::NotDue => Ok(None),
+            Claim::Done(done) => {
+                {
+                    let mut state = self.state();
+                    state.rate_holds.remove(session_id);
+                    state.deferred_reports.remove(session_id);
+                    for report in &reports {
+                        state.notify.shift_remove(&report.child_id);
+                    }
+                    if carry {
+                        state.rate_hold_carry.insert(session_id.to_owned(), (done.hold.attempts, done.hold.created));
+                    } else {
+                        state.rate_hold_carry.remove(session_id);
+                    }
+                }
+                Ok(Some(Released { hold: done.hold, stored: done.stored, notifications }))
+            }
+        }
+    }
+
+    /// Announce appended held reports and their finished-child notices.
+    fn publish_released(&self, session_id: &str, released: &Released) {
+        for (notification, stored) in released.notifications.iter().zip(&released.stored) {
+            let mut data = json!({"from": notification.child_id, "text": notification.text});
+            if let Some(meta) = &notification.meta {
+                data["notice"] = meta.clone();
+            }
+            if let Err(error) = self.bus.publish("session.notified", data, Publish::session(session_id)) {
+                tracing::warn!("publishing a held report notice for {session_id} failed: {error}");
+            }
+            if let Err(error) = self.publish_message(session_id, stored) {
+                tracing::warn!("publishing a held report message for {session_id} failed: {error}");
+            }
+        }
+    }
+
+    /// Start the one timer task that resumes holds; called with `start_maintenance`, never in recovery.
+    pub(crate) fn start_rate_hold_timer(&self) {
+        if self.state().rate_hold_timer.as_ref().is_some_and(|(_, task)| !task.is_finished()) {
+            return;
+        }
+        let cancel = CancellationToken::new();
+        let runtime = self.shared();
+        let token = cancel.clone();
+        let task = tokio::spawn(async move { runtime.run_rate_hold_timer(token).await });
+        self.state().rate_hold_timer = Some((cancel, task));
+    }
+
+    async fn run_rate_hold_timer(self: std::sync::Arc<Self>, cancel: CancellationToken) {
+        loop {
+            let now = self.rate_hold_now();
+            let next = {
+                let state = self.state();
+                state
+                    .rate_holds
+                    .values()
+                    .filter_map(|hold| hold.due)
+                    .fold(None, |current: Option<f64>, due| Some(current.map_or(due, |current| current.min(due))))
+            };
+            let Some(due) = next else {
+                tokio::select! {
+                    () = cancel.cancelled() => break,
+                    () = self.rate_hold_wake.notified() => {}
+                }
+                continue;
+            };
+            let wait = (due - now).max(0.0);
+            if wait <= 0.0 {
+                self.resume_due_rate_holds(now).await;
+                continue;
+            }
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                () = tokio::time::sleep(Duration::from_secs_f64(wait)) => {
+                    let now = self.rate_hold_now();
+                    self.resume_due_rate_holds(now).await;
+                }
+                () = self.rate_hold_wake.notified() => {}
+            }
+        }
+    }
+
+    async fn resume_due_rate_holds(&self, now: f64) {
+        let due: Vec<String> = {
+            let state = self.state();
+            state
+                .rate_holds
+                .values()
+                .filter(|hold| hold.due.is_some_and(|due| due <= now))
+                .map(|hold| hold.session_id.clone())
+                .collect()
+        };
+        for session_id in due {
+            let _lock = self.report_lock.lock().await;
+            let released = match self.release_rate_hold(&session_id, Some(now), true) {
+                Ok(Some(released)) => released,
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!("releasing the rate hold of {session_id} failed: {error}");
+                    continue;
+                }
+            };
+            self.publish_released(&session_id, &released);
+            if let Err(error) = self.prompt_notice(&session_id, NOTICE, Vec::new()) {
+                tracing::warn!("resuming rate-held session {session_id} failed: {error}");
+            }
+        }
+    }
+}
+
+pub(crate) struct Released {
+    pub hold: Hold,
+    pub stored: Vec<StoredMessage>,
+    notifications: Vec<Notification>,
+}
+
+struct Notification {
+    child_id: String,
+    text: String,
+    meta: Option<Value>,
 }

@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use async_trait::async_trait;
+use nx_llm::provider_usage::UsageCache;
 use nx_runtime::Runtime;
 use nx_runtime::services::Services;
 use nx_services::attention::Attention;
@@ -55,6 +56,7 @@ pub(crate) struct ServerServices {
     pub(crate) scheduled_sends: ScheduledSendService,
     pub(crate) views: Arc<crate::manager::SharedViews>,
     pub(crate) manager: Arc<nx_manager::service::ManagerService>,
+    pub(crate) usage: Arc<UsageCache>,
 }
 
 #[async_trait]
@@ -119,6 +121,15 @@ impl Services for ServerServices {
         self.manager.after_turn(session_id);
     }
 
+    async fn usage_snapshot(&self, max_age: f64) -> Option<Value> {
+        let snapshot = self.usage.snapshot();
+        let fetched = snapshot["fetched"].as_f64().unwrap_or(0.0);
+        if nx_base::time::now() - fetched > max_age {
+            return Some(self.usage.refresh().await.unwrap_or(snapshot));
+        }
+        Some(snapshot)
+    }
+
     async fn manager_catch_up(&self) {
         self.manager.pump_caught_up().await;
     }
@@ -143,7 +154,7 @@ fn registry() -> &'static Mutex<HashMap<usize, Weak<ServerServices>>> {
 }
 
 /// Attach the services to this runtime once; a second call for the same runtime returns the first ones.
-pub(crate) fn install(runtime: &Arc<Runtime>) -> Result<Arc<ServerServices>, CoreError> {
+pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<Arc<ServerServices>, CoreError> {
     let key = Arc::as_ptr(runtime) as usize;
     {
         let table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -161,7 +172,8 @@ pub(crate) fn install(runtime: &Arc<Runtime>) -> Result<Arc<ServerServices>, Cor
     let attention = Attention::new(core, runtime.store.clone(), events)?;
     let views = crate::manager::SharedViews::new();
     let manager = crate::manager::install(runtime, views.clone())?;
-    let installed = Arc::new(ServerServices { attention, autoarchive, automations, scheduled_sends, views, manager });
+    let installed =
+        Arc::new(ServerServices { attention, autoarchive, automations, scheduled_sends, views, manager, usage });
     {
         let mut table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         table.retain(|_, weak| weak.strong_count() > 0);

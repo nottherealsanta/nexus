@@ -109,7 +109,7 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io:
     if let Err(error) = app.recorder() {
         tracing::warn!("the recorder did not start: {error}");
     }
-    services::install(&app.runtime).map_err(std::io::Error::other)?;
+    services::install(&app.runtime, app.providers.usage.clone()).map_err(std::io::Error::other)?;
     let (bus, stopping) = (app.runtime.bus.clone(), shutdown.child_token());
     app.owned.spawn(async move {
         let publish = move |kind: &str, data: serde_json::Value| {

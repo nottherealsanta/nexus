@@ -1250,7 +1250,7 @@ impl Runtime {
         }))
     }
 
-    fn notice_text(report: &str) -> String {
+    pub(crate) fn notice_text(report: &str) -> String {
         format!("[Notification: sub agent finished]\n{report}")
     }
 

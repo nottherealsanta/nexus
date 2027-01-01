@@ -189,7 +189,9 @@ pub fn build_app_with(runtime: Arc<Runtime>, config: Config) -> Arc<App> {
         live_pool: Default::default(),
     });
     crate::wake::warm_on_hold(&app);
-    if let Err(error) = crate::services::install(&app.runtime).and_then(|_| crate::manager_live::install(&app, None)) {
+    if let Err(error) = crate::services::install(&app.runtime, app.providers.usage.clone())
+        .and_then(|_| crate::manager_live::install(&app, None))
+    {
         tracing::error!("the services did not start: {}", error.message());
     }
     app
