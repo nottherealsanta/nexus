@@ -183,7 +183,7 @@ Your personality never changes what you may say or do: safety, truthfulness and 
         let prompt = prompt_for_agent(&agent_with("tester", "browser, web"));
         assert!(prompt.starts_with("You are Test, in Nexus: A test agent.\n\n"));
         assert!(prompt.contains("A test body.\n\n"));
-        assert!(prompt.contains(&crate::general::SAFETY_SENTENCE));
+        assert!(prompt.contains(crate::general::SAFETY_SENTENCE));
         // Toolbox files are inserted in fixed toolbox order, not the order written in agent.md.
         let web = prompt.find("- Web:").unwrap();
         let browser = prompt.find("- Browser:").unwrap();

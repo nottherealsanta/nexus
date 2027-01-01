@@ -3172,6 +3172,7 @@ impl ManagerService {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_sentence(
     state: &Mutex<State>,
     events: &dyn EventSink,

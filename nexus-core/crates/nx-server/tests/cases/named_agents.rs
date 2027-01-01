@@ -777,7 +777,7 @@ async fn conversation_search_is_own_agent_only_and_not_crowded_out() {
     assert!(!annie_outputs.contains("NEX_ONLY_WORD"), "Nex's words reached Annie's tool result: {annie_outputs}");
 
     // Fifty newer matches owned by Nex must not crowd out Annie's own older conversation.
-    let project = env.store.db().project(&annie["project_id"].as_str().unwrap_or("")).unwrap().unwrap_or_else(|| {
+    let project = env.store.db().project(annie["project_id"].as_str().unwrap_or("")).unwrap().unwrap_or_else(|| {
         env.store.db().project_for_path(&home().to_string_lossy(), Some("Manager"), true).unwrap().0
     });
     for i in 0..50 {
