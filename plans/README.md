@@ -25,7 +25,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 26 | [Release 0.26: the Core in Rust](26_release/README.md) | Merged and released `v0.26.0` (2026-12-27) | Daily use for some days ([not verified](26_release/status.md#not-verified)), then remove the Python Core (step 7) |
 | 25 | [Release 0.25.0: Nexus as an IDE and Rune UI/UX](25-release/README.md) | Released `v0.25.0` (2026-12-25) | Make GitHub CI green; device checks (12); follow-ups of 19, 23 and 25 |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
-| 98 | [Nexus on WhatsApp, and a virtual Android phone](98-whatsapp-and-phone.md) | Spikes A1 (link WhatsApp) and B1 (Android in a container) running | Review both spikes, then A2 and B2 |
+| 98 | [Nexus on WhatsApp, and a virtual Android phone](98-whatsapp-and-phone.md) | B1 (Android in a container) passed; A1 (WhatsApp link) built, B2 (`nexus phone` CLI) in progress | The user links WhatsApp and runs the A1 checks; then A2 |
 | 99 | [Harness reliability: what past sessions lose time to](99-harness-reliability.md) | In progress (user, 2027-01-01) | Build items 1, 4 and 5, then 2 and 10 |
 | 97 | [Desktop light mode review](97-light-mode/index.html) | Standalone mockup only; open the HTML locally | Review the macOS and web layouts before implementation |
 | 96 | [Turn changes: a diff of what this agent changed in this turn](96-turn-changes.md) | Planning, deferred by the user (2026-12-28) | On the user's go-ahead: step 1, measure how often commands of different sessions overlap |

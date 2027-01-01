@@ -1,6 +1,6 @@
 # 98 — Nexus on WhatsApp, and a virtual Android phone
 
-State: spikes A1 and B1 started 2027-01-01. Two independent parts: **A. WhatsApp** (text Nexus, and add it to
+State: B1 passed 2027-01-01; A1 is built and waits for the user's live test. Two independent parts: **A. WhatsApp** (text Nexus, and add it to
 group chats) and **B. `nexus-phone`** (Nexus operates an Android phone running in a container).
 
 ## Decisions (user, 2027-01-01)
@@ -96,6 +96,8 @@ user may reach it, and its answers never go to a group.
 
 - [ ] A1. Spike outside Core: link the number, echo direct messages, detect being added to a group, an @mention and a
       reply, resolve the user's identity in both, survive a restart without a new QR code. Pick the library.
+      Built with `whatsapp-rust` 0.9.0 in `~/repos/nexus-whatsapp` (local only, `2e42b01`). Not verified on a real
+      account yet: pairing, mentions, replies, identity in groups, restart.
 - [ ] A2. Core: Manager entry with `whatsapp` origin, and the chat agent with its frozen catalog. Tests: a stranger, a
       group member and forwarded text never reach the Manager; the chat agent cannot call any other tool.
 - [ ] A3. Bridge: direct chat end to end, `nexus whatsapp link|status|unlink`, text only.
@@ -135,8 +137,12 @@ user may reach it, and its answers never go to a group.
 
 ### Steps
 
-- [ ] B1. Spike: build the kernel with binder and binderfs, boot redroid. Pass: `sys.boot_completed=1` over `adb`, a
+- [x] B1. Spike: build the kernel with binder and binderfs, boot redroid. Pass: `sys.boot_completed=1` over `adb`, a
       screenshot, a tap that opens Settings, data kept across a restart, SearXNG unaffected.
+      Passed 2027-01-01 in `~/repos/nexus-phone` (local only, `23fdc7c`): Android 15 boots in about 10 s on a
+      6.18.5 kernel with binder; about 1.7 GB memory and under 1 % CPU when idle; about 11 GB of disk including build
+      leftovers. One image fix was needed: redroid's `/etc` is a symlink, which Apple's init cannot write through, so a
+      derived image makes it a real directory. Open: other containers on the same network can reach its `adb`.
       **If it does not boot:** run the Android emulator in a container with `--virtualization` (also untested), then the
       installed emulator as a plain process, which is not a container and needs the user's agreement.
 - [ ] B2. `nexus phone` CLI and its tests.
