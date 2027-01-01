@@ -922,11 +922,7 @@ impl Runtime {
             model: model.unwrap_or_default(),
             permission: permission.filter(|p| !p.is_empty()).unwrap_or_else(|| "allow".into()),
             effort: effort.filter(|e| !e.is_empty()),
-            // The store takes a child's directory from its parent value; keep the real parent unchanged.
-            parent: parent.map(|mut parent| {
-                parent.directory = directory.clone();
-                parent
-            }),
+            parent,
             parent_call_id: fields.parent_call_id.clone(),
             launched_by: fields.launched_by.clone().unwrap_or_else(|| "user".into()),
             disabled_tools: disabled_tools.unwrap_or_default(),

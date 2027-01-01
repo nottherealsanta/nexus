@@ -168,9 +168,12 @@ pub struct SessionUpdate {
 impl Db {
     pub fn create_session(&self, project: &Project, new: NewSession) -> Result<Session> {
         let at = now();
-        let directory = match &new.parent {
-            Some(parent) => parent.directory.clone(),
-            None => new.directory.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| project.path.clone()),
+        let directory = match new.directory.clone().filter(|d| !d.is_empty()) {
+            Some(directory) => directory,
+            None => match &new.parent {
+                Some(parent) => parent.directory.clone(),
+                None => project.path.clone(),
+            },
         };
         if !matches!(new.kind.as_str(), "user" | "manager" | "btw") {
             return Err(Error::value("kind must be 'user', 'manager' or 'btw'"));

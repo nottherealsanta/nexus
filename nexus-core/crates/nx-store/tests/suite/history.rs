@@ -61,6 +61,32 @@ fn full_history_with_a_big_integer_uses_one_format_for_every_row() {
 }
 
 #[test]
+fn a_child_session_uses_its_directory_or_its_parents() {
+    let env = env();
+    let db = env.store.db();
+    let parent = db.session(&env.session).unwrap().unwrap();
+    let custom = env.dir.path().join("custom");
+    let with_directory = db
+        .create_session(
+            &env.project,
+            NewSession {
+                parent: Some(parent.clone()),
+                directory: Some(custom.to_string_lossy().into_owned()),
+                ..NewSession::new("with directory", "build")
+            },
+        )
+        .unwrap();
+    assert_eq!(with_directory.directory, custom.to_string_lossy());
+    let without_directory = db
+        .create_session(
+            &env.project,
+            NewSession { parent: Some(parent.clone()), ..NewSession::new("without directory", "build") },
+        )
+        .unwrap();
+    assert_eq!(without_directory.directory, parent.directory);
+}
+
+#[test]
 fn session_links_keep_child_order_and_the_last_continuation() {
     let env = env();
     let db = env.store.db();
