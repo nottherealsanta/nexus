@@ -1290,6 +1290,10 @@ each checkout. Unarchiving creates a fresh kernel on the next code call.
 An owned kernel busy in another tree makes archive refuse until it is idle;
 merely borrowing another tree's kernel does not transfer ownership. One cell runs at a time per kernel; waiting for a busy kernel counts toward the timeout.
 
+At launch, a sub agent or fork starts its own default kernel with a copy of its launcher's variables (including `outputs`), taken when it is launched without waiting for a busy launcher cell. The copy loads lazily on the child's first cell and is not listed by `GET /api/kernel`, takes no worker slot and does not count towards `MAX_KERNELS` until then. `share_kernel=true` stays explicit borrowing and takes no copy; children without `code` and external-worker children take none. Unused copies are dropped with the child's tree; at most 256 are kept, oldest dropped.
+
+Every kernel also has synchronous built-ins `share(name, value)` and `shared(name)` / `shared()` (no `await`). They read and write one in-memory store per root session tree, keyed by the calling session's root even when borrowing a kernel, capped at 16 MiB per tree. Values are plain data (`str`, `int`, `float`, `bool`, `None`, `list`, `dict` and nested; dict keys `str`, `int`, `float`, `bool` or `None`) deep-copied on write and read; other types raise `TypeError` naming the type and location. Names are non-empty strings of at most 100 characters. A write over the cap changes nothing and errors with the value size, current size and cap; replacing a name frees its old size first. `shared()` lists `{name, type, size, writer}` (items for list/dict, characters for str, otherwise `None`), and `shared(name)` returns a copy. A missing name raises `KeyError` listing up to 20 existing names (then `and N more`), adding the "kept in memory only" restart wording when the root predates this Core or the sidecar restarted. Entries record the writer session and time. The store is dropped when its root session tree is archived or deleted, moves to the successor at a root handoff, and is lost when Core or the sidecar restarts; `GET /api/session/{id}/shared` shows it. A finished child's report ends with one line naming values last written by that child or its descendants and still stored (`shared: name (type, size), …`, at most 20 names then `and N more`); no line when none. Existing sessions keep their frozen `code` definition: session snapshots store tool definitions at creation and `sync_tool_definitions` (`snapshots.rs`) only adds missing tools.
+
 Limits (`kernels.py`): `MAX_KERNELS = 256` registered kernels (idle ones are heap snapshots and hold no
 process) and `MAX_WORKERS = 16` Monty worker processes held at once. A cell that needs a worker while all
 16 are in use waits for one (a semaphore around checkout and hold; nested tool calls never need a slot, so
@@ -1479,8 +1483,9 @@ Images cannot be shown from inside a cell: `read` of an image there fails with
 "a code cell cannot show images; call `read` directly". A direct `read` returns
 the image to the model.
 
-The earlier shared-default parent/child smoke is historical. Sharing now requires
-passing the kernel id explicitly; forks always keep their own default kernel.
+The earlier shared-default parent/child smoke is historical. Sharing now uses the per-tree
+`share`/`shared` store or passing the kernel id explicitly; forks always keep their own default
+kernel, started with a copy of the launcher's variables.
 
 
 Workspace-control delivery details: activation describes enabled tools only and

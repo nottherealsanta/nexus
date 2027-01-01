@@ -381,6 +381,15 @@ Launching a child never changes the parent's tool definitions or their order.
 Existing snapshots retain their original roster: delegation does not retrofit a
 missing `message_session` into earlier context. See [session trees](daemon.md#session-trees-who-launched-whom).
 
+A sub agent or fork starts with its own default kernel holding a copy of its launcher's variables,
+taken at launch and loaded on its first cell; `share_kernel=true` remains explicit borrowing and
+takes no copy. `share(name, value)` and `shared(name)` / `shared()` (synchronous built-ins, no
+`await`) keep plain values in a per-root-session-tree in-memory store capped at 16 MiB; a finished
+child's report ends with one line naming what it or its descendants shared and is still stored
+(`shared: call_sites (list, 42 items), …`). The `code` description mentions the launch copy and
+`share`/`shared`; existing sessions keep their frozen `code` definition because snapshots store tool
+definitions at creation and `sync_tool_definitions` (`snapshots.rs`) never rewrites an existing one.
+
 **Children across a handoff.** A handoff offers the model its owned candidate
 sub agents (direct children plus children carried into the session; running,
 with an undelivered report, or idle and active in the last 50 steps) and asks
@@ -503,9 +512,10 @@ can be a prompt-cache hit:
   mistakes, not a sandbox, and the marker asks for shell commands that change
   no files. Starting background jobs is refused. User extension tools require an
   explicit frozen `READ_ONLY = True` declaration. `code` cells have no filesystem.
-- **Private computation:** each session has its own default kernel. A fork cannot
-  borrow any other session's kernel, so its variables and cancellation cannot
-  overwrite or discard the parent's state. Named agents may share by explicit id.
+- **Private computation:** each session has its own default kernel; a fork starts with a copy of
+  its launcher's variables at launch, independent of the parent's heap. A fork cannot borrow any
+  other session's kernel, so its variables and cancellation cannot overwrite or discard the
+  parent's state. Named agents may share by explicit id or through the tree's `share`/`shared` store.
 - **Step budget:** each fork turn runs at most `FORK_MAX_STEPS` (20) steps (or
   the agent's own `steps` when lower), with the loop's usual 80% notice and
   final text-only step. Ordinary forks also get **100 total tool attempts**

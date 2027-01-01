@@ -130,5 +130,11 @@
   "ledger": "`session` started every sub agent in the parent's directory",
   "old": "\"title\": {\n            \"type\": \"string\",\n            \"description\": \"Short title for the sub agent\"\n          }",
   "new": "\"title\": {\n            \"type\": \"string\",\n            \"description\": \"Short title for the sub agent\"\n          },\n          \"directory\": {\n            \"type\": \"string\",\n            \"description\": \"Existing directory the sub agent starts in, absolute or relative to yours (default: yours). Use it to start a builder in its own worktree.\"\n          }"
+ },
+ {
+  "reason": "code description names launch copy and share/shared",
+  "ledger": "Rust Core and sidecar copy launch variables and add the per-tree share/shared store",
+  "old": "Omit kernel_id for your private kernel. A sub agent you wait on may share yours",
+  "new": "A sub agent or fork starts with a copy of its launcher's variables. share(name, value) and shared(name) (no await) pass values within the session tree; the parent sees only names in the child's report. Omit kernel_id for your private kernel. A sub agent you wait on may share yours"
  }
 ]

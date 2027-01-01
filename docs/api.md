@@ -312,6 +312,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/usage` | | the session's spend ledger `{since, models}` (also in `/turn`) |
 | GET | `/api/session/{id}/artifact` | | `[{id, mime, name, bytes, source, created}]` |
 | GET | `/api/session/{id}/grant` | | `{grants: [...]}`: what "allow for this session" now covers |
+| GET | `/api/session/{id}/shared` | | Resolves any session to its root and returns `{root, bytes, max_bytes, entries: [{name, type, size, bytes, writer, written, preview}]}`, newest first; `preview` is at most 500 characters of `repr`. Read-only; no new event. In-memory only, empty after a Core or sidecar restart or after archive/delete |
 | DELETE | `/api/session/{id}/grant` | | 204; forget the grants |
 | POST | `/api/session/{id}/workspace-tools` | | `Session`; activates the two on-demand workspace tools (idempotent) |
 | POST | `/api/session/{id}/directory` | `{directory}` | `Session` + `change`; 200 applied/unchanged, 202 pending while a turn runs |
