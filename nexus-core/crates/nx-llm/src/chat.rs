@@ -191,8 +191,11 @@ pub fn events_for_chunk(chunk: &Value, state: &mut State, origin: &str) -> Resul
         let message = str_or_empty(error, "message");
         let text = format!("{origin}: stream error {code}: {}", head(&message, ERROR_BODY_CHARS));
         let status = error.get("status").and_then(Value::as_u64).and_then(|status| u16::try_from(status).ok());
-        let error_code = error.get("code").and_then(Value::as_u64);
-        if status.is_none() && error_code.is_some_and(|code| (400..500).contains(&code)) {
+        if crate::retry::classify_stream_error(error) == crate::retry::StreamErrorClass::Client {
+            let text = match crate::retry::safe_stream_error_type(error) {
+                Some(kind) if !text.contains(kind) => format!("{text} ({kind})"),
+                _ => text,
+            };
             return Err(crate::retry::client_stream_error(text));
         }
         return Err(crate::retry::stream_error(text, status));

@@ -626,11 +626,15 @@ impl MessagesState {
         }
         match kind {
             "error" => {
-                let status = data
-                    .get("error")
-                    .and_then(|error| error.get("status"))
-                    .and_then(Value::as_u64)
-                    .and_then(|status| u16::try_from(status).ok());
+                let error = data.get("error").unwrap_or(&Value::Null);
+                let status = error.get("status").and_then(Value::as_u64).and_then(|status| u16::try_from(status).ok());
+                if crate::retry::classify_stream_error(error) == crate::retry::StreamErrorClass::Client {
+                    let message = match crate::retry::safe_stream_error_type(error) {
+                        Some(kind) => format!("{}: Messages stream error ({kind})", self.origin),
+                        None => format!("{}: Messages stream error", self.origin),
+                    };
+                    return Err(crate::retry::client_stream_error(message));
+                }
                 return Err(crate::retry::stream_error(format!("{}: Messages stream error", self.origin), status));
             }
             "message_start" => {

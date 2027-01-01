@@ -7,6 +7,7 @@
 //! (`broken_after_output`).
 
 use nx_types::{Phase, ProviderError, RetryPolicy};
+use serde_json::Value;
 
 pub const TRANSIENT_STATUS: [u16; 6] = [429, 502, 503, 504, 520, 524];
 pub const MAX_ATTEMPTS_CEILING: u32 = 10;
@@ -58,10 +59,100 @@ pub fn incomplete_stream(message: impl Into<String>) -> ProviderError {
     }
 }
 
+/// Whether a mid-stream error event is a client error that must never be discarded and redone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamErrorClass {
+    Client,
+    Redoable,
+}
+
+fn is_client_token(raw: &str) -> bool {
+    let token = raw.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    if token.is_empty() {
+        return false;
+    }
+    if let Ok(status) = token.parse::<u16>() {
+        return (400..500).contains(&status);
+    }
+    [
+        "rate_limit",
+        "usage_limit",
+        "quota",
+        "billing",
+        "balance",
+        "invalid_request",
+        "invalid_prompt",
+        "authentication",
+        "unauthorized",
+        "invalid_api_key",
+        "invalid_key",
+        "permission",
+        "not_found",
+        "too_large",
+        "context_length",
+        "content_filter",
+        "content_policy",
+        "policy_violation",
+        "safety",
+        "moderation",
+    ]
+    .iter()
+    .any(|pattern| token.contains(pattern))
+}
+
+/// Classify a provider stream error event from its `type` and `code` (numeric 4xx codes count, as
+/// numbers or strings). This is the one place the adapters decide whether a mid-stream error event is
+/// a client error that must never be redone.
+pub fn classify_stream_error(error: &Value) -> StreamErrorClass {
+    for field in [error.get("type"), error.get("code")].into_iter().flatten() {
+        let token = match field {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            _ => continue,
+        };
+        if is_client_token(&token) {
+            return StreamErrorClass::Client;
+        }
+    }
+    StreamErrorClass::Redoable
+}
+
+/// The error's `type`, when it is one of the known safe type names (never a service message or body).
+pub fn safe_stream_error_type(error: &Value) -> Option<&str> {
+    const SAFE: [&str; 25] = [
+        "invalid_request_error",
+        "authentication_error",
+        "permission_error",
+        "not_found_error",
+        "request_too_large",
+        "rate_limit_error",
+        "billing_error",
+        "overloaded_error",
+        "api_error",
+        "server_error",
+        "internal_error",
+        "service_unavailable",
+        "rate_limit_exceeded",
+        "usage_limit_reached",
+        "insufficient_quota",
+        "insufficient_balance",
+        "invalid_prompt",
+        "context_length_exceeded",
+        "content_filter",
+        "cyber_policy_violation",
+        "content_policy_violation",
+        "moderation_blocked",
+        "quota_exceeded",
+        "billing_hard_limit_reached",
+        "safety_violation",
+    ];
+    error.get("type").and_then(Value::as_str).filter(|kind| SAFE.contains(kind))
+}
+
 /// Whether a failure after response output arrived may discard that partial response and send the same
 /// step again: a transport failure (including a read timeout or cut in the body), an incomplete stream,
 /// a provider stream error event without a status, or a status of 500 or more. Never a 4xx, a sign-in
-/// failure or a decoding error.
+/// failure, a client stream error or a decoding error.
 pub fn broken_after_output(error: &ProviderError) -> bool {
     if let Some(status) = error.status {
         return status >= 500;
@@ -69,11 +160,7 @@ pub fn broken_after_output(error: &ProviderError) -> bool {
     if is_network(error) {
         return true;
     }
-    let kind = error.network_kind.as_deref();
-    if kind == Some(STREAM_ERROR_KIND) || kind == Some(INCOMPLETE_STREAM_KIND) {
-        return true;
-    }
-    error.phase == Phase::Stream && kind.is_some() && !crate::auth::is_sign_in_failure(error)
+    matches!(error.network_kind.as_deref(), Some(STREAM_ERROR_KIND | INCOMPLETE_STREAM_KIND))
 }
 
 fn random() -> f64 {
@@ -156,5 +243,101 @@ impl Retry for RetryPolicy {
             None => self.network_delay(failed_attempt, draw),
         };
         remaining.is_none_or(|r| wait <= r).then_some(wait)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anthropic::MessagesState;
+    use crate::{chat, responses};
+    use serde_json::json;
+
+    #[test]
+    fn stream_error_type_strings_are_classified_for_every_adapter() {
+        let cases = [
+            ("rate_limit_error", StreamErrorClass::Client),
+            ("invalid_request_error", StreamErrorClass::Client),
+            ("authentication_error", StreamErrorClass::Client),
+            ("permission_error", StreamErrorClass::Client),
+            ("billing_error", StreamErrorClass::Client),
+            ("not_found_error", StreamErrorClass::Client),
+            ("request_too_large", StreamErrorClass::Client),
+            ("rate_limit_exceeded", StreamErrorClass::Client),
+            ("usage_limit_reached", StreamErrorClass::Client),
+            ("insufficient_quota", StreamErrorClass::Client),
+            ("insufficient_balance", StreamErrorClass::Client),
+            ("invalid_prompt", StreamErrorClass::Client),
+            ("context_length_exceeded", StreamErrorClass::Client),
+            ("content_filter", StreamErrorClass::Client),
+            ("cyber_policy_violation", StreamErrorClass::Client),
+            ("content_policy_violation", StreamErrorClass::Client),
+            ("moderation_blocked", StreamErrorClass::Client),
+            ("429", StreamErrorClass::Client),
+            ("400", StreamErrorClass::Client),
+            ("overloaded_error", StreamErrorClass::Redoable),
+            ("api_error", StreamErrorClass::Redoable),
+            ("server_error", StreamErrorClass::Redoable),
+            ("internal_error", StreamErrorClass::Redoable),
+            ("service_unavailable", StreamErrorClass::Redoable),
+            ("unknown_provider_thing", StreamErrorClass::Redoable),
+            ("", StreamErrorClass::Redoable),
+        ];
+        for (token, expected) in cases {
+            let redoable = expected == StreamErrorClass::Redoable;
+            let anthropic = json!({"type": "error", "error": {"type": token, "message": "x"}});
+            let error = MessagesState::new("claude", None).consume(&anthropic).unwrap_err();
+            assert_eq!(broken_after_output(&error), redoable, "anthropic {token:?}");
+            if token == "rate_limit_error" {
+                assert!(error.message.contains("rate_limit_error"), "{}", error.message);
+            }
+
+            let chunk = json!({"error": {"type": token, "code": token, "message": "x"}});
+            let error = chat::events_for_chunk(&chunk, &mut chat::State::default(), "chat").unwrap_err();
+            assert_eq!(broken_after_output(&error), redoable, "chat {token:?}");
+
+            let response = json!({"type": "error", "error": {"type": token, "code": token, "message": "x"}});
+            let error =
+                responses::events_for("error", &response, &mut responses::State::default(), "codex").unwrap_err();
+            assert_eq!(broken_after_output(&error), redoable, "responses {token:?}");
+        }
+    }
+
+    #[test]
+    fn numeric_and_string_codes_for_client_errors_are_never_redone() {
+        for code in [json!(429), json!("429"), json!(400), json!("400"), json!(404), json!("404")] {
+            let chunk = json!({"error": {"code": code, "message": "x"}});
+            let error = chat::events_for_chunk(&chunk, &mut chat::State::default(), "chat").unwrap_err();
+            assert!(!broken_after_output(&error), "chat {code}");
+
+            let response = json!({"type": "error", "error": {"code": code, "message": "x"}});
+            let error =
+                responses::events_for("error", &response, &mut responses::State::default(), "codex").unwrap_err();
+            assert!(!broken_after_output(&error), "responses {code}");
+        }
+    }
+
+    #[test]
+    fn client_and_decoding_errors_are_not_redone() {
+        assert!(!broken_after_output(&client_stream_error("client")));
+        assert!(!broken_after_output(&ProviderError::new("claude: malformed Messages stream")));
+        let malformed = json!({"type": "content_block_delta", "index": 0, "delta": {}});
+        let error = MessagesState::new("claude", None).consume(&malformed).unwrap_err();
+        assert!(!broken_after_output(&error));
+        assert!(broken_after_output(&stream_error("server", Some(500))));
+        assert!(broken_after_output(&stream_error("server", None)));
+        assert!(broken_after_output(&incomplete_stream("cut")));
+        assert!(!broken_after_output(&stream_error("rate", Some(429))));
+        let network = ProviderError {
+            phase: Phase::Transport,
+            network_kind: Some("ReadTimeout".into()),
+            ..ProviderError::default()
+        };
+        assert!(broken_after_output(&network));
+        let auth = ProviderError { network_kind: Some("AuthError".into()), ..ProviderError::default() };
+        assert!(!broken_after_output(&auth));
+        let chunk = json!({"error": {"type": "rate_limit_exceeded", "code": "bad", "message": "x"}});
+        let error = chat::events_for_chunk(&chunk, &mut chat::State::default(), "chat").unwrap_err();
+        assert!(error.message.contains("rate_limit_exceeded"), "{}", error.message);
     }
 }

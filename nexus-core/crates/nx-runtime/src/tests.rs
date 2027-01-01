@@ -443,6 +443,26 @@ async fn a_discard_clears_the_live_partial_and_its_checkpoint() {
 }
 
 #[tokio::test]
+async fn a_sub_agent_does_not_redo_an_anthropic_rate_limit_error_after_reasoning() {
+    let rate_limit = nx_llm::anthropic::MessagesState::new("claude", None)
+        .consume(&json!({"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}}))
+        .unwrap_err();
+    let part = Part::Reasoning(Reasoning { summary: "thinking".into(), ..Reasoning::default() });
+    let script = (
+        vec![Ok(Event::ReasoningDelta { text: "thinking".into() }), Ok(Event::PartDone(part)), Err(rate_limit)],
+        false,
+    );
+    let provider = Scripted::new([script, text("never")]);
+    let host = Arc::new(Recorder::default());
+    match run(&mut eligible(provider.clone()), &host).await {
+        Err(LoopError::Provider(error)) => assert!(error.message.contains("rate_limit_error"), "{}", error.message),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(provider.1.lock().unwrap().len(), 1);
+    assert!(retries(&host).is_empty());
+}
+
+#[tokio::test]
 async fn statuses_520_and_524_before_output_are_retried() {
     for status in [520u16, 524] {
         let failure = (
