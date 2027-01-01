@@ -1,0 +1,360 @@
+use std::sync::Arc;
+
+use nx_store::{NewSession as StoreNewSession, Store};
+use nx_types::Project;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::files;
+use super::service::{Options, TicketService};
+use crate::attention::Attention;
+use crate::testing::{TestClock, TestCore, TestEvents, TestMcp};
+
+struct Fixture {
+    dir: TempDir,
+    store: Store,
+    core: Arc<TestCore>,
+    events: Arc<TestEvents>,
+    clock: TestClock,
+    service: TicketService,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open(dir.path().join("nexus.db")).expect("store");
+        let events = TestEvents::new();
+        let core = TestCore::new(store.clone(), events.clone(), Arc::new(TestMcp::default()));
+        let clock = TestClock::new(1_800_000_000.0);
+        let service = TicketService::new(
+            core.clone(),
+            store.clone(),
+            Options { root: Some(dir.path().join("tickets")), clock: clock.clock(), attention: None },
+        );
+        Self { dir, store, core, events, clock, service }
+    }
+
+    fn root(&self) -> std::path::PathBuf {
+        self.dir.path().join("tickets")
+    }
+
+    fn project(&self, name: &str) -> Project {
+        let path = self.dir.path().join(name);
+        std::fs::create_dir_all(&path).expect("project dir");
+        self.store.peek(|db| db.project_for_path(&path.to_string_lossy(), Some(name), false)).expect("project").0
+    }
+
+    fn session(&self, project: &Project, title: &str) -> String {
+        self.store.peek(|db| db.create_session(project, StoreNewSession::new(title, "build"))).expect("session").id
+    }
+
+    fn create(&self, title: &str) -> String {
+        self.service.create(&json!({"title": title})).expect("create")["id"].as_str().expect("id").to_owned()
+    }
+}
+
+fn assert_err_contains<T: std::fmt::Debug>(result: Result<T, nx_types::CoreError>, needle: &str) {
+    let error = result.expect_err("should be refused");
+    assert!(error.message().contains(needle), "{} should contain {needle}", error.message());
+}
+
+#[test]
+fn round_trip_keeps_unknown_frontmatter_and_sections() {
+    let fix = Fixture::new();
+    let root = fix.root();
+    std::fs::create_dir_all(&root).unwrap();
+    let text = "---\nid: NEX-1\ntitle: Hand written\nproject: null\nstatus: todo\ncustom: keep me\nsessions: []\ncreated: 2027-01-01T10:00:00+00:00\nupdated: 2027-01-01T10:00:00+00:00\n---\n## Goal\nDo the thing.\n\n## Now\nBefore.\n\n## Notes\nKeep this note and\n  indented line.\n";
+    std::fs::write(root.join("NEX-1.md"), text).unwrap();
+    let detail = fix.service.detail("NEX-1").unwrap();
+    assert!(detail["other"].as_str().unwrap().contains("## Notes\nKeep this note and\n  indented line."));
+
+    fix.service.patch("NEX-1", &json!({"now": "After patch."})).unwrap();
+    fix.service.comment("NEX-1", "A comment.").unwrap();
+    let after = std::fs::read_to_string(root.join("NEX-1.md")).unwrap();
+    assert!(after.contains("custom: keep me"), "{after}");
+    assert!(after.contains("## Notes\nKeep this note and\n  indented line."), "{after}");
+    let detail = fix.service.detail("NEX-1").unwrap();
+    assert_eq!(detail["now"], "After patch.");
+    assert_eq!(detail["log"][0]["by"], "user");
+    assert_eq!(detail["log"][0]["text"], "A comment.");
+}
+
+#[test]
+fn a_broken_file_is_listed_with_error_and_never_overwritten() {
+    let fix = Fixture::new();
+    let root = fix.root();
+    std::fs::create_dir_all(&root).unwrap();
+    let broken = "---\ntitle: no closing frontmatter\n";
+    std::fs::write(root.join("BAD-1.md"), broken).unwrap();
+    let listing = fix.service.listing(None).unwrap();
+    let row = listing.iter().find(|row| row["id"] == "BAD-1").expect("broken listed");
+    assert!(row["error"].as_str().unwrap().contains("frontmatter"));
+    assert!(fix.service.patch("BAD-1", &json!({"title": "new"})).is_err());
+    assert!(fix.service.comment("BAD-1", "hello").is_err());
+    assert_eq!(std::fs::read_to_string(root.join("BAD-1.md")).unwrap(), broken);
+}
+
+#[test]
+fn concurrent_writes_to_one_ticket_both_land() {
+    let fix = Fixture::new();
+    let id = fix.create("Concurrent");
+    let service = fix.service.clone();
+    let other = fix.service.clone();
+    let first = id.clone();
+    let second = id.clone();
+    std::thread::scope(|scope| {
+        let a = scope.spawn(move || service.patch(&first, &json!({"title": "Changed title"})).unwrap());
+        let b = scope.spawn(move || other.patch(&second, &json!({"now": "Changed now"})).unwrap());
+        a.join().unwrap();
+        b.join().unwrap();
+    });
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["title"], "Changed title");
+    assert_eq!(detail["now"], "Changed now");
+
+    let service = fix.service.clone();
+    let other = fix.service.clone();
+    let first = id.clone();
+    let second = id.clone();
+    std::thread::scope(|scope| {
+        let a = scope.spawn(move || service.comment(&first, "first comment").unwrap());
+        let b = scope.spawn(move || other.comment(&second, "second comment").unwrap());
+        a.join().unwrap();
+        b.join().unwrap();
+    });
+    let detail = fix.service.detail(&id).unwrap();
+    let texts: Vec<&str> = detail["log"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str()).collect();
+    assert!(texts.contains(&"first comment"), "{texts:?}");
+    assert!(texts.contains(&"second comment"), "{texts:?}");
+}
+
+#[test]
+fn every_limit_is_refused_with_a_message_naming_it() {
+    let fix = Fixture::new();
+    let project = fix.project("limits");
+    let id = fix.service.create(&json!({"title": "Limits", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_err_contains(fix.service.patch(&id, &json!({"title": "t".repeat(121)})), "120");
+    assert_err_contains(fix.service.create(&json!({"title": "t".repeat(121)})), "120");
+    assert_err_contains(fix.service.patch(&id, &json!({"now": "n".repeat(601)})), "600");
+    assert_err_contains(fix.service.comment(&id, &"l".repeat(281)), "280");
+    assert_err_contains(fix.service.add_decision(&id, &"d".repeat(301)), "300");
+    assert_err_contains(fix.service.set_question(&id, "decision", &"q".repeat(801), &[], None, &[]), "800");
+    let options: Vec<String> = (0..6).map(|i| format!("option {i}")).collect();
+    assert_err_contains(fix.service.set_question(&id, "decision", "question", &options, None, &[]), "5");
+    assert_err_contains(fix.service.set_question(&id, "decision", "question", &["o".repeat(121)], None, &[]), "120");
+    let checks: Vec<Value> = (0..21).map(|i| json!({"text": format!("item {i}"), "done": false})).collect();
+    assert_err_contains(fix.service.patch(&id, &json!({"done_when": checks})), "20");
+    assert_err_contains(
+        fix.service.patch(&id, &json!({"done_when": [{"text": "i".repeat(201), "done": false}]})),
+        "200",
+    );
+    assert_err_contains(fix.service.patch(&id, &json!({"goal": "g".repeat(8001)})), "8000");
+    assert_err_contains(fix.service.create(&json!({"title": "Long goal", "goal": "g".repeat(8001)})), "8000");
+    // The goal is refused, not trimmed.
+    let goal = "g".repeat(8000);
+    let ok = fix.service.create(&json!({"title": "Goal 8000", "goal": goal})).unwrap();
+    assert_eq!(ok["goal"].as_str().unwrap().chars().count(), 8000);
+
+    let png = b"\x89PNG\r\n\x1a\nsmall";
+    let pictures: Vec<(String, Vec<u8>)> = (0..5).map(|i| (format!("p{i}.png"), png.to_vec())).collect();
+    assert_err_contains(fix.service.import_pictures(&id, pictures), "4");
+    let huge = vec![0u8; files::LIMIT_PICTURE_BYTES + 1];
+    let mut huge = huge;
+    huge[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    assert_err_contains(fix.service.import_picture(&id, "huge.png", &huge), "10 MB");
+}
+
+#[test]
+fn ids_are_distinct_per_project_never_reused_and_rebuilt_without_index() {
+    let fix = Fixture::new();
+    let alpha = fix.project("alpha");
+    let alpine = fix.project("alpine");
+    let a = fix.service.create(&json!({"title": "A", "project": alpha.id})).unwrap();
+    let b = fix.service.create(&json!({"title": "B", "project": alpine.id})).unwrap();
+    let a_id = a["id"].as_str().unwrap();
+    let b_id = b["id"].as_str().unwrap();
+    let (ak, an) = files::parse_id(a_id).unwrap();
+    let (bk, bn) = files::parse_id(b_id).unwrap();
+    assert_ne!(ak, bk, "{a_id} vs {b_id}");
+    assert_eq!((ak.as_str(), an, bn), ("ALP", 1, 1));
+
+    let second =
+        fix.service.create(&json!({"title": "A2", "project": alpha.id})).unwrap()["id"].as_str().unwrap().to_owned();
+    assert_eq!(second, "ALP-2");
+    fix.service.delete(&second).unwrap();
+    let third =
+        fix.service.create(&json!({"title": "A3", "project": alpha.id})).unwrap()["id"].as_str().unwrap().to_owned();
+    assert_eq!(third, "ALP-3", "a deleted id is not reused");
+
+    let global = fix.service.create(&json!({"title": "Global"})).unwrap();
+    assert_eq!(global["id"], "GEN-1");
+    std::fs::remove_file(fix.root().join("index.json")).unwrap();
+    let rebuilt = fix.service.create(&json!({"title": "A4", "project": alpha.id})).unwrap();
+    assert_eq!(rebuilt["id"], "ALP-4", "a missing index is rebuilt from the files");
+    let global2 = fix.service.create(&json!({"title": "Global 2"})).unwrap();
+    assert_eq!(global2["id"], "GEN-2");
+}
+
+#[test]
+fn stale_revision_is_409_and_a_hand_edit_publishes_the_event() {
+    let fix = Fixture::new();
+    let id = fix.create("Revision");
+    let first = fix.service.detail(&id).unwrap();
+    let revision = first["revision"].as_str().unwrap().to_owned();
+    let second = fix.service.patch(&id, &json!({"revision": revision, "now": "ok"})).unwrap();
+    let stale = fix.service.patch(&id, &json!({"revision": revision, "now": "no"})).unwrap_err();
+    assert_eq!(stale.status(), 409, "{}", stale.message());
+    assert_eq!(second["now"], "ok");
+
+    let before = fix.events.of_kind("ticket.updated").len();
+    let path = fix.root().join(format!("{id}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("## Now\n", "## Now\nHand edited.\n")).unwrap();
+    let listing = fix.service.listing(None).unwrap();
+    let row = listing.iter().find(|row| row["id"] == id).unwrap();
+    assert_eq!(row["now"], "Hand edited.\nok");
+    let events = fix.events.of_kind("ticket.updated");
+    assert!(events.len() > before, "hand edit publishes ticket.updated");
+    assert_eq!(events.last().unwrap()["data"]["ids"], json!([id]));
+}
+
+#[test]
+fn listing_order_follows_the_columns() {
+    let fix = Fixture::new();
+    let project = fix.project("order");
+    let make = |title: &str, status: &str| -> String {
+        let id = fix.service.create(&json!({"title": title, "project": project.id})).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        fix.service.patch(&id, &json!({"status": status})).unwrap();
+        id
+    };
+    let todo_old = make("todo old", "todo");
+    fix.clock.advance(10.0);
+    let todo_new = make("todo new", "todo");
+
+    fix.clock.advance(10.0);
+    let needs_early = make("needs early", "in_progress");
+    fix.service.set_question(&needs_early, "decision", "First?", &["a".into(), "b".into()], Some(1), &[]).unwrap();
+    fix.clock.advance(10.0);
+    let needs_late = make("needs late", "in_progress");
+    fix.service.set_question(&needs_late, "review", "Second?", &[], None, &[]).unwrap();
+    fix.clock.advance(10.0);
+    let busy = make("busy", "in_progress");
+    let sid = fix.session(&project, "working");
+    fix.service.link_session(&busy, &sid).unwrap();
+    fix.core.state.lock().unwrap().running.insert(sid);
+    fix.clock.advance(10.0);
+    let idle = make("idle", "in_progress");
+
+    let done_early = make("done early", "done");
+    fix.clock.advance(10.0);
+    let done_late = make("done late", "done");
+
+    let listing = fix.service.listing(Some(&project.id)).unwrap();
+    let ids: Vec<&str> = listing.iter().filter_map(|row| row["id"].as_str()).collect();
+    let want = vec![
+        todo_new.as_str(),
+        todo_old.as_str(),
+        needs_early.as_str(),
+        needs_late.as_str(),
+        busy.as_str(),
+        idle.as_str(),
+        done_late.as_str(),
+        done_early.as_str(),
+    ];
+    assert_eq!(ids, want, "{listing:?}");
+}
+
+#[test]
+fn pictures_are_checked_and_duplicates_get_new_names() {
+    let fix = Fixture::new();
+    let id = fix.create("Pictures");
+    let png = b"\x89PNG\r\n\x1a\nrest";
+    let jpeg = b"\xff\xd8\xff\xe0rest";
+    let gif = b"GIF89arest";
+    let webp = b"RIFF\x01\x00\x00\x00WEBPrest";
+    assert_eq!(fix.service.import_picture(&id, "shot.txt", png).unwrap(), "shot.png");
+    assert_eq!(fix.service.import_picture(&id, "shot.png", png).unwrap(), "shot-2.png");
+    assert_eq!(fix.service.import_picture(&id, "photo.bin", jpeg).unwrap(), "photo.jpg");
+    assert_eq!(fix.service.import_picture(&id, "anim", gif).unwrap(), "anim.gif");
+    assert_eq!(fix.service.import_picture(&id, "web", webp).unwrap(), "web.webp");
+    let bad = fix.service.import_picture(&id, "text.png", b"not an image");
+    assert!(bad.unwrap_err().message().contains("PNG, JPEG, GIF or WebP"));
+    assert!(fix.service.picture_path(&id, "../secret").is_err());
+    assert!(fix.service.picture_path(&id, "/etc/passwd").is_err());
+    let (bytes, mime) = fix.service.picture(&id, "shot.png").unwrap();
+    assert_eq!((bytes, mime), (png.to_vec(), "image/png"));
+}
+
+#[test]
+fn linked_session_events_and_attention_live_question_show_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("nexus.db")).unwrap();
+    let events = TestEvents::new();
+    let core = TestCore::new(store.clone(), events.clone(), Arc::new(TestMcp::default()));
+    let clock = TestClock::new(1_800_000_000.0);
+    let attention = Attention::new(core.clone(), store.clone(), events.clone()).unwrap();
+    let service = TicketService::new(
+        core.clone(),
+        store.clone(),
+        Options { root: Some(dir.path().join("tickets")), clock: clock.clock(), attention: Some(attention.clone()) },
+    );
+    let project_path = dir.path().join("proj");
+    std::fs::create_dir_all(&project_path).unwrap();
+    let project = store.peek(|db| db.project_for_path(&project_path.to_string_lossy(), Some("proj"), false)).unwrap().0;
+    let sid = store.peek(|db| db.create_session(&project, StoreNewSession::new("worker", "build"))).unwrap().id;
+    let id = service.create(&json!({"title": "Attention", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    service.link_session(&id, &sid).unwrap();
+    service.detail(&id).unwrap();
+
+    let before = events.of_kind("ticket.updated").len();
+    events.fire("session.status", Some(&sid), json!({"id": sid, "status": "busy"}));
+    let updates = events.of_kind("ticket.updated");
+    assert!(updates.len() > before);
+    assert_eq!(updates.last().unwrap()["data"]["ids"], json!([id]));
+
+    core.state.lock().unwrap().questions.push(json!({"id": "q1", "session_id": sid}));
+    attention.load().unwrap();
+    let detail = service.detail(&id).unwrap();
+    assert_eq!(detail["needs_you"]["kind"], "session");
+    assert_eq!(detail["needs_you"]["question"], "question");
+}
+
+#[test]
+fn set_now_checks_decisions_question_and_session_linking() {
+    let fix = Fixture::new();
+    let project = fix.project("service");
+    let sid = fix.session(&project, "worker");
+    let id = fix
+        .service
+        .create(&json!({"title": "Service", "project": project.id, "done_when": [{"text": "one", "done": false}, {"text": "two", "done": false}]}))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fix.service.set_now(&id, "Next step").unwrap();
+    fix.service.set_checks(&id, &[2]).unwrap();
+    fix.service.add_decision(&id, "Keep it simple").unwrap();
+    fix.service.set_question(&id, "decision", "Which?", &["A".into(), "B".into()], Some(1), &[]).unwrap();
+    fix.service.link_session(&id, &sid).unwrap();
+    let detail = fix.service.detail(&id).unwrap();
+    assert_eq!(detail["now"], "Next step");
+    assert_eq!(detail["done_when"][1]["done"], true);
+    assert_eq!(detail["done_when"][0]["done"], false);
+    assert_eq!(detail["decisions"][0]["text"], "Keep it simple");
+    assert_eq!(detail["needs_you"]["recommended"], 1);
+    assert_eq!(detail["session"]["id"], sid);
+    assert_eq!(detail["sessions"][0]["title"], "worker");
+    assert_eq!(detail["sessions"][0]["archived"], false);
+    let detail = fix.service.clear_question(&id).unwrap();
+    assert!(detail["needs_you"].is_null());
+    assert!(detail["log"].as_array().unwrap().is_empty());
+}

@@ -1400,6 +1400,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `session.rate_hold` | `{held, until, model, reason}`: a root session's provider rate-limit hold was taken (`held: true`, `until` the due epoch or `null`), changed or released (`held: false`, `until: null`), stored in that session's log |
 | `session.seen` | `{session, root}`, live only (never stored): a client showed the session, so every client drops its unread mark for it and its root |
 | `session.attention` | `{id, attention}`: a root's [attention](#attention) changed (`null` when nothing is needed) |
+| `ticket.updated` | `{ids}`: a ticket file changed (Core or a hand edit), was deleted, or its linked current session's state changed; global, live only |
 | `session.status` | `{status: "busy" or "idle", turn_id?, origin?: "prompt" or "continuation", continuation?, reconciled?, turn_finished?}` before and after each turn and when child activity changes the parent's status. A parent remains busy while a child runs; `turn_finished: true` marks its own turn ending while its status remains busy. A recovered turn's idle also carries `reason` and `turn_id` |
 | `message.added` | `Message`, once it is saved |
 | `permission.asked` | pending approval |
@@ -2059,6 +2060,35 @@ status, reason, sessions}` when a firing ends, `automation.run_stopped {id, sess
 a limit, and `automation.notified {id, name, firing_id, session, source, level, title, message, created}` when a run's
 `notify` call or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
 for other sessions); its first message has `origin: "automation"`.
+
+### Tickets
+
+Tickets are Markdown files in `~/.nexus/tickets/` (`$NEXUS10_HOME`), not in a project; [tickets.md](tickets.md) describes
+the file, ids, pictures and limits. A ticket id is `<KEY>-<n>` (`GEN-<n>` without a project).
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `GET /api/ticket?project=<id>\|global` | — | `{tickets: [summary]}`; without `project`, every ticket; `project=global` only tickets without a project |
+| `POST /api/ticket` | `{title, goal?, project?, done_when?, agent?, model?, effort?, run_in?}` | `201` with the detail; `400` for a limit or invalid field |
+| `GET /api/ticket/{id}` | — | the detail; a broken file carries `error` |
+| `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in`; `revision?` | the detail; `409` when `revision` is stale; `400` for a limit or a broken file |
+| `DELETE /api/ticket/{id}` | — | `{deleted}`; sessions and worktrees stay; `409` while its current session is busy |
+| `POST /api/ticket/{id}/comment` | `{text}` | the detail; the log gets a `user` entry |
+| `GET /api/ticket/{id}/file/{name}` | — | the picture in `tickets/files/<ID>/`; only a plain file name inside that folder is served |
+
+A summary is `{id, title, project_id, project_name, status, needs_you, now, checks: {done, total}, session: {id, title,
+busy, archived} | null, worktree, branch, plan, agent, model, effort, run_in, created, updated, done_at, revision, error}`.
+`needs_you` is `{kind, question, options, recommended, images, asked}` or `null`; `kind` is `decision`, `review`,
+`blocked`, or the derived `session` while the current session waits on a question or approval. A broken file is listed
+with its `id` and `error`.
+
+The detail adds `goal`, `done_when: [{text, done}]`, `decisions: [{date, text}]`, `log: [{time, by, text, images}]`
+(oldest first), `sessions: [{id, title, busy, archived, created}]`, `path` and `other` (unknown sections as Markdown).
+Limits are refused with a message naming the limit. Order within a column: In progress has Needs you first (longest
+waiting on top), then busy, then latest update; To do is newest first; Done is latest first.
+
+Event (no session): `ticket.updated {ids}` after any change, including a hand edit, a deletion and a change of the
+linked current session's state.
 
 ### Scheduled sends
 

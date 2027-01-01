@@ -12,6 +12,7 @@ use nx_services::autoarchive::AutoArchive;
 use nx_services::automations::service::{AutomationService, Options as AutomationOptions};
 use nx_services::scheduled_sends::service::{Options as ScheduledOptions, ScheduledSendService};
 use nx_services::scheduled_sends::store::ScheduledSendStore;
+use nx_services::tickets::service::{Options as TicketOptions, TicketService};
 use nx_types::{CoreApi, CoreError, EventSink, Observer, Publish, Session};
 use serde_json::Value;
 
@@ -54,6 +55,7 @@ pub(crate) struct ServerServices {
     autoarchive: AutoArchive,
     pub(crate) automations: AutomationService,
     pub(crate) scheduled_sends: ScheduledSendService,
+    pub(crate) tickets: TicketService,
     pub(crate) views: Arc<crate::manager::SharedViews>,
     pub(crate) manager: Arc<nx_manager::service::ManagerService>,
     pub(crate) usage: Arc<UsageCache>,
@@ -169,11 +171,24 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let path = ScheduledSendStore::default_path()?;
     let scheduled_store = ScheduledSendStore::open(path)?;
     let scheduled_sends = ScheduledSendService::new(core.clone(), scheduled_store, ScheduledOptions::default());
-    let attention = Attention::new(core, runtime.store.clone(), events)?;
+    let attention = Attention::new(core.clone(), runtime.store.clone(), events)?;
+    let tickets = TicketService::new(
+        core,
+        runtime.store.clone(),
+        TicketOptions { attention: Some(attention.clone()), ..TicketOptions::default() },
+    );
     let views = crate::manager::SharedViews::new();
     let manager = crate::manager::install(runtime, views.clone())?;
-    let installed =
-        Arc::new(ServerServices { attention, autoarchive, automations, scheduled_sends, views, manager, usage });
+    let installed = Arc::new(ServerServices {
+        attention,
+        autoarchive,
+        automations,
+        scheduled_sends,
+        tickets,
+        views,
+        manager,
+        usage,
+    });
     {
         let mut table = registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         table.retain(|_, weak| weak.strong_count() > 0);

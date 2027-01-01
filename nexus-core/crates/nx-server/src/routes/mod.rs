@@ -19,6 +19,7 @@ pub mod services;
 pub mod sessions;
 pub mod sessions_extra;
 pub mod terminals;
+pub mod tickets;
 pub mod tools;
 pub mod voice;
 
@@ -35,6 +36,17 @@ const GET_DELETE: &[&str] = &["GET", "DELETE"];
 /// API is still missing). Each one is a real Python route; `tests/routes.rs` proves `specs() + PENDING`
 /// equals Python's table. Move an entry into `specs()` in Python order when its handler lands.
 pub const PENDING: &[(&str, &str)] = &[];
+
+/// Routes this Rust Core adds beyond the Python server's table (plans/102-tickets.md).
+pub const RUST_ONLY: &[(&str, &str)] = &[
+    ("GET", "/api/ticket"),
+    ("POST", "/api/ticket"),
+    ("GET", "/api/ticket/{id}"),
+    ("PATCH", "/api/ticket/{id}"),
+    ("DELETE", "/api/ticket/{id}"),
+    ("POST", "/api/ticket/{id}/comment"),
+    ("GET", "/api/ticket/{id}/file/{name}"),
+];
 
 /// WebSocket routes; `router` adds them, since a plain request to one is a 404.
 pub const WEBSOCKETS: &[&str] = &["/api/browser/ext/connect", "/api/manager/live/audio"];
@@ -765,5 +777,24 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: POST, pattern: "/api/wake", wrapped: true, handler: live::detect },
         RouteSpec { methods: POST, pattern: "/api/wake/acknowledge", wrapped: true, handler: live::acknowledge },
         RouteSpec { methods: GET_POST, pattern: "/api/voice/playback", wrapped: true, handler: live::playback },
+        RouteSpec { methods: &["GET", "POST"], pattern: "/api/ticket", wrapped: true, handler: tickets::tickets },
+        RouteSpec {
+            methods: &["GET", "PATCH", "DELETE"],
+            pattern: "/api/ticket/{id}",
+            wrapped: true,
+            handler: tickets::ticket_one,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/ticket/{id}/comment",
+            wrapped: true,
+            handler: tickets::ticket_comment,
+        },
+        RouteSpec {
+            methods: GET,
+            pattern: "/api/ticket/{id}/file/{name}",
+            wrapped: true,
+            handler: tickets::ticket_file,
+        },
     ]
 }

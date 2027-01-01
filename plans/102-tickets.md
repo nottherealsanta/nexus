@@ -159,7 +159,7 @@ first; Done is latest first.
 
 ## Steps
 
-- [ ] 1. Core: files, service, HTTP, event, docs, parity scenario.
+- [x] 1. Core: files, service, HTTP, event, docs, Rust server tests (the Python Core has no ticket routes, so no parity scenario).
 - [ ] 2. Core: `ticket` tool, session link, start, answer, brief, forgotten-update notice.
 - [ ] 3. Rune: the board, ticket panel, New ticket.
 - [ ] 4. A real run on a scratch Core: start, ask, answer after the session is archived, review, accept. Then merge and use it.

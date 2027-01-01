@@ -1,0 +1,1082 @@
+//! Ticket service: the index of project keys, serialized writes, listing and reload by size and mtime, and the
+//! `ticket.updated` event (plans/102-tickets.md).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::UNIX_EPOCH;
+
+use nx_base::time::local_strftime;
+use nx_store::Store;
+use nx_types::{CoreApi, CoreError, Publish};
+use serde_json::{Map, Value, json};
+
+use super::files::{self, Check, Decision, LogEntry, Problem, Ticket};
+use crate::attention::Attention;
+use crate::util::{Clock, lock, system_clock};
+
+type Result<T> = std::result::Result<T, CoreError>;
+
+#[derive(Clone, Debug)]
+struct KeyEntry {
+    key: String,
+    next: u64,
+}
+
+#[derive(Clone, Debug)]
+struct Index {
+    projects: BTreeMap<String, KeyEntry>,
+    global: KeyEntry,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self { projects: BTreeMap::new(), global: KeyEntry { key: "GEN".into(), next: 1 } }
+    }
+}
+
+#[derive(Default)]
+struct Discovery {
+    stamps: Option<Vec<(PathBuf, u128, u64)>>,
+    found: files::Found,
+}
+
+struct Inner {
+    core: Arc<dyn CoreApi>,
+    store: Store,
+    root: Option<PathBuf>,
+    clock: Clock,
+    attention: Option<Arc<Attention>>,
+    discovery: Mutex<Discovery>,
+    write: Mutex<()>,
+}
+
+pub struct Options {
+    /// `<home>/tickets` when None.
+    pub root: Option<PathBuf>,
+    pub clock: Clock,
+    pub attention: Option<Arc<Attention>>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { root: None, clock: system_clock(), attention: None }
+    }
+}
+
+/// Clones share one service.
+#[derive(Clone)]
+pub struct TicketService(Arc<Inner>);
+
+fn markdown(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut out: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            !name.starts_with('.') && name.ends_with(".md")
+        })
+        .map(|e| e.path())
+        .collect();
+    out.sort();
+    out
+}
+
+fn stamps(root: &Path) -> Vec<(PathBuf, u128, u64)> {
+    let mut out = Vec::new();
+    for path in markdown(root) {
+        let Ok(meta) = std::fs::metadata(&path) else { continue };
+        let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        out.push((path, modified.map_or(0, |d| d.as_nanos()), meta.len()));
+    }
+    out
+}
+
+fn load(root: &Path) -> files::Found {
+    let mut found = files::Found::default();
+    for path in markdown(root) {
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        match files::parse_file(&path, &stem) {
+            Ok(ticket) => {
+                found.tickets.insert(ticket.id.clone(), ticket);
+            }
+            Err(error) => {
+                let error = error.lines().next().unwrap_or("error").to_owned();
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                found.problems.insert(
+                    stem.clone(),
+                    Problem {
+                        id: stem,
+                        path: path.to_string_lossy().into_owned(),
+                        error,
+                        revision: files::revision_of(&text),
+                    },
+                );
+            }
+        }
+    }
+    found
+}
+
+fn atomic_write(path: &Path, text: &str) -> Result<()> {
+    let io = |e: std::io::Error| CoreError::Internal(format!("{e}: {}", path.display()));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(io)?;
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.tmp"));
+    std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path)).map_err(io)
+}
+
+fn parse_done_when(value: &Value) -> std::result::Result<Vec<Check>, String> {
+    let items = value.as_array().ok_or("done_when must be a list")?;
+    let mut out = Vec::new();
+    for item in items {
+        match item {
+            Value::String(text) => out.push(Check { text: text.clone(), done: false }),
+            Value::Object(map) => {
+                let text = map.get("text").and_then(Value::as_str).ok_or("a done_when item needs text")?.to_owned();
+                let done = match map.get("done") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(done)) => *done,
+                    Some(_) => return Err("done_when done must be true or false".into()),
+                };
+                out.push(Check { text, done });
+            }
+            _ => return Err("done_when items must be strings or {text, done}".into()),
+        }
+    }
+    files::validate_checks(&out)?;
+    Ok(out)
+}
+
+impl TicketService {
+    pub fn new(core: Arc<dyn CoreApi>, store: Store, options: Options) -> Self {
+        let inner = Arc::new(Inner {
+            core,
+            store,
+            root: options.root,
+            clock: options.clock,
+            attention: options.attention,
+            discovery: Mutex::default(),
+            write: Mutex::default(),
+        });
+        let weak: Weak<Inner> = Arc::downgrade(&inner);
+        let events = inner.core.events();
+        events.observe(Arc::new(move |kind, data| {
+            if !(kind.starts_with("session.") || kind.starts_with("question.") || kind.starts_with("permission.")) {
+                return;
+            }
+            let Some(inner) = weak.upgrade() else { return };
+            let this = TicketService(inner);
+            let sid = data["session_id"]
+                .as_str()
+                .or_else(|| data["root"].as_str())
+                .or_else(|| data["id"].as_str().filter(|_| kind.starts_with("session.")))
+                .or_else(|| data["session"].as_str());
+            let Some(sid) = sid else { return };
+            let ids: Vec<String> = {
+                let discovery = lock(&this.0.discovery);
+                discovery
+                    .found
+                    .tickets
+                    .values()
+                    .filter(|t| t.current_session() == Some(sid))
+                    .map(|t| t.id.clone())
+                    .collect()
+            };
+            if !ids.is_empty() {
+                this.publish_ids(ids);
+            }
+        }));
+        Self(inner)
+    }
+
+    fn root(&self) -> Result<PathBuf> {
+        match &self.0.root {
+            Some(root) => Ok(root.clone()),
+            None => files::tickets_dir().map_err(CoreError::Internal),
+        }
+    }
+
+    fn now(&self) -> f64 {
+        (self.0.clock)()
+    }
+
+    fn publish_ids(&self, mut ids: Vec<String>) {
+        if ids.is_empty() {
+            return;
+        }
+        ids.sort();
+        ids.dedup();
+        if let Err(error) = self.0.core.events().publish("ticket.updated", json!({"ids": ids}), Publish::default()) {
+            tracing::error!("cannot publish ticket.updated: {error}");
+        }
+    }
+
+    fn projects(&self) -> HashMap<String, String> {
+        self.0
+            .store
+            .peek(|db| db.projects(false))
+            .map(|list| list.into_iter().map(|p| (p.id, p.name)).collect())
+            .unwrap_or_default()
+    }
+
+    // -- reading -----------------------------------------------------------------------------------------------------
+
+    /// Re-read the ticket files when any changed (or always with `force`); true when they were read.
+    pub fn reload(&self, force: bool) -> Result<bool> {
+        let root = self.root()?;
+        let stamps = stamps(&root);
+        let mut discovery = lock(&self.0.discovery);
+        if !force && discovery.stamps.as_ref() == Some(&stamps) {
+            return Ok(false);
+        }
+        let first = discovery.stamps.is_none();
+        let old = discovery.found.clone();
+        discovery.stamps = Some(stamps);
+        discovery.found = load(&root);
+        let new = discovery.found.clone();
+        drop(discovery);
+        if !first {
+            let mut ids = HashSet::new();
+            for id in old.tickets.keys().chain(old.problems.keys()) {
+                let changed = match (old.tickets.get(id), new.tickets.get(id)) {
+                    (Some(a), Some(b)) => a.revision != b.revision || files::render(a) != files::render(b),
+                    (None, None) => {
+                        old.problems.get(id).map(|p| &p.revision) != new.problems.get(id).map(|p| &p.revision)
+                    }
+                    _ => true,
+                };
+                if changed {
+                    ids.insert(id.clone());
+                }
+            }
+            for id in new.tickets.keys().chain(new.problems.keys()) {
+                if !old.tickets.contains_key(id) && !old.problems.contains_key(id) {
+                    ids.insert(id.clone());
+                }
+            }
+            self.publish_ids(ids.into_iter().collect());
+        }
+        Ok(true)
+    }
+
+    /// The files as last read.
+    pub fn found(&self) -> files::Found {
+        lock(&self.0.discovery).found.clone()
+    }
+
+    fn session_brief(&self, session_id: &str) -> Value {
+        let session = self.0.store.peek(|db| db.session(session_id)).ok().flatten();
+        let (title, archived, created) = match session {
+            Some(s) => (s.title, s.archived != 0, s.created),
+            None => (String::new(), true, 0.0),
+        };
+        json!({
+            "id": session_id,
+            "title": title,
+            "busy": self.0.core.is_running(session_id),
+            "archived": archived,
+            "created": created,
+        })
+    }
+
+    fn summary_value(&self, ticket: &Ticket) -> Value {
+        let project_name = ticket.project.as_ref().and_then(|id| self.projects().get(id).cloned());
+        let mut needs = ticket.asked_json();
+        if ticket.needs_you.is_none()
+            && let (Some(attention), Some(session)) = (&self.0.attention, ticket.current_session())
+            && let Some(value) = attention.peek(session)
+            && value["state"] == "waiting"
+        {
+            needs = json!({
+                "kind": "session",
+                "question": value["reason"],
+                "options": [],
+                "recommended": null,
+                "images": [],
+                "asked": value["since"],
+            });
+        }
+        let session = ticket.current_session().map(|id| {
+            let brief = self.session_brief(id);
+            json!({"id": brief["id"], "title": brief["title"], "busy": brief["busy"], "archived": brief["archived"]})
+        });
+        json!({
+            "id": ticket.id,
+            "title": ticket.title,
+            "project_id": ticket.project,
+            "project_name": project_name,
+            "status": ticket.status,
+            "needs_you": needs,
+            "now": ticket.now,
+            "checks": {"done": ticket.done_when.iter().filter(|c| c.done).count(), "total": ticket.done_when.len()},
+            "session": session,
+            "worktree": ticket.worktree,
+            "branch": ticket.branch,
+            "plan": ticket.plan,
+            "agent": ticket.agent,
+            "model": ticket.model,
+            "effort": ticket.effort,
+            "run_in": ticket.run_in,
+            "created": ticket.created,
+            "updated": ticket.updated,
+            "done_at": ticket.done_at,
+            "revision": ticket.revision,
+            "error": null,
+        })
+    }
+
+    fn problem_summary(&self, problem: &Problem) -> Value {
+        json!({
+            "id": problem.id,
+            "title": "",
+            "project_id": null,
+            "project_name": null,
+            "status": "todo",
+            "needs_you": null,
+            "now": "",
+            "checks": {"done": 0, "total": 0},
+            "session": null,
+            "worktree": null,
+            "branch": null,
+            "plan": null,
+            "agent": null,
+            "model": null,
+            "effort": null,
+            "run_in": files::DEFAULT_RUN_IN,
+            "created": 0.0,
+            "updated": 0.0,
+            "done_at": null,
+            "revision": problem.revision,
+            "error": problem.error,
+        })
+    }
+
+    fn sort_listing(list: &mut [Value]) {
+        let status_rank = |value: &Value| match value["status"].as_str() {
+            Some("todo") => 0,
+            Some("in_progress") => 1,
+            Some("done") => 2,
+            _ => 3,
+        };
+        let updated = |value: &Value| value["updated"].as_f64().unwrap_or(0.0);
+        list.sort_by(|a, b| {
+            status_rank(a).cmp(&status_rank(b)).then_with(|| {
+                let rank = status_rank(a);
+                if rank == 1 {
+                    let an = !a["needs_you"].is_null();
+                    let bn = !b["needs_you"].is_null();
+                    if an != bn {
+                        return bn.cmp(&an);
+                    }
+                    if an && bn {
+                        let asked = |v: &Value| v["needs_you"]["asked"].as_f64().unwrap_or(f64::INFINITY);
+                        let order = asked(a).partial_cmp(&asked(b)).unwrap_or(std::cmp::Ordering::Equal);
+                        if order != std::cmp::Ordering::Equal {
+                            return order;
+                        }
+                    }
+                    let ab = a["session"]["busy"].as_bool().unwrap_or(false);
+                    let bb = b["session"]["busy"].as_bool().unwrap_or(false);
+                    if ab != bb {
+                        return bb.cmp(&ab);
+                    }
+                }
+                updated(b)
+                    .partial_cmp(&updated(a))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
+            })
+        });
+    }
+
+    /// `project`: `Some("global")` for tickets of no project, `Some(id)` for one project, `None` for all.
+    pub fn listing(&self, project: Option<&str>) -> Result<Vec<Value>> {
+        self.reload(false)?;
+        let found = self.found();
+        let mut out = Vec::new();
+        for ticket in found.tickets.values() {
+            let keep = match project {
+                None => true,
+                Some("global") => ticket.project.is_none(),
+                Some(id) => ticket.project.as_deref() == Some(id),
+            };
+            if keep {
+                out.push(self.summary_value(ticket));
+            }
+        }
+        let keep_problems = matches!(project, None | Some("global"));
+        if keep_problems {
+            for problem in found.problems.values() {
+                out.push(self.problem_summary(problem));
+            }
+        }
+        Self::sort_listing(&mut out);
+        Ok(out)
+    }
+
+    pub fn detail(&self, id: &str) -> Result<Value> {
+        self.reload(false)?;
+        let discovery = lock(&self.0.discovery);
+        let ticket = discovery.found.tickets.get(id).cloned();
+        let problem = discovery.found.problems.get(id).cloned();
+        drop(discovery);
+        if let Some(ticket) = ticket {
+            let mut out = self.summary_value(&ticket);
+            let map = out.as_object_mut().expect("summary object");
+            map.insert("goal".into(), json!(ticket.goal));
+            map.insert(
+                "done_when".into(),
+                Value::Array(ticket.done_when.iter().map(|c| json!({"text": c.text, "done": c.done})).collect()),
+            );
+            map.insert(
+                "decisions".into(),
+                Value::Array(ticket.decisions.iter().map(|d| json!({"date": d.date, "text": d.text})).collect()),
+            );
+            map.insert(
+                "log".into(),
+                Value::Array(
+                    ticket
+                        .log
+                        .iter()
+                        .map(|e| json!({"time": e.time, "by": e.by, "text": e.text, "images": e.images}))
+                        .collect(),
+                ),
+            );
+            map.insert(
+                "sessions".into(),
+                Value::Array(ticket.sessions.iter().map(|sid| self.session_brief(sid)).collect()),
+            );
+            map.insert("path".into(), json!(ticket.path));
+            map.insert("other".into(), json!(Self::other_markdown(&ticket)));
+            return Ok(out);
+        }
+        if let Some(problem) = problem {
+            let mut out = self.problem_summary(&problem);
+            let map = out.as_object_mut().expect("summary object");
+            map.insert("goal".into(), json!(""));
+            map.insert("done_when".into(), json!([]));
+            map.insert("decisions".into(), json!([]));
+            map.insert("log".into(), json!([]));
+            map.insert("sessions".into(), json!([]));
+            map.insert("path".into(), json!(problem.path));
+            map.insert("other".into(), json!(""));
+            return Ok(out);
+        }
+        Err(CoreError::NotFound(format!("no ticket {id}")))
+    }
+
+    fn other_markdown(ticket: &Ticket) -> String {
+        let mut out = String::new();
+        for section in &ticket.other {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            if section.title.is_empty() {
+                out.push_str(section.body.trim_end());
+                out.push('\n');
+            } else {
+                out.push_str(&format!("## {}\n", section.title));
+                if !section.body.trim().is_empty() {
+                    out.push_str(section.body.trim_end());
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    }
+
+    // -- index -------------------------------------------------------------------------------------------------------
+
+    fn index_path(root: &Path) -> PathBuf {
+        root.join("index.json")
+    }
+
+    fn load_index(root: &Path) -> Index {
+        let path = Self::index_path(root);
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text)
+            && let Some(Value::Object(projects)) = map.get("projects")
+            && let Some(Value::Object(global)) = map.get("global")
+            && let (Some(gkey), Some(gnext)) =
+                (global.get("key").and_then(Value::as_str), global.get("next").and_then(Value::as_u64))
+        {
+            let mut index =
+                Index { projects: BTreeMap::new(), global: KeyEntry { key: gkey.to_owned(), next: gnext.max(1) } };
+            for (pid, entry) in projects {
+                if let Value::Object(entry) = entry
+                    && let (Some(key), Some(next)) =
+                        (entry.get("key").and_then(Value::as_str), entry.get("next").and_then(Value::as_u64))
+                {
+                    index.projects.insert(pid.clone(), KeyEntry { key: key.to_owned(), next: next.max(1) });
+                }
+            }
+            return index;
+        }
+        Self::rebuild_index(root)
+    }
+
+    fn rebuild_index(root: &Path) -> Index {
+        let mut index = Index::default();
+        for path in markdown(root) {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let Ok(ticket) = files::parse_file(&path, &stem) else { continue };
+            let Some((key, number)) = files::parse_id(&ticket.id) else { continue };
+            match &ticket.project {
+                Some(pid) => {
+                    let entry =
+                        index.projects.entry(pid.clone()).or_insert_with(|| KeyEntry { key: key.clone(), next: 1 });
+                    entry.key = key;
+                    entry.next = entry.next.max(number + 1);
+                }
+                None => {
+                    index.global.key = key;
+                    index.global.next = index.global.next.max(number + 1);
+                }
+            }
+        }
+        index
+    }
+
+    fn bump_index(index: &mut Index, found: &files::Found) {
+        for ticket in found.tickets.values() {
+            let Some((key, number)) = files::parse_id(&ticket.id) else { continue };
+            match &ticket.project {
+                Some(pid) => {
+                    let entry =
+                        index.projects.entry(pid.clone()).or_insert_with(|| KeyEntry { key: key.clone(), next: 1 });
+                    entry.next = entry.next.max(number + 1);
+                }
+                None => {
+                    index.global.key = key;
+                    index.global.next = index.global.next.max(number + 1);
+                }
+            }
+        }
+    }
+
+    fn save_index(root: &Path, index: &Index) -> Result<()> {
+        let projects: Map<String, Value> = index
+            .projects
+            .iter()
+            .map(|(pid, entry)| (pid.clone(), json!({"key": entry.key, "next": entry.next})))
+            .collect();
+        let value = json!({
+            "projects": Value::Object(projects),
+            "global": {"key": index.global.key, "next": index.global.next},
+        });
+        let text =
+            format!("{}\n", serde_json::to_string_pretty(&value).map_err(|e| CoreError::Internal(e.to_string()))?);
+        atomic_write(&Self::index_path(root), &text)
+    }
+
+    fn ensure_project(index: &mut Index, pid: &str, project_name: &str, found: &files::Found) -> KeyEntry {
+        if let Some(entry) = index.projects.get(pid) {
+            return entry.clone();
+        }
+        let mut used: HashSet<String> = index.projects.values().map(|e| e.key.clone()).collect();
+        used.insert(index.global.key.clone());
+        used.insert("GEN".into());
+        for id in found.tickets.keys().chain(found.problems.keys()) {
+            if let Some((key, _)) = files::parse_id(id) {
+                used.insert(key);
+            }
+        }
+        let key = files::derive_key(Some(project_name), &used);
+        let entry = KeyEntry { key, next: 1 };
+        index.projects.insert(pid.to_owned(), entry.clone());
+        entry
+    }
+
+    // -- writing -----------------------------------------------------------------------------------------------------
+
+    fn read_fresh(root: &Path, id: &str) -> Result<Ticket> {
+        files::check_id(id).map_err(CoreError::Invalid)?;
+        let path = root.join(format!("{id}.md"));
+        if !path.is_file() {
+            return Err(CoreError::NotFound(format!("no ticket {id}")));
+        }
+        files::parse_file(&path, id).map_err(|e| CoreError::Invalid(format!("ticket {id} has an error: {e}")))
+    }
+
+    fn update_ticket<F>(&self, id: &str, f: F) -> Result<()>
+    where
+        F: FnOnce(&mut Ticket, &Self, f64) -> Result<()>,
+    {
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        let path = root.join(format!("{id}.md"));
+        let mut ticket = Self::read_fresh(&root, id)?;
+        let now = self.now();
+        f(&mut ticket, self, now)?;
+        ticket.updated = now;
+        files::validate_ticket(&ticket).map_err(CoreError::Invalid)?;
+        let text = files::render(&ticket);
+        atomic_write(&path, &text)?;
+        self.reload(true)?;
+        Ok(())
+    }
+
+    pub fn create(&self, body: &Value) -> Result<Value> {
+        let invalid = |m: String| CoreError::Invalid(m);
+        let map = body.as_object().ok_or_else(|| invalid("body must be a JSON object".into()))?;
+        let title = map
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty())
+            .ok_or_else(|| invalid("title is required".into()))?
+            .to_owned();
+        let goal = match map.get("goal") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(text)) => text.clone(),
+            Some(_) => return Err(invalid("goal must be a string".into())),
+        };
+        let project = match map.get("project") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
+            Some(Value::String(_)) => None,
+            Some(_) => return Err(invalid("project must be a project id or null".into())),
+        };
+        let done_when = match map.get("done_when") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(value) => parse_done_when(value).map_err(invalid)?,
+        };
+        let optional = |key: &str| -> Result<Option<String>> {
+            match map.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(text)) => Ok(Some(text.clone())),
+                Some(_) => Err(invalid(format!("{key} must be a string"))),
+            }
+        };
+        let agent = optional("agent")?;
+        let model = optional("model")?;
+        let effort = optional("effort")?;
+        let run_in = match map.get("run_in") {
+            None | Some(Value::Null) => files::DEFAULT_RUN_IN.to_owned(),
+            Some(Value::String(text)) if files::RUN_INS.contains(&text.as_str()) => text.clone(),
+            Some(_) => return Err(invalid("run_in must be checkout or worktree".into())),
+        };
+
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        let project_name = match &project {
+            Some(pid) => Some(self.0.core.project(pid)?.name),
+            None => None,
+        };
+        let mut index = Self::load_index(&root);
+        let found = load(&root);
+        Self::bump_index(&mut index, &found);
+        let mut entry = match &project {
+            Some(pid) => Self::ensure_project(&mut index, pid, project_name.as_deref().unwrap_or(""), &found),
+            None => {
+                index.global.key = "GEN".into();
+                index.global.clone()
+            }
+        };
+        if entry.key.is_empty() {
+            entry.key = "GEN".into();
+        }
+        let mut number = entry.next.max(1);
+        let id = loop {
+            let candidate = format!("{}-{number}", entry.key);
+            if !root.join(format!("{candidate}.md")).exists() && !found.tickets.contains_key(&candidate) {
+                break candidate;
+            }
+            number += 1;
+        };
+        if let Some(pid) = &project {
+            if let Some(slot) = index.projects.get_mut(pid) {
+                slot.next = number + 1;
+            }
+        } else {
+            index.global.next = number + 1;
+        }
+        let now = self.now();
+        let ticket = Ticket {
+            id: id.clone(),
+            title,
+            project: project.clone(),
+            status: "todo".into(),
+            needs_you: None,
+            asked: None,
+            question: String::new(),
+            options: Vec::new(),
+            recommended: None,
+            images: Vec::new(),
+            agent,
+            model,
+            effort,
+            run_in,
+            plan: None,
+            worktree: None,
+            branch: None,
+            sessions: Vec::new(),
+            created: now,
+            updated: now,
+            done_at: None,
+            goal,
+            done_when,
+            now: String::new(),
+            decisions: Vec::new(),
+            log: Vec::new(),
+            other: Vec::new(),
+            meta: Map::new(),
+            path: root.join(format!("{id}.md")).to_string_lossy().into_owned(),
+            revision: String::new(),
+        };
+        files::validate_ticket(&ticket).map_err(CoreError::Invalid)?;
+        Self::save_index(&root, &index)?;
+        let text = files::render(&ticket);
+        atomic_write(&root.join(format!("{id}.md")), &text)?;
+        self.reload(true)?;
+        drop(_guard);
+        self.detail(&id)
+    }
+
+    pub fn patch(&self, id: &str, body: &Value) -> Result<Value> {
+        let map = body.as_object().ok_or_else(|| CoreError::Invalid("body must be a JSON object".into()))?;
+        let revision = map.get("revision").and_then(Value::as_str).map(str::to_owned);
+        self.update_ticket(id, |ticket, _service, now| {
+            if let Some(revision) = &revision
+                && ticket.revision != *revision
+            {
+                return Err(CoreError::conflict(format!("ticket {id} changed; revision {revision} is stale")));
+            }
+            if let Some(value) = map.get("title") {
+                let title = value
+                    .as_str()
+                    .filter(|t| !t.trim().is_empty())
+                    .ok_or_else(|| CoreError::Invalid("title must be a non-empty string".into()))?;
+                ticket.title = title.to_owned();
+            }
+            if let Some(value) = map.get("goal") {
+                ticket.goal =
+                    value.as_str().ok_or_else(|| CoreError::Invalid("goal must be a string".into()))?.to_owned();
+            }
+            if let Some(value) = map.get("now") {
+                ticket.now =
+                    value.as_str().ok_or_else(|| CoreError::Invalid("now must be a string".into()))?.to_owned();
+            }
+            if let Some(value) = map.get("done_when") {
+                ticket.done_when = parse_done_when(value).map_err(CoreError::Invalid)?;
+            }
+            if let Some(value) = map.get("status") {
+                let status = value
+                    .as_str()
+                    .filter(|s| files::STATUSES.contains(s))
+                    .ok_or_else(|| CoreError::Invalid("status must be todo, in_progress or done".into()))?
+                    .to_owned();
+                if status == "done" {
+                    if ticket.status != "done" || ticket.done_at.is_none() {
+                        ticket.done_at = Some(now);
+                    }
+                } else {
+                    ticket.done_at = None;
+                }
+                ticket.status = status;
+            }
+            if let Some(value) = map.get("project") {
+                ticket.project = match value {
+                    Value::Null => None,
+                    Value::String(pid) if pid.is_empty() => None,
+                    Value::String(pid) => {
+                        _service.0.core.project(pid)?;
+                        Some(pid.clone())
+                    }
+                    _ => return Err(CoreError::Invalid("project must be a project id or null".into())),
+                };
+            }
+            for (key, field) in
+                [("agent", &mut ticket.agent), ("model", &mut ticket.model), ("effort", &mut ticket.effort)]
+            {
+                if let Some(value) = map.get(key) {
+                    *field = match value {
+                        Value::Null => None,
+                        Value::String(text) => Some(text.clone()),
+                        _ => return Err(CoreError::Invalid(format!("{key} must be a string or null"))),
+                    };
+                }
+            }
+            if let Some(value) = map.get("run_in") {
+                let run_in = value
+                    .as_str()
+                    .filter(|r| files::RUN_INS.contains(r))
+                    .ok_or_else(|| CoreError::Invalid("run_in must be checkout or worktree".into()))?;
+                ticket.run_in = run_in.to_owned();
+            }
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn comment(&self, id: &str, text: &str) -> Result<Value> {
+        if text.trim().is_empty() {
+            return Err(CoreError::Invalid("text is required".into()));
+        }
+        files::check_limit("a log entry", text, files::LIMIT_LOG).map_err(CoreError::Invalid)?;
+        self.append_log(id, "user", text, &[])
+    }
+
+    pub fn append_log(&self, id: &str, by: &str, text: &str, images: &[String]) -> Result<Value> {
+        files::check_limit("a log entry", text, files::LIMIT_LOG).map_err(CoreError::Invalid)?;
+        if images.len() > files::LIMIT_PICTURES {
+            return Err(CoreError::Invalid(format!("a call has at most {} pictures", files::LIMIT_PICTURES)));
+        }
+        for image in images {
+            files::safe_picture_name(image).map_err(CoreError::Invalid)?;
+        }
+        if by.trim().is_empty() {
+            return Err(CoreError::Invalid("a log author is required".into()));
+        }
+        self.update_ticket(id, |ticket, _service, now| {
+            ticket.log.push(LogEntry {
+                time: local_strftime("%Y-%m-%d %H:%M", now),
+                by: by.to_owned(),
+                text: text.to_owned(),
+                images: images.to_vec(),
+            });
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn set_now(&self, id: &str, text: &str) -> Result<Value> {
+        files::check_limit("Now", text, files::LIMIT_NOW).map_err(CoreError::Invalid)?;
+        self.update_ticket(id, |ticket, _service, _now| {
+            ticket.now = text.to_owned();
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn set_done_when(&self, id: &str, items: Vec<Check>) -> Result<Value> {
+        files::validate_checks(&items).map_err(CoreError::Invalid)?;
+        self.update_ticket(id, |ticket, _service, _now| {
+            ticket.done_when = items;
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    /// Mark the listed 1-based checklist items done; other items keep their state.
+    pub fn set_checks(&self, id: &str, numbers: &[usize]) -> Result<Value> {
+        if numbers.is_empty() {
+            return Err(CoreError::Invalid("at least one checklist item number is required".into()));
+        }
+        self.update_ticket(id, |ticket, _service, _now| {
+            for &number in numbers {
+                let item = ticket
+                    .done_when
+                    .get_mut(number.saturating_sub(1))
+                    .filter(|_| number >= 1)
+                    .ok_or_else(|| CoreError::Invalid(format!("no checklist item {number}")))?;
+                item.done = true;
+            }
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn add_decision(&self, id: &str, text: &str) -> Result<Value> {
+        if text.trim().is_empty() {
+            return Err(CoreError::Invalid("decision text is required".into()));
+        }
+        files::check_limit("a decision", text, files::LIMIT_DECISION).map_err(CoreError::Invalid)?;
+        self.update_ticket(id, |ticket, _service, now| {
+            ticket.decisions.push(Decision { date: local_strftime("%Y-%m-%d", now), text: text.to_owned() });
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn set_question(
+        &self,
+        id: &str,
+        kind: &str,
+        question: &str,
+        options: &[String],
+        recommended: Option<usize>,
+        images: &[String],
+    ) -> Result<Value> {
+        if !files::NEEDS_KINDS.contains(&kind) {
+            return Err(CoreError::Invalid("kind must be decision, review or blocked".into()));
+        }
+        files::check_limit("the question", question, files::LIMIT_QUESTION).map_err(CoreError::Invalid)?;
+        files::validate_options(options).map_err(CoreError::Invalid)?;
+        if let Some(number) = recommended
+            && (number == 0 || number > options.len())
+        {
+            return Err(CoreError::Invalid("recommended must be one of the options".into()));
+        }
+        if images.len() > files::LIMIT_PICTURES {
+            return Err(CoreError::Invalid(format!("a call has at most {} pictures", files::LIMIT_PICTURES)));
+        }
+        for image in images {
+            files::safe_picture_name(image).map_err(CoreError::Invalid)?;
+        }
+        let kind = kind.to_owned();
+        let question = question.to_owned();
+        let options = options.to_vec();
+        let images = images.to_vec();
+        self.update_ticket(id, |ticket, _service, now| {
+            ticket.needs_you = Some(kind.clone());
+            ticket.asked = Some(now);
+            ticket.question = question.clone();
+            ticket.options = options.clone();
+            ticket.recommended = recommended;
+            ticket.images = images.clone();
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn clear_question(&self, id: &str) -> Result<Value> {
+        self.update_ticket(id, |ticket, _service, _now| {
+            ticket.needs_you = None;
+            ticket.asked = None;
+            ticket.question.clear();
+            ticket.options.clear();
+            ticket.recommended = None;
+            ticket.images.clear();
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn link_session(&self, id: &str, session_id: &str) -> Result<Value> {
+        self.0.core.session(session_id)?;
+        self.update_ticket(id, |ticket, _service, _now| {
+            ticket.sessions.retain(|s| s != session_id);
+            ticket.sessions.push(session_id.to_owned());
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn set_plan(&self, id: &str, plan: Option<&str>) -> Result<Value> {
+        let plan = plan.map(str::to_owned);
+        self.update_ticket(id, |ticket, _service, _now| {
+            ticket.plan = plan.clone();
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn set_location(&self, id: &str, worktree: Option<&str>, branch: Option<&str>) -> Result<Value> {
+        let worktree = worktree.map(str::to_owned);
+        let branch = branch.map(str::to_owned);
+        self.update_ticket(id, |ticket, _service, _now| {
+            ticket.worktree = worktree.clone();
+            ticket.branch = branch.clone();
+            Ok(())
+        })?;
+        self.detail(id)
+    }
+
+    pub fn delete(&self, id: &str) -> Result<()> {
+        files::check_id(id).map_err(CoreError::Invalid)?;
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        let path = root.join(format!("{id}.md"));
+        if !path.is_file() {
+            return Err(CoreError::NotFound(format!("no ticket {id}")));
+        }
+        if let Ok(ticket) = files::parse_file(&path, id)
+            && let Some(session) = ticket.current_session()
+            && self.0.core.is_running(session)
+        {
+            return Err(CoreError::conflict(format!("ticket {id} has a busy session")));
+        }
+        std::fs::remove_file(&path).map_err(|e| CoreError::Internal(format!("{e}: {}", path.display())))?;
+        let folder = files::files_dir(&root, id);
+        if folder.exists() {
+            std::fs::remove_dir_all(&folder).map_err(|e| CoreError::Internal(format!("{e}: {}", folder.display())))?;
+        }
+        self.reload(true)?;
+        Ok(())
+    }
+
+    // -- pictures ----------------------------------------------------------------------------------------------------
+
+    pub fn picture_path(&self, id: &str, name: &str) -> Result<PathBuf> {
+        let root = self.root()?;
+        let path = files::picture_path(&root, id, name).map_err(CoreError::Invalid)?;
+        let folder = files::files_dir(&root, id);
+        let real_folder =
+            std::fs::canonicalize(&folder).map_err(|_| CoreError::NotFound(format!("no pictures for ticket {id}")))?;
+        let real = std::fs::canonicalize(&path)
+            .map_err(|_| CoreError::NotFound(format!("no picture {name} for ticket {id}")))?;
+        if !real.starts_with(&real_folder) || !real.is_file() {
+            return Err(CoreError::Invalid("picture is not inside the ticket's folder".into()));
+        }
+        Ok(real)
+    }
+
+    pub fn picture(&self, id: &str, name: &str) -> Result<(Vec<u8>, &'static str)> {
+        let path = self.picture_path(id, name)?;
+        let bytes = std::fs::read(&path).map_err(|e| CoreError::Internal(format!("{e}: {}", path.display())))?;
+        files::check_picture_size(&bytes).map_err(CoreError::Invalid)?;
+        Ok((bytes, files::picture_mime(name)))
+    }
+
+    fn import_locked(&self, root: &Path, id: &str, pictures: &[(String, Vec<u8>)]) -> Result<Vec<String>> {
+        if pictures.len() > files::LIMIT_PICTURES {
+            return Err(CoreError::Invalid(format!("a call has at most {} pictures", files::LIMIT_PICTURES)));
+        }
+        let mut named = Vec::new();
+        for (name, bytes) in pictures {
+            let name = files::picture_file_name(name, bytes).map_err(CoreError::Invalid)?;
+            named.push((name, bytes));
+        }
+        let folder = files::files_dir(root, id);
+        if !root.join(format!("{id}.md")).is_file() {
+            return Err(CoreError::NotFound(format!("no ticket {id}")));
+        }
+        std::fs::create_dir_all(&folder).map_err(|e| CoreError::Internal(format!("{e}: {}", folder.display())))?;
+        let mut existing: HashSet<String> = HashSet::new();
+        if let Ok(entries) = std::fs::read_dir(&folder) {
+            for entry in entries.flatten() {
+                existing.insert(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        let mut out = Vec::new();
+        for (name, bytes) in named {
+            let unique = files::unique_name(&existing, &name);
+            file_io_write(&folder.join(&unique), bytes)?;
+            existing.insert(unique.clone());
+            out.push(unique);
+        }
+        self.publish_ids(vec![id.to_owned()]);
+        Ok(out)
+    }
+
+    pub fn import_picture(&self, id: &str, name: &str, bytes: &[u8]) -> Result<String> {
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        files::check_id(id).map_err(CoreError::Invalid)?;
+        let names = self.import_locked(&root, id, &[(name.to_owned(), bytes.to_vec())])?;
+        Ok(names.into_iter().next().unwrap_or_default())
+    }
+
+    pub fn import_pictures(&self, id: &str, pictures: Vec<(String, Vec<u8>)>) -> Result<Vec<String>> {
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        files::check_id(id).map_err(CoreError::Invalid)?;
+        self.import_locked(&root, id, &pictures)
+    }
+
+    pub fn import_picture_path(&self, id: &str, path: &Path) -> Result<String> {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "image".into());
+        let bytes = std::fs::read(path).map_err(|e| CoreError::Internal(format!("{e}: {}", path.display())))?;
+        self.import_picture(id, &name, &bytes)
+    }
+}
+
+fn file_io_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let io = |e: std::io::Error| CoreError::Internal(format!("{e}: {}", path.display()));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.tmp"));
+    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).map_err(io)
+}
