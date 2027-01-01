@@ -1,0 +1,167 @@
+# 102. Tickets: a board for work that outlives a session
+
+2027-01-01 · Approved by the user ("Go"). Steps 1–3 are approved to build; step 4 waits for the trial.
+
+**The ticket is the lasting memory of a task; sessions are temporary workers attached to it.** Any agent can pick up the
+work from the ticket alone. A board shows tickets in To do, In progress and Done, per project and across all projects.
+What needs the user is pinned to the top of In progress.
+
+Tickets are for work that spans sessions or needs the user's decision. An ordinary chat or a small fix gets none. A plan
+file keeps the detailed design and is linked from its ticket; the ticket holds status and questions.
+
+## Decisions (user, 2027-01-01)
+
+1. Files live in `~/.nexus/tickets/` (`$NEXUS10_HOME`), not in the repository: each worktree would hold its own diverging copy.
+2. Only the user moves a ticket to Done. The agent asks for a review; the user accepts it or sends it back.
+3. Answering a ticket resumes the work without another click, in a new session when the old one is archived.
+4. Desktop and web first. Later the phone gets a small "Needs you" list for answering, not the board.
+5. Use it on real Nexus work for a week before automatic starts, voice or phone.
+
+## The file
+
+`tickets/<ID>.md`, flat. The id is `<KEY>-<n>`: `KEY` comes from the project's name (first three letters, upper case; a
+digit is added when another project has it), `GEN` for tickets of no project. `tickets/index.json` keeps each project's
+key and next number, so a deleted id is not reused; a missing index is rebuilt from the files. Pictures are copied to
+`tickets/files/<ID>/`.
+
+```markdown
+---
+id: NEX-14
+title: Faster session search
+project: prj_…               # null for a global ticket
+status: in_progress          # todo | in_progress | done
+needs_you: decision          # decision | review | blocked; absent when nothing is asked
+asked: 2027-01-01T14:03:00+05:30
+agent: orchestrate           # agent, model, effort, run_in: optional, used by Start
+run_in: worktree             # checkout | worktree
+plan: plans/102-tickets.md   # optional
+worktree: /Users/…/wt/session-search
+branch: session-search
+sessions: [ses_…, ses_…]     # oldest first; the last one is current
+created: …
+updated: …
+---
+## Goal
+What the user asked for, in their words.
+
+## Done when
+- [x] Results in under 100 ms
+- [ ] Checked on the real database
+
+## Now
+Where it stands and the next step. Rewritten, never appended to.
+
+## Needs you
+Keep the old index as a fallback?
+
+1. Remove it (recommended)
+2. Keep it for one release
+
+![](files/NEX-14/compare.png)
+
+## Decisions
+- 2027-01-01 · SQLite FTS, because it needs no new dependency
+
+## Log
+- 2027-01-01 14:03 · ses_… · Index built, 40 ms on the test data ![](files/NEX-14/timing.png)
+```
+
+- Log authors are a session id, `user` or `nexus`. Times in the log are local.
+- Limits, enforced with an error that states the limit: title 120 characters, Now 600, a log entry 280, a decision 300,
+  a question 800, 5 options of 120, 20 checklist items of 200, 4 pictures per call (PNG, JPEG, GIF, WebP; 10 MB each).
+  The goal may be 8,000. The user's goal is never shortened or rewritten by an agent.
+- Core is the only program that writes, one write at a time, through a temporary file and a rename. A hand edit is noticed by size and
+  mtime. Unknown frontmatter keys and sections are kept as they are. A file that does not parse is listed with its error
+  and never overwritten.
+
+## The `ticket` tool
+
+Declared up front for new sessions of primary agents, never for sub agents, `fork`s or the Manager; existing sessions
+keep their frozen tools. Short definition: it is paid for in every session. No approval: it changes only tickets and
+starts no agent. `id` defaults to the session's ticket.
+
+| Action | Fields | Effect |
+| --- | --- | --- |
+| `list` | `status?`, `scope?` (project, global, all) | One line per ticket |
+| `get` | `id?` | The brief (below) |
+| `create` | `title`, `goal`, `done_when?`, `scope?` | A To do ticket; does not start work |
+| `take` | `id` | Links this session, moves the ticket to In progress; refused while another session of it is busy |
+| `update` | `now?`, `log?`, `decision?`, `done_when?`, `check?` (item numbers), `images?` (paths), `plan?` | At least one field |
+| `ask` | `kind`, `question`, `options?`, `recommended?`, `images?` | Sets Needs you; the result tells the agent to end its turn |
+
+Setting `done` is refused with "ask for a review instead".
+
+## Sessions
+
+- **Link.** A session works on at most one ticket, a ticket has one current session. Session JSON has
+  `ticket: {id, title}` or `null`. A handoff moves the link to the new session.
+- **Facts come from Core, not the agent:** it logs started, continued, handed off, answered, accepted and archived, and
+  keeps `worktree` and `branch` up to date as the session's directory changes.
+- **Start / Continue.** Busy current session: refused (`409`). Idle and not archived: the message goes to it. Otherwise a
+  new session starts in the recorded worktree, or in the project's checkout when the worktree is gone, which the brief
+  says. A first start uses the ticket's `agent`, `model`, `effort` and `run_in`. A global ticket needs a
+  `directory` in the request.
+- **The brief** is the first user message of a new session (`origin: "ticket"`), visible in the timeline: the ticket with its
+  last 20 log entries, the user's answer, the file's path, the earlier session ids, and three rules: keep Now and the log short and
+  current, ask through the ticket and end the turn, ask for a review when done.
+- **Answer.** Clears Needs you, logs the answer, then does what Continue does with the answer as the message.
+- **Live questions.** While the current session waits on `ask` or an approval, the ticket shows `needs_you` with kind `session`;
+  this is derived and never written to the file.
+- **Forgotten update.** When a turn of a ticket's session completes after changing something (an edit, a command, a sub
+  agent) without a `ticket` write, Core sends one short notice asking for it. Once per user turn; not after an
+  interrupt or failure, nor while its sub agents or jobs are still running.
+
+## HTTP
+
+| Route | Body | Result |
+| --- | --- | --- |
+| `GET /api/ticket?project=<id>\|global` | — | `{tickets: [summary]}`; every ticket without `project` |
+| `POST /api/ticket` | `{title, goal?, project?, done_when?, agent?, model?, effort?, run_in?}` | `201`, detail |
+| `GET /api/ticket/{id}` | — | detail |
+| `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in`; `revision?` | detail; `409` when `revision` is stale |
+| `DELETE /api/ticket/{id}` | — | `{deleted}`; sessions and worktrees stay; `409` while its session is busy |
+| `POST /api/ticket/{id}/comment` | `{text}` | detail; the log gets a `user` entry |
+| `POST /api/ticket/{id}/start` | `{agent?, model?, effort?, run_in?, directory?, text?}` | `{ticket, session, created}` |
+| `POST /api/ticket/{id}/answer` | `{option?, text?}` (option from 1) | `{ticket, session, created}` |
+| `GET /api/ticket/{id}/file/{name}` | — | the picture |
+
+Accepting a review is `PATCH {status: "done"}`; sending it back is an `answer` with text. Event (no session): `ticket.updated {ids}`
+after any change, including a hand edit, a deletion and a change of the current session's state.
+
+```json
+{"id": "NEX-14", "title": "Faster session search", "project_id": "prj_…", "project_name": "nexus", "status": "in_progress",
+ "needs_you": {"kind": "decision", "question": "Keep the old index as a fallback?", "options": ["Remove it", "Keep it for one release"],
+               "recommended": 1, "images": ["compare.png"], "asked": 1798792380.0},
+ "now": "…", "checks": {"done": 1, "total": 2},
+ "session": {"id": "ses_…", "title": "…", "busy": false, "archived": false},
+ "worktree": "/…", "branch": "session-search", "plan": null, "agent": null, "model": null, "effort": null, "run_in": "checkout",
+ "created": 1798790000.0, "updated": 1798792380.0, "done_at": null, "revision": "…", "error": null}
+```
+
+Detail is the summary plus `goal`, `done_when: [{text, done}]`, `decisions: [{date, text}]`,
+`log: [{time, by, text, images}]` (oldest first), `sessions: [{id, title, busy, archived, created}]`, `path` and `other`
+(unknown sections as Markdown). `revision` changes with the file.
+
+Order within a column: In progress has Needs you first (longest waiting on top), then busy, then latest update; To do is newest
+first; Done is latest first.
+
+## The board (Rune, desktop and web)
+
+- A centre view, opened by a **Board** entry in the rail and the command `board.open`. A switch at the top picks this project or
+  all projects; all projects shows the project's name on each card.
+- Card: title, id, the question when it needs the user (otherwise Now, two lines), checklist progress, and whether an agent is
+  running. Nothing else.
+- Opening a card shows a panel at the right: question with options and an answer box, Now, Done when, Goal, Decisions, Log with
+  pictures, sessions (open on click), worktree and branch. Its button is **Start**, **Continue**, or for a review **Accept** and
+  **Send back**.
+- **New ticket** asks for a title, a goal and the project, with **Create** and **Create and start**.
+- Done shows the latest 20, then **Show all**.
+
+## Steps
+
+- [ ] 1. Core: files, service, HTTP, event, docs, parity scenario.
+- [ ] 2. Core: `ticket` tool, session link, start, answer, brief, forgotten-update notice.
+- [ ] 3. Rune: the board, ticket panel, New ticket.
+- [ ] 4. A real run on a scratch Core: start, ask, answer after the session is archived, review, accept. Then merge and use it.
+- [ ] 5. After a week of use (≥ 2027-01-08): keep or stop. Keep it if waiting items are answered sooner and new agents continue
+  without explanation. Then: automatic starts, the Manager, the phone's "Needs you" list.
