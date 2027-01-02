@@ -162,6 +162,62 @@ fn canonical_wav(pcm: &[u8]) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
+/// Split PCM16 into pieces of at most 120 seconds, cutting each at the quietest 200 ms
+/// window in the last 10 seconds of the piece.
+pub fn split_transcription(pcm: &[u8]) -> Result<Vec<Vec<u8>>, &'static str> {
+    if !pcm.len().is_multiple_of(2) {
+        return Err("PCM16 data has an incomplete sample");
+    }
+    let bytes_per_second = SAMPLE_RATE as usize * CHANNELS as usize * 2;
+    let limit = 120 * bytes_per_second;
+    let search = 10 * bytes_per_second;
+    let window = bytes_per_second / 5;
+    let stride = bytes_per_second / 50;
+    let tail_reserve = (MIN_DURATION_S * bytes_per_second as f64) as usize;
+    let mut pieces = Vec::new();
+    let mut start = 0usize;
+    while pcm.len() - start > limit {
+        let first = start + limit - search;
+        let max_end = (start + limit).min(pcm.len().saturating_sub(tail_reserve));
+        let last_start = max_end - window;
+        let energy = |pos: usize| -> i64 {
+            pcm[pos..pos + window]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|sample| {
+                    let value = i64::from(i16::from_le_bytes(*sample));
+                    value * value
+                })
+                .sum()
+        };
+        let mut best: Option<i64> = None;
+        let mut cut = max_end;
+        let mut pos = first;
+        while pos <= last_start {
+            let current = energy(pos);
+            if best.is_none_or(|value| current <= value) {
+                best = Some(current);
+                cut = pos + window;
+            }
+            pos += stride;
+        }
+        if !(last_start - first).is_multiple_of(stride) {
+            let current = energy(last_start);
+            if best.is_none_or(|value| current <= value) {
+                cut = last_start + window;
+            }
+        }
+        if cut <= start || cut > max_end {
+            return Err("PCM16 data is too short to split");
+        }
+        pieces.push(pcm[start..cut].to_vec());
+        start = cut;
+    }
+    pieces.push(pcm[start..].to_vec());
+    Ok(pieces)
+}
+
 /// Split on the quietest 20 ms frame near each deterministic window end.
 pub fn dictation_windows(pcm: &[u8]) -> Result<Vec<Vec<u8>>, &'static str> {
     if !pcm.len().is_multiple_of(2) {
@@ -240,5 +296,38 @@ mod tests {
         assert_eq!(windows.len(), 2);
         assert!(windows[0].len() <= 60 * SAMPLE_RATE as usize * 2);
         assert_eq!(windows.iter().map(Vec::len).sum::<usize>(), pcm.len());
+    }
+
+    #[test]
+    fn transcription_split_cuts_at_the_quietest_200ms_window() {
+        let bytes_per_second = SAMPLE_RATE as usize * 2;
+        let mut pcm = Vec::with_capacity(130 * bytes_per_second);
+        for index in 0..130 * SAMPLE_RATE as usize {
+            let value: i16 = if index >= 115 * SAMPLE_RATE as usize && index < 115 * SAMPLE_RATE as usize + 3_200 {
+                0
+            } else {
+                1_000
+            };
+            pcm.extend_from_slice(&value.to_le_bytes());
+        }
+        let pieces = split_transcription(&pcm).expect("split");
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces[0].len(), 115 * bytes_per_second + 3_200 * 2);
+        assert_eq!(pieces[1].len(), pcm.len() - pieces[0].len());
+        assert_eq!(pieces.iter().map(Vec::len).sum::<usize>(), pcm.len());
+    }
+
+    #[test]
+    fn transcription_split_bounds_five_minutes_to_120_seconds() {
+        let bytes_per_second = SAMPLE_RATE as usize * 2;
+        let pcm = vec![0; 300 * bytes_per_second];
+        let pieces = split_transcription(&pcm).expect("split");
+        assert_eq!(pieces.len(), 3);
+        assert!(pieces.iter().all(|piece| piece.len() <= 120 * bytes_per_second));
+        assert_eq!(pieces[0].len(), 120 * bytes_per_second);
+        assert_eq!(pieces[1].len(), 120 * bytes_per_second);
+        assert_eq!(pieces[2].len(), 60 * bytes_per_second);
+        let short = vec![0; 2 * bytes_per_second];
+        assert_eq!(split_transcription(&short).expect("short").len(), 1);
     }
 }
