@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use nx_manager::outbox::PREFIX as OUTBOX_PREFIX;
+use nx_manager::outbox::{OutboxService, PREFIX as OUTBOX_PREFIX};
 use nx_manager::service::ExternalTools;
-use nx_services::automations::service::{AutomationService, Options as AutomationOptions};
+use nx_services::automations::service::{AutomationService, Options as AutomationOptions, Teller};
 use nx_services::automations::store::AutomationStore;
 use nx_store::Store;
 use nx_store::bus::Bus;
@@ -1188,6 +1188,50 @@ async fn a_tainted_run_taints_its_session_and_the_conversations_it_tells() {
     assert!(tainted(&session_id), "the run session is marked tainted by web_fetch");
     assert!(tainted(&annie_conversation), "the told conversation is marked tainted");
     assert!(tainted(&knuth_conversation), "Knuth's conversation for WhatsApp is marked tainted");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_deliver_checks_and_appends_under_the_service_admission_lock() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let provider = Scripted::new(|_request| text_events("Hello."));
+    install_provider(&env, provider);
+    let registry = nx_server::manager::registry(&env.runtime).expect("registry");
+    let service = registry.service("annie").expect("annie");
+    let conversation = service.ensure_conversation().await.expect("annie conversation");
+    // Hold the admission lock as a turn start does, and put a real typed turn in line first.
+    let guard = service.lock.lock().await;
+    let turn_service = service.clone();
+    let episode = conversation.id.clone();
+    let turn = tokio::spawn(async move { turn_service.typed_session(&episode, &json!("Hello Annie")).await });
+    tokio::task::yield_now().await;
+    let outbox = OutboxService::new(env.store.clone(), registry.clone());
+    let deliver =
+        tokio::spawn(async move { outbox.tell("annie", "Evening", "It will rain.", false, false).await });
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let texts = assistant_texts(&env, &conversation.id);
+    assert!(
+        !texts.iter().any(|text| text == "It will rain."),
+        "the outbox message must wait for the turn start: {texts:?}"
+    );
+    assert!(!deliver.is_finished(), "delivery waits for the admission lock");
+    drop(guard);
+    turn.await.unwrap().expect("typed turn queued");
+    wait_session_turns(&env, &conversation.id).await;
+    deliver.await.unwrap().expect("routine delivered");
+    let messages = env.store.db().messages(&conversation.id).unwrap();
+    let outbox_index = messages
+        .iter()
+        .position(|stored| message_text(&stored.message) == "It will rain.")
+        .expect("outbox message");
+    let user_index = messages
+        .iter()
+        .position(|stored| stored.message.role == Role::User)
+        .expect("user message");
+    assert!(outbox_index > user_index, "the outbox message is appended after the turn's user message");
     let _ = env.app.shutdown().await;
 }
 

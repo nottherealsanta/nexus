@@ -311,23 +311,20 @@ impl OutboxService {
     ) -> Result<(), CoreError> {
         loop {
             svc.require_available().map_err(CoreError::conflict)?;
-            let current = svc.current_episode().filter(|session| session.archived == 0);
-            if let Some(session) = &current {
-                if self.conversation_busy(svc, session) {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    continue;
-                }
-            } else {
+            if svc.current_episode().filter(|session| session.archived == 0).is_none() {
                 let session = svc.ensure_conversation().await.map_err(|e| CoreError::Internal(e.to_string()))?;
                 if self.conversation_busy(svc, &session) {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 }
             }
+            let _admission = svc.lock.lock().await;
             let Some(session) = svc.current_episode().filter(|session| session.archived == 0) else {
                 continue;
             };
             if self.conversation_busy(svc, &session) {
+                drop(_admission);
+                tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             }
             let message = Message::new(Role::Assistant, vec![Part::Text(Text::new(text))]);
