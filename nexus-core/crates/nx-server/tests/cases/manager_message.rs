@@ -299,6 +299,49 @@ async fn captioned_photo_direct_reaches_model_and_is_stored_as_an_image_part() {
 }
 
 #[tokio::test]
+async fn session_prompt_accepts_images_with_and_without_text() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let provider = install_capturing(&env).await;
+    set_manager(&env.app, true, "codex/primary").await;
+    accept_manager_consent(&env.app).await;
+    let session_id = knuth_session(&env).await;
+    let path = format!("/api/session/{session_id}/prompt");
+
+    for bad in [
+        json!({"text": "", "images": []}),
+        json!({"text": "look", "images": [{"name": "a.svg", "data_url": "data:image/svg+xml;base64,AAAA"}]}),
+        json!({"text": "look", "images": [image()], "mode": "steer"}),
+    ] {
+        let (status, response) = send(&env.app, "POST", &path, bad.clone()).await;
+        assert_eq!(status, 400, "{bad} -> {response}");
+    }
+
+    let prompts = [
+        (json!({"text": "[Image A] fix this", "images": [image()]}), "typed", "[Image A] fix this"),
+        (json!({"text": "", "images": [image()]}), "photo", "[photo]"),
+    ];
+    for (index, (body, source, words)) in prompts.into_iter().enumerate() {
+        let (status, accepted) = send(&env.app, "POST", &path, body).await;
+        assert_eq!(status, 202, "{accepted}");
+        for _ in 0..250 {
+            if provider.requests().len() > index {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let requests = provider.requests();
+        assert_eq!(requests.len(), index + 1, "the prompt did not reach the model");
+        assert!(has_image_part(&requests[index]), "the model did not receive an image part");
+        let text = last_user_text(&requests[index]);
+        assert!(text.contains(&format!("<user_said source=\"{source}\">\n{words}\n")), "{text}");
+    }
+    let stored = env.store.db().messages(&session_id).unwrap();
+    let with_image = stored.iter().filter(|m| m.message.parts.iter().any(|part| matches!(part, Part::Image(_))));
+    assert_eq!(with_image.count(), 2, "both prompts store their image in the session");
+}
+
+#[tokio::test]
 async fn photo_without_caption_uses_photo_source_taints_and_new_field_lines_reach_the_model() {
     let _lock = settings_lock().lock().await;
     let env = env();

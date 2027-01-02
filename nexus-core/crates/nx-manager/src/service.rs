@@ -1838,8 +1838,8 @@ impl ManagerService {
         json!({"turn_id": turn_id})
     }
 
-    /// Queue the user's words in the selected Manager session, even without a voice call.
-    pub async fn typed_session(&self, episode_id: &str, text: &Value) -> Result<Value, SayError> {
+    /// Queue the user's words and attached `images` in the selected Manager session, even without a voice call.
+    pub async fn typed_session(&self, episode_id: &str, text: &Value, images: &Value) -> Result<Value, SayError> {
         self.refresh_from_registry().await;
         if let Err(reason) = self.require_available() {
             return Err(SayError::Conflict(Conflict::new(reason, "agent_unavailable")));
@@ -1857,7 +1857,11 @@ impl ManagerService {
                 "session_archived",
             )));
         }
-        let text = text.as_str().filter(|t| !py_strip(t).is_empty() && t.chars().count() <= MAX_UTTERANCE_CHARS);
+        let images = validated_images(images).map_err(SayError::Value)?;
+        let text = if text.is_null() && !images.is_empty() { Some("") } else { text.as_str() };
+        let text = text.filter(|t| {
+            (!py_strip(t).is_empty() || !images.is_empty()) && t.chars().count() <= MAX_UTTERANCE_CHARS
+        });
         let Some(text) = text else {
             return Err(SayError::Value(format!(
                 "text must be non-empty and at most {MAX_UTTERANCE_CHARS} characters"
@@ -1879,7 +1883,13 @@ impl ManagerService {
             state.last_activity = (self.clock)();
         }
         self.interrupt_utterances(&dropped);
-        let mut utterance = Utterance::new(turn_id.clone(), py_strip(text).to_owned(), "typed");
+        // As for WhatsApp photos: a picture without words carries no authority to act.
+        let (text, source) = match py_strip(text) {
+            "" => ("[photo]", "photo"),
+            text => (text, "typed"),
+        };
+        let mut utterance = Utterance::new(turn_id.clone(), text.to_owned(), source);
+        utterance.images = images;
         utterance.episode_id = Some(episode_id.to_owned());
         self.queue_utterance(utterance);
         Ok(json!({"turn_id": turn_id, "status": "busy"}))

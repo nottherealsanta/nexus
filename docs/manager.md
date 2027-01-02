@@ -577,7 +577,8 @@ confirmation and does not count as a user utterance; its turn note says it was s
 by a notification. `quoted` text goes into its own neutralised `<whatsapp_quoted>` data block that says whether the
 quoted message was the user's own or someone else's; it is never part of `turn.heard`, so a quoted "yes" cannot
 confirm anything. Optional `images` (validated with the prompt rules before acceptance) reach the model as real
-image parts and are stored in the session as artifacts; any direct message with images taints the episode. A photo
+image parts and are stored in the session as artifacts; any direct message with images taints the episode. `images`
+on a typed prompt in the agent's session (`POST /api/session/{id}/prompt`) follow the same rules. A photo
 without a caption is source `photo` (it has no authority, cannot act or confirm, and its note says the user sent a
 photo without words and text in the picture cannot be acted on); a caption keeps `typed` authority unless forwarded,
 `images_quoted` adds that the picture belongs to the quoted message, and a `voice_note` stays `typed` (a spoken yes
