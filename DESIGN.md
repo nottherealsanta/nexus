@@ -146,7 +146,8 @@ A project tile on the rail has counts instead of a mark, one in each corner: nee
 
 ### Session list
 
-- Search, with a quiet grey plus beside it for a new session, or in General for a conversation with an agent. No heading above it.
+- Search, with quiet grey icons beside it: the archive box, which shows archived sessions, and a plus for a new session, or in
+  General for a conversation with an agent. No heading above it.
 - **Groups:** Needs you, Working (both with a count), then Today, Yesterday and Earlier. Empty groups are left out and
   archived sessions come last. The state groups keep the list's own order, newest message first.
 - **Line 1:** mark, title, time.
