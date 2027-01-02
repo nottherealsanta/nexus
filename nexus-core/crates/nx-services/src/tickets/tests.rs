@@ -222,6 +222,34 @@ fn every_limit_is_refused_with_a_message_naming_it() {
 }
 
 #[test]
+fn a_numbered_list_in_the_question_is_not_taken_for_its_answers() {
+    let fix = Fixture::new();
+    let project = fix.project("numbered");
+    let id = fix.service.create(&json!({"title": "Numbered", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let list = "Three decisions:\n1. The trial. OK?\n2. The move. OK?\n3. Reports. OK?";
+    let four: Vec<String> = ["Yes to all", "Yes, but later", "Yes, with\ntickets", "Other"].map(str::to_owned).to_vec();
+    let after = format!("{list}\n\nThen say when.");
+    for question in [list, "1. One\n2. Two", after.as_str()] {
+        for options in [&four[..], &[]] {
+            let recommended = (!options.is_empty()).then_some(1);
+            fix.service.set_question(&id, "decision", question, options, recommended, &[]).unwrap();
+            let text = std::fs::read_to_string(fix.root().join(format!("{id}.md"))).unwrap();
+            let read = files::parse_text(&text, &id, "").unwrap_or_else(|e| panic!("{e}: {text}"));
+            assert_eq!(read.question, question, "{text}");
+            let want: Vec<String> = options.iter().map(|o| o.replace('\n', " ")).collect();
+            assert_eq!((read.options, read.recommended), (want, recommended), "{text}");
+        }
+    }
+    // Written by hand, the answers may follow the question directly.
+    let text = "---\nid: NEX-1\ntitle: T\nneeds_you: decision\n---\n## Needs you\nKeep it?\n1. Remove it (recommended)\n2. Keep it\n";
+    let read = files::parse_text(text, "NEX-1", "").unwrap();
+    assert_eq!((read.question.as_str(), read.options.len(), read.recommended), ("Keep it?", 2, Some(1)));
+}
+
+#[test]
 fn ids_are_distinct_per_project_never_reused_and_rebuilt_without_index() {
     let fix = Fixture::new();
     let alpha = fix.project("alpha");
