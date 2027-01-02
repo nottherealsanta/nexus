@@ -180,6 +180,10 @@ A project tile on the rail has counts instead of a mark, one in each corner: nee
 
 Your message is a flat band with a 2 px rule at its left. The agent's reply is plain text on the page.
 
+While a tool group runs it shows its last five members, and a thought still arriving its last five lines, under a quiet
+`… N earlier`. Pressing the header shows all of them (`⏷`); pressing it again returns to the last five (`⏵`).
+A finished group folds to its counts unless it was expanded.
+
 ## Board
 
 Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop it is a tab, pinned first in every project.
