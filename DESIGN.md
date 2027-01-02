@@ -209,7 +209,7 @@ The same groups, rows, order, words and counts, in cells. Differences that come 
   kernels.
 - The approval's answers are a list with their keys, Allow once first, because it is driven from the keyboard.
 - The provider keeps its name in the message box, because there is no logo.
-- No Board, by the [client rule](plans/25-release/README.md#client-rule-user-2026-12-22): new capabilities land in Rune.
+- No Board, by the [client rule](plans/complete/25-release/README.md#client-rule-user-2026-12-22): new capabilities land in Rune.
 
 ## Motion
 

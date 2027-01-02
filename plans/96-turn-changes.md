@@ -123,5 +123,5 @@ proof: say "changed during this turn", not "written by".
 2. How long to keep saved contents? (Proposed: 30 days.)
 3. Should Nexus suggest a worktree when a second agent starts in the same folder? (Proposed: a suggestion, never automatic.)
 
-Related: [77 Task continuity and evidence](77-task-continuity.md), [78 Interaction quality](78-interaction-quality.md),
-[25 daily use, section 5](25-release/25-daily-use-improvements.md).
+Related: [77 Task continuity and evidence](complete/77-task-continuity.md), [78 Interaction quality](complete/78-interaction-quality.md),
+[25 daily use, section 5](complete/25-release/25-daily-use-improvements.md).

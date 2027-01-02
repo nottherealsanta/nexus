@@ -42,7 +42,7 @@ has three costs:
   - After a Core restart, `shared(name)` raises a clear "lost in a Core restart" error, and the child's text report is
     the fallback.
   - The store is dropped when the root session is deleted or archived.
-  - Revisit durable storage with [plan 89 §6](../89-token-efficiency.md) (sub agents surviving a handoff).
+  - Revisit durable storage with [plan 89 §6](89-token-efficiency.md) (sub agents surviving a handoff).
 - **Inspector.** The inspector lists the tree's store (names, writer, size, preview) so users can see it.
 - **Explicit `kernel_id` sharing stays** as an advanced option (user, 2026-12-10). The `code` description mentions it in
   one sentence after `share` and `shared`.
@@ -58,7 +58,7 @@ has three costs:
 - Copies stay in the sidecar by reference: at most 256 unused ones and 256 MB of distinct bytes, oldest dropped first.
   Copying a heap of about 40 MB at launch takes 0.2 ms.
 - `GET /api/session/{id}/shared` lists the store for the inspector. The view is a new capability, so Rune only
-  ([client rule](../25-release/README.md#client-rule-user-2026-12-22)).
+  ([client rule](25-release/README.md#client-rule-user-2026-12-22)).
 
 ### Not verified
 

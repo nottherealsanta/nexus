@@ -163,7 +163,7 @@ Each step lists what done looks like. Run focused tests first, then `nexus check
    if wording changes, `docs/porting-ledger.md` row (check whether old Nexus at `~/repos/nexus-old` sent top-level
    instructions to Codex; the row says "Codex receives the system prompt as the first developer input item instead of
    `instructions`, matching Codex CLI and omp, so the backend caches it", reason "quota use"), and `plans/README.md`
-   row for this item. Cross-link from `plans/89-token-efficiency.md` §1 (this is a Codex-only cost the baseline did
+   row for this item. Cross-link from `plans/complete/89-token-efficiency.md` §1 (this is a Codex-only cost the baseline did
    not show because it is dominated by DeepSeek).
 6. **Land**: one Prime commit on `main`, pushed (Core is in Prime, no component pin unless step 4 touched a client).
    Restart Core. Do not run `nexus migrate`; tests use a scratch `$NEXUS10_HOME`.
@@ -242,4 +242,4 @@ Step 7 before/after numbers: to be filled after landing + measurement.
 - `grok` (`cli-chat-proxy`) uses the same top-level `instructions`; it has no usage rows locally, so check its
   cache-hit gap with the step 7 query if it is used more.
 - Cost drivers that are ours rather than the wire: ~13 requests per turn with a mean context of ~100k, and the long
-  sessions already covered by [89](89-token-efficiency.md).
+  sessions already covered by [89](complete/89-token-efficiency.md).

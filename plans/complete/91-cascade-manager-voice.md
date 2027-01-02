@@ -6,7 +6,7 @@ latency mitigations below were not finished.
 Goal (user, 2026-12-19): a local Manager voice that comes as close to GPT-Live as possible: fast replies, good
 understanding of casual speech, good tool sense (hand work to the Manager, stay conversational while it runs,
 weave results in). Hardware is fixed for now: `hamming` (M4 Mac mini, 16 GB, tailscale `100.96.162.55`).
-Follows [88](../88-duplex-voice-front.md); the LFM3 engine in `nexus-full-duplex` (branch `lfm3-engine`) stays as
+Follows [88](88-duplex-voice-front.md); the LFM3 engine in `nexus-full-duplex` (branch `lfm3-engine`) stays as
 the reference and fallback.
 
 ## Architecture (user decision 2026-12-19)

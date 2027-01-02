@@ -42,7 +42,7 @@ reports/25-baseline/seed.sh "$ROOT" stop         # stops only that Core
 `$ROOT/ws/demo`, a git repo with:
 
 - `src/main.rs`, `src/widgets/mod.rs`, `src/widgets/button.rs` (nested folders and source files);
-- `docs/notes.md`, `docs/19-rune-ux.md` (a copy of `plans/25-release/19-rune-ux.md`), `README.md`;
+- `docs/notes.md`, `docs/19-rune-ux.md` (a copy of `plans/complete/25-release/19-rune-ux.md`), `README.md`;
 - `assets/screenshot.png` (640×360 testsrc, ffmpeg) and `assets/clip.mp4` (320×180, 2 s H.264, ffmpeg);
 - after the initial commit: a modified `src/main.rs` and an untracked `src/scratch.rs`;
 - one project `demo` and one session `Refactor the loader`, seeded with

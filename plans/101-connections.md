@@ -4,7 +4,7 @@ State: **being designed** (2027-01-01). The user decided on General and named ag
 proposal. Direction (user, 2027-01-01): Nexus becomes the
 gateway for all kinds of agents, not only coding agents. WhatsApp is tied to the Manager. From WhatsApp the user wants
 to order food, ask about their finances, or ask what happened to an Amazon order. Builds on
-[87](87-manager-one-assistant.md) (one assistant) and [97](97-manager-full-tools.md) (full tools).
+[87](complete/87-manager-one-assistant.md) (one assistant) and [97](97-manager-full-tools.md) (full tools).
 
 ## Decided (user, 2027-01-01): General and named agents
 

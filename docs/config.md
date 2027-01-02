@@ -353,7 +353,7 @@ project configuration and is read without a prompt. Other keys in the file are n
 
 ## Language servers (`[lsp]`)
 
-Code lookups through language servers ([plan 16](../plans/25-release/16-lsp-kernel.md)) are **off by default**
+Code lookups through language servers ([plan 16](../plans/complete/25-release/16-lsp-kernel.md)) are **off by default**
 (`enabled = false`) until the 0.25 trial. While off, Core starts no language server and no file watcher. Only the
 user's own `$NEXUS10_HOME/config.toml` may name a server command; `[lsp]` in project files is ignored, and an
 executable located inside the project root is refused even when it is on `PATH`. Nexus never installs a server.

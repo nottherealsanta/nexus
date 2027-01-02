@@ -1,6 +1,6 @@
 # The Rust Core
 
-Plan and crate table: [plans/26_release/README.md](../../plans/26_release/README.md). The Python in
+Plan and crate table: [plans/complete/26_release/README.md](../../plans/complete/26_release/README.md). The Python in
 `../nexus` is the specification: same behavior, same bytes.
 
 ## Conventions

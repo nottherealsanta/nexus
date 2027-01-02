@@ -6,7 +6,7 @@ Rune's standalone recorder (2026-12-05): desktop native capture through `rune-me
 resampler, a durable Rune-owned `nexus-recorder-spool`, sequential lease/chunk/heartbeat/stop transport, pending-create
 and spool recovery, and the modal/header statuses. Browser capture uses `getUserMedia` + Web Audio and stores pending
 chunks, create intents and recovery capabilities in the NSH-compatible IndexedDB spool. Rune requires Web Locks for
-cross-tab safety; browser storage is best-effort and may be evicted. See [plan 54](../plans/54-standalone-recorder.md).
+cross-tab safety; browser storage is best-effort and may be evicted. See [plan 54](../plans/complete/54-standalone-recorder.md).
 Synthetic capture, the transport against a scratch Core, spool recovery after restart and the unavailable-STT path
 are tested; a real microphone and a real local STT model remain unverified.
 

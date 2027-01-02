@@ -1,6 +1,6 @@
 # 85 — LFM handles simple Manager actions locally (tier 1); one Manager timeline
 
-State: complete (2026-12-16). Builds on [84](../84-lfm-manager-voice.md).
+State: complete (2026-12-16). Builds on [84](84-lfm-manager-voice.md).
 
 ## Idea (user, 2026-12-16)
 

@@ -1,4 +1,4 @@
-"""`lsp(...)` through a real `code` cell into the real lookup and manager (plans/25-release/16-lsp-kernel.md, 16.3)."""
+"""`lsp(...)` through a real `code` cell into the real lookup and manager (plans/complete/25-release/16-lsp-kernel.md, 16.3)."""
 import asyncio
 import json
 import os

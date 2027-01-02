@@ -79,7 +79,7 @@ parameter at startup. Local `os-notify` notifications are suppressed in PWA mode
 - **File picker, native key handling and native share sheet** are whatever the browser provides.
 - The phone client's cut-down surfaces stay cut down: Sessions, Manager, Settings, the conversation, approvals,
   questions and Files browsing. No editor, Git, inspector, terminal, browser or project management (see
-  `plans/05-mobile-and-design.md`).
+  `plans/complete/05-mobile-and-design.md`).
 
 ## Validation
 

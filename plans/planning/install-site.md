@@ -34,7 +34,7 @@ carries the install docs, starting with how to put the iOS app on your own iPhon
   (`if: false`), so a release has **no** `nexus web`; the docs must not promise it.
 - The iOS flow is written in [nexus-nsh/README.md](../../nexus-nsh/README.md#install-on-an-iphone) and the
   [nexus-ios-device skill](../../.agents/skills/nexus-ios-device/SKILL.md). Its device recipe is still "unverified on device"
-  ([05](../05-mobile-and-design.md)).
+  ([05](../complete/05-mobile-and-design.md)).
 
 ### Correction to "CI already covers every system"
 
@@ -163,7 +163,7 @@ Rules for this page:
   tailnet name or IP (the rule from the ios-device skill applies doubly to a public site).
 - **Security warning up front**: `nexus daemon start` listens on `0.0.0.0` with no token for the phone, so use a trusted network or
   Tailscale only. This is the README's own caveat and must not be softened.
-- **Honest status line**: it says the signed device build is "verified on device" only after that item in [05](../05-mobile-and-design.md)
+- **Honest status line**: it says the signed device build is "verified on device" only after that item in [05](../complete/05-mobile-and-design.md)
   is ticked. Until then the page carries "not yet verified on a physical device".
 - The mobile client is the cut-down one (Sessions, Manager, Settings). The page says that in one sentence so nobody looks for
   the file explorer. No iPad app (AGENTS.md, 2026-11-12): the iPad runs the web client.

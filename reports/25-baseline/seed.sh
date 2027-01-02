@@ -82,7 +82,7 @@ A short document with a paragraph and a list.
 - first item
 - second item
 EOF
-cp "$prime/plans/25-release/19-rune-ux.md" "$ws/docs/19-rune-ux.md"
+cp "$prime/plans/complete/25-release/19-rune-ux.md" "$ws/docs/19-rune-ux.md"
 ffmpeg -loglevel error -y -f lavfi -i testsrc=size=640x360:rate=1 -frames:v 1 "$ws/assets/screenshot.png"
 ffmpeg -loglevel error -y -f lavfi -i testsrc=size=320x180:rate=15 -t 2 -pix_fmt yuv420p -movflags +faststart "$ws/assets/clip.mp4"
 

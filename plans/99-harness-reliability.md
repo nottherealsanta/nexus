@@ -5,8 +5,8 @@ items; the retry rule below approved).
 
 Read-only study of `~/.nexus/nexus.db`, 2026-12-15 to 2027-01-01 unless stated. In 98 delegating root sessions
 something ran for 263 h; for 187 h (71%) only sub agents ran. Much of the avoidable loss is in the harness: where sub
-agents start, how they wait and how they recover. Builds on [81](81-session-outcomes.md) and
-[89](89-token-efficiency.md).
+agents start, how they wait and how they recover. Builds on [81](complete/81-session-outcomes.md) and
+[89](complete/89-token-efficiency.md).
 
 ## Items
 
@@ -28,7 +28,7 @@ Items 1–5 were checked directly against the database and code; 6–8 rest on a
 ## Decisions
 
 - **Retry after partial output (user, 2027-01-01).** Replaces "never auto-retry after stream output" in
-  [81](81-session-outcomes.md) §A1 for one case: a **sub agent** whose provider stream breaks may have that step's
+  [81](complete/81-session-outcomes.md) §A1 for one case: a **sub agent** whose provider stream breaks may have that step's
   request sent again, on the **same model**, a bounded number of times. The partial response is discarded with a visible
   notice. Tools run only after a complete response, so nothing has to be undone. Roots keep the old rule.
 - The workspace guard and exact `patch` matching stay as they are.

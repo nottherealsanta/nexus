@@ -130,7 +130,7 @@ Gaps to close for this table to hold:
 
 > **Done differently (user, 2026-12-25):** Core was rewritten in Rust as a whole (option C below) for release 0.26, against the
 > Python Core as its specification. The text below is the reasoning of the time. See
-> [plan 26](plans/26_release/README.md) for what changed and what was measured.
+> [plan 26](plans/complete/26_release/README.md) for what changed and what was measured.
 
 ### Where Python is the limit, and where it is not
 

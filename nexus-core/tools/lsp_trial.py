@@ -1,4 +1,4 @@
-"""The step 16.5 trial: agents with and without the `lsp` kernel function (plans/25-release/16-lsp-kernel.md).
+"""The step 16.5 trial: agents with and without the `lsp` kernel function (plans/complete/25-release/16-lsp-kernel.md).
 
     uv run python tools/lsp_trial.py run --dry-run
     uv run python tools/lsp_trial.py run --mock              # offline; the whole matrix

@@ -206,7 +206,7 @@ Review revision (user decision 2026-12-12): line-range edits that cover a clippe
 - [ ] After 2026-12-26: compare traffic, running polls, repeated reads and image estimates on comparable windows;
   no claim of production savings yet. No live model or browser session was used for validation.
 
-Offline check following [75](../75-harness-lab.md) and [77](../77-task-continuity.md): before, `loop.py` jumped 335 → 416
+Offline check following [75](75-harness-lab.md) and [77](77-task-continuity.md): before, `loop.py` jumped 335 → 416
 (581 rows of 661). After, 1–576 then 577–664. Following returned offsets on all 220 Core Python files covered
 71,193 numbered rows in 286 calls without gaps, including three visibly partial long rows. This measures coverage,
 not model outcomes. The full `scripts/nexus check` run passed Core tests and Ruff, TUI tests and Clippy, then

@@ -31,7 +31,7 @@ file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberat
   definitions or the frozen system prompt as a side effect of a tool call. Declare tools up front and check changing
   eligibility at execution time; Claude caches the prefix and can reject signed thinking if it changes.
 - **Rune (`nexus-rune`) is the preferred client; the TUI keeps its current capabilities** (user decision
-  2026-12-22, [client rule](plans/25-release/README.md#client-rule-user-2026-12-22)). A new capability lands in Rune
+  2026-12-22, [client rule](plans/complete/25-release/README.md#client-rule-user-2026-12-22)). A new capability lands in Rune
   only: no separate approval, but add a porting ledger row. A change to something the TUI already does (layout,
   styling, wording, pickers, modals, sidebars, shortcuts, interactions) lands in both in the same change
   ([.agents/skills/nexus-ui-parity/SKILL.md](.agents/skills/nexus-ui-parity/SKILL.md); commands and settings are
@@ -51,7 +51,8 @@ file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberat
   `interface/manifest.toml`, `theme.toml` and `scenarios/`. `check_manifest.py` scans client sources from Prime's
   sibling roots or `NEXUS_CLIENT_ROOTS`.
 - **Mobile is a cut-down client.** Its scope list and decision log are in
-  [plans/05-mobile-and-design.md](plans/05-mobile-and-design.md#mobile-scope); adding to it needs the user's approval.
+  [plans/complete/05-mobile-and-design.md](plans/complete/05-mobile-and-design.md#mobile-scope); adding to it needs the
+  user's approval.
 - One timeline: the timeline a UI shows reflects the agent's context. Everything the model receives is shown in
   order, and the UI shows nothing the model does not have (presenting context well is a core idea).
   The Manager's episodes have ordinary timelines under General, the first entry on Rune's project rail, which also lists the other General agents' conversations and the WhatsApp chats (`docs/manager.md`, `docs/general-agents.md`).

@@ -65,7 +65,7 @@ Core PTY ──SSE (base64 bytes, seq)──▶ client transport (unchanged)
 - **Web (wasm).** opencode-rune's `build.rs` builds libghostty-vt for `wasm32-freestanding` and links it into the
   page's module. The Rune web, PWA and iOS hosts (`nexus web|pwa|ios`) must keep building. If wasm fails, it blocks
   the plan: we do not keep `vt100` for web only without the user's approval.
-- **Phone.** The phone layout's terminal scope is unchanged ([05](../05-mobile-and-design.md#mobile-scope)). New desktop
+- **Phone.** The phone layout's terminal scope is unchanged ([05](05-mobile-and-design.md#mobile-scope)). New desktop
   affordances (find, scrollbar dragging) do not add phone surfaces.
 
 ### Build toolchain: prebuilt first, Zig only as a fallback

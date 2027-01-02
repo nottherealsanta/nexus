@@ -1,8 +1,8 @@
 # Tool output efficiency: return the evidence the task needs
 
 **First round landed in the Rust Core, 2026-12-27** ([what landed](#first-round-what-landed-and-what-did-not)); the
-rest is a proposal. This is a follow-up to [plan 89](../plans/89-token-efficiency.md), not a prerequisite for 0.26;
-current behavior is in [tools](tools.md). The [Rust Core measurements](../plans/26_release/status.md#speed-on-that-database-paritybenchpy-60-sessions-release-build)
+rest is a proposal. This is a follow-up to [plan 89](../plans/complete/89-token-efficiency.md), not a prerequisite for 0.26;
+current behavior is in [tools](tools.md). The [Rust Core measurements](../plans/complete/26_release/status.md#speed-on-that-database-paritybenchpy-60-sessions-release-build)
 address the cost of processing history. This proposal addresses how much text enters history in the first place.
 
 **First target:** halve the total tool-result characters per completed task on matched workloads, including follow-up
@@ -163,7 +163,7 @@ See [tools](tools.md) for exceptions, existing filters and retrieval behavior.
 
 1. Establish a fresh baseline with `scripts/token-usage-report --since 7`, `scripts/tool-usage-report --since 7`
    and `scripts/code-usage-report --since 7`. Record the time window, Core revision, model mix and task mix. Report
-   aggregates, not private commands or output. Compare with [plan 89's earlier baseline](../plans/89-token-efficiency.md), §1.
+   aggregates, not private commands or output. Compare with [plan 89's earlier baseline](../plans/complete/89-token-efficiency.md), §1.
 2. Run paired tasks on the same checkout: symbol lookup, multi-file edit, changed and unchanged re-read, a large diff,
    passing and failing builds, an interrupted pipeline, and retrieval after clipping or eviction. Include tasks that
    need the full output. Use offline fixtures first; obtain approval before any paid or live-provider trial.

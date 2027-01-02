@@ -1,4 +1,4 @@
-"""The kernel-only `lsp` function (plans/25-release/16-lsp-kernel.md, 16.3). `nexus.lsp.lookup` is stubbed."""
+"""The kernel-only `lsp` function (plans/complete/25-release/16-lsp-kernel.md, 16.3). `nexus.lsp.lookup` is stubbed."""
 import asyncio
 import json
 import sys
