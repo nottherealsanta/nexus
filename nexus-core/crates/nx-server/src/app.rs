@@ -478,7 +478,20 @@ impl App {
     async fn run_wrapped(self: &Arc<Self>, spec: &RouteSpec, ctx: Ctx, trace_header: Option<&str>) -> HttpResponse {
         let trace: Option<String> =
             trace_header.map(|text| text.chars().take(64).collect::<String>()).filter(|text| !text.is_empty());
-        let request = self.perf.begin(format!("{} {}", ctx.method, spec.pattern), trace.clone());
+        let wait = (ctx.method == "GET"
+            && matches!(
+                spec.pattern,
+                "/api/channel/outbox" | "/api/channel/message" | "/api/manager/message"
+            ))
+        .then(|| {
+            ctx.query
+                .get("wait")
+                .and_then(|raw| raw.parse::<f64>().ok())
+                .filter(|wait| wait.is_finite() && (0.0..=30.0).contains(wait))
+                .unwrap_or(0.0)
+        });
+        let request =
+            self.perf.begin_with_wait(format!("{} {}", ctx.method, spec.pattern), trace.clone(), wait);
         let mut response = self.wrapped_route(spec, ctx).await;
         let bytes = match &response.body {
             Body::Bytes(bytes) => Some(bytes.len()),
