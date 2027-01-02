@@ -1,7 +1,7 @@
 # 101 — Nexus as one assistant for everything
 
-State: **being designed** (2027-01-01). The user decided on General and named agents (below); the rest is still a
-proposal. Direction (user, 2027-01-01): Nexus becomes the
+State: **order of work decided** (2027-01-02); reporting back and one-off reminders are being built for the trial below.
+Areas are still a proposal. Direction (user, 2027-01-01): Nexus becomes the
 gateway for all kinds of agents, not only coding agents. WhatsApp is tied to the Manager. From WhatsApp the user wants
 to order food, ask about their finances, or ask what happened to an Amazon order. Builds on
 [87](complete/87-manager-one-assistant.md) (one assistant) and [97](97-manager-full-tools.md) (full tools).
@@ -116,22 +116,46 @@ The phone ([100](100-phone.md)) is the last resort, for apps with no connection 
 
 ## Order of work
 
+One plan for what is left here, in [103](103-named-agents.md) and in [104](104-routines.md) (2027-01-02; the user left the
+call to the orchestrator). Tickets on the Board in brackets.
+
 - [x] 1. Land what is in flight: [tickets](102-tickets.md), WhatsApp groups ([98](98-whatsapp.md)), named agents
       ([103](103-named-agents.md)) and routines ([104](104-routines.md)). On `main` since 2027-01-02.
-- [ ] 2. **The umbrella reminder, end to end** on the test Nexus ([104](104-routines.md)): Annie, one routine, one WhatsApp
-      message. It tests the whole chain without money or a new account.
-- [ ] 3. Read-only: calendar, then orders and deliveries from email.
-- [ ] 4. Look, prepare, commit (2 above), before the first area that can commit. Food is left out for now (user,
+- [ ] 2. Reporting back (103, step 4; NEX-5) and one-off reminders (104, step 5; NEX-6).
+- [ ] 3. **The trial**, one day on the test Nexus (below). It replaces the umbrella week.
+- [ ] 4. WhatsApp joins the Nexus the user uses every day (NEX-3): after one clean trial day, with automatic start, restart
+      after a crash and an off switch, and after asking the user. The test Nexus cannot see his everyday sessions, so
+      reports become really useful only then.
+- [ ] 5. Annie, read-only (NEX-7): meetings (no account needed), calendar, order emails, then location. Before calendar and
+      email, each connection is limited to chosen agents; today the `connections` toolbox gives an agent all of them.
+      Google can grant read-only access, so sending and deleting are impossible at the source. Needs the user's sign-in.
+- [ ] 6. Passing a friend's question on (103, step 5b; NEX-5), after messaging someone first (98, A5; NEX-2).
+- [ ] 7. Look, prepare, commit (NEX-8), before the first area that can commit. Food is left out for now (user,
       2027-01-01).
-- [ ] 5. WhatsApp joins the Nexus the user uses every day, after some days without a lost, repeated or misordered
-      message, groups that hold against attempts to break out, and recovery from sleep, network loss and restarts.
-- [ ] 6. Areas in Rune. Then money, read-only.
+- [ ] 8. Areas in Rune, then money, read-only (NEX-11).
+
+Any time: agents in Rune (103, step 8; NEX-10). Separate: voice (103, step 6; NEX-9), which first needs a speed test with
+real models.
+
+### The trial
+
+From WhatsApp: "Ask Nex to do X in project Y and tell me when it is done or needs me", and "Remind me at 5 to call Ravi".
+Chosen because in the 30 days before, the user asked to be told or reminded in 28 messages, about 19 of them on coding
+(approximate). It passes when, in one day:
+
+- [ ] A finished job sends one message.
+- [ ] A job with a question sends it; the user answers "2" and the work continues.
+- [ ] A risky command is shown in full, and one yes runs only that command.
+- [ ] The reminder comes once, at 5.
+- [ ] A restart of Core or of the bridge loses and repeats nothing (tested by the builder).
+- [ ] A friend in a group can neither trigger nor see any of it.
 
 ## Choices for the user
 
 1. May the Manager message the user when work they asked for is done or needs a yes? The whole idea needs it.
    **Answered (2027-01-01): yes, when the user asked for it.** That includes things to watch for ([104](104-routines.md)).
-2. Which area comes first? **Answered (2027-01-01): not food for now;** the umbrella reminder is first.
+2. Which area comes first? **Answered (2027-01-01): not food for now;** the umbrella reminder was first. Since 2027-01-02 the
+   trial above comes first.
 
 Answered by the user (2027-01-01), see [103](103-named-agents.md): agents know each other and hand work over; memories are
 not shared; Nex answers by voice at the computer.

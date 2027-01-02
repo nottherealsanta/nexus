@@ -1,7 +1,7 @@
 # 104 — Routines: an agent tells you what you asked it to watch for
 
-State: **steps 1 to 3a on `main`** (2027-01-02), not released; tried on the test Nexus. Next: the user
-asks for the umbrella on WhatsApp and lives with it (step 4). Part of [101](101-connections.md); needs step 2
+State: **steps 1 to 3a on `main`** (2027-01-02), not released; tried on the test Nexus. Next: one-off reminders (step 5), part
+of the trial in [101](101-connections.md#the-trial), which replaces the umbrella week. Needs step 2
 of [103](103-named-agents.md) (Annie running).
 
 ## Goal
@@ -108,8 +108,10 @@ meaning of "will rain" in the line or the instructions. No new tool unless that 
       agent cannot add a line through another one that the user did not ask for; text told from a page marks the
       conversation; a run that cannot start is reported; a `weather` tool for Annie, because she could not verify a
       forecast on news pages.
-- [ ] 4. The umbrella on the test Nexus for a week, asked for on WhatsApp.
-- [ ] 5. *Once*: "remind me at 5 to call Ravi".
+- [x] 4. Dropped 2027-01-02: the umbrella for a week. It waits for rain; the [trial in 101](101-connections.md#the-trial)
+      replaces it. The umbrella line itself keeps working.
+- [ ] 5. *Once*: "remind me at 5 to call Ravi" (NEX-6). One message at its time through the door it was asked from, without a
+      model run; a restart at that time still gives exactly one.
 
 ## Checks that matter
 

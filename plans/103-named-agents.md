@@ -132,8 +132,8 @@ The user asking in a group gets the same limit, because others read the answer. 
       Python).
 - [x] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core. Reviewed twice; text from
       outside, the exact request in the question, and the yes that belongs to it are described below.
-- [ ] 4. Hearing back: an agent reports when something the user asked for is done or needs a yes. Shares its way of
-      reaching the user with routines ([104](104-routines.md), "Telling the user"); build it once.
+- [ ] 4. Reporting back: an agent reports when something the user asked for is done or needs a yes (design below; NEX-5).
+      Uses the same outbox as routines ([104](104-routines.md), "Telling the user").
 - [x] 5a. Knuth answers the user's WhatsApp chat and can list and read the WhatsApp chats; in groups he has his name and
       character and nothing else. Running on the test Nexus with the user's account since 2027-01-02.
 - [ ] 5b. Passing a friend's question on to the user. Needs outgoing messages ([104](104-routines.md), step 2).
@@ -143,7 +143,21 @@ The user asking in a group gets the same limit, because others read the answer. 
       agent, the user's words without the context block, tickets of all projects. Left: New agent, edit character and
       memory.
 
-Steps 1 to 5 are Core, in this order. Step 8 can follow step 2.
+The order of what is left, together with 101 and 104, is in [101](101-connections.md#order-of-work).
+
+## Reporting back (decided 2027-01-02)
+
+- **A report follows the session, not a ticket.** Core stores a durable link from the coding session to the user's door when
+  Nex starts or steers it. This changes the earlier rule that such work becomes a ticket: most jobs are too small for one,
+  and whether tickets stay is decided only after 2027-01-08. When the session has a ticket, its questions are reported too.
+- **When:** always for work handed over from the user's direct WhatsApp chat; at the computer only when he asks for it.
+- **What:** one message each for done, failed, a question, and an approval (with the complete command). Done means that the agent,
+  its sub agents and its background jobs have all finished; the end of a turn alone is not done.
+- **Exactly once:** each event of a session is reported once, also across a restart of Core or the bridge.
+- **The answer** goes word for word, by Core, to the question it belongs to, without an extra yes, although the report marked
+  Knuth's conversation as holding outside text. It is accepted only from the user's own typed words in his direct chat. With
+  several open questions, a bare "yes" or number chooses none and Knuth asks which one. A yes counts for that one action.
+- **Only the owner's direct chat** may receive a report. Groups and friends' chats can neither cause nor see one.
 
 ## Voice: the voice is the agent (researched 2027-01-01)
 
@@ -179,15 +193,13 @@ the same ten spoken requests. Under about 2 s, one brain is enough and the quick
 
 [Tickets](102-tickets.md) are built at the same time by another session, land first, and this work is merged after them.
 
-- **Hearing back (step 4) uses tickets; it does not get its own machinery.** A ticket already keeps lasting work, says what
-  needs the user (a decision, a review), and resumes when he answers. Work that outlives one answer becomes a ticket:
-  Nex's coding work in its project, Annie's in no project (`GEN`). What is missing there and comes from here: telling the
-  user through the door he used, and taking his "yes" from WhatsApp as the answer to that one ticket.
+- **Reporting back (step 4) does not need a ticket** (2027-01-02, see above); before, work that outlives one answer was to
+  become one. Revisit when tickets are kept or stopped (≥ 2027-01-08).
 - Quick questions between agents stay `ask_agent` and make no ticket.
 - General agents need the `ticket` tool. Knuth in groups and friends' chats must never have it: to be tested after the
   merge, because tickets are offered to new sessions by default.
 - In Rune, the Board shows tickets across all projects while General is selected.
-- To agree with that plan before step 4: tickets limit automatic starts and voice until the week of trial is over.
+- Tickets limit automatic starts and voice until the week of trial is over; reporting back starts nothing by itself.
 
 ## Checks that matter
 
