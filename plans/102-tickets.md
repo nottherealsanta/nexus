@@ -166,8 +166,10 @@ first; Done is latest first.
   columns). Under the title: its state in words. Left: question with options and an answer box, Now, Done when, and the log
   as **What happened** with pictures. Right: sessions (open on click), Goal, Decisions, worktree, branch and plan. Fixed below:
   **Start**, **Continue** or **Open session**. A review has **Accept** and **Send back**; once an option is picked, **Send answer**.
+  Beside Start, and beside a Continue that needs a new session, are the agent, model and reasoning effort it will use; each opens
+  the composer's list (user, 2027-01-02).
 - **New ticket** asks for a title, a goal, the project and "Work in a new worktree" (off), with **Create** and **Create and start**. Mic dictates live into the goal (user, 2027-01-02). Without a title, the goal's first
-  sentence is used, cut at a word within 80 characters.
+  sentence is used, cut at a word within 80 characters. With a project it also has the agent, model and effort, kept on the ticket when picked.
 - Done holds the last 24 hours; older ones are under **Archived**, a closed row with a count below it (user, 2027-01-02).
   Archived is only a place on the board: the file keeps `status: done`, and the ticket opens and continues as before.
 

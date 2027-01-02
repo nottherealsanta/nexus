@@ -196,8 +196,10 @@ Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop 
   what goes on: the question and its answer, Now, Done when, What happened. At the right is its background: Sessions, Goal,
   Decisions, Workspace. In a narrow window the background follows below. The next step (Start, Continue, Open session) is
   fixed at the bottom with its message box. Options are bordered rows with a radio mark, and "Recommended" in grey.
+  Where the next step starts a session, its agent, model and effort stand before the button, drawn as in the composer.
 - **New ticket**: type straight onto the panel, without boxes or labels. The project is in the header; Create and Create
-  and start are the same size, with Mic before them. Speech appears in the goal as it is spoken.
+  and start are the same size, with Mic before them. Speech appears in the goal as it is spoken. Agent, model and effort are
+  one line under the goal.
 
 ## Phone
 
