@@ -2467,6 +2467,67 @@ async fn general_agents_api_lists_builtins_custom_agents_and_problems() {
 }
 
 #[tokio::test]
+async fn general_agents_api_creates_validated_agents_without_overwriting() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let id = "api-created-test";
+    let dir = home().join("general").join(id);
+    let _ = std::fs::remove_dir_all(&dir);
+    let builtin_path = home().join("general/nex/agent.md");
+    let builtin_before = std::fs::read(&builtin_path).ok();
+    let request = json!({
+        "id": id,
+        "name": "Helper: #1",
+        "description": "A: helper # description",
+        "character": "You are a careful helper."
+    });
+
+    let (status, created) = send(&env.app, "POST", "/api/general/agents", request.clone()).await;
+    assert_eq!(status, 201, "{created}");
+    assert_eq!(created["id"], id);
+    assert_eq!(created["name"], "Helper: #1");
+    assert_eq!(created["description"], "A: helper # description");
+    assert_eq!(created["toolboxes"], json!([]));
+    assert_eq!(created["body"], "You are a careful helper.");
+    assert_eq!(created["builtin"], false);
+
+    let (status, response) = get(&env.app, "/api/general/agents").await;
+    assert_eq!(status, 200);
+    let listed = json_body(&response);
+    assert!(listed["agents"].as_array().unwrap().iter().any(|agent| agent["id"] == id), "{listed}");
+    let on_disk = std::fs::read(dir.join("agent.md")).unwrap();
+    assert!(String::from_utf8_lossy(&on_disk).contains("toolboxes: []"));
+
+    let (status, duplicate) = send(&env.app, "POST", "/api/general/agents", request).await;
+    assert_eq!(status, 409, "{duplicate}");
+    assert_eq!(duplicate["code"], "agent_exists");
+    assert_eq!(std::fs::read(dir.join("agent.md")).unwrap(), on_disk);
+
+    let (status, builtin) = send(
+        &env.app,
+        "POST",
+        "/api/general/agents",
+        json!({"id":"nex", "name":"Overwritten", "description":"No", "character":"No"}),
+    )
+    .await;
+    assert_eq!(status, 409, "{builtin}");
+    assert_eq!(std::fs::read(&builtin_path).ok(), builtin_before);
+
+    for invalid in [
+        json!({"id":"../outside", "name":"Name", "description":"Description", "character":"Body"}),
+        json!({"id":"bad-name", "name":"two\nlines", "description":"Description", "character":"Body"}),
+        json!({"id":"missing-fields"}),
+        json!({"id":"extra-field", "name":"Name", "description":"Description", "character":"Body", "toolboxes":["computer"]}),
+    ] {
+        let (status, response) = send(&env.app, "POST", "/api/general/agents", invalid).await;
+        assert_eq!(status, 400, "{response}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    env.app.shutdown().await;
+}
+
+#[tokio::test]
 async fn manager_soul_and_memory_routes_use_general_nex_and_keep_frontmatter() {
     let _lock = settings_lock().lock().await;
     let env = env();

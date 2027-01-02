@@ -472,6 +472,70 @@ pub fn parse_agent_file(id: &str, path: &Path) -> Result<GeneralAgent, String> {
     parse_agent_text(id, &path.to_string_lossy(), &raw)
 }
 
+#[derive(Debug)]
+pub enum CreateAgentError {
+    Invalid(String),
+    Exists,
+    Io(String),
+}
+
+/// Create a new user agent without replacing any existing directory or built-in agent.
+pub fn create_agent(
+    home: &Path,
+    id: &str,
+    name: &str,
+    description: &str,
+    character: &str,
+) -> Result<GeneralAgent, CreateAgentError> {
+    if !valid_id(id) {
+        return Err(CreateAgentError::Invalid(
+            "id must be 1-32 lowercase letters, digits or '-', starting with a letter".into(),
+        ));
+    }
+    if builtin_agent(id).is_some() {
+        return Err(CreateAgentError::Exists);
+    }
+    let name = serde_json::to_string(name).expect("serializing a string cannot fail");
+    let description = serde_json::to_string(description).expect("serializing a string cannot fail");
+    let content = format!("---\nname: {name}\ndescription: {description}\ntoolboxes: []\n---\n{character}");
+    let path = agent_path(home, id);
+    let agent = parse_agent_text(id, &path.to_string_lossy(), content.as_bytes())
+        .map_err(CreateAgentError::Invalid)?;
+
+    let root = general_dir(home);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&root)
+        .map_err(|error| CreateAgentError::Io(error.to_string()))?;
+    let canonical_home = fs::canonicalize(home).map_err(|error| CreateAgentError::Io(error.to_string()))?;
+    let canonical_root = fs::canonicalize(&root).map_err(|error| CreateAgentError::Io(error.to_string()))?;
+    if !canonical_root.starts_with(&canonical_home) {
+        return Err(CreateAgentError::Invalid("the General agents directory leads outside the Nexus home".into()));
+    }
+
+    let dir = agent_dir(home, id);
+    match fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(CreateAgentError::Exists),
+        Err(error) => return Err(CreateAgentError::Io(error.to_string())),
+    }
+    let mut file = match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+        Ok(file) => file,
+        Err(error) => {
+            let _ = fs::remove_dir(&dir);
+            return Err(CreateAgentError::Io(error.to_string()));
+        }
+    };
+    if let Err(error) = file.write_all(content.as_bytes()) {
+        drop(file);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_dir(&dir);
+        return Err(CreateAgentError::Io(error.to_string()));
+    }
+    Ok(agent)
+}
+
 fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }

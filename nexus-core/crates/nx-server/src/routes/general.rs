@@ -55,6 +55,45 @@ pub fn agents(app: Arc<App>, _ctx: Ctx) -> Reply {
     })
 }
 
+/// `POST /api/general/agents`: create a new agent with no toolboxes by default.
+pub fn create_agent(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let body = ctx.body().await?;
+        let allowed = ["id", "name", "description", "character"];
+        if let Some(key) = body.keys().find(|key| !allowed.contains(&key.as_str())) {
+            return Err(CoreError::Invalid(format!("unknown field {key:?}")));
+        }
+        let required = |key: &str| -> Result<String, CoreError> {
+            body
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| CoreError::Invalid(format!("{key} must be a string")))
+        };
+        let id = required("id")?;
+        let name = required("name")?;
+        let description = required("description")?;
+        let character = required("character")?;
+        let registry = registry(&app)?;
+        let home = registry.home().to_path_buf();
+        let created = tokio::task::spawn_blocking(move || {
+            general::create_agent(&home, &id, &name, &description, &character)
+        })
+        .await
+        .map_err(|error| CoreError::Internal(format!("agent creation failed: {error}")))?;
+        let agent = match created {
+            Ok(agent) => agent,
+            Err(general::CreateAgentError::Invalid(error)) => return Err(CoreError::Invalid(error)),
+            Err(general::CreateAgentError::Exists) => {
+                return Err(conflict("an agent with that id already exists".into(), "agent_exists"));
+            }
+            Err(general::CreateAgentError::Io(error)) => return Err(CoreError::Internal(error)),
+        };
+        registry.refresh_async().await.map_err(CoreError::Internal)?;
+        Ok(HttpResponse::json_with(201, &agent.to_json(true), no_store()))
+    })
+}
+
 pub fn agent(app: Arc<App>, ctx: Ctx) -> Reply {
     Box::pin(async move {
         let id = ctx.param("id").to_owned();
