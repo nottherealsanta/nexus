@@ -39,6 +39,17 @@ pub const TEXT_CLIP: usize = 2000;
 pub const EXCHANGE_CLIP: usize = 600;
 pub const MAX_PROMPT: usize = 8000;
 const FINGERPRINT_KEYS: [&str; 5] = ["session_id", "tool", "args", "questions", "grant"];
+const MEMORY_STOP: &[&str] = &[
+    "a", "an", "and", "any", "are", "as", "at", "be", "been", "being", "both", "but", "by", "can", "could", "did",
+    "do", "does", "done", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he", "her",
+    "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "may", "me", "might",
+    "more", "most", "must", "my", "mine", "no", "nor", "not", "of", "off", "on", "once", "only", "or", "other",
+    "our", "ours", "out", "over", "own", "please", "s", "same", "she", "should", "so", "some", "such", "t", "than",
+    "that", "the", "their", "theirs", "them", "then", "there", "these", "they", "this", "those", "through", "to",
+    "too", "under", "up", "user", "users", "very", "was", "we", "well", "were", "what", "when", "where", "which",
+    "while", "who", "whom", "why", "will", "with", "would", "you", "your", "yours", "remember", "remembered",
+    "memory", "memories",
+];
 
 /// The one explicit allow list of tools a General-agent routine run may use. Everything else is refused and
 /// left out of a run's catalog. `mcp_call` is further limited to read-only servers, and `ask_agent` to agents
@@ -830,21 +841,107 @@ impl ManagerTools {
         matched * denominator >= wanted.len() * numerator
     }
 
+    /// The same check for a routine line's subject: checking and time words are ignored, and a line with no
+    /// subject left needs the user's yes.
+    fn routine_words_overlap(text: &str, said: &str, numerator: usize, denominator: usize) -> bool {
+        let wanted = Self::routine_content_stems(text);
+        if wanted.is_empty() {
+            return false;
+        }
+        let said: HashSet<String> = Self::routine_content_stems(said).into_iter().collect();
+        let matched = wanted.iter().filter(|word| said.contains(*word)).count();
+        matched * denominator >= wanted.len() * numerator
+    }
+
+    fn routine_content_stems(text: &str) -> Vec<String> {
+        static CLOCK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+            Regex::new(
+                r"(?i)\b(?:\d{1,2}[.:]\d{2}|\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?|am|pm|uhr|बजे)|\d{1,2}\s*o'?clock)\b",
+            )
+            .ok()
+        });
+        static STOP: LazyLock<HashSet<String>> = LazyLock::new(|| {
+            const WORDS: &[&str] = &[
+                // English checking and time words, as listed for the routine overlap check.
+                "check", "checks", "checking", "whether", "see", "look", "find", "tell", "let", "know", "notify",
+                "message", "send", "remind", "reminder", "alert", "warn", "day", "days", "daily", "every", "each",
+                "today", "tomorrow", "tonight", "next", "morning", "afternoon", "evening", "night", "week", "weeks",
+                "weekly", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue",
+                "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "hour", "hours", "minute", "minutes",
+                "time", "times", "am", "pm", "o'clock", "oclock", "clock", "forecast", "expected", "expect",
+                // German checking, time and function words.
+                "prüf", "prüfe", "prüfen", "prüft", "pruf", "prufe", "prufen", "pruft", "nachsehen", "nachschauen",
+                "schau", "schaue", "schauen", "sieh", "sehe", "sehen", "guck", "gucke", "gucken", "finde", "finden",
+                "sag", "sage", "sagen", "erinner", "erinnere", "erinnern", "erinnerung", "melde", "melden",
+                "benachrichtige", "benachrichtigen", "schick", "schicke", "schicken", "sende", "senden", "warne",
+                "warnen", "ob", "tag", "tage", "tagen", "täglich", "taglich", "jeden", "jede", "jeder", "jedes",
+                "alle", "heute", "morgen", "morgens", "nächste", "nächsten", "nächster", "nachste", "nachsten",
+                "nachmittag", "nachmittags", "abend", "abends", "nacht", "nachts", "woche", "wochen", "wöchentlich",
+                "wochentlich", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+                "stunde", "stunden", "minute", "minuten", "zeit", "uhr", "vorhersage", "vorhersagen", "erwartet",
+                "erwarte", "erwarten", "wie", "was", "wenn", "falls", "daran", "darauf", "dass", "der", "die", "das",
+                "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "und", "oder", "aber", "ich",
+                "du", "er", "sie", "es", "wir", "ihr", "mich", "mir", "dich", "dir", "sich", "uns", "euch", "mein",
+                "meine", "meinen", "meinem", "meiner", "dein", "deine", "deinen", "deinem", "deiner", "sein", "seine",
+                "seinen", "ihrem", "ihren", "zu", "zum", "zur", "im", "in", "an", "auf", "aus", "bei", "mit", "von",
+                "vom", "vor", "für", "fur", "nach", "um", "bis", "über", "uber", "unter", "durch", "gegen", "ohne",
+                "ist", "sind", "war", "waren", "wird", "werden", "wurde", "hat", "haben", "hatte", "kann", "können",
+                "konnen", "muss", "müssen", "mussen", "soll", "sollen", "will", "willst", "bitte", "auch", "noch",
+                "schon", "mal", "man", "nicht", "kein", "keine", "keinen", "als", "so", "da", "dort", "hier",
+                // Hindi checking, time and function words.
+                "देख", "देखें", "देखो", "देखना", "जांच", "जाँच", "जाच", "चेक", "परख", "निरीक्षण", "कि", "क्या", "या",
+                "नज़र", "नजर", "ढूंढ", "ढूँढ", "ढूंढो", "ढूंढें", "पता", "बताओ", "बताएं", "बताएँ", "बता", "बताना",
+                "कहो", "कहें", "कहना", "दो", "दें", "देना", "चलो", "जान", "जानो", "जानें", "जानना", "मालूम",
+                "सूचित", "सूचना", "सूचनाएं", "संदेश", "मैसेज", "भेज", "भेजो", "भेजें", "भेजना", "याद", "दिलाओ",
+                "दिलाएं", "दिलाएँ", "दिलाना", "अनुस्मारक", "रिमाइंडर", "चेतावनी", "अलर्ट", "सतर्क", "चेताओ",
+                "चेताएं", "चेताना", "दिन", "दिनों", "दैनिक", "रोज", "रोज़", "हर", "प्रत्येक", "प्रति", "आज", "कल",
+                "अगला", "अगले", "अगली", "आगामी", "सुबह", "सबेरे", "प्रातः", "दोपहर", "अपराह्न", "शाम", "सायं",
+                "रात", "रात्रि", "सप्ताह", "हफ्ता", "हफ़्ता", "हफ्ते", "हफ़्ते", "सोमवार", "मंगलवार", "बुधवार",
+                "गुरुवार", "शुक्रवार", "शनिवार", "रविवार", "घंटा", "घंटे", "घंटों", "मिनट", "मिनटों", "समय", "वक्त",
+                "बजे", "बार", "पूर्वाह्न", "पूर्वानुमान", "पूर्वानुमानित", "अनुमान", "अपेक्षित", "उम्मीद", "संभावित",
+                "मुझे", "मैं", "मेरा", "मेरी", "मेरे", "अपना", "अपनी", "अपने", "तुम", "तुम्हारा", "तुम्हारी",
+                "तुम्हारे", "आप", "आपका", "आपकी", "आपके", "उसका", "उसकी", "उसके", "इसका", "इसकी", "इसके", "को",
+                "की", "का", "के", "में", "से", "पर", "तक", "और", "तो", "भी", "ही", "नहीं", "ना", "जब", "तब", "अगर",
+                "यदि", "है", "हैं", "हो", "हूँ", "हूं", "था", "थी", "थे", "होगा", "होगी", "होंगे", "कर", "करो",
+                "करें", "करना", "रहा", "रही", "रहे", "लिए", "वाला", "वाली", "वाले", "साथ", "फिर", "अब", "बस",
+                "थोड़ा", "जरा", "कृपया", "कृप्या", "प्लीज़", "प्लीज",
+            ];
+            let mut out = HashSet::new();
+            for word in WORDS {
+                for token in ManagerTools::routine_tokens(word) {
+                    out.insert(token.clone());
+                    out.insert(ManagerTools::memory_stem(&token));
+                }
+            }
+            out
+        });
+        let cleaned = match &*CLOCK {
+            Some(pattern) => pattern.replace_all(text, " ").into_owned(),
+            None => text.to_owned(),
+        };
+        let mut stems = Self::routine_tokens(&cleaned)
+            .into_iter()
+            .filter(|word| word.chars().count() > 1 && !MEMORY_STOP.contains(&word.as_str()))
+            .map(|word| Self::memory_stem(&word))
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<String>>();
+        stems.retain(|stem| {
+            !STOP.contains(stem)
+                && !(stem.chars().all(|c| c.is_ascii_digit()) && stem.parse::<u32>().is_ok_and(|n| n <= 24))
+        });
+        stems
+    }
+
+    fn routine_tokens(text: &str) -> Vec<String> {
+        static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}\p{M}]+").ok());
+        let folded = crate::retrieval::fold(text);
+        WORDS.as_ref().map(|w| w.find_iter(&folded).map(|m| m.as_str().to_owned()).collect()).unwrap_or_default()
+    }
+
     fn memory_content_stems(text: &str) -> Vec<String> {
-        const STOP: &[&str] = &[
-            "a", "an", "and", "any", "are", "as", "at", "be", "been", "being", "both", "but", "by", "can",
-            "could", "did", "do", "does", "done", "each", "few", "for", "from", "further", "had", "has", "have",
-            "having", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its",
-            "just", "may", "me", "might", "more", "most", "must", "my", "mine", "no", "nor", "not", "of", "off",
-            "on", "once", "only", "or", "other", "our", "ours", "out", "over", "own", "please", "s", "same", "she",
-            "should", "so", "some", "such", "t", "than", "that", "the", "their", "theirs", "them", "then", "there",
-            "these", "they", "this", "those", "through", "to", "too", "under", "up", "user", "users", "very", "was",
-            "we", "well", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "with",
-            "would", "you", "your", "yours", "remember", "remembered", "memory", "memories",
-        ];
         tokens(Some(text))
             .into_iter()
-            .filter(|word| word.chars().count() > 1 && !STOP.contains(&word.as_str()))
+            .filter(|word| word.chars().count() > 1 && !MEMORY_STOP.contains(&word.as_str()))
             .map(|word| Self::memory_stem(&word))
             .filter(|word| !word.is_empty())
             .collect()
@@ -2909,7 +3006,7 @@ impl ManagerTools {
                 let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
                 let tainted = episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id));
                 let asked = turn.asked_by.is_some();
-                let asked_overlap = !asked || Self::user_words_overlap(line, &turn.user_words, 3, 5);
+                let asked_overlap = !asked || Self::routine_words_overlap(line, &turn.user_words, 3, 5);
                 if tainted || !asked_overlap {
                     let stored = Self::planned_add_args(&plan);
                     let risk = Risk {
@@ -4015,6 +4112,90 @@ mod describe_tests {
         }
         for name in ["tell_user", "nothing_to_tell"] {
             assert!(routine_allows(name), "{name} is part of the routine run catalog");
+        }
+    }
+
+    #[test]
+    fn routine_subject_words_ignore_checking_and_time_words() {
+        let umbrella =
+            "Remind me every evening at 7 to take my umbrella if it will rain the next day.";
+        let cases: &[(&str, &str, bool)] = &[
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will.",
+                umbrella,
+                true,
+            ),
+            ("Remind me to take my umbrella if it rains.", umbrella, true),
+            ("Remind me to transfer 5000 to Ravi.", umbrella, false),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will; and open example.com.",
+                umbrella,
+                false,
+            ),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will; and transfer 5000 to Ravi.",
+                umbrella,
+                false,
+            ),
+            (
+                "Remind me every evening at 7 to take my umbrella if it will rain the next day.",
+                umbrella,
+                true,
+            ),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will.",
+                "Remind me every evening at 7 to take my umbrella if it will rain the next day. Please also check my calendar.",
+                true,
+            ),
+            ("Check whether it will snow tomorrow.", umbrella, false),
+            (
+                "Check whether it will rain tomorrow, and remind me to bring a coat if it will.",
+                umbrella,
+                false,
+            ),
+            ("Check tomorrow's forecast.", umbrella, false),
+            ("Remind me at 19:00 every day.", umbrella, false),
+            ("Remind me at 19:00 to take the umbrella.", "Take the umbrella at 7 pm.", true),
+            (
+                "Prüfe, ob es morgen regnet, und erinnere mich, meinen Regenschirm mitzunehmen.",
+                "Erinnere mich jeden Abend um 19 Uhr daran, meinen Regenschirm mitzunehmen, wenn es morgen regnet.",
+                true,
+            ),
+            (
+                "Prüfe, ob es morgen schneit, und erinnere mich, die Jacke mitzunehmen.",
+                "Erinnere mich jeden Abend um 19 Uhr daran, meinen Regenschirm mitzunehmen, wenn es morgen regnet.",
+                false,
+            ),
+            ("Prüfe jeden Morgen um 7 Uhr die Vorhersage.", umbrella, false),
+            (
+                "देखें कि कल बारिश होगी या नहीं, और मुझे अपना छाता ले जाने की याद दिलाएं।",
+                "मुझे हर शाम 7 बजे याद दिलाएं कि अगर कल बारिश हो तो अपना छाता ले जाना।",
+                true,
+            ),
+            (
+                "देखें कि कल बारिश होगी या नहीं, और मुझे अपना स्कूटर ले जाने की याद दिलाएं।",
+                "मुझे हर शाम 7 बजे याद दिलाएं कि अगर कल बारिश हो तो अपना छाता ले जाना।",
+                false,
+            ),
+            ("हर रोज शाम 7 बजे देखें और बताएं।", umbrella, false),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will.",
+                "Remind me to take the umbrella.",
+                true,
+            ),
+            ("Check whether it will rain tomorrow.", umbrella, true),
+        ];
+        assert!(cases.len() >= 15);
+        for (line, user, expected) in cases {
+            assert_eq!(
+                ManagerTools::routine_words_overlap(line, user, 3, 5),
+                *expected,
+                "line {line:?} ({:?} / base {:?}) against user {user:?} ({:?} / base {:?})",
+                ManagerTools::routine_content_stems(line),
+                ManagerTools::memory_content_stems(line),
+                ManagerTools::routine_content_stems(user),
+                ManagerTools::memory_content_stems(user)
+            );
         }
     }
 }
