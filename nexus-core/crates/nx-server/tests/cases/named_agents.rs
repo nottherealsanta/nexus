@@ -2659,6 +2659,7 @@ async fn forwarded_wake_chat_and_others_cannot_ask_another_agent() {
             authority: true,
             user_words: "hi".into(),
             user_source: "typed".into(),
+            user_via: None,
             asking_utterance: 1,
         };
         let error = nx_manager::peers::enqueue_ask(&annie_service, req).err().expect("others must be refused");

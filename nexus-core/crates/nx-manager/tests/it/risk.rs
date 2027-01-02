@@ -437,6 +437,7 @@ fn ask_and_tainted_confirmations_are_stale_after_the_next_utterance() {
             request: "run it".into(),
             user_words: "ask nex".into(),
             user_source: "typed".into(),
+            user_via: None,
         },
         Risk { kind: RiskKind::Permission, reason: "tainted".into() },
         false,

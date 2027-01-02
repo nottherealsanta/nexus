@@ -306,6 +306,8 @@ pub struct Utterance {
     pub voice_transcript: Option<String>,
     pub voice_hint: Option<String>,
     pub via: Option<String>,
+    /// The door of the user's own message in an ask chain (`whatsapp`); set on asked turns.
+    pub user_via: Option<String>,
     pub quoted: Option<QuotedMessage>,
     pub message: Option<MessageKey>,
     pub source_tainted: bool,
@@ -332,6 +334,7 @@ impl Utterance {
             voice_transcript: None,
             voice_hint: None,
             via: None,
+            user_via: None,
             quoted: None,
             message: None,
             source_tainted: false,

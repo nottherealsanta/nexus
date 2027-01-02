@@ -810,13 +810,18 @@ impl ManagerTools {
         {
             user_text.push_str(&turn.heard);
         }
+        Self::user_words_overlap(text, &user_text, 4, 5)
+    }
+
+    /// Whether at least `percent`% of the content words of `text` occur in `said`.
+    fn user_words_overlap(text: &str, said: &str, numerator: usize, denominator: usize) -> bool {
         let wanted = Self::memory_content_stems(text);
         if wanted.is_empty() {
             return true;
         }
-        let said: HashSet<String> = Self::memory_content_stems(&user_text).into_iter().collect();
+        let said: HashSet<String> = Self::memory_content_stems(said).into_iter().collect();
         let matched = wanted.iter().filter(|word| said.contains(*word)).count();
-        matched * 5 >= wanted.len() * 4
+        matched * denominator >= wanted.len() * numerator
     }
 
     fn memory_content_stems(text: &str) -> Vec<String> {
@@ -2887,15 +2892,22 @@ impl ManagerTools {
                 let line = args.get("line").and_then(Value::as_str).unwrap_or("");
                 let time = args.get("time").cloned().unwrap_or(Value::Null);
                 let routine = args.get("routine").cloned().unwrap_or(Value::Null);
-                let door = (turn.via.as_deref() == Some("whatsapp")).then_some("WhatsApp");
+                let door = (turn.user_via.as_deref() == Some("whatsapp")).then_some("WhatsApp");
                 let plan = routines::plan_add(svc.agent_id(), line, &time, &routine, door)
                     .map_err(ToolError::new)?;
                 let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
-                if episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id)) {
+                let tainted = episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id));
+                let asked = turn.asked_by.is_some();
+                let asked_overlap = !asked || Self::user_words_overlap(line, &turn.user_words, 3, 5);
+                if tainted || !asked_overlap {
                     let stored = Self::planned_add_args(&plan);
                     let risk = Risk {
                         kind: RiskKind::Permission,
-                        reason: "this adds a routine line after outside text was received".into(),
+                        reason: if !asked_overlap {
+                            "this adds a routine line the user did not ask for through another agent".into()
+                        } else {
+                            "this adds a routine line after outside text was received".into()
+                        },
                     };
                     self.stop_for_confirmation(svc, "routine", &stored, risk)?;
                     return Err(ToolError::new("the routine change was not stored"));
@@ -2915,7 +2927,9 @@ impl ManagerTools {
                     .ok_or_else(|| ToolError::new("id must be a routine line id from routine list"))?
                     .to_owned();
                 let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
-                if episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id)) {
+                let tainted = episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id));
+                let asked = turn.asked_by.is_some();
+                if tainted || asked {
                     let lines = routines::list(svc.agent_id(), None).map_err(ToolError::new)?;
                     let Some(line) = lines.iter().find(|line| line.id == id) else {
                         return Err(ToolError::new("no routine line has that id"));
@@ -2933,7 +2947,11 @@ impl ManagerTools {
                     });
                     let risk = Risk {
                         kind: RiskKind::Permission,
-                        reason: "this removes a routine line after outside text was received".into(),
+                        reason: if asked && !tainted {
+                            "this removes a routine line on another agent's request".into()
+                        } else {
+                            "this removes a routine line after outside text was received".into()
+                        },
                     };
                     self.stop_for_confirmation(svc, "routine", &stored, risk)?;
                     return Err(ToolError::new("the routine change was not stored"));

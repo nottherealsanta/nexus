@@ -110,6 +110,7 @@ pub struct AskRequest {
     pub authority: bool,
     pub user_words: String,
     pub user_source: String,
+    pub user_via: Option<String>,
     pub asking_utterance: u64,
 }
 
@@ -215,6 +216,7 @@ fn enqueue_ask_inner(
     utterance.granted = Some(req.authority);
     utterance.user_words = Some(req.user_words);
     utterance.user_source = Some(req.user_source);
+    utterance.user_via = req.user_via;
     utterance.via = Some(req.asker_id);
     utterance.asked_by = Some(asked_by);
     utterance.ask_reply = Some(reply.clone());
@@ -450,6 +452,7 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
             request: request.clone(),
             user_words: turn.user_words.clone(),
             user_source: turn.user_source.clone(),
+            user_via: turn.user_via.clone(),
         };
         let risk = Risk {
             kind: RiskKind::Permission,
@@ -517,6 +520,7 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
         turn.authority(),
         turn.user_words.clone(),
         turn.user_source.clone(),
+        turn.user_via.clone(),
         asking,
         Some(wait_edge),
         tainted,
@@ -584,6 +588,7 @@ pub async fn routine_ask(
         authority: false,
         user_words: String::new(),
         user_source: "automation".into(),
+        user_via: None,
         asking_utterance: 0,
     };
     let enqueued = match enqueue_ask(&target_service, req) {
@@ -641,6 +646,7 @@ async fn begin_and_wait(
     authority: bool,
     user_words: String,
     user_source: String,
+    user_via: Option<String>,
     mut asking: Asking,
     wait_edge: Option<crate::registry::WaitEdge>,
     source_tainted: bool,
@@ -656,6 +662,7 @@ async fn begin_and_wait(
         authority,
         user_words,
         user_source,
+        user_via,
         asking_utterance: turn.utterance,
     };
     let enqueued = match enqueue_ask_inner(&target_service, req, source_tainted, taint_bypass) {
@@ -791,6 +798,7 @@ pub async fn run_confirmed_ask(svc: &ManagerService, pending: &Pending) -> Resul
         true,
         ask.user_words,
         ask.user_source,
+        ask.user_via,
         asking,
         wait_edge,
         source_tainted,

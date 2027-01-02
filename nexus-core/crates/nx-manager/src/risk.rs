@@ -59,6 +59,7 @@ pub struct AskPending {
     pub request: String,
     pub user_words: String,
     pub user_source: String,
+    pub user_via: Option<String>,
 }
 
 /// A risky call waiting for the user's confirmation.

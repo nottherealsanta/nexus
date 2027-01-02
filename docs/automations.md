@@ -128,9 +128,11 @@ new request joins the routine whose time fits (within 30 minutes), or the `routi
 name. Hand-written lines and frontmatter are kept when the `routine` tool adds or removes a line; removing the last
 line deletes the file. A General agent adds or removes lines with its `routine` tool only on the user's own request
 in an Owner conversation, never from forwarded or quoted text, web pages or routine runs; a tainted conversation
-confirms it through `run_confirmed` first. It is never available in a WhatsApp group or friend chat. The `routine`
-tool is `list` (`HH:MM routine · day · text [id]`), `add` (`line`, optional `time` and `routine`; at most 300
-characters, one line) and `remove` (`id`).
+confirms it through `run_confirmed` first. In an asked turn, `add` runs at once only when at least 60% of the line's
+content words occur in the user's own words of that turn chain, else it confirms with the complete line and time
+through the asking agent; `remove` in an asked turn always confirms. It is never available in a WhatsApp group or
+friend chat. The `routine` tool is `list` (`HH:MM routine · day · text [id]`), `add` (`line`, optional `time` and
+`routine`; at most 300 characters, one line) and `remove` (`id`).
 
 Each firing starts its own session for that agent: `kind: "manager"`, `launched_by: "automation"`, a frozen snapshot
 of the agent with `routine` removed and `tell_user` / `nothing_to_tell` added, and `automation: {id, name, firing_id,
@@ -153,8 +155,9 @@ when called with `this routine run may look and tell the user, nothing else: ...
 `browser_screenshot` are refused in every asked turn that has no authority too. `tell_user` and `nothing_to_tell`
 live in the routine snapshot and are bound by the runtime; the Manager's `prompt.txt` is unchanged.
 
-For a message through WhatsApp, the request line carries `(WhatsApp)` (the `routine` tool adds it when the turn came
-through `via: "whatsapp"`). The Teller then also puts an outgoing message in the WhatsApp outbox (`GET
+For a message through WhatsApp, the request line carries `(WhatsApp)` (the `routine` tool adds it when the user's own
+message came through `via: "whatsapp"`, also through an ask chain). The Teller then also puts an outgoing message in
+the WhatsApp outbox (`GET
 /api/channel/outbox`, `POST /api/channel/outbox/{id}` in [channels.md](channels.md)) addressed to the owner with
 text `<Agent Name>: <text>`, and appends the message to the agent's current conversation as an assistant message
 with `origin: "automation"` (raw text) and, when the WhatsApp one is also sent, to Knuth's current conversation with

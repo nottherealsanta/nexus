@@ -174,6 +174,10 @@ impl ManagerService {
                 turn.voice_transcript = utterance.voice_transcript;
                 turn.voice_hint = utterance.voice_hint;
                 turn.local = utterance.local;
+                let via = utterance.via.clone();
+                turn.user_via = utterance.user_via.clone().or_else(|| {
+                    (utterance.asked_by.is_none()).then(|| via.clone()).flatten()
+                });
                 turn.via = utterance.via;
                 turn.quoted = utterance.quoted;
                 turn.message = utterance.message;

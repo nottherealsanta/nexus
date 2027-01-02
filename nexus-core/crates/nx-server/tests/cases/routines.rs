@@ -892,6 +892,79 @@ async fn late_routine_runs_start_at_two_hours_fifty_but_skip_at_three_hours_ten(
 
 
 #[tokio::test]
+async fn asked_turn_routine_add_needs_overlap_and_remove_always_confirms() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    write_routine_file(
+        "annie-evening",
+        "---\ndescription: Evening\ncron: \"0 19 * * *\"\ngeneral_agent: annie\n---\n- 2027-01-01 · Hand-written line.\n",
+    );
+    let provider = Scripted::new(|request| {
+        let said = last_user_text(request);
+        if request.instructions.contains("You are Annie") {
+            if last_role(request) == Some(Role::Tool) {
+                return text_events("Waiting for the user.");
+            }
+            if said.to_ascii_lowercase().contains("moon") {
+                return tool_call_events(vec![(
+                    "routine",
+                    json!({"action": "add", "line": "If the moon is blue, tell me.", "time": "19:00"}),
+                )]);
+            }
+            return tool_call_events(vec![("routine", json!({"action": "remove", "id": "evening:0"}))]);
+        }
+        if last_role(request) == Some(Role::Tool) {
+            return text_events("Please confirm.");
+        }
+        if said.contains("ADD_FOREIGN") {
+            tool_call_events(vec![(
+                "ask_agent",
+                json!({"agent": "annie", "request": "Add to the evening routine: If the moon is blue, tell me."}),
+            )])
+        } else {
+            tool_call_events(vec![(
+                "ask_agent",
+                json!({"agent": "annie", "request": "Remove the hand-written line from the evening routine."}),
+            )])
+        }
+    });
+    install_provider(&env, provider.clone());
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "af1", "text": "ADD_FOREIGN please sort out my evening routine"}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, pending) = get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=af1&wait=5").await;
+    assert_eq!(pending["status"], json!("completed"), "{pending}");
+    let text = pending["text"].as_str().unwrap();
+    assert!(text.contains("To confirm:"), "{text}");
+    assert!(text.contains("If the moon is blue, tell me.") && text.contains("19:00"), "{text}");
+    assert!(!read_routine_file("annie-evening").unwrap().contains("moon"), "nothing added before yes");
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "rf1", "text": "REMOVE_FOREIGN"}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, pending) = get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=rf1&wait=5").await;
+    assert_eq!(pending["status"], json!("completed"), "{pending}");
+    let text = pending["text"].as_str().unwrap();
+    assert!(text.contains("To confirm:"), "{text}");
+    assert!(text.contains("remove from the evening (19:00) routine: Hand-written line."), "{text}");
+    assert!(read_routine_file("annie-evening").unwrap().contains("Hand-written line."), "nothing removed before yes");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
 async fn whatsapp_routine_tell_enqueues_once_and_reaches_both_conversations() {
     let _lock = settings_lock().lock().await;
     clean_routines();

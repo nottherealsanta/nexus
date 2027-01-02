@@ -210,10 +210,13 @@ minutes, or creates a named/slot routine when a time is given and no existing ro
 by id and deletes the file when it was the last line. The file's `cron` is a single daily time, its body keeps
 `- YYYY-MM-DD · <request>` lines, and hand-written lines and frontmatter are preserved. On the user's own request in
 an Owner conversation, `add` and `remove` run without a second approval; forwarded or quoted text, web pages and
-routine runs cannot add or remove. In a tainted conversation the change is stored as a confirmation and runs once on
-the user's clear yes through `run_confirmed`; a WhatsApp turn adds `(WhatsApp)` to the stored line so the routine
-tells the user through that door. The tool is not available in WhatsApp groups or friend chats (`kind: "chat"`
-sessions have only `web_search` and `web_fetch`).
+routine runs cannot add or remove. In an asked turn, `add` runs at once only when at least 60% of its content words
+occur in the user's own words of that turn chain (the same overlap rule as `remember`), otherwise it is stored as a
+confirmation with the complete line and time and passed back to the user through the asking agent; `remove` in an
+asked turn always confirms. In a tainted conversation the change is stored as a confirmation and runs once on the
+user's clear yes through `run_confirmed`; a WhatsApp turn adds `(WhatsApp)` to the stored line so the routine tells
+the user through that door, and an ask through a chain keeps the door of the user's own message. The tool is not
+available in WhatsApp groups or friend chats (`kind: "chat"` sessions have only `web_search` and `web_fetch`).
 
 Each routine run is its own Manager-kind session (`launched_by: "automation"`) owned by the agent but not its current
 conversation or episodes. Its frozen snapshot removes `routine` and adds `tell_user` and `nothing_to_tell`, which the
