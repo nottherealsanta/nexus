@@ -451,7 +451,7 @@ impl Runtime {
     }
 
     /// The newest session in a continuation chain.
-    pub(crate) fn continuation_head(&self, session_id: &str) -> Result<Option<Session>, CoreError> {
+    pub fn continuation_head(&self, session_id: &str) -> Result<Option<Session>, CoreError> {
         let Some(mut session) = self.read_db(|db| db.session(session_id))? else { return Ok(None) };
         let mut seen = HashSet::from([session.id.clone()]);
         loop {

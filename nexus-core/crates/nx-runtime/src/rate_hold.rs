@@ -63,6 +63,11 @@ pub(crate) fn hold_json(hold: &Hold) -> Value {
 }
 
 impl Runtime {
+    /// Whether this session is being handed over to a continuation now.
+    pub fn handing_off(&self, session_id: &str) -> bool {
+        self.state().handoffs.contains(session_id)
+    }
+
     pub fn is_rate_held(&self, session_id: &str) -> bool {
         self.state().rate_holds.contains_key(session_id)
     }

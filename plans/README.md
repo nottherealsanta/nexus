@@ -30,8 +30,8 @@ are in [complete/](complete/). Newer plans are listed here.
 | 99 | [Harness reliability: what past sessions lose time to](99-harness-reliability.md) | On `main` (2027-01-01), not released | Use it for a week, then run its "Measure afterwards" queries (≥ 2027-01-08) |
 | 100 | [A phone for Nexus](100-phone.md) | Research done, design proposed; nothing approved to build | The user names the tasks and apps, and decides on the kind of phone |
 | 101 | [Nexus as one assistant for everything](101-connections.md) | One order of work for 101, 103 and 104 decided (2027-01-02) | The trial: hand over work from WhatsApp and hear back, plus a one-off reminder |
-| 103 | [Named agents in General](103-named-agents.md) | Nex, Annie and Knuth on `main` (2027-01-02), not released | Reporting back (step 4), for the trial; voice stays separate |
-| 104 | [Routines: an agent tells you what you asked it to watch for](104-routines.md) | Steps 1–3a on `main` (2027-01-02), not released | One-off reminders (step 5); name the agent in Rune's Automations list |
+| 103 | [Named agents in General](103-named-agents.md) | Nex, Annie and Knuth, and reporting back (step 4), on `main` (2027-01-02), not released | The trial (101); voice stays separate |
+| 104 | [Routines: an agent tells you what you asked it to watch for](104-routines.md) | All steps on `main` (2027-01-02), not released | The trial (101): "remind me at 5 to call Ravi" |
 | 97 | [Desktop light mode review](97-light-mode/index.html) | Standalone mockup only; open the HTML locally | Review the macOS and web layouts before implementation |
 | 96 | [Turn changes: a diff of what this agent changed in this turn](96-turn-changes.md) | Planning, deferred by the user (2026-12-28) | On the user's go-ahead: step 1, measure how often commands of different sessions overlap |
 | 95 | [Phone: the Ledger look, reliability and smoothness](95-phone-ledger-redesign.md) | Landed, not released | The user tries it on the iPhone |

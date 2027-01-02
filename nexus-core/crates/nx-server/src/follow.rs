@@ -127,6 +127,8 @@ struct New {
 enum Look {
     Nothing,
     Stop,
+    /// The work goes on in this continuation.
+    Moved(String),
     Report { new: Vec<New>, keep_watching: bool },
 }
 
@@ -165,6 +167,16 @@ fn words(text: &str) -> Vec<String> {
 
 fn names_number(text: &str, number: u64) -> bool {
     words(text).contains(&format!("#{number}"))
+}
+
+/// Whether the message he replied to on WhatsApp is this report. Another message that only mentions its number is not.
+fn quotes(quoted: &str, report: &Report) -> bool {
+    let header = report.text.lines().next().unwrap_or_default();
+    // The agent's name comes before the number. WhatsApp may shorten a long quote.
+    quoted.find('#').is_some_and(|at| {
+        let shown = quoted[at..].trim().trim_end_matches('…').trim_end();
+        !quoted[..at].contains('\n') && shown.len() >= header.len() && report.text.trim().starts_with(shown)
+    })
 }
 
 /// The user's words without the `#n` that only says which report he means.
@@ -343,6 +355,7 @@ impl FollowService {
     fn record(&self, id: &str, since: f64, look: Look) -> Result<(), CoreError> {
         let (new, keep_watching) = match look {
             Look::Nothing => return Ok(()),
+            Look::Moved(to) => return self.move_to(id, &to),
             Look::Stop => (Vec::new(), false),
             Look::Report { new, keep_watching } => (new, keep_watching),
         };
@@ -365,8 +378,12 @@ impl FollowService {
         }
         self.change(id, |followed| {
             followed.reports.extend(reports);
-            let extra = followed.reports.len().saturating_sub(KEEP_REPORTS);
-            followed.reports.drain(..extra);
+            let mut extra = followed.reports.len().saturating_sub(KEEP_REPORTS);
+            followed.reports.retain(|report| {
+                let drop = extra > 0 && report.told;
+                extra -= usize::from(drop);
+                !drop
+            });
             // The user may have handed over more work meanwhile.
             if followed.since == since {
                 followed.watching = keep_watching;
@@ -374,10 +391,30 @@ impl FollowService {
         })
     }
 
+    /// A long session handed its work over to a new one: what was asked for is reported from there.
+    fn move_to(&self, id: &str, to: &str) -> Result<(), CoreError> {
+        let mut sessions = lock(&self.0.sessions);
+        let Some(mut moved) = sessions.get(id).cloned() else { return Ok(()) };
+        if let Some(there) = sessions.get(to) {
+            moved.reports.extend(there.reports.iter().cloned());
+        }
+        self.save(to, &moved)?;
+        self.0.store.db().set_preference(&format!("{PREFIX}{id}"), None).map_err(internal)?;
+        sessions.remove(id);
+        sessions.insert(to.to_owned(), moved);
+        Ok(())
+    }
+
     fn look(&self, root_id: &str, followed: &Followed) -> Result<Look, CoreError> {
         let Some(runtime) = self.0.runtime.upgrade() else { return Ok(Look::Nothing) };
         let db = self.0.store.db();
         let Some(root) = db.session(root_id).map_err(internal)? else { return Ok(Look::Stop) };
+        if runtime.handing_off(root_id) {
+            return Ok(Look::Nothing);
+        }
+        if let Some(head) = runtime.continuation_head(root_id)?.filter(|head| head.id != root_id) {
+            return Ok(Look::Moved(head.id));
+        }
         if root.archived != 0 {
             return Ok(Look::Stop);
         }
@@ -603,7 +640,9 @@ impl FollowService {
                 && heard.contains(word)
                 && !others.iter().any(|other| words(&other.title).contains(word))
         });
-        let quoted = reply.quoted.as_deref().is_some_and(|text| names_number(text, number));
+        let quoted = reply.quoted.as_deref().is_some_and(|text| quotes(text, &report));
+        // A word of the title can be in an answer by chance ("yes please"), which is not enough to run a command.
+        let titled = titled && report.kind != APPROVAL;
         if !(quoted || titled || names_number(&reply.heard, number)) {
             if !others.is_empty() {
                 return Err(CoreError::conflict(format!(
@@ -692,6 +731,8 @@ impl FollowService {
             return Ok(());
         }
         let core: Arc<dyn CoreApi> = runtime.clone();
+        let head = runtime.continuation_head(root_id)?.map_or_else(|| root_id.to_owned(), |head| head.id);
+        let root_id = head.as_str();
         if core.session(root_id)?.archived != 0 {
             core.archive_session(root_id, false, false)?;
         }
@@ -782,5 +823,27 @@ mod tests {
         assert!(!names_number("7", 7));
         assert_eq!(without_tag("#7: yes please", 7), "yes please");
         assert_eq!(without_tag("2", 7), "2");
+    }
+
+    #[test]
+    fn only_the_report_itself_counts_as_its_quote() {
+        let report = Report {
+            number: 7,
+            kind: APPROVAL.into(),
+            item: "a".into(),
+            session_id: "s".into(),
+            title: "Fix".into(),
+            text: "#7 Fix wants to use bash:\n\ngit push\n\nReply yes or no.".into(),
+            created: 0.0,
+            asks: true,
+            complete: true,
+            told: true,
+            answered: false,
+        };
+        assert!(quotes("Nex: #7 Fix wants to use bash:\n\ngit push\n\nReply yes or no.", &report));
+        assert!(quotes("Nex: #7 Fix wants to use bash:\n\ngit…", &report));
+        for other in ["#7", "Shall I look at #7 later?", "Nex: #7 Fix", "Knuth: about Nex\n#7 Fix wants to use bash:", "no number"] {
+            assert!(!quotes(other, &report), "{other}");
+        }
     }
 }

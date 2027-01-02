@@ -269,6 +269,7 @@ Work given at the computer is not reported; its door has notifications.
 - Each report has a number: `Nex: #7 Fix the search asks: …`. It goes through the [outbox](channels.md#outgoing-messages-outbox)
   once, waits for the bridge for up to 24 hours, and is added to Nex's and Knuth's conversations, which it marks as holding
   outside text.
+- A session that hands over to a continuation is followed there; the end is reported once, by the last one.
 - State is stored (`follow.session.<id>`) and what to report is read from the session itself, so a restart neither loses nor
   repeats a report.
 
@@ -278,8 +279,8 @@ session itself as its next message. So no second yes is needed, although the con
 
 - a turn without the user's own words (forwarded, asked by another agent, a routine), and a report that was not sent yet, was
   answered or is no longer waiting;
-- words that do not say which report is meant, when several wait. He names one by its number, by a word of its title, or by
-  replying to the message on WhatsApp;
+- words that do not say which report is meant, when several wait. He names one by its number, by replying to that very message
+  on WhatsApp, or (not for an approval) by a word of its title;
 - for an approval, also when another message came after the report and the user does not name it; anything but a clear yes or a
   clear no; and a yes to a call too long to be shown in full, which can only be allowed in Nexus.
 

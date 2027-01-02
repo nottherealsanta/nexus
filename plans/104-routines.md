@@ -1,6 +1,6 @@
 # 104 — Routines: an agent tells you what you asked it to watch for
 
-State: **steps 1 to 3a on `main`** (2027-01-02), not released; tried on the test Nexus. Next: one-off reminders (step 5), part
+State: **all steps on `main`** (2027-01-02), not released. One-off reminders (step 5) are still to be used for real, as part
 of the trial in [101](101-connections.md#the-trial), which replaces the umbrella week. Needs step 2
 of [103](103-named-agents.md) (Annie running).
 
@@ -102,7 +102,7 @@ meaning of "will rain" in the line or the instructions. No new tool unless that 
 - [x] 1. Core: `general_agent` in automation files; the run is Annie, can look and tell, and cannot act.
 - [x] 2. Core and bridge: outgoing messages to the user's direct WhatsApp chat; the message in Annie's conversation.
       Bridge on `nexus-whatsapp` `main` (`4051f98`).
-- [ ] 3. Core: the `routine` tool, built. Rune: the Automations list names the general agent, left. Ledger row and docs done.
+- [x] 3. Core: the `routine` tool. Rune: the Automations list names the general agent (2027-01-02). Ledger row and docs done.
 - [x] 3a. From the review and the real runs (2027-01-02); also a changed time no longer keeps the old due time, for every
       automation, and a plain request passed on by Knuth needs no second yes: a run uses an explicit list of looking tools, no browser; an
       agent cannot add a line through another one that the user did not ask for; text told from a page marks the
@@ -110,8 +110,9 @@ meaning of "will rain" in the line or the instructions. No new tool unless that 
       forecast on news pages.
 - [x] 4. Dropped 2027-01-02: the umbrella for a week. It waits for rain; the [trial in 101](101-connections.md#the-trial)
       replaces it. The umbrella line itself keeps working.
-- [ ] 5. *Once*: "remind me at 5 to call Ravi" (NEX-6). One message at its time through the door it was asked from, without a
-      model run; a restart at that time still gives exactly one.
+- [x] 5. *Once*: "remind me at 5 to call Ravi" (NEX-6). One message at its time through the door it was asked from, without a
+      model run; a restart at that time still gives exactly one. On `main` 2027-01-02, tested on a scratch Core; the trial in
+      [101](101-connections.md#the-trial) is its first real use. Any agent sets it, so Knuth need not ask Annie.
 
 ## Checks that matter
 

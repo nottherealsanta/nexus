@@ -1,6 +1,6 @@
 # 103 — Named agents in General
 
-State: **steps 0 to 3 and 5a on `main`** (2027-01-02), not released. The user chose to merge now and test over the next
+State: **steps 0 to 4 and 5a on `main`** (2027-01-02), not released. The user chose to merge now and test over the next
 days. Voice (step 6) is
 researched and waits for the user. Direction and reasons: [101](101-connections.md).
 
@@ -132,8 +132,12 @@ The user asking in a group gets the same limit, because others read the answer. 
       Python).
 - [x] 3. Peers: the list in the prompt, `ask_agent`, and for whom the answer is, enforced by Core. Reviewed twice; text from
       outside, the exact request in the question, and the yes that belongs to it are described below.
-- [ ] 4. Reporting back: an agent reports when something the user asked for is done or needs a yes (design below; NEX-5).
-      Uses the same outbox as routines ([104](104-routines.md), "Telling the user").
+- [x] 4. Reporting back: an agent reports when something the user asked for is done or needs a yes (design below; NEX-5).
+      Uses the same outbox as routines ([104](104-routines.md), "Telling the user"). On `main` 2027-01-02, for work handed over
+      on WhatsApp; docs: [general agents](../docs/general-agents.md#reporting-back). Reviewed once by a separate agent, which
+      found two ways for an unrelated yes to approve a command; both fixed and tested. **Not yet used with real models or the
+      real WhatsApp account:** that is the trial in [101](101-connections.md#the-trial). Left: reporting for work given at the
+      computer when he asks for it.
 - [x] 5a. Knuth answers the user's WhatsApp chat and can list and read the WhatsApp chats; in groups he has his name and
       character and nothing else. Running on the test Nexus with the user's account since 2027-01-02.
 - [ ] 5b. Passing a friend's question on to the user. Needs outgoing messages ([104](104-routines.md), step 2).

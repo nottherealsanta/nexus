@@ -1,6 +1,6 @@
 # 101 — Nexus as one assistant for everything
 
-State: **order of work decided** (2027-01-02); reporting back and one-off reminders are being built for the trial below.
+State: **order of work decided** (2027-01-02); reporting back and one-off reminders are on `main` and wait for the trial below.
 Areas are still a proposal. Direction (user, 2027-01-01): Nexus becomes the
 gateway for all kinds of agents, not only coding agents. WhatsApp is tied to the Manager. From WhatsApp the user wants
 to order food, ask about their finances, or ask what happened to an Amazon order. Builds on
@@ -121,8 +121,8 @@ call to the orchestrator). Tickets on the Board in brackets.
 
 - [x] 1. Land what is in flight: [tickets](102-tickets.md), WhatsApp groups ([98](98-whatsapp.md)), named agents
       ([103](103-named-agents.md)) and routines ([104](104-routines.md)). On `main` since 2027-01-02.
-- [ ] 2. Reporting back (103, step 4; NEX-5) and one-off reminders (104, step 5; NEX-6).
-- [ ] 3. **The trial**, one day on the test Nexus (below). It replaces the umbrella week.
+- [x] 2. Reporting back (103, step 4; NEX-5) and one-off reminders (104, step 5; NEX-6). On `main` 2027-01-02.
+- [ ] 3. **The trial**, one day on the everyday Nexus (below). It replaces the umbrella week.
 - [ ] 4. WhatsApp joins the Nexus the user uses every day (NEX-3): after one clean trial day, with automatic start, restart
       after a crash and an off switch, and after asking the user. The test Nexus cannot see his everyday sessions, so
       reports become really useful only then. Moved 2027-01-02 at the user's request, before the trial day; trials of
@@ -148,7 +148,7 @@ Chosen because in the 30 days before, the user asked to be told or reminded in 2
 - [ ] A job with a question sends it; the user answers "2" and the work continues.
 - [ ] A risky command is shown in full, and one yes runs only that command.
 - [ ] The reminder comes once, at 5.
-- [ ] A restart of Core or of the bridge loses and repeats nothing (tested by the builder).
+- [ ] A restart of Core or of the bridge loses and repeats nothing (tested on a scratch Core, not yet with the real bridge).
 - [ ] A friend in a group can neither trigger nor see any of it.
 
 ## Choices for the user

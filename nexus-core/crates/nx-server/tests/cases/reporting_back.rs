@@ -36,6 +36,7 @@ impl Provider for Scripted {
 
 fn says(text: &str) -> Option<Events> {
     Some(vec![
+        Ok(Event::TextDelta { text: text.to_owned() }),
         Ok(Event::PartDone(Part::Text(Text::new(text)))),
         Ok(Event::Done { stop: Stop::EndTurn, response_id: None, detail: None }),
     ])
@@ -126,7 +127,7 @@ impl Trial {
                 return match after_tool(request) {
                     Some(result) => says(&result),
                     None => {
-                        let title = if user.contains("colours") { "Colour theme" } else { "Search fix" };
+                        let title = if user.contains("politely") { "Please push" } else { "Search fix" };
                         calls("start_session", json!({"project": "demo", "title": title, "prompt": title, "model": "codex/demo"}))
                     }
                 };
@@ -333,6 +334,63 @@ async fn a_yes_allows_exactly_one_command_and_never_one_it_does_not_clearly_mean
     let done = trial.hears().await;
     assert!(done.contains("Colour theme is done"), "{done}");
     assert_eq!((ran("search"), ran("colour")), (String::new(), "ran".to_owned()));
+    trial.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_word_or_a_mere_mention_does_not_approve_and_a_reply_to_the_report_does() {
+    let _lock = settings_lock().lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let trial = Trial::open(dir.path(), pushes).await;
+    let ran = || std::fs::read_to_string(dir.path().join("demo/search.txt")).unwrap_or_default();
+    trial.says(json!({"text": "ask nex: push it politely"})).await;
+    let report = trial.hears().await;
+    trial.says(json!({"text": "small talk"})).await;
+    let chance = trial.says(json!({"text": "yes please"})).await;
+    assert!(chance.contains("other messages came after report"), "{chance}");
+    let mention = json!({"text": format!("Shall I look at {} later?", number(&report)), "from_user": false});
+    let mention = trial.says(json!({"text": "yes", "quoted": mention})).await;
+    assert!(mention.contains("other messages came after report"), "{mention}");
+    assert_eq!(ran(), "");
+    let reply = trial.says(json!({"text": "yes", "quoted": {"text": report, "from_user": false}})).await;
+    assert!(reply.contains("Allowed once"), "{reply}");
+    trial.hears().await;
+    assert_eq!(ran(), "ran");
+    trial.close().await;
+}
+
+/// The first turn, the summary of a handoff and the continuation each say something else.
+fn hands_over(request: &Request) -> Option<Events> {
+    let said = request.messages.iter().map(text_of).collect::<String>();
+    says(if said.contains("SUMMARY") {
+        "All of it is finished."
+    } else if said.contains("PART ONE") {
+        "SUMMARY"
+    } else {
+        "PART ONE"
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_that_continues_in_a_new_session_is_reported_once_from_there() {
+    let _lock = settings_lock().lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let trial = Trial::open(dir.path(), hands_over).await;
+    trial.says(json!({"text": "ask nex: fix the search"})).await;
+    let work = || {
+        let sessions = trial.store.db().sessions(None, "include", Some("user")).unwrap();
+        sessions.into_iter().map(|session| session.id).collect::<Vec<_>>()
+    };
+    let old = work().pop().expect("the session");
+    while trial.runtime.has_turn(&old) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (status, body) = send(&trial.app, "POST", &format!("/api/session/{old}/handoff"), json!({})).await;
+    assert!(status < 300, "{body}");
+    let report = trial.hears().await;
+    assert!(report.contains("is done:\n\nAll of it is finished."), "{report}");
+    trial.quiet().await;
+    assert_eq!(work().len(), 2);
     trial.close().await;
 }
 
