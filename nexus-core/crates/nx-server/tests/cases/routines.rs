@@ -952,7 +952,7 @@ async fn routine_start_failures_are_told_once_a_day_and_manager_off_uses_the_not
     .unwrap();
     write_routine_file(
         "broken-evening",
-        "---\ndescription: Broken\ncron: \"0 19 * * *\"\ngeneral_agent: broken\n---\n- 2027-01-01 · If it will rain, remind me.\n",
+        "---\ndescription: Broken\ncron: \"0 19 * * *\"\ngeneral_agent: broken\nnotify: off\n---\n- 2027-01-01 · If it will rain, remind me.\n",
     );
     let _ = get_json(&env.app, "/api/automation").await;
     let (status, broken) = send(&env.app, "POST", "/api/automation/global:broken-evening/run", json!({})).await;
@@ -962,6 +962,7 @@ async fn routine_start_failures_are_told_once_a_day_and_manager_off_uses_the_not
     assert_eq!(broken_notifications.len(), 1, "{broken_notifications:?}");
     let message = broken_notifications[0]["message"].as_str().unwrap();
     assert!(message.starts_with("broken-evening: ") && message.contains("teleport"), "{message}");
+    assert_eq!(broken_notifications[0]["source"], json!("nexus"), "notify off still tells a routine that cannot start");
     let _ = std::fs::remove_dir_all(&broken_dir);
     let _ = std::fs::remove_file(routine_dir().join("broken-evening.md"));
     let _ = get_json(&env.app, "/api/general/agents").await;
