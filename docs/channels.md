@@ -5,6 +5,29 @@ bridge process posts messages to Core and fetches outgoing ones from Core's outb
 does not start the bridge and never sends over WhatsApp itself. The direct chat with the user goes to Knuth's service through `/api/manager/message`
 ([manager.md](manager.md)); the channel API serves every other chat (`plans/98-whatsapp.md` has the product design).
 
+## The bridge
+
+The bridge is its own program in its own repository (`nexus-whatsapp`, private); its README describes what it does in
+each chat. `nexus whatsapp` ([scripts/whatsapp.py](../scripts/whatsapp.py), macOS only) runs it for this home:
+
+| Command | What it does |
+| --- | --- |
+| `nexus whatsapp link` | shows a QR code to link a phone, then starts the bridge |
+| `nexus whatsapp start` | builds and installs the bridge, and (re)starts it; launchd then starts it at login and after a crash |
+| `nexus whatsapp stop` | stops it until the next `start` |
+| `nexus whatsapp status` | whether it runs, is linked and reaches Core |
+| `nexus whatsapp logs` | follows `$NEXUS10_HOME/logs/whatsapp.log` (no message text, names or full numbers) |
+| `nexus whatsapp unlink` | stops it, removes this linked device from the account and deletes its keys |
+
+The source is a checkout at `nexus-whatsapp/` in this repository or next to it (`NEXUS_WHATSAPP_SRC` names another).
+The running copy is `$NEXUS10_HOME/bin/nexus-whatsapp`; the keys, the owner, approved people and groups are in
+`$NEXUS10_HOME/whatsapp`. The bridge finds Core through `daemon.json`, so it survives a Core restart.
+
+**Approving people.** When someone who is not approved mentions Knuth or replies to it in an enabled group, the bridge
+(not the model) asks the user in the direct chat whether to answer that person from now on. The user answers that message
+with yes or no; the group sees nothing. After a yes the bridge posts the waiting message again with `answer: true` and
+the id `<message id>-approved`, because Core never runs the stored id.
+
 ## Endpoints
 
 | Route | Input | Result |
@@ -156,4 +179,4 @@ readable and the chat mapping now points at the new session.
 ## Not here
 
 The bridge process, enabling groups, triggers and @mention handling, approval of people, images and voice notes,
-unsolicited messages and client UI are outside Core. No Core setting starts the bridge.
+unsolicited messages and client UI are outside Core. No Core setting starts the bridge; `nexus whatsapp` does.
