@@ -28,6 +28,33 @@ These were not checked before the release:
 - The Manager's new tools and spoken confirmation in a live voice call.
 - The new phone design on a physical iPhone.
 
+## [0.27.0](https://github.com/nottherealsanta/nexus/compare/v0.26.0...v0.27.0) (2027-01-02)
+
+
+* release notes for 0.27.0 ([cdd0171](https://github.com/nottherealsanta/nexus/commit/cdd01713c2755ec64f582300b52c3b5ced4d26a4))
+
+
+### Features
+
+* **routines:** Annie takes everyday reminders and weather; whole WhatsApp path ([65bf70c](https://github.com/nottherealsanta/nexus/commit/65bf70cea7338a0eb78cb49a754ea3c1814ba416))
+* **routines:** asked routine changes need user-word overlap; keep the user's door through asks ([1682f52](https://github.com/nottherealsanta/nexus/commit/1682f5258effdf0ba0e77f22116d573f63586d10))
+* **routines:** explicit look-only allow list for runs; refuse browser without authority ([00e1687](https://github.com/nottherealsanta/nexus/commit/00e1687616316ef567837d2337b1dc84c036e763))
+* **routines:** General-agent routines, routine tool, outbox and telling ([a5a9924](https://github.com/nottherealsanta/nexus/commit/a5a9924468def919ce2b89eb457562e4c539091f))
+* **routines:** taint routine run sessions and the conversations they tell ([87eecb9](https://github.com/nottherealsanta/nexus/commit/87eecb96c7390608332850a725628fe3fea1cc10))
+* **routines:** tell the user when a routine cannot start or runs late, once a day ([da67ab9](https://github.com/nottherealsanta/nexus/commit/da67ab97da4b9a3c14e0435d832662d13c1adbb7))
+* **weather:** exact Open-Meteo forecast tool for Annie's location toolbox ([a3a91d5](https://github.com/nottherealsanta/nexus/commit/a3a91d5e395f6b245db93079ed725634d15e2dfa))
+
+
+### Bug fixes
+
+* allow platform-dependent mode_t casts in nx-files Stat on Linux ([5d549b3](https://github.com/nottherealsanta/nexus/commit/5d549b367c1324f901ada9d7e78364f868cca4d6))
+* **automations:** recompute stale due times and reset routines on write or delete ([a6526d0](https://github.com/nottherealsanta/nexus/commit/a6526d0b882974d14dd13261b29ad3e2f37d5fc5))
+* avoid Linux-only clippy unnecessary casts in nx-files Stat ([0b88a29](https://github.com/nottherealsanta/nexus/commit/0b88a2948c453fb6a1e4b6e671cecb12cd35dc5e))
+* **outbox:** check and append routine messages under the service admission lock ([8a6cba7](https://github.com/nottherealsanta/nexus/commit/8a6cba760243777f7616def9c1b44d4afd7984d2))
+* **perf:** do not log waiting requests as slow below wait plus one second ([4f81cee](https://github.com/nottherealsanta/nexus/commit/4f81cee663f38fa486ff6236389de72de9a13224))
+* **routines:** a broken agent file blocks routine starts even when a built-in falls back ([d8b2600](https://github.com/nottherealsanta/nexus/commit/d8b2600273f6c01fadc9ca337128e2780c832bcd))
+* **routines:** ignore checking and time words in the routine overlap check ([50c8806](https://github.com/nottherealsanta/nexus/commit/50c8806ec8bc10fe70379340eb5539e2b5467e92))
+
 ## [0.26.0](https://github.com/nottherealsanta/nexus/compare/v0.25.0...v0.26.0) (2026-12-27)
 
 - Rewrite Core in Rust: one `nexus` binary with the same commands, API and database. It opens your sessions, settings and sign-ins unchanged. Python remains only in a small companion for the `code` tool, your own tools and the voice models. Lists and sessions open faster with several clients connected, and long sessions use less memory.

@@ -1,6 +1,6 @@
 [project]
 name = "nexus-sidecar"
-version = "0.26.0"
+version = "0.27.0"
 description = "The parts of Nexus Core that stay Python: the Monty kernel host and the user tool runner"
 requires-python = ">=3.13"
 dependencies = [
