@@ -166,21 +166,23 @@ first; Done is latest first.
   columns). Under the title: its state in words. Left: question with options and an answer box, Now, Done when, and the log
   as **What happened** with pictures. Right: sessions (open on click), Goal, Decisions, worktree, branch and plan. Fixed below:
   **Start**, **Continue** or **Open session**. A review has **Accept** and **Send back**; once an option is picked, **Send answer**.
+  Beside Start, and beside a Continue that needs a new session, are the agent, model and reasoning effort it will use; each opens
+  the composer's list (user, 2027-01-02).
 - **New ticket** asks for a title, a goal, the project and "Work in a new worktree" (off), with **Create** and **Create and start**. Mic dictates live into the goal (user, 2027-01-02). Without a title, the goal's first
-  sentence is used, cut at a word within 80 characters.
-- Done shows the latest 5, then **Show all**.
+  sentence is used, cut at a word within 80 characters. With a project it also has the agent, model and effort, kept on the ticket when picked.
+- Done holds the last 24 hours; older ones are under **Archived**, a closed row with a count below it (user, 2027-01-02).
+  Archived is only a place on the board: the file keeps `status: done`, and the ticket opens and continues as before.
 
 ### Look
 
 One look at the board must answer "what needs me?". Weight follows that order; most of the page stays quiet.
 
 - **Filled means it needs you.** Only Needs-you cards have the panel fill. Other cards are outlined with the theme's quiet border.
-  Done is a plain list: one line each with title and date, no Now, no checklist.
+  Done is a plain list: title, id and date (id: user, 2027-01-02), no Now, no checklist.
 - Three columns: **To do** | **Needs you**, **Working**, **Paused** | **Done**. Paused is begun, but nobody works on it now. The middle one is widest and has no "In progress"
   heading; an empty group is not shown. Group titles carry their count (user, 2027-01-02).
 - To do is plain rows, title and id. A Working or Paused card says where it stands, id, branch or worktree if not main, ticks, shells,
   browser tabs and subagents.
-- Done shows the latest 5, then **Show all**.
 - Colour, marks, corners and type follow [DESIGN.md](../DESIGN.md).
 - An empty board says in one sentence what a ticket is for and offers **New ticket**.
 
@@ -189,7 +191,7 @@ One look at the board must answer "what needs me?". Weight follows that order; m
 A fourth tab: Sessions, **Board**, Manager, Settings, with a mark when a ticket needs the user, as Sessions has. It follows
 `nexus-rune/docs/phone-design.md`.
 
-- One list with sections, not columns: Needs you, Working, To do, Done (latest 5, then **Show all**). The title is the project
+- One list with sections, not columns: Needs you, Working, To do, Done (the last day), **Archived** (closed). The title is the project
   switcher, as in Sessions, with All projects.
 - A ticket opens as a full page with the same content and order as the panel, with Back and the left-edge swipe. The answer box sits
   at the bottom like the composer; options are full-width rows under the question, so that none is hidden. Pictures open full screen.

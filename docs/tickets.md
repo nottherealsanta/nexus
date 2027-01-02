@@ -112,6 +112,10 @@ session without a `directory`, a global ticket reuses its latest earlier session
 to that project's path when the directory is gone); only a global ticket that was never started needs `directory`,
 else `400`.
 
+Rune's desktop and web client shows the agent, model and effort of a start that creates a session beside its button, from
+`POST /api/draft/context` with the fields the start would send. Only the ticket's fields and the user's picks are sent, so an
+untouched default stays Core's to resolve. An idle session that is continued keeps its own, so nothing is offered there.
+
 **Brief.** A new session's first message is the brief (`origin: "ticket"`): the ticket with its last 20 log entries,
 path, earlier session ids and the three rules, followed by the request's `text` or answer under its own heading.
 When answering an archived ticket, the brief leaves out the Needs you section and puts the question and its options

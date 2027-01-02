@@ -25,6 +25,8 @@ pub const NON_TAINTING_TOOLS: &[&str] = &[
     "remember",
     "forget",
     "routine",
+    // Marks the conversation itself when what it found stands in one that holds outside text.
+    "search_conversations",
     "read_soul",
     "edit_soul",
     "run_confirmed",
@@ -144,7 +146,7 @@ mod tests {
         assert!(!tool_taints("weather"));
         assert!(tool_taints("web_fetch"));
         assert!(tool_taints("read_session"));
-        assert!(tool_taints("search_conversations"));
+        assert!(!tool_taints("search_conversations"), "decided by the conversations it found");
         assert!(tool_taints("mcp_call"));
     }
 }

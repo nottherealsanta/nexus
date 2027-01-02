@@ -9,6 +9,7 @@ mod fallback;
 pub mod files;
 pub mod follow;
 pub mod general;
+pub mod history;
 pub mod menu;
 pub mod messages;
 pub mod outbox;

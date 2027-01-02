@@ -24,7 +24,7 @@ pub const TOOLBOX_TOOLS: &[(&str, &str)] = &[
     ("find_sessions", "sessions"),
     ("session_status", "sessions"),
     ("read_session", "sessions"),
-    ("search_conversations", "sessions"),
+    ("search_conversations", BASICS),
     ("start_session", "sessions"),
     ("send_to_session", "sessions"),
     ("answer_question", "sessions"),

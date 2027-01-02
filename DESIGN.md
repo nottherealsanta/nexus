@@ -186,7 +186,8 @@ Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop 
 - **Three columns:** To do | Needs you, Working, Paused | Done. The middle one is wider. Paused is begun work that no agent
   and no shell is at. There is no "In progress" heading.
 - **Weight follows urgency:** needs-you cards are filled, the other cards are only outlined, to-do tickets are plain rows
-  with thin lines and titles of up to two lines, done tickets are dimmed rows with a date (the last five, then "Show all").
+  with thin lines and titles of up to two lines, done tickets are dimmed rows with "NEX-14 · Today", the date under the number when the board is narrow.
+- **Done is the last day.** Older tickets are under "Archived 47", a closed row below Done that opens in place.
 - **Needs-you card:** diamond, title, waiting time; the question; "Decision · NEX-14" and the ticks `1/2`.
 - **Working or paused card:** dots while an agent works, title, time; two lines of where it stands (Now); id, branch or
   worktree if not main, ticks, shells, browser tabs, subagents. The dots move while its agent or any subagent works; with only
@@ -195,8 +196,10 @@ Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop 
   what goes on: the question and its answer, Now, Done when, What happened. At the right is its background: Sessions, Goal,
   Decisions, Workspace. In a narrow window the background follows below. The next step (Start, Continue, Open session) is
   fixed at the bottom with its message box. Options are bordered rows with a radio mark, and "Recommended" in grey.
+  Where the next step starts a session, its agent, model and effort stand before the button, drawn as in the composer.
 - **New ticket**: type straight onto the panel, without boxes or labels. The project is in the header; Create and Create
-  and start are the same size, with Mic before them. Speech appears in the goal as it is spoken.
+  and start are the same size, with Mic before them. Speech appears in the goal as it is spoken. Agent, model and effort are
+  one line under the goal.
 
 ## Phone
 
