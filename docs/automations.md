@@ -169,7 +169,11 @@ oldest first (at most 20), expire to `failed` with `error: "expired after 3 hour
 accept one idempotent `sent`/`failed` report. Only the user's direct chat may receive one.
 
 A routine fired more than three hours after its scheduled time is skipped with reason `more than 3 hours late`; this
-late limit applies only to `general_agent` automations (project automations keep their existing behavior).
+late limit applies only to `general_agent` automations (project automations keep their existing behavior). A routine
+that cannot start (broken agent file, model or provider unavailable, Manager off, missing consent) or is skipped as
+too late tells the user in one line `<routine name>: <reason>` through the same notification path and door as a told
+message, whatever `notify` says, at most once a day for the same routine and reason. With the Manager off only the
+ordinary notification path is used (no conversation or outbox delivery).
 
 ## Notifications
 

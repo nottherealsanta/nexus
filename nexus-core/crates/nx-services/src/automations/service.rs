@@ -709,34 +709,53 @@ impl AutomationService {
             Ok(outcome) => outcome,
             Err(reason) => ("error", Some(reason), Vec::new()),
         };
-        self.blocking(move |this| {
+        let notice_reason = if stopped {
+            None
+        } else if status == "error" && automation.general_agent.is_some() {
+            Some(reason.clone().unwrap_or_else(|| "the check failed".into()))
+        } else if status == "skipped" && late {
+            Some("more than 3 hours late".to_owned())
+        } else {
+            None
+        };
+        let closure_automation = automation.clone();
+        let closure_firing = firing_id.clone();
+        let record = self.blocking(move |this| {
             let store = this.store()?;
-            store.finish(&firing_id, status, reason.as_deref(), &data, &sessions)?;
+            store.finish(&closure_firing, status, reason.as_deref(), &data, &sessions)?;
             if stopped {
-                return Ok(store.firing(&firing_id)?.unwrap_or(Value::Null));
+                return Ok(store.firing(&closure_firing)?.unwrap_or(Value::Null));
             }
-            if status == "error" && automation.notify == "failures" {
+            if status == "error"
+                && closure_automation.notify == "failures"
+                && closure_automation.general_agent.is_none()
+            {
                 this.publish_notification(
-                    &automation.id,
-                    &automation.name,
-                    &firing_id,
+                    &closure_automation.id,
+                    &closure_automation.name,
+                    &closure_firing,
                     None,
                     "nexus",
                     "error",
-                    &format!("{}: check failed", automation.name),
+                    &format!("{}: check failed", closure_automation.name),
                     reason.as_deref().filter(|r| !r.is_empty()).unwrap_or("the check failed"),
                 )?;
             }
             if status == "started" {
-                store.set_state(&automation.id, &[Set::LastStarted(Some(this.now()))])?;
+                store.set_state(&closure_automation.id, &[Set::LastStarted(Some(this.now()))])?;
             }
-            let event = json!({"id": automation.id, "firing_id": firing_id, "status": status, "reason": reason,
+            let event = json!({"id": closure_automation.id, "firing_id": closure_firing, "status": status, "reason": reason,
                                "sessions": sessions});
             this.publish("automation.fired", event.clone());
             drop(held);
-            Ok(store.firing(&firing_id)?.unwrap_or(event))
+            Ok(store.firing(&closure_firing)?.unwrap_or(event))
         })
-        .await
+        .await?;
+        if let Some(reason) = notice_reason {
+            let manager_off = reason.contains("the Manager is off");
+            self.notify_routine_failure(&automation, &firing_id, &reason, None, manager_off, false).await;
+        }
+        Ok(record)
     }
 
     async fn evaluate_and_run(
@@ -1180,6 +1199,69 @@ impl AutomationService {
             == Some("1")
     }
 
+    fn routine_notice_key(&self, automation_id: &str, reason: &str) -> String {
+        use sha2::Digest;
+        let digest = sha2::Sha256::digest(reason.as_bytes());
+        let hash: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        format!("routine.notice.{automation_id}.{hash}")
+    }
+
+    /// Tell the user a routine could not run (or was skipped as too late), once a day per routine and reason,
+    /// whatever `notify` says, through the same path and door as a told message. With the Manager off only the
+    /// ordinary notification path is used.
+    async fn notify_routine_failure(
+        &self,
+        automation: &Automation,
+        firing_id: &str,
+        reason: &str,
+        session_id: Option<&str>,
+        manager_off: bool,
+        tainted: bool,
+    ) {
+        let Some(agent_id) = automation.general_agent.clone() else { return };
+        let plain: String = reason
+            .split(|c: char| c.is_whitespace() || (c as u32) < 32 || c == '\x7f')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let reason: String = if plain.is_empty() { "could not check".into() } else { plain.chars().take(300).collect() };
+        let text = format!("{}: {}", automation.name, reason);
+        let today = nx_base::time::local_strftime("%Y-%m-%d", self.now());
+        let key = self.routine_notice_key(&automation.id, &reason);
+        let already = matches!(self.0.store.db().preference(&key), Ok(Some(value)) if value == today);
+        if already {
+            return;
+        }
+        if let Err(error) = self.0.store.db().set_preference(&key, Some(&today)) {
+            tracing::warn!(%error, "could not record the routine failure notice");
+        }
+        if let Err(error) = self.publish_notification(
+            &automation.id,
+            &automation.name,
+            firing_id,
+            session_id,
+            "nexus",
+            "error",
+            &automation.name,
+            &text,
+        ) {
+            tracing::error!("routine failure notification for {}: {error}", automation.name);
+        }
+        if !manager_off && let Some(teller) = &self.0.teller
+            && let Err(error) = teller
+                .tell(
+                    &agent_id,
+                    &automation.name,
+                    &text,
+                    super::routine::routine_uses_whatsapp(&automation.prompt),
+                    tainted,
+                )
+                .await
+        {
+            tracing::error!("routine failure tell for {}: {error}", automation.name);
+        }
+    }
+
     /// `tell_user` in a General agent routine run: at most 1000 characters, at most once; tells the user through
     /// the notification path and the outbox.
     pub async fn routine_tell(&self, session_id: &str, args: &Value) -> Result<String> {
@@ -1263,33 +1345,26 @@ impl AutomationService {
         let store = self.store()?;
         let Some(run) = store.run(session_id)? else { return Ok(()) };
         let Some(automation) = self.automation(&run.automation_id) else { return Ok(()) };
-        let Some(agent_id) = automation.general_agent.clone() else { return Ok(()) };
-        let text = format!("{}: could not check", run.name);
+        if automation.general_agent.is_none() {
+            return Ok(());
+        }
+        let failure = self
+            .0
+            .store
+            .db()
+            .turns_for_session(session_id)
+            .ok()
+            .and_then(|turns| turns.into_iter().last())
+            .filter(|turn| turn["status"] == "failed")
+            .and_then(|turn| turn["error"]["message"].as_str().map(str::to_owned));
+        let reason = failure.unwrap_or_else(|| "could not check".into());
+        let text = format!("{}: {}", run.name, reason);
         if !store.claim_routine_outcome(&run.firing_id, "could_not_check", Some(&text))? {
             return Ok(());
         }
-        self.publish_notification(
-            &run.automation_id,
-            &run.name,
-            &run.firing_id,
-            Some(session_id),
-            "nexus",
-            "error",
-            &run.name,
-            &text,
-        )?;
-        if let Some(teller) = &self.0.teller {
-            let tainted = self.routine_run_tainted(session_id);
-            teller
-                .tell(
-                    &agent_id,
-                    &run.name,
-                    &text,
-                    super::routine::routine_uses_whatsapp(&automation.prompt),
-                    tainted,
-                )
-                .await?;
-        }
+        let tainted = self.routine_run_tainted(session_id);
+        self.notify_routine_failure(&automation, &run.firing_id, &reason, Some(session_id), false, tainted)
+            .await;
         Ok(())
     }
 

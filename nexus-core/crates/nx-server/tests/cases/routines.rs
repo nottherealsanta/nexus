@@ -646,6 +646,7 @@ async fn asked_turn_without_authority_refuses_browser_even_with_the_browser_tool
         return text_events("Hello.");
     });
     install_provider(&env, provider.clone());
+    let _ = ensure_session(&env.app, "looker").await;
     let _ = run_routine(&env, "global:annie-evening").await;
     let asked: Vec<Request> =
         provider.requests().into_iter().filter(|r| r.instructions.contains("You are Looker")).collect();
@@ -788,6 +789,113 @@ fn local_clock(initial: f64) -> (Arc<Mutex<f64>>, nx_services::Clock) {
     (now, Arc::new(move || *clock_now.lock().unwrap()))
 }
 
+async fn patch_config(app: &Arc<App>, set: Value) {
+    let current = get_json(app, "/api/config").await.1;
+    let (status, body) =
+        send(app, "PATCH", "/api/config", json!({"expected_revision": current["revision"], "set": set})).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+fn firing_notifications(firing_id: &str) -> Vec<Value> {
+    firing_record(firing_id)["data"]["notifications"].as_array().cloned().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn routine_start_failures_are_told_once_a_day_and_manager_off_uses_the_notification_path_only() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    write_routine_file("annie-evening", &routine_prompt_file("If it will rain, remind me.", true));
+    patch_config(&env.app, json!({"manager.enabled": false})).await;
+    assert_eq!(get_json(&env.app, "/api/config").await.1["values"]["manager"]["enabled"], json!(false));
+    assert_eq!(get_json(&env.app, "/api/manager").await.1["enabled"], json!(false));
+
+    let (status, firing) = send(&env.app, "POST", "/api/automation/global:annie-evening/run", json!({})).await;
+    assert_eq!(status, 200, "{firing}");
+    assert_eq!(firing["status"], json!("error"), "{firing}");
+    let reason = firing["reason"].as_str().unwrap_or("");
+    assert!(reason.contains("the Manager is off"), "{firing}");
+    let firing_id = firing["id"].as_str().unwrap().to_owned();
+    let notifications = firing_notifications(&firing_id);
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    let message = notifications[0]["message"].as_str().unwrap();
+    assert!(message.starts_with("annie-evening: ") && message.contains("the Manager is off"), "{message}");
+    let (_, outbox) = get_json(&env.app, "/api/channel/outbox?origin=whatsapp").await;
+    assert_eq!(outbox["messages"], json!([]), "with the Manager off only the notification path is used");
+
+    // The same routine and reason is told at most once a day.
+    let (status, second) = send(&env.app, "POST", "/api/automation/global:annie-evening/run", json!({})).await;
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second["status"], json!("error"), "{second}");
+    assert!(firing_notifications(second["id"].as_str().unwrap()).is_empty(), "same reason same day is quiet");
+
+    // A broken agent file cannot start the run and is told with the reason.
+    patch_config(&env.app, json!({"manager.enabled": true})).await;
+    let broken_dir = home().join("general/broken");
+    std::fs::create_dir_all(&broken_dir).unwrap();
+    std::fs::write(
+        broken_dir.join("agent.md"),
+        "---\nname: Broken\ndescription: d\ntoolboxes: [teleport]\n---\nBroken.\n",
+    )
+    .unwrap();
+    write_routine_file(
+        "broken-evening",
+        "---\ndescription: Broken\ncron: \"0 19 * * *\"\ngeneral_agent: broken\n---\n- 2027-01-01 · If it will rain, remind me.\n",
+    );
+    let _ = get_json(&env.app, "/api/automation").await;
+    let (status, broken) = send(&env.app, "POST", "/api/automation/global:broken-evening/run", json!({})).await;
+    assert_eq!(status, 200, "{broken}");
+    assert_eq!(broken["status"], json!("error"), "{broken}");
+    let broken_notifications = firing_notifications(broken["id"].as_str().unwrap());
+    assert_eq!(broken_notifications.len(), 1, "{broken_notifications:?}");
+    let message = broken_notifications[0]["message"].as_str().unwrap();
+    assert!(message.starts_with("broken-evening: ") && message.contains("teleport"), "{message}");
+    let _ = std::fs::remove_dir_all(&broken_dir);
+    let _ = std::fs::remove_file(routine_dir().join("broken-evening.md"));
+    let _ = get_json(&env.app, "/api/general/agents").await;
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_routine_whose_model_is_unavailable_tells_the_reason_not_could_not_check() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let conversation = ensure_session(&env.app, "annie").await;
+    let provider = Scripted::new(|_request| vec![Err(ProviderError::new("provider unavailable right now"))]);
+    install_provider(&env, provider);
+    write_routine_file("annie-evening", &routine_prompt_file("If it will rain, remind me.", false));
+    let firing = run_routine(&env, "global:annie-evening").await;
+    let firing_id = firing["id"].as_str().unwrap().to_owned();
+    for _ in 0..1000 {
+        let notifications = firing_notifications(&firing_id);
+        if notifications.iter().any(|n| {
+            n["message"].as_str().is_some_and(|m| m.contains("annie-evening:") && m.contains("provider unavailable"))
+        }) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let notifications = firing_notifications(&firing_id);
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    let message = notifications[0]["message"].as_str().unwrap();
+    assert_eq!(message, "annie-evening: provider unavailable right now", "{message}");
+    for _ in 0..1000 {
+        let texts = assistant_texts(&env, &conversation);
+        if texts.last().is_some_and(|t| t == "annie-evening: provider unavailable right now") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        assistant_texts(&env, &conversation).last().map(String::as_str),
+        Some("annie-evening: provider unavailable right now")
+    );
+    let _ = env.app.shutdown().await;
+}
+
 #[tokio::test]
 async fn late_routine_runs_start_at_two_hours_fifty_but_skip_at_three_hours_ten() {
     let _lock = settings_lock().lock().await;
@@ -886,6 +994,17 @@ async fn late_routine_runs_start_at_two_hours_fifty_but_skip_at_three_hours_ten(
         assert_eq!(firing["reason"], json!("more than 3 hours late"), "{firing}");
         assert_eq!(firing["sessions"], json!([]));
         assert!(provider.requests().is_empty(), "no model call for a skipped late run");
+        let firing_id = firing["id"].as_str().unwrap().to_owned();
+        let mut notifications = Vec::new();
+        for _ in 0..1000 {
+            notifications = firing_notifications(&firing_id);
+            if !notifications.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(notifications.len(), 1, "{notifications:?}");
+        assert_eq!(notifications[0]["message"], json!("annie-evening: more than 3 hours late"));
         let _ = env.app.shutdown().await;
     }
 }

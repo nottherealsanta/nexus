@@ -226,7 +226,11 @@ runtime binds to the automation service; the run may only use its fixed allow li
 `weather`, read-only MCP tools, `read_soul`, `skill`, `whatsapp_chats`, `read_whatsapp`, `ask_agent` to agents without
 `computer`, `sessions` or `connections`, `tell_user`, `nothing_to_tell`), may look and tell the user, never act, and
 its report is recorded once on the firing (`data.routine`). A run that ends without reporting is recorded as
-`could_not_check` and tells the user `<routine name>: could not check`. `browser_exec` and `browser_screenshot` are
+`could_not_check` and tells the user `<routine name>: could not check` (or the plain failure reason when the turn
+failed). A run that cannot start (broken agent file, model or provider unavailable, Manager off, missing consent) or
+is skipped as more than 3 hours late tells the user one line with the routine's name and reason through the same path
+and door as a told message, whatever `notify` says, at most once a day per routine and reason; with the Manager off
+only the ordinary notification path is used. `browser_exec` and `browser_screenshot` are
 also refused in every asked turn that has no authority. A message through WhatsApp goes to the outbox and into the agent's and Knuth's
 conversations; details, the late-run limit and the outbox contract are in [automations.md](automations.md#general-agent-routines)
 and [channels.md](channels.md).

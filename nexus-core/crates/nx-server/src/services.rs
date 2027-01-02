@@ -185,10 +185,14 @@ impl Services for ServerServices {
 
     async fn create_general_run_session(&self, request: RoutineRunRequest) -> Result<Session, CoreError> {
         self.registry.refresh_async().await.map_err(CoreError::Internal)?;
-        let service = self
-            .registry
-            .service(&request.agent_id)
-            .ok_or_else(|| CoreError::Invalid(format!("no General agent {:?} is available", request.agent_id)))?;
+        let service = self.registry.service(&request.agent_id).ok_or_else(|| {
+            let reason = self
+                .registry
+                .problem_for(&request.agent_id)
+                .unwrap_or_else(|| format!("no General agent {:?} is available", request.agent_id));
+            CoreError::Invalid(reason)
+        })?;
+        service.routine_start_check().map_err(CoreError::Invalid)?;
         service
             .new_routine_session(request)
             .await
