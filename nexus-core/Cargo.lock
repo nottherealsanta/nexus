@@ -1794,7 +1794,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nexus"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "nx-base"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "caseless",
  "getrandom 0.3.4",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "nx-browser"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1999,7 +1999,7 @@ dependencies = [
 
 [[package]]
 name = "nx-config"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "libc",
@@ -2019,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "nx-files"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "caseless",
@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "nx-llm"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "nx-lsp"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "libc",
  "nx-base",
@@ -2085,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "nx-manager"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "caseless",
@@ -2111,7 +2111,7 @@ dependencies = [
 
 [[package]]
 name = "nx-mcp"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2137,7 +2137,7 @@ dependencies = [
 
 [[package]]
 name = "nx-recorder"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2158,7 +2158,7 @@ dependencies = [
 
 [[package]]
 name = "nx-runtime"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2190,7 +2190,7 @@ dependencies = [
 
 [[package]]
 name = "nx-server"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2228,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "nx-services"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "nx-store"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "nx-tools"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2307,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "nx-types"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "futures",
@@ -2321,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "nx-voice"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-trait",
  "audiopus",
@@ -2345,7 +2345,7 @@ dependencies = [
 
 [[package]]
 name = "nx-workers"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "base64 0.22.1",
  "futures",
