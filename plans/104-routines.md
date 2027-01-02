@@ -1,6 +1,7 @@
 # 104 — Routines: an agent tells you what you asked it to watch for
 
-State: **direction agreed, design proposed** (2027-01-01). Nothing is built. Part of [101](101-connections.md); needs step 2
+State: **steps 1 to 3 built on `feat/routines`, tried on the test Nexus** (2027-01-02), not on `main`; being made safe after
+a review. Part of [101](101-connections.md); needs step 2
 of [103](103-named-agents.md) (Annie running).
 
 ## Goal
@@ -98,9 +99,14 @@ meaning of "will rain" in the line or the instructions. No new tool unless that 
 
 ## Steps
 
-- [ ] 1. Core: `general_agent` in automation files; the run is Annie, can look and tell, and cannot act.
-- [ ] 2. Core and bridge: outgoing messages to the user's direct WhatsApp chat; the message in Annie's conversation.
-- [ ] 3. Core: the `routine` tool. Rune: the Automations list names the general agent. Ledger row and docs.
+- [x] 1. Core: `general_agent` in automation files; the run is Annie, can look and tell, and cannot act.
+- [x] 2. Core and bridge: outgoing messages to the user's direct WhatsApp chat; the message in Annie's conversation.
+      Bridge on `nexus-whatsapp` `main` (`4051f98`).
+- [ ] 3. Core: the `routine` tool, built. Rune: the Automations list names the general agent, left. Ledger row and docs.
+- [ ] 3a. From the review and the first real run (2027-01-02): a run uses an explicit list of looking tools, no browser; an
+      agent cannot add a line through another one that the user did not ask for; text told from a page marks the
+      conversation; a run that cannot start is reported; a `weather` tool for Annie, because she could not verify a
+      forecast on news pages.
 - [ ] 4. The umbrella on the test Nexus for a week, asked for on WhatsApp.
 - [ ] 5. *Once*: "remind me at 5 to call Ravi".
 
