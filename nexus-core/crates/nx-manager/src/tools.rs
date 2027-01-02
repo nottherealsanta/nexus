@@ -40,6 +40,29 @@ pub const EXCHANGE_CLIP: usize = 600;
 pub const MAX_PROMPT: usize = 8000;
 const FINGERPRINT_KEYS: [&str; 5] = ["session_id", "tool", "args", "questions", "grant"];
 
+/// The one explicit allow list of tools a General-agent routine run may use. Everything else is refused and
+/// left out of a run's catalog. `mcp_call` is further limited to read-only servers, and `ask_agent` to agents
+/// without `computer`, `sessions` or `connections`.
+pub const ROUTINE_TOOLS: &[&str] = &[
+    "web_search",
+    "web_fetch",
+    "weather",
+    "mcp_tool_search",
+    "mcp_call",
+    "read_soul",
+    "skill",
+    "whatsapp_chats",
+    "read_whatsapp",
+    "ask_agent",
+    "tell_user",
+    "nothing_to_tell",
+];
+
+/// Whether `name` is on the routine run allow list.
+pub fn routine_allows(name: &str) -> bool {
+    ROUTINE_TOOLS.contains(&name)
+}
+
 /// A hash of what a pending request asks, so a decision binds to what the user was shown.
 pub fn fingerprint(request: &Value) -> String {
     let mut material = Map::new();
@@ -282,6 +305,16 @@ impl ManagerTools {
             Self::audit_if_turn(svc, name, None, false, &message)?;
             return Err(ToolError::new(message));
         }
+        if matches!(name, "browser_exec" | "browser_screenshot") {
+            let turn = lock_state(svc).turn.clone();
+            if turn.as_ref().is_some_and(|turn| turn.asked_by.is_some() && !turn.authority()) {
+                let message = format!(
+                    "{name} needs the user's own authority in an asked turn; this asked turn has none, so nothing ran"
+                );
+                Self::audit_if_turn(svc, name, Self::audit_target(name, &args).as_deref(), false, &message)?;
+                return Err(ToolError::new(message));
+            }
+        }
         svc.pump_caught_up().await;
         let outcome = match name {
             "web_search" => self.web(svc, name, args).await,
@@ -328,12 +361,13 @@ impl ManagerTools {
         ctx: ToolContext,
         session_id: &str,
     ) -> Result<ToolOutput, ToolError> {
+        if !routine_allows(name) {
+            return Err(Self::routine_refuse(format!("{name} is not allowed")));
+        }
         match name {
             "web_search" | "web_fetch" => self.web(svc, name, args).await,
             "read_soul" => self.read_soul(svc).await.map(ToolOutput::from),
-            "read" | "grep" | "glob" | "skill" => {
-                self.workspace_output_confirmed(svc, name, args, ctx).await
-            }
+            "skill" => self.workspace_output_confirmed(svc, name, args, ctx).await,
             "mcp_tool_search" => self.routine_mcp_search(svc, session_id, &args).await,
             "mcp_call" => {
                 let target = args.get("tool").and_then(Value::as_str).unwrap_or("");
@@ -341,9 +375,6 @@ impl ManagerTools {
                     return Err(Self::routine_refuse("only read-only MCP calls are allowed"));
                 }
                 self.routine_mcp_call(svc, session_id, args).await
-            }
-            "browser_exec" | "browser_screenshot" => {
-                self.routine_browser(svc, session_id, name, &args, ctx.call_id.as_deref()).await
             }
             "whatsapp_chats" => self.whatsapp_chats(svc, &args).await.map(ToolOutput::from),
             "read_whatsapp" => self.read_whatsapp(svc, &args).await.map(ToolOutput::from),
@@ -398,46 +429,6 @@ impl ManagerTools {
         match svc.external_tools() {
             Some(tools) => tools.mcp_call(session_id, &args).await,
             None => svc.runtime.mcp_call(session_id, &args).await.map_err(|e| ToolError::new(e.to_string())),
-        }
-    }
-
-    async fn routine_browser(
-        &self,
-        svc: &ManagerService,
-        session_id: &str,
-        tool: &str,
-        args: &Value,
-        call_id: Option<&str>,
-    ) -> Result<ToolOutput, ToolError> {
-        if args.get("browser").and_then(Value::as_str) == Some("user") {
-            return Err(Self::routine_refuse("the user's own browser is not allowed"));
-        }
-        let directory = svc
-            .store
-            .db()
-            .session(session_id)
-            .ok()
-            .flatten()
-            .map(|session| PathBuf::from(session.directory))
-            .unwrap_or_else(nx_base::paths::user_home);
-        let home = nx_base::paths::user_home();
-        if let Some(found) = risk::assess(tool, args, &RiskContext { cwd: &directory, home: &home }) {
-            return Err(Self::routine_refuse(format!(
-                "this browser action is risky ({})",
-                found.reason.trim_end_matches('.')
-            )));
-        }
-        let mut args = args.clone();
-        if tool == "browser_screenshot" && args.get("max_dim").is_none() {
-            args["max_dim"] = Value::from(1200);
-        }
-        match svc.external_tools() {
-            Some(tools) => tools.browser(session_id, tool, args, call_id).await,
-            None => svc
-                .runtime
-                .browser_call(session_id, tool, args, call_id)
-                .await
-                .map_err(|e| ToolError::new(e.to_string())),
         }
     }
 
@@ -3919,6 +3910,82 @@ mod describe_tests {
         ];
         for said in no {
             assert!(!ManagerTools::clear_yes(said), "must not be a clear yes: {said:?}");
+        }
+    }
+
+    #[test]
+    fn routine_allow_list_classifies_every_tool_definition() {
+        let table: &[(&str, bool)] = &[
+            ("web_search", true),
+            ("web_fetch", true),
+            ("weather", true),
+            ("read_soul", true),
+            ("skill", true),
+            ("whatsapp_chats", true),
+            ("read_whatsapp", true),
+            ("ask_agent", true),
+            ("mcp_tool_search", true),
+            ("mcp_call", true),
+            ("tell_user", true),
+            ("nothing_to_tell", true),
+            ("remember", false),
+            ("forget", false),
+            ("edit_soul", false),
+            ("project_brief", false),
+            ("overview", false),
+            ("find_sessions", false),
+            ("session_status", false),
+            ("read_session", false),
+            ("search_conversations", false),
+            ("current_view", false),
+            ("report_progress", false),
+            ("start_session", false),
+            ("send_to_session", false),
+            ("answer_question", false),
+            ("decide_approval", false),
+            ("interrupt_session", false),
+            ("archive_session", false),
+            ("unarchive_session", false),
+            ("open_website", false),
+            ("start_recording", false),
+            ("open_project", false),
+            ("run_confirmed", false),
+            ("open_session", false),
+            ("navigate", false),
+            ("show", false),
+            ("clear_stage", false),
+            ("browser_exec", false),
+            ("browser_screenshot", false),
+            ("routine", false),
+            ("read", false),
+            ("grep", false),
+            ("glob", false),
+            ("bash", false),
+            ("bash_output", false),
+            ("bash_kill", false),
+            ("edit", false),
+            ("patch", false),
+            ("write", false),
+            ("code", false),
+        ];
+        let mut names: Vec<String> = definitions()
+            .into_iter()
+            .chain(mcp_definitions(""))
+            .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        names.sort();
+        names.dedup();
+        assert!(!names.is_empty());
+        for name in &names {
+            let expected = table
+                .iter()
+                .find(|(tool, _)| *tool == name)
+                .unwrap_or_else(|| panic!("tool definition {name} is missing from the routine allow-list table"))
+                .1;
+            assert_eq!(routine_allows(name), expected, "routine allow-list classification for {name}");
+        }
+        for name in ["tell_user", "nothing_to_tell"] {
+            assert!(routine_allows(name), "{name} is part of the routine run catalog");
         }
     }
 }

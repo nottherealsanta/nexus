@@ -217,9 +217,12 @@ sessions have only `web_search` and `web_fetch`).
 
 Each routine run is its own Manager-kind session (`launched_by: "automation"`) owned by the agent but not its current
 conversation or episodes. Its frozen snapshot removes `routine` and adds `tell_user` and `nothing_to_tell`, which the
-runtime binds to the automation service; the run may look and tell the user, never act, and its report is recorded
-once on the firing (`data.routine`). A run that ends without reporting is recorded as `could_not_check` and tells the
-user `<routine name>: could not check`. A message through WhatsApp goes to the outbox and into the agent's and Knuth's
+runtime binds to the automation service; the run may only use its fixed allow list (`web_search`, `web_fetch`,
+`weather`, read-only MCP tools, `read_soul`, `skill`, `whatsapp_chats`, `read_whatsapp`, `ask_agent` to agents without
+`computer`, `sessions` or `connections`, `tell_user`, `nothing_to_tell`), may look and tell the user, never act, and
+its report is recorded once on the firing (`data.routine`). A run that ends without reporting is recorded as
+`could_not_check` and tells the user `<routine name>: could not check`. `browser_exec` and `browser_screenshot` are
+also refused in every asked turn that has no authority. A message through WhatsApp goes to the outbox and into the agent's and Knuth's
 conversations; details, the late-run limit and the outbox contract are in [automations.md](automations.md#general-agent-routines)
 and [channels.md](channels.md).
 

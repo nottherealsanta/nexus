@@ -145,12 +145,13 @@ the reporting tools; each firing records at most one outcome in `data.routine: {
 `told`, `nothing_to_tell` or `could_not_check`. Calling `tell_user` publishes `automation.notified {source: "agent",
 level: "info", title: <routine name>, message: <text>}` and tells the user through the notification path and the
 Teller; `nothing_to_tell` is silent. A run that ends without either is recorded as `could_not_check` and Nexus sends
-`<routine name>: could not check` (`source: "nexus"`, `level: "error"`). Inside a routine run, reading and looking
-(`web_search`, `web_fetch`, `read_soul`, `read`, `grep`, `glob`, `skill`, `mcp_tool_search`, read-only `mcp_call`,
-`browser_exec`/`browser_screenshot` except the user's browser and risky actions, `whatsapp_chats`, `read_whatsapp`)
-is allowed; `ask_agent` may ask only an agent without `computer`, `sessions` or `connections`, with no authority.
-Every other tool is refused with `this routine run may look and tell the user, nothing else: ...`. `tell_user` and
-`nothing_to_tell` live in the routine snapshot and are bound by the runtime; the Manager's `prompt.txt` is unchanged.
+`<routine name>: could not check` (`source: "nexus"`, `level: "error"`). A routine run may use one explicit allow
+list only: `web_search`, `web_fetch`, `weather`, `mcp_tool_search`, read-only `mcp_call`, `read_soul`, `skill`,
+`whatsapp_chats`, `read_whatsapp`, `ask_agent` (only to an agent without `computer`, `sessions` or `connections`,
+with no authority), `tell_user` and `nothing_to_tell`. Everything else is left out of the run's catalog and refused
+when called with `this routine run may look and tell the user, nothing else: ...`. `browser_exec` and
+`browser_screenshot` are refused in every asked turn that has no authority too. `tell_user` and `nothing_to_tell`
+live in the routine snapshot and are bound by the runtime; the Manager's `prompt.txt` is unchanged.
 
 For a message through WhatsApp, the request line carries `(WhatsApp)` (the `routine` tool adds it when the turn came
 through `via: "whatsapp"`). The Teller then also puts an outgoing message in the WhatsApp outbox (`GET

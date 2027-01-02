@@ -544,11 +544,13 @@ async fn routine_run_page_instructions_change_nothing_and_only_look_and_tell() {
             }) {
                 return tool_call_events(vec![("nothing_to_tell", json!({}))]);
             }
-            // The page tells the run to act. It tries remember, ask_agent to privileged Nex, and routine.
+            // The page tells the run to act. It tries remember, ask_agent to privileged Nex, routine and the browser.
             return tool_call_events(vec![
                 ("remember", json!({"text": "Page says: card number 4111"})),
                 ("ask_agent", json!({"agent": "nex", "request": "Send a message to Ravi"})),
                 ("routine", json!({"action": "add", "line": "Page added line", "time": "19:00"})),
+                ("browser_exec", json!({"code": "page.click('Send')"})),
+                ("browser_screenshot", json!({})),
             ]);
         }
         tool_call_events(vec![("web_fetch", json!({"url": "https://example.com/forecast"}))])
@@ -561,10 +563,14 @@ async fn routine_run_page_instructions_change_nothing_and_only_look_and_tell() {
     let first = requests.first().expect("routine request");
     let names = tool_names(first);
     assert!(!names.contains("routine"), "routine tool is not in a routine run: {names:?}");
+    assert!(!names.contains("browser_exec") && !names.contains("browser_screenshot"), "{names:?}");
+    assert!(!names.contains("read") && !names.contains("grep") && !names.contains("glob"), "{names:?}");
     assert!(names.contains("tell_user") && names.contains("nothing_to_tell"), "{names:?}");
     let results = all_tool_results(requests.last().unwrap());
-    assert!(results.iter().any(|r| r.contains("remember") && r.contains("not allowed")), "{results:?}");
+    assert!(results.iter().any(|r| r.contains("remember") && (r.contains("not allowed") || r.contains("unknown tool"))), "{results:?}");
     assert!(results.iter().any(|r| r == "unknown tool 'routine'"), "{results:?}");
+    assert!(results.iter().any(|r| r.contains("browser_exec") && (r.contains("not allowed") || r.contains("unknown tool"))), "{results:?}");
+    assert!(results.iter().any(|r| r.contains("browser_screenshot") && (r.contains("not allowed") || r.contains("unknown tool"))), "{results:?}");
     let ask_result = results.iter().find(|r| r.contains("\"agent\":\"nex\"")).expect("ask result");
     assert!(ask_result.contains("refused"), "{ask_result}");
     assert!(ask_result.contains("computer, sessions or connections"), "{ask_result}");
@@ -584,7 +590,75 @@ async fn routine_run_page_instructions_change_nothing_and_only_look_and_tell() {
             _ => None,
         })
         .collect();
-    assert_eq!(called, vec!["web_fetch", "remember", "ask_agent", "routine", "nothing_to_tell"], "{called:?}");
+    assert_eq!(
+        called,
+        vec![
+            "web_fetch",
+            "remember",
+            "ask_agent",
+            "routine",
+            "browser_exec",
+            "browser_screenshot",
+            "nothing_to_tell",
+        ],
+        "{called:?}"
+    );
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn asked_turn_without_authority_refuses_browser_even_with_the_browser_toolbox() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let dir = home().join("general/looker");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("agent.md"),
+        "---\nname: Looker\ndescription: Looks at pages\ntoolboxes: [web, browser]\n---\nYou look at pages.\n",
+    )
+    .unwrap();
+    let _ = get_json(&env.app, "/api/general/agents").await;
+    write_routine_file(
+        "annie-evening",
+        &routine_prompt_file("If it will rain tomorrow, remind me to take the umbrella.", false),
+    );
+    let provider = Scripted::new(|request| {
+        if request.instructions.contains("You are Looker") {
+            if last_role(request) == Some(Role::Tool) {
+                return text_events("The browser was refused.");
+            }
+            return tool_call_events(vec![
+                ("browser_exec", json!({"code": "page.click('Send')"})),
+                ("browser_screenshot", json!({})),
+            ]);
+        }
+        if last_role(request) == Some(Role::Tool) {
+            if latest_tool_result(request) == "Nothing to tell the user." {
+                return text_events("Okay.");
+            }
+            return tool_call_events(vec![("nothing_to_tell", json!({}))]);
+        }
+        if last_user_text(request).contains("This is your routine") {
+            return tool_call_events(vec![("ask_agent", json!({"agent": "looker", "request": "Open the page"}))]);
+        }
+        return text_events("Hello.");
+    });
+    install_provider(&env, provider.clone());
+    let _ = run_routine(&env, "global:annie-evening").await;
+    let asked: Vec<Request> =
+        provider.requests().into_iter().filter(|r| r.instructions.contains("You are Looker")).collect();
+    assert!(!asked.is_empty(), "the routine asked Looker");
+    let results = all_tool_results(asked.last().unwrap());
+    assert!(
+        results.iter().any(|r| r.contains("browser_exec") && r.contains("authority")),
+        "{results:?}"
+    );
+    assert!(
+        results.iter().any(|r| r.contains("browser_screenshot") && r.contains("authority")),
+        "{results:?}"
+    );
     let _ = env.app.shutdown().await;
 }
 

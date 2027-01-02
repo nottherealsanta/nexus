@@ -2444,11 +2444,10 @@ impl ManagerService {
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|name| name.as_str() != Some("routine"))
+            .filter(|name| name.as_str().is_some_and(crate::tools::routine_allows))
             .collect();
-        let defs = snapshot.get_mut("tool_definitions").and_then(Value::as_object_mut);
-        if let Some(defs) = defs {
-            defs.remove("routine");
+        if let Some(defs) = snapshot.get_mut("tool_definitions").and_then(Value::as_object_mut) {
+            defs.retain(|name, _| crate::tools::routine_allows(name));
         }
         for spec in [
             nx_services::automations::tool::tell_user_definition(),
