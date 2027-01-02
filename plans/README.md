@@ -42,7 +42,7 @@ are in [complete/](complete/). Newer plans are listed here.
 ## Complete
 
 In `plans/complete/`. Moving a plan does not certify unchecked work complete. Open items of plans 05–90 are in
-[remaining.md](remaining.md), which also lists the dropped ones (75–80, 84, 86 and the phone overhaul, 57).
+[remaining.md](remaining.md), which also lists the dropped ones (75–81, 84, 86 and the phone overhaul, 57).
 
 | # | File | Follow-ups still open |
 | --- | --- | --- |

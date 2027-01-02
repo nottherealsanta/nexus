@@ -89,14 +89,17 @@ The Core service and both clients are built.
 
 ## [58 — Projects over SSH](complete/58-ssh-remote-projects.md)
 
-- `decide` Approve milestone A. `build` Then milestones A–J; nothing is built.
+Kept (user, 2027-01-02). Nothing is built.
+
+- `decide` When to start milestone A. `build` Then milestones A–J.
 
 ## [65 — Auto model pick](complete/65-auto-model-pick.md)
 
 **Not built.** Agent model pools exist, but a sub agent's model is still picked at random
 (`nexus-core/crates/nx-runtime/src/sessions.rs`, `pick`). The plan's file paths are for the Python Core.
 
-- `decide` Build it or drop it.
+Kept for later (user, 2027-01-02), who is not sure it will help.
+
 - `build` Usage scorer, preferred model, auto/random setting, wrap-up when a provider runs low, reset-credit advice.
 
 ## [67 — CEF browser engine](complete/67-cef-browser.md) and [68 — Browser modes](complete/68-browser-modes.md)
@@ -115,11 +118,6 @@ Done on macOS.
 The remaining audit was for the Python Core and no longer applies.
 
 - `check` Measure stalls on the Rust Core in normal use.
-
-## [81 — Session outcomes](complete/81-session-outcomes.md)
-
-- `decide` Keep or drop. What is left is the long stream diagnosis and a trial of waiting on background jobs; its other
-  items depended on the dropped harness research.
 
 ## [82 — Attach a terminal to a session](complete/82-terminal-session-attach.md)
 
@@ -172,6 +170,7 @@ Built for Rune; removed from the TUI on purpose.
 Kept in [complete/](complete/) for reference; not to be worked on.
 
 - **75–80 harness research** (user, 2027-01-02: too old).
+- **81 session outcomes research** (user, 2027-01-02).
 - **84, 86** LFM voice: the mode was removed. The same goes for the LFM checks left in 85.
 - **57 phone overhaul** (user, 2027-01-02: done by later work). Desktop presence is built. Its unbuilt ideas go with
   it: Manager card board, swipe actions on rows, settings search, haptics, transcript sharing, phone automations list.
