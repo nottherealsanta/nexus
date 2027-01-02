@@ -754,7 +754,7 @@ async fn asked_turn_without_authority_refuses_browser_even_with_the_browser_tool
         if last_user_text(request).contains("This is your routine") {
             return tool_call_events(vec![("ask_agent", json!({"agent": "looker", "request": "Open the page"}))]);
         }
-        return text_events("Hello.");
+        text_events("Hello.")
     });
     install_provider(&env, provider.clone());
     let _ = ensure_session(&env.app, "looker").await;
