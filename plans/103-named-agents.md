@@ -143,9 +143,9 @@ The user asking in a group gets the same limit, because others read the answer. 
 - [ ] 5b. Passing a friend's question on to the user. Needs outgoing messages ([104](104-routines.md), step 2).
 - [ ] 6. Voice as the agent itself: the experiment above, then the design it points to.
 - [ ] 7. Toolboxes: the format, then *meetings* and *location* for Annie.
-- [ ] 8. General in Rune. Done, on `main`: rows with the agent's name, New conversation with an
-      agent, the user's words without the context block, tickets of all projects. Left: New agent, edit character and
-      memory.
+- [x] 8. General in Rune: rows with the agent's name, New conversation with an agent, the user's words without the
+      context block, tickets of all projects, New agent, and editing character and memory (2027-01-02). A new agent
+      starts without toolboxes; they are set in its `agent.md`.
 
 The order of what is left, together with 101 and 104, is in [101](101-connections.md#order-of-work).
 

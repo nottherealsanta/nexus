@@ -47,6 +47,7 @@ pub const RUST_ONLY: &[(&str, &str)] = &[
     ("GET", "/api/channel/outbox"),
     ("POST", "/api/channel/outbox/{id}"),
     ("GET", "/api/general/agents"),
+    ("POST", "/api/general/agents"),
     ("GET", "/api/general/agents/{id}"),
     ("POST", "/api/general/agents/{id}/session"),
     ("GET", "/api/general/agents/{id}/memory"),

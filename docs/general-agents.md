@@ -332,12 +332,28 @@ On startup, once, when `general/nex` does not exist and `manager/` does:
   place together, so a crash leaves either no `general/nex` (completed on the next start) or the complete agent.
 - With no `manager/` there is nothing to do.
 
+## In Rune
+
+The plus beside Search in General opens **New conversation**, with **New agent** and **Edit agents** in its footer.
+**Edit** above an agent's conversation opens the same editor at that agent (`nexus-rune/src/general_edit.rs`).
+
+- **New agent** asks for a name, one line on what it does, and its character. The id comes from the name (`Travel Agent`
+  is `travel-agent`, numbered when taken). Its first conversation opens. It has the basics only (talk, remember, ask the
+  other agents); toolboxes, model and effort are set in its `agent.md`.
+- **Edit agents** shows every usable agent, Knuth too, with **Character** and **Memory**. Unsaved text stays while
+  switching between them, and closing asks first.
+- An agent writes its own memory. When a file changed since it was read, the save is refused and the typed text stays:
+  **Save mine** replaces the newer text, **Use the newer text** drops the typed one.
+
+The phone has neither.
+
 ## API
 
 | Route | Returns |
 | --- | --- |
 | `GET /api/general/agents` | `{agents: [{id, name, description, model, effort, color, toolboxes, builtin, customized, path, running, session_id}], problems: [{id, path, error}], toolboxes: [{id, description}]}`; `running` is whether a turn is running for that agent and `session_id` is its current conversation or null; broken/removed agents are reported in `problems` |
 | `GET /api/general/agents/{id}` | the same agent object plus `body`; 404 when no usable agent has that id |
+| `POST /api/general/agents` | `{id, name, description, character}`, all required strings and nothing else: writes a new `general/<id>/agent.md` with `toolboxes: []` and returns 201 with the agent object plus `body`; 400 for an invalid value or an unknown field; 409 `agent_exists` when the folder or a built-in has that id. It never overwrites |
 | `POST /api/general/agents/{id}/session` | `{new: false}` (default) returns or creates the agent's current conversation; `{new: true}` starts a fresh conversation, 409 `agent_busy` while a turn runs; 404 unknown agent; 409 `agent_unavailable` with the reason for a broken or removed agent |
 | `GET/PUT /api/general/agents/{id}/memory` | like `GET/PUT /api/manager/memory` for `general/<id>/memory.md`: `{text, revision, limit, applies}`; PUT with a stale revision returns 409 `{error: "conflict", text, revision}`; 404 unknown, 409 unavailable |
 | `GET/PUT /api/general/agents/{id}/character` | like `GET/PUT /api/manager/soul` for `general/<id>/agent.md` body: `{text, revision, limit, applies}`; `applies` is `next_conversation` for non-Nex and `next_voice_call` for Nex; PUT keeps the frontmatter and creates a user copy of a built-in first; 409 conflict/unavailable, 404 unknown |
