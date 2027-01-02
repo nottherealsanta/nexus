@@ -941,18 +941,18 @@ async fn routine_start_failures_are_told_once_a_day_and_manager_off_uses_the_not
     assert_eq!(second["status"], json!("error"), "{second}");
     assert!(firing_notifications(second["id"].as_str().unwrap()).is_empty(), "same reason same day is quiet");
 
-    // A broken agent file cannot start the run and is told with the reason.
+    // A broken agent file cannot start the run and is told with the reason, even when the built-in falls back.
     patch_config(&env.app, json!({"manager.enabled": true})).await;
-    let broken_dir = home().join("general/broken");
-    std::fs::create_dir_all(&broken_dir).unwrap();
+    let annie_file = home().join("general/annie/agent.md");
+    std::fs::create_dir_all(annie_file.parent().unwrap()).unwrap();
     std::fs::write(
-        broken_dir.join("agent.md"),
-        "---\nname: Broken\ndescription: d\ntoolboxes: [teleport]\n---\nBroken.\n",
+        &annie_file,
+        "---\nname: Annie\ndescription: d\ntoolboxes: [teleport]\n---\nBroken.\n",
     )
     .unwrap();
     write_routine_file(
         "broken-evening",
-        "---\ndescription: Broken\ncron: \"0 19 * * *\"\ngeneral_agent: broken\nnotify: off\n---\n- 2027-01-01 · If it will rain, remind me.\n",
+        "---\ndescription: Broken\ncron: \"0 19 * * *\"\ngeneral_agent: annie\nnotify: off\n---\n- 2027-01-01 · If it will rain, remind me.\n",
     );
     let _ = get_json(&env.app, "/api/automation").await;
     let (status, broken) = send(&env.app, "POST", "/api/automation/global:broken-evening/run", json!({})).await;
@@ -963,7 +963,7 @@ async fn routine_start_failures_are_told_once_a_day_and_manager_off_uses_the_not
     let message = broken_notifications[0]["message"].as_str().unwrap();
     assert!(message.starts_with("broken-evening: ") && message.contains("teleport"), "{message}");
     assert_eq!(broken_notifications[0]["source"], json!("nexus"), "notify off still tells a routine that cannot start");
-    let _ = std::fs::remove_dir_all(&broken_dir);
+    let _ = std::fs::remove_file(&annie_file);
     let _ = std::fs::remove_file(routine_dir().join("broken-evening.md"));
     let _ = get_json(&env.app, "/api/general/agents").await;
     let _ = env.app.shutdown().await;

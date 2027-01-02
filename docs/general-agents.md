@@ -35,7 +35,7 @@ You are Annie: warm, sassy and quick, and you never forget a thing…
 Any other key, an unknown toolbox, a missing body, a body over 8,000 characters, invalid UTF-8, a bad id or a
 symlink leading out of the agent's folder makes that agent unusable: it is reported in `problems` with its id, path
 and error, and never stops Core or the other agents. A broken user copy of a built-in falls back to the embedded
-built-in and is reported.
+built-in and is reported; a routine run owned by that agent still cannot start until its file is fixed.
 
 Agents are reloaded from disk without a restart whenever `GET /api/general/agents` runs and when a turn starts.
 The global `general.agents` event (`{}`) announces any add, change or removal, and `general.agent {id, running,

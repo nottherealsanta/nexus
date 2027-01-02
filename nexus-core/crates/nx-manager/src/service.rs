@@ -723,6 +723,11 @@ impl ManagerService {
     /// Why a General-agent routine run cannot start now, if it cannot: broken/removed agent, the Manager off,
     /// no model, or missing consent.
     pub fn routine_start_check(&self) -> Result<(), String> {
+        if let Some(registry) = self.registry_arc()
+            && let Some(problem) = registry.agents().problems.iter().find(|problem| problem.id == self.agent.id())
+        {
+            return Err(format!("agent {:?} is broken: {}", self.agent.id(), problem.error));
+        }
         self.require_available()?;
         if !self.settings().enabled {
             return Err("the Manager is off; turn it on in Settings, Manager ([manager] enabled)".into());
