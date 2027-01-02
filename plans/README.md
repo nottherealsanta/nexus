@@ -26,7 +26,7 @@ are in [complete/](complete/). Newer plans are listed here.
 | # | File | State | Next step |
 | --- | --- | --- | --- |
 | 102 | [Tickets: a board for work that outlives a session](102-tickets.md) | On `main` (2027-01-01), not released | A week of real use, then keep or stop (≥ 2027-01-08) before automatic starts or voice |
-| 98 | [Nexus on WhatsApp](98-whatsapp.md) | Direct chat and groups on `main` (2027-01-02), not released; the bridge still talks to a separate test Nexus | Photos and voice notes; join the everyday Nexus after one clean trial day (101), asking the user first |
+| 98 | [Nexus on WhatsApp](98-whatsapp.md) | Direct chat and groups on `main` (2027-01-02), not released; the bridge still talks to a separate test Nexus | Join the everyday Nexus after one clean trial day (101), asking the user first; then messaging someone first |
 | 99 | [Harness reliability: what past sessions lose time to](99-harness-reliability.md) | On `main` (2027-01-01), not released | Use it for a week, then run its "Measure afterwards" queries (≥ 2027-01-08) |
 | 100 | [A phone for Nexus](100-phone.md) | Research done, design proposed; nothing approved to build | The user names the tasks and apps, and decides on the kind of phone |
 | 101 | [Nexus as one assistant for everything](101-connections.md) | One order of work for 101, 103 and 104 decided (2027-01-02) | The trial: hand over work from WhatsApp and hear back, plus a one-off reminder |

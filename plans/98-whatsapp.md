@@ -133,7 +133,8 @@ user may reach it, and its answers never go to a group.
       Reviewed for ways out of the restricted session: none found. On `main` since 2027-01-02.
 - [ ] A5. Message someone first: the user sees the exact recipient and text, and approves that one message.
 - [ ] A6. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
-      Photos and voice notes built 2027-01-02; docs and ledger rows done. **Photos work in real use.**
+      Photos and voice notes done 2027-01-02, with docs and ledger rows. **Both work in the user's direct chat**; in
+      groups and friends' chats they are covered by tests only.
       - Photo: the bridge downloads it and Core passes it to the model as an image. Text in a picture is never the
         user's words: a photo without a caption cannot act or confirm, and a photo marks the conversation as holding
         outside text.
@@ -141,9 +142,6 @@ user may reach it, and its answers never go to a group.
         own counts as his words; a forwarded one does not.
       - In groups, media is opened only when the message gets an answer, or when such a message quotes it. View-once
         is never opened.
-      - Left: **a real voice note**. The first one (2027-01-02) was refused by Core's Ogg reader, which asked for an
-        end flag and an exact length. It no longer does, and logs the reason when it refuses one; not tried again yet.
-        The user says voice notes can come later.
       - Left: Rune settings. Not planned: spoken replies; several photos sent together are answered one by one.
 
 ## Open questions
