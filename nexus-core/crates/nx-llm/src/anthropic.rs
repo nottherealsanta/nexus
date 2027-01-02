@@ -550,6 +550,8 @@ pub struct MessagesState {
     pub response_id: Option<String>,
     stop: Option<String>,
     pub ended: bool,
+    /// Why the provider refused, from the `stop_details` of a `refusal` stop.
+    refusal: Option<String>,
     started: bool,
     seen: HashSet<u64>,
 }
@@ -559,6 +561,23 @@ const USAGE_KEYS: [&str; 4] =
 
 fn count(value: &Value) -> Option<i64> {
     value.as_i64().filter(|v| *v >= 0)
+}
+
+/// The category and explanation a `refusal` names, as the end of an error message.
+fn refusal_reason(details: Option<&Value>) -> String {
+    let text = |key: &str| {
+        let value = details.and_then(|d| d.get(key)).and_then(Value::as_str).unwrap_or_default().trim();
+        value.chars().take(1000).collect::<String>()
+    };
+    let (category, explanation) = (text("category"), text("explanation"));
+    let mut out = String::new();
+    if !category.is_empty() {
+        out.push_str(&format!(" ({category})"));
+    }
+    if !explanation.is_empty() {
+        out.push_str(&format!(": {explanation}"));
+    }
+    out
 }
 
 impl MessagesState {
@@ -572,6 +591,7 @@ impl MessagesState {
             response_id: None,
             stop: None,
             ended: false,
+            refusal: None,
             started: false,
             seen: HashSet::new(),
         }
@@ -778,10 +798,18 @@ impl MessagesState {
                         return self.fail("conflicting stop reasons");
                     }
                     self.stop = Some(stop.into());
+                    if stop == "refusal" {
+                        self.refusal = Some(refusal_reason(data.get("delta").and_then(|d| d.get("stop_details"))));
+                    }
                 }
                 self.update_usage(data.get("usage"))?;
             }
             "message_stop" => {
+                // A refusal can cut a content block off. It stays an error, so that tool calls completed
+                // before it do not run.
+                if let Some(reason) = self.refusal.as_ref().filter(|_| self.started && !self.blocks.is_empty()) {
+                    return self.fail(&format!("the provider refused this request{reason}"));
+                }
                 let Some(reason) = self.stop.clone().filter(|_| self.started && self.blocks.is_empty()) else {
                     return self.fail("incomplete Messages response");
                 };
@@ -999,5 +1027,41 @@ impl Provider for AnthropicProvider {
         let mut refresh = request.clone();
         refresh.direct.get_or_insert_default().prewarm = true;
         Some((refresh, retention))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cut_off(delta: Value) -> ProviderError {
+        let mut state = MessagesState::new("claude", None);
+        for event in [
+            json!({"type": "message_start", "message": {"id": "msg", "content": []}}),
+            json!({"type": "content_block_start", "index": 0,
+                   "content_block": {"type": "tool_use", "id": "t0", "name": "bash", "input": {}}}),
+            json!({"type": "content_block_stop", "index": 0}),
+            json!({"type": "content_block_start", "index": 1,
+                   "content_block": {"type": "tool_use", "id": "t1", "name": "bash", "input": {}}}),
+            json!({"type": "message_delta", "delta": delta}),
+        ] {
+            state.consume(&event).unwrap();
+        }
+        state.consume(&json!({"type": "message_stop"})).unwrap_err()
+    }
+
+    #[test]
+    fn a_refusal_that_cuts_a_block_off_says_why_and_is_not_redone() {
+        let error = cut_off(json!({"stop_reason": "refusal", "stop_details":
+            {"type": "refusal", "category": "cyber", "explanation": "Safeguards flagged this message."}}));
+        assert_eq!(
+            error.message,
+            "claude: the provider refused this request (cyber): Safeguards flagged this message."
+        );
+        assert!(!crate::retry::broken_after_output(&error));
+        let bare = cut_off(json!({"stop_reason": "refusal", "stop_details": null}));
+        assert_eq!(bare.message, "claude: the provider refused this request");
+        let other = cut_off(json!({"stop_reason": "tool_use"}));
+        assert_eq!(other.message, "claude: incomplete Messages response");
     }
 }

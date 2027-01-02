@@ -679,6 +679,7 @@ retries only a `transport` or `response` failure with status `None`, `429`,
 | `httpx.HTTPError` while connecting or streaming | `"{name}: network error: {ExceptionName}"`, `phase: "transport"` |
 | Responses `error` or `response.failed` event | `"{name}: stream error {code}: {message}"`, message cut to 4000 characters, `phase: "stream"` |
 | Chat chunk with an `error` object | Same format |
+| Messages `refusal` stop that cuts a content block off | `"{name}: the provider refused this request ({category}): {explanation}"`, from `stop_details`; not retried, and tool calls completed before it do not run |
 | Responses stream ends without `Done` | `"{name}: stream ended before response.completed"`, `phase: "stream"` |
 | Chat stream ends with neither `[DONE]` nor a `finish_reason` | `"{name}: stream ended before a finish_reason or [DONE]; the reply may be cut off"`, `phase: "stream"` |
 
