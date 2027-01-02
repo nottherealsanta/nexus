@@ -323,6 +323,7 @@ impl ManagerTools {
         let outcome = match name {
             "web_search" => self.web(svc, name, args).await,
             "web_fetch" => self.web(svc, name, args).await,
+            "weather" => self.weather(svc, args).await,
             "browser_exec" | "browser_screenshot" => {
                 self.browser_output(svc, name, &args, ctx.call_id.as_deref()).await
             }
@@ -370,6 +371,7 @@ impl ManagerTools {
         }
         match name {
             "web_search" | "web_fetch" => self.web(svc, name, args).await,
+            "weather" => self.weather(svc, args).await,
             "read_soul" => self.read_soul(svc).await.map(ToolOutput::from),
             "skill" => self.workspace_output_confirmed(svc, name, args, ctx).await,
             "mcp_tool_search" => self.routine_mcp_search(svc, session_id, &args).await,
@@ -1151,6 +1153,7 @@ impl ManagerTools {
             "forget" => self.forget(svc, &args).await,
             "report_progress" => self.report_progress(svc, &args).await,
             "read_soul" => self.read_soul(svc).await,
+            "weather" => self.weather(svc, args).await.map(|output| output.text),
             "edit_soul" => self.edit_soul(svc, &args).await,
             "mcp_tool_search" => self.mcp_tool_search(svc, &args).await,
             "mcp_call" => self.mcp_call(svc, &args).await,
@@ -1169,6 +1172,10 @@ impl ManagerTools {
             )));
         };
         if name == "web_search" { tools.web_search(args).await } else { tools.web_fetch(args).await }
+    }
+
+    async fn weather(&self, svc: &ManagerService, args: Value) -> Result<ToolOutput, ToolError> {
+        crate::weather::run(args, &svc.weather_endpoints()).await.map(ToolOutput::from)
     }
 
     fn turn(svc: &ManagerService) -> Result<crate::turn::TurnState, ToolError> {

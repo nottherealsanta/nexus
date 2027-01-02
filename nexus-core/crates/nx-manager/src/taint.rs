@@ -48,6 +48,7 @@ pub const NON_TAINTING_TOOLS: &[&str] = &[
     "open_website",
     "open_project",
     "open_session",
+    "weather",
 ];
 
 /// Whether a result of `tool` taints the conversation that received it. `ask_agent` is decided by the answer:
@@ -139,6 +140,7 @@ mod tests {
         }
         assert!(tool_taints("some_unknown_tool"), "unknown tools must taint");
         assert!(!tool_taints("remember"));
+        assert!(!tool_taints("weather"));
         assert!(tool_taints("web_fetch"));
         assert!(tool_taints("read_session"));
         assert!(tool_taints("search_conversations"));

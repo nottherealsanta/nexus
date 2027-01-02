@@ -26,6 +26,7 @@ pub mod toolboxes;
 pub mod turn;
 pub mod view;
 pub mod voice_context;
+pub mod weather;
 
 pub mod tools;
 pub mod worker;

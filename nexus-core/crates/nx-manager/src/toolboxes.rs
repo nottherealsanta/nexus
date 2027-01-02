@@ -45,6 +45,7 @@ pub const TOOLBOX_TOOLS: &[(&str, &str)] = &[
     ("code", "computer"),
     ("web_search", "web"),
     ("web_fetch", "web"),
+    ("weather", "location"),
     ("browser_exec", "browser"),
     ("browser_screenshot", "browser"),
     ("mcp_tool_search", "connections"),
@@ -120,10 +121,16 @@ mod tests {
         for name in &all {
             if toolbox_of(name) == Some("whatsapp") {
                 assert!(!allows("nex", &nex.toolboxes, name), "Nex must not get WhatsApp tool {name}");
+            } else if name == "weather" {
+                assert!(!allows("nex", &nex.toolboxes, name), "Nex must not get the location-only weather tool");
             } else {
                 assert!(allows("nex", &nex.toolboxes, name), "Nex's toolboxes miss {name}");
             }
         }
+        let annie = crate::general::builtin_agent("annie").unwrap();
+        let knuth = crate::general::builtin_agent("knuth").unwrap();
+        assert!(allows("annie", &annie.toolboxes, "weather"), "Annie has the weather tool");
+        assert!(!allows("knuth", &knuth.toolboxes, "weather"), "Knuth does not have the weather tool");
         let annie = allows(
             "annie",
             &["web".to_owned(), "browser".to_owned(), "connections".to_owned()],

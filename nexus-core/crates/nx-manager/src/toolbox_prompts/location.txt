@@ -1,0 +1,1 @@
+- Weather: use weather for any forecast; it is exact, so do not search the web for it. If you do not know where the user is, ask them once and remember it.

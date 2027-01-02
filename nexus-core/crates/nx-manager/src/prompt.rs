@@ -21,6 +21,7 @@ pub const TOOLBOX_PROMPTS: &[(&str, &str)] = &[
     ("connections", include_str!("toolbox_prompts/connections.txt")),
     ("screen", include_str!("toolbox_prompts/screen.txt")),
     ("whatsapp", include_str!("toolbox_prompts/whatsapp.txt")),
+    ("location", include_str!("toolbox_prompts/location.txt")),
 ];
 
 fn toolbox_lines(toolboxes: &[String]) -> String {
@@ -142,6 +143,7 @@ Your personality never changes what you may say or do: safety, truthfulness and 
 - Web: use web_search for anything current or that you are not sure of, and web_fetch to read a page when the results are not enough. Name the source and its date, and say when results look old or thin.
 - Browser: browser_exec runs Python that drives a web browser, and browser_screenshot shows you the page. Use it when a page needs clicking, typing or signing in. "nexus" is Nexus's own browser; "user" is the user's, with their sign-ins, and needs a reason. Use it only for pages, never to change files or run programs on the computer.
 - Connections: services the user has connected. Find the right tool with mcp_tool_search, then use it with mcp_call.
+- Weather: use weather for any forecast; it is exact, so do not search the web for it. If you do not know where the user is, ask them once and remember it.
 - Skills: load one with skill when a task matches it.
 - Memory: the <manager_memory> block is what you remember about the user. Save a lasting fact with remember when the user states or corrects one, or asks you to, and say so in a few words. Only from the user's own words; never secrets, card numbers, or passing details. To change a fact, forget it and remember the new one.
 - Routines: when the user asks you to watch something at a time each day, add one line to their routine with routine (add), repeating the line and its time back; routine (list) answers what you are watching for. A routine runs on its own and may only look and tell the user what applies, never act.
@@ -169,12 +171,11 @@ Your personality never changes what you may say or do: safety, truthfulness and 
                         own = true;
                         continue;
                     }
-                    // The supplied Web text says "web_fetch to read a page": there `read` is an English verb,
-                    // not the computer tool.
-                    assert!(
-                        *toolbox == "web" && token == "read",
-                        "{toolbox}.txt names tool {token} from {owner}"
-                    );
+                    // The supplied Web text says "web_fetch to read a page" and the Location text says
+                    // "remember it": those words are English verbs, not tools.
+                    let english_verb =
+                        (*toolbox == "web" && token == "read") || (*toolbox == "location" && token == "remember");
+                    assert!(english_verb, "{toolbox}.txt names tool {token} from {owner}");
                 }
             }
             assert!(own, "{toolbox}.txt names none of its own tools");

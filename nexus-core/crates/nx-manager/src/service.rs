@@ -451,6 +451,7 @@ pub struct ManagerService {
     pub provider_lookup: Mutex<Arc<dyn ProviderLookup>>,
     pub call_idle_seconds: Mutex<f64>,
     pub ask_timeout_seconds: Mutex<f64>,
+    pub weather_endpoints: Mutex<crate::weather::Endpoints>,
     pub(crate) ask_notify: tokio::sync::Notify,
     pub lock: AsyncMutex<()>,
     pub(crate) state: Arc<Mutex<State>>,
@@ -629,6 +630,7 @@ impl ManagerService {
                 provider_lookup: Mutex::new(Arc::new(HubProviderLookup)),
                 call_idle_seconds: Mutex::new(CALL_IDLE_SECONDS),
                 ask_timeout_seconds: Mutex::new(120.0),
+                weather_endpoints: Mutex::new(crate::weather::Endpoints::default()),
                 ask_notify: tokio::sync::Notify::new(),
                 lock: AsyncMutex::new(()),
                 state,
@@ -800,6 +802,15 @@ impl ManagerService {
     /// Test seam for the wait before ask_agent returns `still_working` (default 120 s).
     pub fn set_ask_timeout_seconds(&self, seconds: f64) {
         *crate::retrieval::lock(&self.ask_timeout_seconds) = seconds;
+    }
+
+    /// Tests point the weather tool's endpoints at a local fake server; production uses the fixed Open-Meteo URLs.
+    pub fn set_weather_endpoints(&self, endpoints: crate::weather::Endpoints) {
+        *crate::retrieval::lock(&self.weather_endpoints) = endpoints;
+    }
+
+    pub fn weather_endpoints(&self) -> crate::weather::Endpoints {
+        crate::retrieval::lock(&self.weather_endpoints).clone()
     }
 
     pub fn set_farewell_timing(&self, grace: f64, timeout: f64) {

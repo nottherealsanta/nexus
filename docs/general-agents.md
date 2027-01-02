@@ -80,7 +80,7 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 | `connections` | Connected MCP servers and their tools |
 | `screen` | See and show things on the user's screen |
 | `meetings` | Meetings: what was said and what is coming up (no tools yet; the prompt does not mention them) |
-| `location` | Where the user is (no tools yet; the prompt does not mention them) |
+| `location` | Where the user is: the `weather` forecast tool |
 | `whatsapp` | WhatsApp chats and groups |
 
 | Toolbox | Tools |
@@ -90,6 +90,7 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 | `sessions` | every session/project list, read, search, start, steer, answer, archive and approval tool (`project_brief`, `overview`, `find_sessions`, `session_status`, `read_session`, `search_conversations`, `start_session`, `send_to_session`, `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`) plus `start_recording` |
 | `computer` | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` |
 | `web` | `web_search`, `web_fetch` |
+| `location` (Annie only) | `weather` |
 | `browser` | `browser_exec`, `browser_screenshot` |
 | `connections` | MCP tools (`mcp_tool_search`, `mcp_call`) |
 | `whatsapp` | `whatsapp_chats`, `read_whatsapp` |
@@ -98,13 +99,25 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 `start_recording` sits with `sessions`: it records a meeting or a session on the user's machine, and there is no
 recorder toolbox yet.
 
+`weather` is in `location`, so only an agent with that toolbox (built-in: Annie) sees or can call it. It takes
+`{place, days?}`: `place` is a one-line place name (at most 200 characters), and `days` defaults to 2 and must be a
+whole number from 1 to 7. It resolves the place with Open-Meteo geocoding and reads the daily forecast from fixed
+HTTPS Open-Meteo addresses through `nx_base::net::get` (5-second timeout, bounded response bytes, no redirects to
+another origin), without searching the web. The result names the resolved place, region, country and timezone, then
+one line per day: date, condition words, minimum and maximum °C, rain probability %, rain mm, and hours with rain
+at or above 40%. Several places with the same name return the candidate places to choose from; missing or duplicate
+data and network failures are plain `weather: ...` errors. Place, region and country names are whitespace-collapsed
+to one line and at most 60 characters. A weather result is non-tainting (`NON_TAINTING_TOOLS`). The `location`
+toolbox prompt says: `Weather: use weather for any forecast; it is exact, so do not search the web for it. If you do
+not know where the user is, ask them once and remember it.`
+
 ## Prompt
 
 Nex uses one whole `nx-manager/src/prompt.txt`, byte for byte as it was at `2b589f6c` (tested with its sha256).
 Every other agent gets `agent_prompt.txt` filled with its name, description, character text and only its own
 toolbox files, inserted at `{toolboxes}` in toolbox order (`nx-manager/src/toolbox_prompts/`: `sessions`,
-`computer`, `web`, `browser`, `connections`, `whatsapp`, `screen`). Toolboxes with no tools (`meetings`,
-`location`) have no prompt file and add nothing; `voice` is not a prompt file because only Nex has it. The
+`computer`, `web`, `browser`, `connections`, `whatsapp`, `screen`, `location`). The `meetings` toolbox has no tools
+and no prompt file; `voice` is not a prompt file because only Nex has it. The
 `whatsapp.txt` prompt is at most three sentences, says `whatsapp_chats` and `read_whatsapp` are read-only, and says
 Knuth cannot send messages yet and must say so when asked. Character text includes the safety sentence Core adds
 outside every file. The `nexus_state` block about sessions is sent only to agents with the `sessions` toolbox.

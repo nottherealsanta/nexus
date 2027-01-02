@@ -343,6 +343,117 @@ impl ExternalTools for FakeWeb {
     }
 }
 
+async fn fake_weather_server(geo: Value, forecast: Value) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let (geo, forecast) = (geo.clone(), forecast.clone());
+            tokio::spawn(async move {
+                let mut buffer = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                    let Ok(read) = socket.read(&mut chunk).await else { return };
+                    if read == 0 {
+                        break;
+                    }
+                    buffer.extend_from_slice(&chunk[..read]);
+                }
+                let line = String::from_utf8_lossy(&buffer);
+                let path = line.lines().next().and_then(|line| line.split(' ').nth(1)).unwrap_or("");
+                let body = if path.starts_with("/search") { geo.to_string() } else { forecast.to_string() };
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(body.as_bytes()).await;
+            });
+        }
+    });
+    (format!("http://{address}"), handle)
+}
+
+fn set_weather(env: &TestEnv, agent: &str, base: &str) {
+    let registry = nx_server::manager::registry(&env.runtime).expect("registry");
+    let service = registry.service(agent).unwrap_or_else(|| panic!("no service for {agent}"));
+    service.set_weather_endpoints(nx_manager::weather::Endpoints {
+        geocoding: format!("{base}/search"),
+        forecast: format!("{base}/forecast"),
+        options: nx_base::net::Options {
+            timeout: Duration::from_secs(2),
+            max_bytes: 64 * 1024,
+            allow_non_public: true,
+        },
+    });
+}
+
+fn bengaluru_weather() -> (Value, Value) {
+    let geo = json!({"results": [{
+        "name": "Bengaluru", "admin1": "Karnataka", "country": "India",
+        "latitude": 12.97, "longitude": 77.59, "timezone": "Asia/Kolkata"
+    }]});
+    let forecast = json!({
+        "timezone": "Asia/Kolkata",
+        "daily": {
+            "time": ["2027-01-02", "2027-01-03"],
+            "weather_code": [61, 0],
+            "temperature_2m_max": [27.6, 28.2],
+            "temperature_2m_min": [16.0, 17.4],
+            "precipitation_sum": [4.2, 0.0],
+            "precipitation_probability_max": [70, 10]
+        },
+        "hourly": {
+            "time": ["2027-01-02T00:00", "2027-01-02T01:00", "2027-01-03T00:00"],
+            "precipitation_probability": [40, 60, 20]
+        }
+    });
+    (geo, forecast)
+}
+
+#[tokio::test]
+async fn annie_has_weather_in_location_and_a_weather_result_does_not_taint() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let conversation = ensure_session(&env.app, "annie").await;
+    let (geo, forecast) = bengaluru_weather();
+    let (base, server) = fake_weather_server(geo, forecast).await;
+    set_weather(&env, "annie", &base);
+    let provider = Scripted::new(|request| {
+        if last_role(request) == Some(Role::Tool) {
+            text_events("It will rain on 2027-01-02.")
+        } else {
+            tool_call_events(vec![("weather", json!({"place": "Bengaluru"}))])
+        }
+    });
+    install_provider(&env, provider.clone());
+    let answer = ask(&env.app, &env, &conversation, "Will it rain in Bengaluru?").await;
+    assert_eq!(answer, "It will rain on 2027-01-02.");
+    let requests = provider.requests();
+    let first = requests.first().expect("first request");
+    assert!(tool_names(first).contains("weather"), "Annie's catalog has weather");
+    assert!(
+        first.instructions.contains(
+            "Weather: use weather for any forecast; it is exact, so do not search the web for it. If you do not know where the user is, ask them once and remember it."
+        ),
+        "{}",
+        first.instructions
+    );
+    let result = latest_tool_result(&requests[1]);
+    assert!(result.contains("Bengaluru, Karnataka, India, timezone Asia/Kolkata"), "{result}");
+    assert!(result.contains("2027-01-02: light rain; min 16 °C, max 27.6 °C; rain chance 70%; rain 4.2 mm; 2 hours with rain >=40%"), "{result}");
+    assert_ne!(
+        env.store.db().preference(&format!("manager.tainted.{conversation}")).unwrap().as_deref(),
+        Some("1"),
+        "weather does not taint the conversation"
+    );
+    server.abort();
+    let _ = env.app.shutdown().await;
+}
+
 fn set_fake_web(env: &TestEnv, agent: &str, body: &str, fail: bool) {
     let registry = nx_server::manager::registry(&env.runtime).expect("registry");
     let service = registry.service(agent).unwrap_or_else(|| panic!("no service for {agent}"));
