@@ -3,6 +3,9 @@
 //! Each routine file is an ordinary global automation with `general_agent`; its body is one line per request,
 //! `- YYYY-MM-DD · <line>`. These helpers keep the hand-written lines and frontmatter of a file and never
 //! rewrite it as a whole.
+//!
+//! A one-off reminder is a file of its own, `<agent>-once-<id>.md` with `at` instead of `cron`. No model runs for it:
+//! its line is told at its time and the file is deleted.
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -11,11 +14,13 @@ use nx_base::compat::py_strip;
 use serde_json::Value;
 
 use super::files;
-use super::schedule::Schedule;
+use super::schedule::{Schedule, parse_duration, parse_moment};
 use super::store::{AutomationStore, Set};
 
 pub const MAX_LINE_CHARS: usize = 300;
 pub const FIT_MINUTES: i64 = 30;
+/// A reminder told later than this says so.
+const LATE_REMINDER_SECONDS: f64 = 300.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoutineLine {
@@ -42,6 +47,8 @@ struct RoutineFile {
     routine: String,
     stem: String,
     time: Option<(u32, u32)>,
+    /// A one-off reminder's `YYYY-MM-DD HH:MM`.
+    at: Option<String>,
     text: String,
     body_start: usize,
 }
@@ -118,9 +125,10 @@ fn read_file(path: PathBuf, stem: String, agent_id: &str) -> Result<RoutineFile,
         return Err("not a routine of this agent".into());
     }
     let time = meta.get("cron").and_then(Value::as_str).and_then(cron_hm);
+    let at = meta.get("at").and_then(Value::as_str).map(|at| py_strip(at).to_owned());
     let routine = stem.strip_prefix(&format!("{agent_id}-")).unwrap_or(&stem).to_owned();
     files::parse_file(&path, "global", None, None)?;
-    Ok(RoutineFile { routine, stem, time, text, body_start: body })
+    Ok(RoutineFile { routine, stem, time, at, text, body_start: body })
 }
 
 fn routines(agent_id: &str) -> Result<Vec<RoutineFile>, String> {
@@ -245,7 +253,7 @@ pub fn plan_add(
         }
         _ => return Err("routine must be a name such as evening".into()),
     };
-    let existing = routines(agent_id)?;
+    let existing: Vec<RoutineFile> = routines(agent_id)?.into_iter().filter(|file| file.at.is_none()).collect();
     let (routine, time) = if let Some(name) = &wanted_routine {
         if let Some(file) = existing.iter().find(|file| &file.routine == name) {
             if let (Some(want), Some(has)) = (wanted_time, file.time)
@@ -293,6 +301,60 @@ pub fn plan_add(
     Ok(AddPlan { agent_id: agent_id.to_owned(), routine, stem, path, time: hm_text(time), create, body_line, line })
 }
 
+/// A one-off reminder: `at` is `HH:MM` (its next time), `YYYY-MM-DD HH:MM`, or a duration from now such as `20m`.
+pub fn plan_once(agent_id: &str, line_raw: &str, at: &Value, door: Option<&str>) -> Result<AddPlan, String> {
+    if !super::service::enabled() {
+        return Err("automations are off in Settings, so a reminder would never come".into());
+    }
+    let line = with_door(&validate_line(line_raw)?, door);
+    let count = line.chars().count();
+    if count > MAX_LINE_CHARS {
+        return Err(format!("line is {count} characters; the most is {MAX_LINE_CHARS}"));
+    }
+    let help = "at must be HH:MM, YYYY-MM-DD HH:MM, or a time from now such as 20m";
+    let text = at.as_str().map(py_strip).filter(|text| !text.is_empty()).ok_or(help)?;
+    let now = now();
+    let minute = |moment: f64| nx_base::time::local_strftime("%Y-%m-%d %H:%M", moment);
+    let moment = if let Ok(seconds) = parse_duration(&Value::String(text.to_owned())) {
+        // Never earlier than asked.
+        parse_moment(&Value::String(minute(now + seconds as f64 + 59.0)))?
+    } else if text.len() <= 5 {
+        let hm = parse_hm(&Value::String(text.to_owned())).map_err(|_| help.to_owned())?.ok_or(help)?;
+        let on = |day: f64| parse_moment(&Value::String(format!("{} {}", &minute(day)[..10], hm_text(hm))));
+        let today = on(now)?;
+        if today > now { today } else { on(now + 86400.0)? }
+    } else {
+        parse_moment(&Value::String(text.to_owned())).map_err(|_| help.to_owned())?
+    };
+    if moment <= now {
+        return Err(format!("{} is already past; it is {} now", minute(moment), minute(now)));
+    }
+    if moment - now > 366.0 * 86400.0 {
+        return Err("a reminder can be at most a year ahead".into());
+    }
+    let routine = format!("once-{}", nx_base::ids::token_hex(4));
+    let (stem, path) = plan_path(agent_id, &routine)?;
+    let body_line = format!("- {} · {line}", today());
+    Ok(AddPlan { agent_id: agent_id.to_owned(), routine, stem, path, time: minute(moment), create: true, body_line, line })
+}
+
+/// What a due reminder says. It says so when it comes late.
+pub fn reminder_text(prompt: &str, at: f64, now: f64) -> String {
+    let lines: Vec<String> = prompt
+        .lines()
+        .map(|line| parse_body_line(line).1)
+        .filter(|line| !line.is_empty())
+        .map(|line| line.trim_end_matches("(WhatsApp)").trim_end().to_owned())
+        .collect();
+    let what = lines.join("; ");
+    if now - at <= LATE_REMINDER_SECONDS {
+        return format!("Reminder: {what}");
+    }
+    let clock = |format: &str, moment: f64| nx_base::time::local_strftime(format, moment);
+    let same_day = clock("%Y-%m-%d", at) == clock("%Y-%m-%d", now);
+    format!("Late reminder, for {}: {what}", clock(if same_day { "%H:%M" } else { "%Y-%m-%d %H:%M" }, at))
+}
+
 fn atomic_write(path: &PathBuf, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -317,7 +379,12 @@ fn forget_routine_state(stem: &str) -> Result<(), String> {
 /// Write the planned line, creating the routine file when needed and keeping everything already there.
 pub fn write_add(plan: &AddPlan) -> Result<(), String> {
     let path = files::global_dir()?.join(format!("{}.md", plan.stem));
-    let text = if plan.create {
+    let text = if is_once(plan) {
+        format!(
+            "---\ndescription: One-off reminder\nat: \"{}\"\ngeneral_agent: {}\n---\n{}\n",
+            plan.time, plan.agent_id, plan.body_line
+        )
+    } else if plan.create {
         let (h, m) = parse_hm(&Value::String(plan.time.clone()))?.ok_or("time is required")?;
         let word = plan.routine.replace(['-', '_'], " ");
         let mut chars = word.chars();
@@ -350,8 +417,16 @@ pub fn write_add(plan: &AddPlan) -> Result<(), String> {
     Ok(())
 }
 
+/// A one-off reminder's time has a date.
+pub fn is_once(plan: &AddPlan) -> bool {
+    plan.time.len() > 5
+}
+
 pub fn add(plan: &AddPlan) -> Result<String, String> {
     write_add(plan)?;
+    if is_once(plan) {
+        return Ok(format!("Reminder set for {}: {}", plan.time, plan.line));
+    }
     Ok(format!("Added to the {} routine ({}): {}", plan.routine, plan.time, plan.line))
 }
 
@@ -363,7 +438,7 @@ pub fn list(agent_id: &str, routine: Option<&str>) -> Result<Vec<RoutineLine>, S
         if wanted.is_some_and(|name| file.routine != name) {
             continue;
         }
-        let time = file.time.map(hm_text).unwrap_or_default();
+        let time = file.at.clone().or(file.time.map(hm_text)).unwrap_or_default();
         for (index, line) in file_lines(&file) {
             let (day, text) = parse_body_line(&line);
             out.push(RoutineLine {
@@ -401,7 +476,7 @@ pub fn remove(agent_id: &str, id: &str) -> Result<RoutineLine, String> {
     let removed = RoutineLine {
         id: id.to_owned(),
         routine: routine.to_owned(),
-        time: file.time.map(hm_text).unwrap_or_default(),
+        time: file.at.clone().or(file.time.map(hm_text)).unwrap_or_default(),
         day,
         text,
     };

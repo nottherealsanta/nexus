@@ -102,7 +102,8 @@ is cleared, held messages are stored and the next message runs.
 Outgoing WhatsApp messages wait in Core's outbox for the bridge to fetch and report; the bridge sends them, Core never
 connects to WhatsApp. The only recipient is `to: "owner"`, the user's direct chat. The outbox is a routine's WhatsApp
 door ([automations.md](automations.md#general-agent-routines)): a General agent's routine run whose request line
-carries `(WhatsApp)` adds `"<Agent Name>: <text>"` to it.
+carries `(WhatsApp)` adds `"<Agent Name>: <text>"` to it. One-off reminders and [reports about handed-over
+work](general-agents.md#reporting-back) use it too.
 
 `GET /api/channel/outbox` accepts `origin=whatsapp` (anything else is 400) and `wait` from 0 to 30 seconds (default 0).
 It returns waiting entries for that origin, oldest first, at most 20, with `id`, `to`, `text` and `created`; when

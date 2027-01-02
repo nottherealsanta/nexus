@@ -22,8 +22,9 @@ use crate::yaml;
 
 pub const MAX_FILE_BYTES: usize = 128 * 1024;
 pub const MAX_PROMPT_MATCH_CHARS: usize = 60_000;
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 16] = [
     "agent",
+    "at",
     "batch",
     "condition",
     "cron",
@@ -374,7 +375,17 @@ pub fn parse_text(
     }
     let null = Value::Null;
     let get = |key: &str| meta.get(key).unwrap_or(&null);
-    let schedule = Schedule::parse(get("every"), get("cron"))?;
+    let schedule = if get("at").is_null() {
+        Schedule::parse(get("every"), get("cron"))?
+    } else {
+        if !get("every").is_null() || !get("cron").is_null() {
+            return Err("set exactly one of every, cron or at".into());
+        }
+        if get("general_agent").is_null() {
+            return Err("at is for a General agent's one-off reminder; it needs general_agent".into());
+        }
+        Schedule::At(super::schedule::parse_moment(get("at"))?)
+    };
     let general_agent = match get("general_agent") {
         Value::Null => None,
         Value::String(id)

@@ -1,4 +1,5 @@
-//! When an automation is due: `every: 30m` intervals or 5-field cron, in local time, at minute resolution for cron.
+//! When an automation is due: `every: 30m` intervals, 5-field cron, or `at: 2027-01-02 17:00` for a one-off reminder,
+//! in local time, at minute resolution for cron and `at`.
 //!
 //! Durations are `<n><unit>` with unit `s`, `m`, `h` or `d` (`90s`, `30m`, `6h`, `1d`); intervals shorter than a
 //! minute are refused. Cron fields are minute, hour, day of month, month and day of week (0 or 7 is Sunday) and accept
@@ -36,6 +37,28 @@ pub fn parse_duration(value: &Value) -> Result<u64, String> {
     }
     let number = py_int(number).filter(|n| *n > 0).ok_or_else(bad)?;
     u64::try_from(number).ok().and_then(|n| n.checked_mul(unit)).ok_or_else(bad)
+}
+
+/// A local `YYYY-MM-DD HH:MM` as an instant.
+pub fn parse_moment(value: &Value) -> Result<f64, String> {
+    let bad = || "at must be a local date and time such as \"2027-01-02 17:00\"".to_owned();
+    let text = py_strip(value.as_str().ok_or_else(bad)?);
+    let number = |range: std::ops::Range<usize>| {
+        text.get(range).filter(|part| part.bytes().all(|b| b.is_ascii_digit())).and_then(|part| part.parse::<i64>().ok())
+    };
+    let marks = [(4, b'-'), (7, b'-'), (10, b' '), (13, b':')];
+    if text.len() != 16 || marks.iter().any(|(at, mark)| text.as_bytes()[*at] != *mark) {
+        return Err(bad());
+    }
+    let parts = [number(0..4), number(5..7), number(8..10), number(11..13), number(14..16)];
+    let [Some(year), Some(month), Some(day), Some(hour), Some(minute)] = parts else { return Err(bad()) };
+    if !(1970..=9999).contains(&year) || hour > 23 || minute > 59 {
+        return Err(bad());
+    }
+    // The day is found by its own inverse, so a date that does not exist is refused.
+    let near = (year - 1970) * 365 + (year - 1969) / 4 + (month - 1) * 30 + day - 1;
+    let days = (near - 40..=near + 40).find(|days| civil_from_days(*days) == (year, month, day)).ok_or_else(bad)?;
+    Ok(from_local(days * 86400 + hour * 3600 + minute * 60) as f64)
 }
 
 /// A set of small numbers, as a bit mask.
@@ -225,6 +248,8 @@ pub enum Schedule {
     /// Seconds.
     Every(u64),
     Cron(Cron),
+    /// Once, at this instant: a reminder.
+    At(f64),
 }
 
 impl Schedule {
@@ -248,6 +273,7 @@ impl Schedule {
     pub fn describe(&self) -> String {
         match self {
             Schedule::Cron(cron) => format!("cron {}", cron.text),
+            Schedule::At(at) => format!("once at {}", nx_base::time::local_strftime("%Y-%m-%d %H:%M", *at)),
             Schedule::Every(seconds) => [("d", 86400), ("h", 3600), ("m", 60)]
                 .iter()
                 .find(|(_, size)| seconds % size == 0)
@@ -260,6 +286,7 @@ impl Schedule {
     pub fn next_after(&self, now: f64, anchor: Option<f64>) -> Result<f64, String> {
         match self {
             Schedule::Cron(cron) => Ok(from_local(cron.next_after(to_local(now))?) as f64),
+            Schedule::At(at) => Ok(*at),
             Schedule::Every(seconds) => {
                 let interval = *seconds as f64;
                 let Some(anchor) = anchor else { return Ok(now + interval) };

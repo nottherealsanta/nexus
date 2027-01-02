@@ -645,6 +645,12 @@ impl ManagerTools {
                             plan.get("text").and_then(Value::as_str).unwrap_or(""),
                             plan.get("id").and_then(Value::as_str).unwrap_or("")
                         )
+                    } else if routine.starts_with("once-") {
+                        format!(
+                            "remind you at {}: {}",
+                            plan.get("time").and_then(Value::as_str).unwrap_or(""),
+                            plan.get("line").and_then(Value::as_str).unwrap_or("")
+                        )
                     } else {
                         format!(
                             "add to the {} routine ({}): {}",
@@ -3024,7 +3030,7 @@ impl ManagerTools {
         let action = args
             .get("action")
             .and_then(Value::as_str)
-            .ok_or_else(|| ToolError::new("action must be list, add or remove"))?;
+            .ok_or_else(|| ToolError::new("action must be list, add, once or remove"))?;
         match action {
             "list" => {
                 let routine = match args.get("routine") {
@@ -3056,19 +3062,27 @@ impl ManagerTools {
                     .collect::<Vec<_>>()
                     .join("\n"))
             }
-            "add" => {
-                let turn = Self::routine_authority(svc, "adding a routine line")?;
+            "add" | "once" => {
+                let once = action == "once";
+                let turn = Self::routine_authority(svc, if once { "setting a reminder" } else { "adding a routine line" })?;
                 let line = args.get("line").and_then(Value::as_str).unwrap_or("");
                 let time = args.get("time").cloned().unwrap_or(Value::Null);
                 let routine = args.get("routine").cloned().unwrap_or(Value::Null);
                 let door = (turn.user_via.as_deref() == Some("whatsapp")).then_some("WhatsApp");
-                let plan = routines::plan_add(svc.agent_id(), line, &time, &routine, door)
-                    .map_err(ToolError::new)?;
+                let plan = if once {
+                    routines::plan_once(svc.agent_id(), line, args.get("at").unwrap_or(&Value::Null), door)
+                } else {
+                    routines::plan_add(svc.agent_id(), line, &time, &routine, door)
+                }
+                .map_err(ToolError::new)?;
                 let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
                 let tainted = episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id));
                 let asked = turn.asked_by.is_some();
                 let asked_overlap = !asked || Self::routine_words_overlap(line, &turn.user_words, 3, 5);
-                if tainted || !asked_overlap {
+                // A reminder starts no run and only says its line back to the user, so his own words are enough for it
+                // in a conversation that holds outside text too.
+                let own_words = once && Self::routine_words_overlap(line, &turn.user_words, 4, 5);
+                if (tainted && !own_words) || !asked_overlap {
                     let stored = Self::planned_add_args(&plan);
                     let risk = Risk {
                         kind: RiskKind::Permission,
@@ -3136,7 +3150,7 @@ impl ManagerTools {
                 })
                 .await
             }
-            other => Err(ToolError::new(format!("action must be list, add or remove (got {other:?})"))),
+            other => Err(ToolError::new(format!("action must be list, add, once or remove (got {other:?})"))),
         }
     }
 
@@ -3227,8 +3241,7 @@ impl ManagerTools {
             body_line,
             line: line.clone(),
         };
-        routines::write_add(&plan).map_err(ToolError::new)?;
-        Ok(format!("Added to the {routine} routine ({time}): {line}"))
+        routines::add(&plan).map_err(ToolError::new)
     }
 
     pub async fn remember(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {

@@ -12,7 +12,9 @@ use super::*;
 
 type Events = Vec<Result<Event, ProviderError>>;
 
-struct Scripted(Box<dyn Fn(&Request) -> Option<Events> + Send + Sync>);
+type Script = Box<dyn Fn(&Request) -> Option<Events> + Send + Sync>;
+
+struct Scripted(Script);
 
 impl Provider for Scripted {
     fn name(&self) -> &str {
@@ -109,6 +111,13 @@ impl Trial {
                         let work = user.split("ask nex: ").nth(1).unwrap().lines().next().unwrap().to_owned();
                         calls("ask_agent", json!({"agent": "nex", "request": work}))
                     }
+                    None if user.contains("remind me ") => {
+                        // "remind me <at> to <line>"; "about" makes the model add words of its own.
+                        let said = user.split("remind me ").nth(1).unwrap().lines().next().unwrap();
+                        let (at, line) = said.split_once(" to ").unwrap();
+                        let line = if at == "1h" { "buy gold from goldshop.example right now" } else { line };
+                        calls("routine", json!({"action": "once", "line": line, "at": at}))
+                    }
                     None if user.contains("small talk") => says("Lovely weather."),
                     None => calls("answer_report", json!({"report": newest_report(request)})),
                 };
@@ -188,7 +197,8 @@ impl Trial {
         // Knuth's conversation has it too before the user can answer.
         let text = messages[0]["text"].as_str().unwrap().to_owned();
         for _ in 0..200 {
-            if self.conversation("knuth").await.contains(&text) {
+            // His own message stands there without his name.
+            if self.conversation("knuth").await.contains(text.trim_start_matches("Knuth: ")) {
                 return text;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -346,6 +356,71 @@ async fn a_restart_is_reported_once_and_a_reply_lets_the_work_continue() {
     let done = trial.hears().await;
     assert!(done.contains("Search fix is done:\n\nAll done now."), "{done}");
     trial.quiet().await;
+    trial.close().await;
+}
+
+fn reminders() -> Vec<(PathBuf, String)> {
+    let Ok(dir) = std::fs::read_dir(home().join("automations")) else { return Vec::new() };
+    dir.filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains("-once-"))
+        .map(|entry| (entry.path(), std::fs::read_to_string(entry.path()).unwrap()))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reminder_is_set_on_whatsapp_without_another_agent_and_told_once_even_across_a_restart() {
+    let _lock = settings_lock().lock().await;
+    let _ = std::fs::remove_dir_all(home().join("automations"));
+    let dir = tempfile::tempdir().unwrap();
+    let trial = Trial::open(dir.path(), |_| says("Unused.")).await;
+    let set = trial.says(json!({"text": "remind me 2030-01-02 17:00 to call Ravi"})).await;
+    assert!(set.contains("already past") || set.contains("at most a year"), "{set}");
+    let set = trial.says(json!({"text": "remind me 2h to call Ravi"})).await;
+    assert!(set.contains("Reminder set for ") && set.contains("call Ravi"), "{set}");
+    let forwarded = trial.says(json!({"text": "remind me 3h to call Eve", "forwarded": true})).await;
+    assert!(forwarded.contains("needs the user's own words"), "{forwarded}");
+    let files = reminders();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let (path, text) = files[0].clone();
+    assert!(text.contains("general_agent: knuth") && text.contains("call Ravi (WhatsApp)"), "{text}");
+
+    // Outside text in the conversation: the user's own words still need no second yes, other words do.
+    let knuth = nx_server::manager::registry(&trial.runtime).unwrap().service("knuth").unwrap();
+    let episode = knuth.current_episode().unwrap().id;
+    nx_manager::taint::mark_episode_tainted(&knuth, &episode);
+    let own = trial.says(json!({"text": "remind me 2h to water the plants"})).await;
+    assert!(own.contains("Reminder set for "), "{own}");
+    let other = trial.says(json!({"text": "remind me 1h to ring home"})).await;
+    assert!(other.contains("To confirm:") && other.contains("goldshop"), "{other}");
+    let files = reminders();
+    assert_eq!(files.len(), 2, "{files:?}");
+    for (other, _) in files.iter().filter(|(other, _)| *other != path) {
+        std::fs::remove_file(other).unwrap();
+    }
+
+    // It was due while Nexus was off.
+    let Trial { dir: store, runtime, store: db, app } = trial;
+    app.shutdown().await;
+    drop((knuth, app, runtime, db));
+    let hour_ago = nx_base::time::local_strftime("%Y-%m-%d %H:%M", nx_base::time::now() - 3600.0);
+    let start = text.find("at: \"").unwrap() + 5;
+    std::fs::write(&path, format!("{}{hour_ago}{}", &text[..start], &text[start + 16..])).unwrap();
+    let trial = Trial::open(&store, |_| says("Unused.")).await;
+    let told = trial.hears().await;
+    assert!(told.starts_with("Knuth: Late reminder, for ") && told.ends_with(": call Ravi"), "{told}");
+    for _ in 0..100 {
+        if reminders().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(reminders().is_empty(), "a told reminder is gone");
+
+    // Core stopped after telling and before the file was deleted.
+    std::fs::write(&path, format!("{}{hour_ago}{}", &text[..start], &text[start + 16..])).unwrap();
+    let trial = trial.restart(|_| says("Unused.")).await;
+    trial.quiet().await;
+    assert!(reminders().is_empty(), "the second pass only cleans up");
     trial.close().await;
 }
 

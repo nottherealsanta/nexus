@@ -93,7 +93,7 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 | `location` (Annie only) | `weather` |
 | `browser` | `browser_exec`, `browser_screenshot` |
 | `connections` | MCP tools (`mcp_tool_search`, `mcp_call`) |
-| `whatsapp` | `whatsapp_chats`, `read_whatsapp` |
+| `whatsapp` | `whatsapp_chats`, `read_whatsapp`, `answer_report` |
 | `screen` | `show`, `clear_stage`, `navigate`, `open_website`, `open_project`, `open_session`, `current_view` |
 
 `start_recording` sits with `sessions`: it records a meeting or a session on the user's machine, and there is no
@@ -118,9 +118,9 @@ Every other agent gets `agent_prompt.txt` filled with its name, description, cha
 toolbox files, inserted at `{toolboxes}` in toolbox order (`nx-manager/src/toolbox_prompts/`: `sessions`,
 `computer`, `web`, `browser`, `connections`, `whatsapp`, `screen`, `location`). The `meetings` toolbox has no tools
 and no prompt file; `voice` is not a prompt file because only Nex has it. The
-`whatsapp.txt` prompt is at most three sentences, says `whatsapp_chats` and `read_whatsapp` are read-only, and says
-Knuth cannot send messages yet and must say so when asked. Every non-Nex agent's Routines line also says:
-`Everyday reminders belong with Annie: if you are not Annie, ask her to set them.` Character text includes the safety sentence Core adds
+`whatsapp.txt` prompt is short: `whatsapp_chats` and `read_whatsapp` are read-only, Knuth cannot send messages to
+others yet and must say so when asked, and an answer to a report goes on with `answer_report`. Every non-Nex agent's Routines line also says:
+`Everyday reminders belong with Annie: if you are not Annie, ask her to set them.` and that a one-off reminder is set by the agent itself (`routine` `once`). Character text includes the safety sentence Core adds
 outside every file. The `nexus_state` block about sessions is sent only to agents with the `sessions` toolbox.
 
 Knuth's character body is also inserted into every WhatsApp group and friend chat prompt (frozen when that chat
@@ -248,6 +248,42 @@ only the ordinary notification path is used. `browser_exec` and `browser_screens
 also refused in every asked turn that has no authority. A message through WhatsApp goes to the outbox and into the agent's and Knuth's
 conversations; details, the late-run limit and the outbox contract are in [automations.md](automations.md#general-agent-routines)
 and [channels.md](channels.md).
+
+`once` sets a one-off reminder: `line` is what to remind of, `at` is `HH:MM` (its next time), `YYYY-MM-DD HH:MM` or a
+time from now (`20m`), at most a year ahead. Any agent sets it itself, for the user's own words only, as `add` does. In a
+tainted conversation it needs no second yes when at least 80% of its content words are the user's own of this turn: no model
+runs for it, and it only says its line back to the user. See [automations.md](automations.md#one-off-reminders).
+
+## Reporting back
+
+Work the user hands over from his direct WhatsApp chat is reported there (plan 103, step 4; `nx-server/src/follow.rs`).
+When Nex's `start_session` or `send_to_session` runs in a turn whose words came from that chat (`user_via: "whatsapp"`,
+audience `owner`, with authority, also through `ask_agent`), Core watches the root session and the tool result says so.
+Work given at the computer is not reported; its door has notifications.
+
+- **One message each** for an approval (with the complete call), a question with its numbered options, a failed turn, work
+  that stopped because Nexus restarted, and the end. The end means that no session of the tree has a turn, a rate-limit wait
+  or a queued message. Background jobs hold it back for at most two minutes, because some never end; the message then says how
+  many still run. It carries the session's last words (at most 1,200 characters) or its ticket's question. Secrets are redacted.
+  A session the user stops himself is not reported.
+- Each report has a number: `Nex: #7 Fix the search asks: …`. It goes through the [outbox](channels.md#outgoing-messages-outbox)
+  once, waits for the bridge for up to 24 hours, and is added to Nex's and Knuth's conversations, which it marks as holding
+  outside text.
+- State is stored (`follow.session.<id>`) and what to report is read from the session itself, so a restart neither loses nor
+  repeats a report.
+
+**The answer.** Knuth's `answer_report {report}` takes only the number. Core passes on the user's own words of this turn,
+verbatim and without the `#7`, to exactly what that report is about: an approval, a question, the ticket's question, or the
+session itself as its next message. So no second yes is needed, although the conversation holds outside text. Core refuses:
+
+- a turn without the user's own words (forwarded, asked by another agent, a routine), and a report that was not sent yet, was
+  answered or is no longer waiting;
+- words that do not say which report is meant, when several wait. He names one by its number, by a word of its title, or by
+  replying to the message on WhatsApp;
+- for an approval, also when another message came after the report and the user does not name it; anything but a clear yes or a
+  clear no; and a yes to a call too long to be shown in full, which can only be allowed in Nexus.
+
+A question's option is chosen only when its number or label is the whole answer; anything longer arrives as written.
 
 ## Shared and per-agent state
 

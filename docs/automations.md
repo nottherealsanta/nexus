@@ -43,6 +43,7 @@ Triage these tickets and post a short plan for each: {{matches}}
 | Field | Meaning |
 | --- | --- |
 | `description` | One line for lists. |
+| `at` | One time, for a General agent only. See [One-off reminders](#one-off-reminders). |
 | `every` / `cron` | `every`: a duration (`30m`, `6h`, `1d`; at least `1m`). `cron`: five fields (minute, hour, day of month, month, day of week with 0 or 7 for Sunday), local time, with `*`, lists, ranges and steps. When both day fields are restricted, either matching is enough, as in cron. |
 | `directory` | Global files only: an absolute path (or `~/…`). Its project is opened if Nexus does not know it yet. |
 | `agent`, `model`, `effort` | The run session's agent, model and effort, as for a new session. |
@@ -175,6 +176,16 @@ that cannot start (broken agent file, model or provider unavailable, Manager off
 too late tells the user in one line `<routine name>: <reason>` through the same notification path and door as a told
 message, whatever `notify` says, at most once a day for the same routine and reason. With the Manager off only the
 ordinary notification path is used (no conversation or outbox delivery).
+
+## One-off reminders
+
+`at: "2027-01-02 17:00"` (local time) instead of `every` or `cron` makes a global file with `general_agent` a one-off
+reminder, normally `<agent>-once-<id>.md`, written by the `routine` tool's `once`. At its time Core tells the user the line
+itself: no model runs and no session starts. It goes the same way as a routine's message (desktop notification, the agent's
+conversation, and with `(WhatsApp)` the outbox, where it waits for up to 24 hours), then the file is deleted. Telling is
+keyed by the file and its time and comes before the deletion, so a stop in between still gives exactly one message. When
+Core was off at that time, the reminder comes once it is back and says for when it was. It cannot be run by hand (`409`),
+and the 3-hour late rule does not apply.
 
 ## Notifications
 

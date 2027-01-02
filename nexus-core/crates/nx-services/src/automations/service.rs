@@ -43,6 +43,9 @@ pub const LIMIT_NOTICE: &str = "[Nexus notice: automation limit]";
 /// General agent routine runs may start at most this long after their scheduled time.
 pub const LATE_LIMIT_SECONDS: f64 = 3.0 * 3600.0;
 
+/// How long a reminder waits for the bridge.
+const REMINDER_EXPIRE_SECONDS: f64 = 24.0 * 3600.0;
+
 /// A keyed message to the user and the conversations it reaches.
 #[derive(Clone, Debug)]
 pub struct Tell {
@@ -96,6 +99,11 @@ struct Settings {
     enabled: bool,
     check_model: String,
     title_models: Vec<String>,
+}
+
+/// Whether scheduled checks run at all (`[automations] enabled`).
+pub fn enabled() -> bool {
+    configured().enabled
 }
 
 fn configured() -> Settings {
@@ -597,6 +605,15 @@ impl AutomationService {
                     if !automation.enabled || state.paused {
                         continue;
                     }
+                    if let Schedule::At(at) = automation.schedule {
+                        if state.next_due != Some(at) {
+                            store.set_state(&automation.id, &[Set::NextDue(Some(at))])?;
+                        }
+                        if at <= now && !lock(&this.0.inflight).contains_key(&automation.id) {
+                            due.push((automation, at));
+                        }
+                        continue;
+                    }
                     let next = |anchor| automation.schedule.next_after(now, anchor).map_err(CoreError::Invalid);
                     let Some(scheduled) = state.next_due else {
                         store.set_state(&automation.id, &[Set::NextDue(Some(next(state.anchor)?))])?;
@@ -605,6 +622,7 @@ impl AutomationService {
                     let stale = match &automation.schedule {
                         Schedule::Cron(cron) => !cron.matches_local(super::schedule::to_local(scheduled)),
                         Schedule::Every(seconds) => scheduled > now + *seconds as f64,
+                        Schedule::At(at) => scheduled != *at,
                     };
                     if stale {
                         store.set_state(&automation.id, &[Set::NextDue(Some(next(None)?))])?;
@@ -627,11 +645,64 @@ impl AutomationService {
         let mut started = Vec::new();
         for (automation, scheduled) in due {
             let id = automation.id.clone();
-            if self.fire(automation, scheduled, "schedule").await?.is_some() {
+            if matches!(automation.schedule, Schedule::At(_)) {
+                self.remind(automation, scheduled);
+                started.push(id);
+            } else if self.fire(automation, scheduled, "schedule").await?.is_some() {
                 started.push(id);
             }
         }
         Ok(started)
+    }
+
+    /// Tell a due one-off reminder as its own task. Its file goes only after it was told, and telling is keyed, so a
+    /// stop in between tells it once, after the restart.
+    fn remind(&self, automation: Automation, at: f64) {
+        let id = automation.id.clone();
+        lock(&self.0.inflight).insert(id.clone(), None);
+        let this = self.clone();
+        let cancel = lock(&self.0.cancel).clone();
+        let key = id.clone();
+        let task = tokio::spawn(async move {
+            let told = tokio::select! {
+                _ = cancel.cancelled() => Ok(()),
+                told = this.tell_reminder(&automation, at) => told,
+            };
+            if let Err(error) = told {
+                tracing::error!("reminder {id} could not be told yet: {error}");
+                *lock(&this.0.last_error) = Some(error.to_string());
+            }
+            lock(&this.0.inflight).remove(&id);
+        });
+        if let Some(slot) = lock(&self.0.inflight).get_mut(&key) {
+            *slot = Some(task);
+        }
+    }
+
+    async fn tell_reminder(&self, automation: &Automation, at: f64) -> Result<()> {
+        let id = automation.id.clone();
+        let text = super::routine::reminder_text(&automation.prompt, at, self.now());
+        if let Some(teller) = &self.0.teller {
+            teller
+                .tell_once(Tell {
+                    key: format!("reminder:{id}:{at}"),
+                    agent_id: automation.general_agent.clone().unwrap_or_default(),
+                    text: text.clone(),
+                    whatsapp: super::routine::routine_uses_whatsapp(&automation.prompt),
+                    tainted: false,
+                    expire_seconds: REMINDER_EXPIRE_SECONDS,
+                })
+                .await?;
+        }
+        let name = automation.name.clone();
+        self.blocking(move |this| {
+            let record = json!({"id": id, "name": name, "firing_id": null, "session": null, "source": "agent",
+                                "level": "info", "title": "Reminder", "message": text, "created": this.now()});
+            this.delete(&id)?;
+            this.publish("automation.notified", record);
+            Ok(())
+        })
+        .await
     }
 
     /// Claim the firing and run it as its own task; the receiver gets the finished record.
@@ -689,6 +760,9 @@ impl AutomationService {
             let id = id.to_owned();
             self.blocking(move |s| s.get(&id)).await?
         };
+        if matches!(automation.schedule, Schedule::At(_)) {
+            return Err(CoreError::conflict("a one-off reminder is told at its time; it cannot be run now"));
+        }
         if lock(&self.0.inflight).contains_key(id) {
             return Err(CoreError::conflict(format!("automation {id} is already checking")));
         }
