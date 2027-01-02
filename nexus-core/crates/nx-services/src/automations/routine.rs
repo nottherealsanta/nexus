@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::files;
 use super::schedule::Schedule;
+use super::store::{AutomationStore, Set};
 
 pub const MAX_LINE_CHARS: usize = 300;
 pub const FIT_MINUTES: i64 = 30;
@@ -300,6 +301,19 @@ fn atomic_write(path: &PathBuf, text: &str) -> Result<(), String> {
     std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path)).map_err(|e| e.to_string())
 }
 
+fn routine_store() -> Result<AutomationStore, String> {
+    let path = AutomationStore::default_path().map_err(|e| e.to_string())?;
+    AutomationStore::open(path).map_err(|e| e.to_string())
+}
+
+fn reset_due(stem: &str) -> Result<(), String> {
+    routine_store()?.set_state(&format!("global:{stem}"), &[Set::NextDue(None)]).map_err(|e| e.to_string())
+}
+
+fn forget_routine_state(stem: &str) -> Result<(), String> {
+    routine_store()?.forget_state(&format!("global:{stem}")).map_err(|e| e.to_string())
+}
+
 /// Write the planned line, creating the routine file when needed and keeping everything already there.
 pub fn write_add(plan: &AddPlan) -> Result<(), String> {
     let path = files::global_dir()?.join(format!("{}.md", plan.stem));
@@ -332,6 +346,7 @@ pub fn write_add(plan: &AddPlan) -> Result<(), String> {
     let stem = plan.stem.clone();
     files::parse_text(&text, &stem, "global", None, None, &plan.path.to_string_lossy())?;
     atomic_write(&files::global_dir()?.join(format!("{}.md", plan.stem)), &text)?;
+    reset_due(&plan.stem)?;
     Ok(())
 }
 
@@ -375,7 +390,7 @@ pub fn remove(agent_id: &str, id: &str) -> Result<RoutineLine, String> {
     let dir = files::global_dir()?;
     let stem = format!("{agent_id}-{routine}");
     let path = dir.join(format!("{stem}.md"));
-    let file = read_file(path.clone(), stem, agent_id)?;
+    let file = read_file(path.clone(), stem.clone(), agent_id)?;
     let body = &file.text[file.body_start..];
     let lines: Vec<&str> = body.split('\n').collect();
     if index >= lines.len() || lines[index].trim().is_empty() {
@@ -394,6 +409,7 @@ pub fn remove(agent_id: &str, id: &str) -> Result<RoutineLine, String> {
     let any_left = kept.iter().any(|l| !l.trim().is_empty());
     if !any_left {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        forget_routine_state(&stem)?;
         return Ok(removed);
     }
     let prefix = &file.text[..file.body_start];
@@ -411,6 +427,7 @@ pub fn remove(agent_id: &str, id: &str) -> Result<RoutineLine, String> {
     let content = format!("{prefix}{body_text}");
     files::parse_text(&content, &file.stem, "global", None, None, &path.to_string_lossy())?;
     atomic_write(&path, &content)?;
+    reset_due(&stem)?;
     Ok(removed)
 }
 

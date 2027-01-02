@@ -177,6 +177,15 @@ impl AutomationStore {
         })
     }
 
+    /// Drop the schedule state and seen keys but keep the firing history.
+    pub fn forget_state(&self, automation_id: &str) -> Result<()> {
+        self.db.transaction(|db| {
+            db.execute("delete from automation_state where id = ?", [automation_id])?;
+            db.execute("delete from seen where automation_id = ?", [automation_id])?;
+            Ok(())
+        })
+    }
+
     /// A new firing id, or None when this schedule point was already claimed.
     pub fn claim(&self, automation_id: &str, scheduled: f64, trigger: &str) -> Result<Option<String>> {
         let firing_id = new_id("fir");

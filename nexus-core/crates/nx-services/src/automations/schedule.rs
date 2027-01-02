@@ -134,6 +134,20 @@ impl Cron {
         }
     }
 
+    /// Whether `wall` is a local wall-clock moment (on a whole minute) this cron selects.
+    pub fn matches_local(&self, wall: i64) -> bool {
+        if wall.rem_euclid(60) != 0 {
+            return false;
+        }
+        let days = wall.div_euclid(86400);
+        let (_, month, day) = civil_from_days(days);
+        if !has(self.months, month) || !self.day_ok(days, day) {
+            return false;
+        }
+        let of_day = wall.rem_euclid(86400);
+        has(self.hours, of_day / 3600) && has(self.minutes, of_day / 60 % 60)
+    }
+
     /// The first matching minute strictly after `moment`, both as local wall-clock seconds (a naive datetime
     /// counted as if it were UTC).
     pub fn next_after(&self, moment: i64) -> Result<i64, String> {

@@ -26,6 +26,7 @@ use tokio::task::JoinHandle;
 
 use super::condition::MAX_MATCHES;
 use super::files::{self, Automation, Found, Limits, Repeat};
+use super::schedule::Schedule;
 use super::store::{AutomationStore, Run, Set};
 use super::tool::{
     MAX_NOTIFICATIONS_PER_RUN, MAX_NOTIFY_CHARS, MAX_NOTIFY_TITLE_CHARS, MAX_TELL_CHARS, NOTIFY_LEVELS,
@@ -588,6 +589,14 @@ impl AutomationService {
                         store.set_state(&automation.id, &[Set::NextDue(Some(next(state.anchor)?))])?;
                         continue;
                     };
+                    let stale = match &automation.schedule {
+                        Schedule::Cron(cron) => !cron.matches_local(super::schedule::to_local(scheduled)),
+                        Schedule::Every(seconds) => scheduled > now + *seconds as f64,
+                    };
+                    if stale {
+                        store.set_state(&automation.id, &[Set::NextDue(Some(next(None)?))])?;
+                        continue;
+                    }
                     if scheduled > now || lock(&this.0.inflight).contains_key(&automation.id) {
                         continue;
                     }

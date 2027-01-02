@@ -88,7 +88,8 @@ The scheduler is one loop in the daemon (`AutomationService`, every 15 seconds),
 2. For every enabled, unpaused automation: a new one is scheduled from now (it does not fire at once); a due one claims
    a **firing**, keyed by automation, scheduled time and trigger, so a schedule point never runs twice, even across a
    restart. The next due time is computed from now: a daemon that was down for a day checks once, never a backlog.
-   An interval keeps its phase.
+   An interval keeps its phase. A stored due time the current schedule could not produce is recomputed from now; a due
+   automation that is merely late keeps its late rules.
 3. Each firing runs as its own task: a slow MCP server never holds up another automation, and one automation never
    has two checks at once.
 
