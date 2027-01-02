@@ -19,7 +19,7 @@ use nx_types::{
 
 use crate::context::neutralize;
 use crate::messages::{MessageKey, MessageRecord, MessageTracker, wait_message};
-use crate::service::{ManagerService, SayError, error_for};
+use crate::service::{AttachedImages, ManagerService, SayError, error_for, validated_images};
 
 const CHAT_PROMPT: &str = include_str!("channel_prompt.txt");
 const CHATS_PREF: &str = "channel.whatsapp.chats";
@@ -54,6 +54,9 @@ struct Inbound {
     quoted: Option<QuotedInbound>,
     at: f64,
     answer: bool,
+    images: AttachedImages,
+    images_quoted: bool,
+    voice_note: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -311,14 +314,25 @@ fn parse_before(value: Option<&Value>, now: f64) -> Result<Option<ReadBefore>, S
 
 fn fenced_message(message: &Inbound) -> String {
     let time = format_time(message.at).map(|value| format!(" time=\"{value}\"")).unwrap_or_default();
+    let voice_note = if message.voice_note { " voice_note=\"true\"" } else { "" };
     let mut out = format!(
-        "<whatsapp_message sender=\"{}\" role=\"{}\"{} answer=\"{}\">\n{}",
+        "<whatsapp_message sender=\"{}\" role=\"{}\"{} answer=\"{}\"{}>\n{}",
         attribute(&message.sender_name),
         attribute(&message.sender_role),
         time,
         message.answer,
+        voice_note,
         neutralize_body(&message.text)
     );
+    if message.voice_note {
+        out.push_str(
+            "\n[This was a voice note, transcribed by Nexus; it may contain mistakes. Ask when a name, an amount or an \
+             instruction is unclear.]",
+        );
+    }
+    if message.images_quoted {
+        out.push_str("\n[The attached photo belongs to the quoted message.]");
+    }
     if let Some(quoted) = &message.quoted {
         out.push_str(&format!(
             "\n<whatsapp_quoted sender=\"{}\" from_nexus=\"{}\">\n{}\n</whatsapp_quoted>",
@@ -376,14 +390,29 @@ fn parse_message(body: &Value) -> Result<Inbound, CoreError> {
     if !matches!(sender_role, "owner" | "approved" | "other") {
         return Err(invalid("sender.role must be 'owner', 'approved' or 'other'"));
     }
+    let voice_note = match body.get("voice_note") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(invalid("voice_note must be a boolean")),
+    };
+    let images_quoted = match body.get("images_quoted") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(invalid("images_quoted must be a boolean")),
+    };
+    let images = validated_images(body.get("images").unwrap_or(&Value::Null)).map_err(invalid)?;
+    if images_quoted && images.is_empty() {
+        return Err(invalid("images_quoted requires images"));
+    }
     let Some(Value::String(text)) = body.get("text") else {
         return Err(invalid("text must be a string"));
     };
     if nx_base::compat::py_strip(text).is_empty() {
         return Err(invalid("text must not be blank"));
     }
-    if text.chars().count() > 4000 {
-        return Err(invalid("text must be at most 4000 characters"));
+    let max_text = if voice_note { crate::service::MAX_VOICE_NOTE_CHARS } else { 4000 };
+    if text.chars().count() > max_text {
+        return Err(invalid(format!("text must be at most {max_text} characters")));
     }
     let quoted = match body.get("quoted") {
         None | Some(Value::Null) => None,
@@ -413,6 +442,9 @@ fn parse_message(body: &Value) -> Result<Inbound, CoreError> {
             code: None,
         });
     }
+    if !*answer && (!images.is_empty() || voice_note) {
+        return Err(invalid("images and voice_note require answer: true"));
+    }
     Ok(Inbound {
         chat_id: chat_id.to_owned(),
         chat_name,
@@ -424,6 +456,9 @@ fn parse_message(body: &Value) -> Result<Inbound, CoreError> {
         quoted,
         at,
         answer: *answer,
+        images,
+        images_quoted,
+        voice_note,
     })
 }
 
@@ -469,6 +504,9 @@ fn inbound_from_json(value: &Value) -> Option<Inbound> {
         quoted,
         at: object.get("at").and_then(Value::as_f64)?,
         answer: object.get("answer").and_then(Value::as_bool)?,
+        images: AttachedImages::default(),
+        images_quoted: false,
+        voice_note: false,
     })
 }
 
@@ -527,6 +565,13 @@ fn message_text(stored: &StoredMessage) -> String {
         })
         .collect::<Vec<_>>()
         .join("")
+}
+
+fn stored_fenced(stored: &StoredMessage, fenced: &str) -> bool {
+    stored.message.parts.iter().find_map(|part| match part {
+        Part::Text(text) => Some(text.text.as_str()),
+        _ => None,
+    }) == Some(fenced)
 }
 
 fn is_answer_message(text: &str) -> bool {
@@ -877,7 +922,7 @@ impl ChannelService {
         if messages.iter().any(|stored| {
             stored.origin.as_deref() == Some("whatsapp")
                 && stored.message.role == Role::User
-                && message_text(stored) == fenced
+                && stored_fenced(stored, fenced)
         }) {
             return;
         }
@@ -1427,7 +1472,11 @@ impl ChannelService {
         let started = self.manager.runtime.prompt(
             &session.id,
             &item.fenced,
-            nx_types::PromptOptions { via: Some("whatsapp".into()), ..Default::default() },
+            nx_types::PromptOptions {
+                via: Some("whatsapp".into()),
+                images: item.message.images.as_values(),
+                ..Default::default()
+            },
         );
         let turn_id = match started {
             Ok(value) => value.get("turn_id").and_then(Value::as_str).map(str::to_owned),
@@ -1469,7 +1518,7 @@ impl ChannelService {
     fn ensure_answer_stored(&self, session_id: &str, before_seq: i64, fenced: &str) {
         let Ok(messages) = self.manager.store.db().messages(session_id) else { return };
         let present = messages.iter().any(|stored| {
-            stored.seq > before_seq && stored.message.role == Role::User && message_text(stored) == fenced
+            stored.seq > before_seq && stored.message.role == Role::User && stored_fenced(stored, fenced)
         });
         if present {
             return;

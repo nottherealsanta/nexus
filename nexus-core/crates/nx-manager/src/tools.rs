@@ -1282,10 +1282,10 @@ impl ManagerTools {
     fn need_authority(svc: &ManagerService, what: &str) -> Result<(), ToolError> {
         let turn = Self::turn(svc)?;
         if !turn.authority() {
-            let origin = if turn.source == "forwarded" {
-                "a forwarded message, not the user speaking"
-            } else {
-                "a notification"
+            let origin = match turn.source.as_str() {
+                "forwarded" => "a forwarded message, not the user speaking",
+                "photo" => "a photo without words, not the user speaking",
+                _ => "a notification",
             };
             return Err(ToolError::new(format!(
                 "{what} needs the user's own words in this turn, and this turn was started by {origin}. Tell the user \
@@ -3088,10 +3088,10 @@ impl ManagerTools {
             return Err(ToolError::new(format!("{what} is only for the user's own request")));
         }
         if !turn.authority() {
-            let origin = if turn.source == "forwarded" {
-                "a forwarded message, not the user speaking"
-            } else {
-                "a notification, not the user speaking"
+            let origin = match turn.source.as_str() {
+                "forwarded" => "a forwarded message, not the user speaking",
+                "photo" => "a photo without words, not the user speaking",
+                _ => "a notification, not the user speaking",
             };
             return Err(ToolError::new(format!(
                 "{what} needs the user's own words in this turn, and this turn was started by {origin}. Nothing changed."

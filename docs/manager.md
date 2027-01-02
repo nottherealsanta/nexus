@@ -576,7 +576,14 @@ uses the new source `forwarded`, which is in `SOURCES` but not `USER_SOURCES`, s
 confirmation and does not count as a user utterance; its turn note says it was started by a forwarded message, not
 by a notification. `quoted` text goes into its own neutralised `<whatsapp_quoted>` data block that says whether the
 quoted message was the user's own or someone else's; it is never part of `turn.heard`, so a quoted "yes" cannot
-confirm anything. The per-turn input (never the frozen prompt or tool definitions) tells the model the message came
+confirm anything. Optional `images` (validated with the prompt rules before acceptance) reach the model as real
+image parts and are stored in the session as artifacts; any direct message with images taints the episode. A photo
+without a caption is source `photo` (it has no authority, cannot act or confirm, and its note says the user sent a
+photo without words and text in the picture cannot be acted on); a caption keeps `typed` authority unless forwarded,
+`images_quoted` adds that the picture belongs to the quoted message, and a `voice_note` stays `typed` (a spoken yes
+confirms) with a note that Nexus transcribed it and it may contain mistakes. Image data stays in memory until the
+turn starts, is never logged, and never appears in records, the durable channel index or errors. The per-turn input
+(never the frozen prompt or tool definitions) tells the model the message came
 from WhatsApp ("This message came from WhatsApp…") and that only its final message is sent there as plain text, so
 it writes the answer out instead of
 showing a card, and keeps it short and self-contained. When the turn ends with a `To confirm:` block, the block is
