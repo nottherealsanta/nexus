@@ -307,6 +307,7 @@ impl OutboxService {
         svc: &Arc<ManagerService>,
         text: String,
         origin: String,
+        tainted: bool,
     ) -> Result<(), CoreError> {
         loop {
             svc.require_available().map_err(CoreError::conflict)?;
@@ -336,6 +337,9 @@ impl OutboxService {
                 .append_message(&session.id, &message, Some(&origin), &[])
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             let _ = svc.runtime.publish_message(&session.id, &stored);
+            if tainted {
+                crate::taint::mark_episode_tainted(svc, &session.id);
+            }
             return Ok(());
         }
     }
@@ -349,6 +353,7 @@ impl Teller for OutboxService {
         _routine_name: &str,
         text: &str,
         whatsapp: bool,
+        tainted: bool,
     ) -> Result<(), CoreError> {
         let agent_name = self.agent_name(agent_id);
         let prefixed = format!("{agent_name}: {}", py_strip(text));
@@ -358,11 +363,11 @@ impl Teller for OutboxService {
         let Some(agent_service) = self.registry.service(agent_id) else {
             return Err(CoreError::conflict(format!("General agent {:?} is not available", agent_id)));
         };
-        self.deliver(&agent_service, text.to_owned(), "automation".into()).await?;
+        self.deliver(&agent_service, text.to_owned(), "automation".into(), tainted).await?;
         if whatsapp
             && let Some(knuth) = self.registry.service("knuth")
         {
-            self.deliver(&knuth, prefixed, agent_id.to_owned()).await?;
+            self.deliver(&knuth, prefixed, agent_id.to_owned(), tainted).await?;
         }
         Ok(())
     }

@@ -171,10 +171,12 @@ delivered, never from the model: the result of any tool except the explicit non-
 `nx-manager/src/taint.rs` (unknown tools taint, including `web_search`, `web_fetch`, `browser_exec`,
 `browser_screenshot`, `mcp_call`, `read_session`, `search_conversations`, `whatsapp_chats`, `read_whatsapp` and
 other session or chat text readers), a forwarded or quoted message, a request from a tainted conversation, or an
-answer or late result from a tainted conversation. `routine` is non-tainting too: its result is Core-authored and echoes
-the user's own requests. `ask_agent` alone is decided by the answer's source. The mark
-lasts for the life of the conversation, is stored durably in the existing preference table, and a rollover recap
-carries it to the next conversation.
+answer or late result from a tainted conversation. `routine` is non-tainting too: its result is Core-authored and
+echoes the user's own requests; `weather` is non-tainting (numbers and cleaned place names only). `ask_agent` alone is
+decided by the answer's source. A routine run's session is marked like any other conversation; when a tainted run
+tells the user, the conversations that receive the message (the agent's, and Knuth's for WhatsApp) are marked tainted
+too. The mark lasts for the life of the conversation, is stored durably in the existing preference table, and a
+rollover recap carries it to the next conversation.
 
 From a tainted conversation, `ask_agent` to an agent with the `computer`, `sessions` or `connections` toolbox does
 not start. Core stores it as a pending confirmation of the asking agent and returns `needs_confirmation` with

@@ -295,7 +295,11 @@ impl ManagerTools {
         ctx: ToolContext,
     ) -> Result<ToolOutput, ToolError> {
         if let Some(session_id) = Self::routine_session_id(svc, &ctx) {
-            return self.routine_output(svc, name, args, ctx, &session_id).await;
+            let outcome = self.routine_output(svc, name, args, ctx, &session_id).await;
+            if crate::taint::tool_taints(name) {
+                crate::taint::mark_episode_tainted(svc, &session_id);
+            }
+            return outcome;
         }
         if !svc.allowed_tool(name) {
             let message = format!(

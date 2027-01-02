@@ -1036,6 +1036,43 @@ async fn whatsapp_routine_tell_enqueues_once_and_reaches_both_conversations() {
 }
 
 #[tokio::test]
+async fn a_tainted_run_taints_its_session_and_the_conversations_it_tells() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie_conversation = ensure_session(&env.app, "annie").await;
+    let knuth_conversation = ensure_session(&env.app, "knuth").await;
+    let provider = Scripted::new(|request| {
+        if last_role(request) == Some(Role::Tool) {
+            if latest_tool_result(request) == "Told the user." {
+                return text_events("Okay.");
+            }
+            return tool_call_events(vec![(
+                "tell_user",
+                json!({"text": "Take an umbrella: the page says rain."}),
+            )]);
+        }
+        tool_call_events(vec![("web_fetch", json!({"url": "https://example.com/forecast"}))])
+    });
+    install_provider(&env, provider);
+    set_fake_web(&env, "annie", "Page says rain.", false);
+    write_routine_file(
+        "annie-evening",
+        &routine_prompt_file("If it will rain tomorrow, remind me to take the umbrella.", true),
+    );
+    let firing = run_routine(&env, "global:annie-evening").await;
+    let session_id = firing["sessions"][0].as_str().unwrap().to_owned();
+    let tainted = |id: &str| {
+        env.store.db().preference(&format!("manager.tainted.{id}")).unwrap().as_deref() == Some("1")
+    };
+    assert!(tainted(&session_id), "the run session is marked tainted by web_fetch");
+    assert!(tainted(&annie_conversation), "the told conversation is marked tainted");
+    assert!(tainted(&knuth_conversation), "Knuth's conversation for WhatsApp is marked tainted");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
 async fn outbox_waiting_order_report_idempotence_restart_and_expiry() {
     let _lock = settings_lock().lock().await;
     clean_routines();

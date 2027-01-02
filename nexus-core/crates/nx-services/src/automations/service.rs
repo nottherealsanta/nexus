@@ -52,6 +52,7 @@ pub trait Teller: Send + Sync {
         routine_name: &str,
         text: &str,
         whatsapp: bool,
+        tainted: bool,
     ) -> std::result::Result<(), CoreError>;
 }
 
@@ -1167,6 +1168,18 @@ impl AutomationService {
 
     // -- routines ---------------------------------------------------------------------------------------------------
 
+    /// Whether a routine run's session has been marked tainted by an outside tool result.
+    fn routine_run_tainted(&self, session_id: &str) -> bool {
+        self.0
+            .store
+            .db()
+            .preference(&format!("manager.tainted.{session_id}"))
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+    }
+
     /// `tell_user` in a General agent routine run: at most 1000 characters, at most once; tells the user through
     /// the notification path and the outbox.
     pub async fn routine_tell(&self, session_id: &str, args: &Value) -> Result<String> {
@@ -1203,8 +1216,15 @@ impl AutomationService {
             text,
         )?;
         if let Some(teller) = &self.0.teller {
+            let tainted = self.routine_run_tainted(session_id);
             teller
-                .tell(&agent_id, &run.name, text, super::routine::routine_uses_whatsapp(&automation.prompt))
+                .tell(
+                    &agent_id,
+                    &run.name,
+                    text,
+                    super::routine::routine_uses_whatsapp(&automation.prompt),
+                    tainted,
+                )
                 .await?;
         }
         Ok("Told the user.".into())
@@ -1259,8 +1279,15 @@ impl AutomationService {
             &text,
         )?;
         if let Some(teller) = &self.0.teller {
+            let tainted = self.routine_run_tainted(session_id);
             teller
-                .tell(&agent_id, &run.name, &text, super::routine::routine_uses_whatsapp(&automation.prompt))
+                .tell(
+                    &agent_id,
+                    &run.name,
+                    &text,
+                    super::routine::routine_uses_whatsapp(&automation.prompt),
+                    tainted,
+                )
                 .await?;
         }
         Ok(())

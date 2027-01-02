@@ -161,7 +161,8 @@ the WhatsApp outbox (`GET
 /api/channel/outbox`, `POST /api/channel/outbox/{id}` in [channels.md](channels.md)) addressed to the owner with
 text `<Agent Name>: <text>`, and appends the message to the agent's current conversation as an assistant message
 with `origin: "automation"` (raw text) and, when the WhatsApp one is also sent, to Knuth's current conversation with
-the prefixed text and `origin: "<agent id>"`. The user can answer the message in the agent's conversation; delivery
+the prefixed text and `origin: "<agent id>"`. A run's session is tainted like any other when a tool result carries
+outside text; when a tainted run tells the user, the conversations that receive the message are marked tainted. The user can answer the message in the agent's conversation; delivery
 waits while the conversation is busy or between a tool call and its result, and never touches the user's utterance
 or confirmations. Entries live in the preference table as `outbox.message.<id>`, survive a restart, are returned
 oldest first (at most 20), expire to `failed` with `error: "expired after 3 hours"` after three hours waiting, and
