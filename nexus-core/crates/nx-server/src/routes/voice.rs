@@ -111,6 +111,7 @@ where
         {
             Ok(Ok(info)) => info,
             Ok(Err(error)) => {
+                tracing::warn!("voice note refused: {}", error.message);
                 let status = if error.code == "voice_too_long" { 413 } else { 400 };
                 return Ok(coded(status, error.code, error.message));
             }

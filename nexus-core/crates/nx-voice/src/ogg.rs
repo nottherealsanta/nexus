@@ -14,6 +14,8 @@ use crate::{
 /// WhatsApp voice notes longer than this are refused before they can fill memory.
 pub const MAX_OGG_SECONDS: f64 = 900.0;
 const MAX_OPUS_FRAME_SAMPLES_16K: usize = 1920;
+/// The most a final granule position may cut from the end: one second of encoder padding.
+const MAX_END_TRIM_16K: u128 = 16_000;
 
 fn bad(message: &'static str) -> VoiceAudioError {
     VoiceAudioError { code: "voice_bad_audio", message }
@@ -86,6 +88,9 @@ pub fn parse_ogg_opus(data: &[u8], max_seconds: f64) -> Result<PcmInfo, VoiceAud
         if packet.stream_serial() != serial {
             return Err(bad("multiple Ogg Opus streams are not supported"));
         }
+        if packet.data.is_empty() {
+            continue;
+        }
         let input = Packet::try_from(&packet.data[..]).map_err(|_| bad("invalid Opus packet"))?;
         let signals = MutSignals::try_from(&mut buffer[..]).map_err(|_| bad("invalid Opus decode buffer"))?;
         let decoded = decoder.decode(Some(input), signals, false).map_err(|_| bad("invalid Opus packet"))?;
@@ -122,26 +127,20 @@ pub fn parse_ogg_opus(data: &[u8], max_seconds: f64) -> Result<PcmInfo, VoiceAud
             saw_eos = true;
         }
     }
-    if !saw_eos {
-        return Err(bad("truncated Ogg Opus stream"));
-    }
-    let granule = last_granule.ok_or_else(|| bad("Ogg Opus file has no audio"))?;
-    if granule == u64::MAX {
-        return Err(bad("invalid Ogg Opus granule position"));
-    }
-    let end_48k = granule.saturating_sub(pre_skip);
-    let target = (u128::from(end_48k) * u128::from(SAMPLE_RATE) / 48_000) as u64;
-    if target > max_frames {
-        return Err(too_long());
-    }
-    if target > samples.len() as u64 {
-        return Err(bad("Ogg Opus granule exceeds decoded audio"));
-    }
-    if target == 0 {
+    if samples.is_empty() {
         return Err(bad("Ogg Opus file has no audio"));
     }
-    samples.truncate(target as usize);
-    let duration_s = target as f64 / f64::from(SAMPLE_RATE);
+    // Phones often write no end-of-stream flag or an inexact final granule position. The packets are the
+    // audio; the granule only trims the encoder's padding, so any other value is ignored.
+    if let Some(granule) = last_granule.filter(|_| saw_eos) {
+        let end_48k = granule.saturating_sub(pre_skip);
+        let target = u128::from(end_48k) * u128::from(SAMPLE_RATE) / 48_000;
+        let len = samples.len() as u128;
+        if target < len && len - target <= MAX_END_TRIM_16K {
+            samples.truncate(target as usize);
+        }
+    }
+    let duration_s = samples.len() as f64 / f64::from(SAMPLE_RATE);
     if duration_s < MIN_DURATION_S {
         return Err(bad("audio is shorter than 0.2 seconds"));
     }
@@ -337,6 +336,28 @@ mod tests {
         assert_eq!(parse_ogg_opus(b"not ogg", MAX_OGG_SECONDS).err().map(|e| e.code), Some("voice_bad_audio"));
         let empty = write_ogg(&[], 1, 312, 0, 0);
         assert_eq!(parse_ogg_opus(&empty, MAX_OGG_SECONDS).err().map(|e| e.code), Some("voice_bad_audio"));
+    }
+
+    #[test]
+    fn accepts_phone_recordings_without_end_flag_or_with_a_wrong_length() {
+        let packets = encode_packets(1, 320, 100);
+        let played = 100 * 320 - 312 / 3;
+        for granule in [0, 312, 100 * 320, 100 * 960 * 2, u64::MAX] {
+            let info = parse_ogg_opus(&write_ogg(&packets, 1, 312, granule, 0), MAX_OGG_SECONDS).expect("wrong length");
+            assert_eq!(info.frames, played, "granule {granule}");
+        }
+
+        let serial = 7;
+        let mut writer = PacketWriter::new(Cursor::new(Vec::new()));
+        writer.write_packet(opus_head(1, 312, 0, 0), serial, PacketWriteEndInfo::EndPage, 0).expect("head");
+        writer.write_packet(opus_tags(), serial, PacketWriteEndInfo::EndPage, 0).expect("tags");
+        for (index, packet) in packets.iter().enumerate() {
+            let info = if index % 10 == 9 { PacketWriteEndInfo::EndPage } else { PacketWriteEndInfo::NormalPacket };
+            writer.write_packet(packet.clone(), serial, info, (index as u64 + 1) * 960).expect("packet");
+        }
+        writer.write_packet(Vec::new(), serial, PacketWriteEndInfo::EndPage, 96_000).expect("empty packet");
+        let no_end_flag = writer.into_inner().into_inner();
+        assert_eq!(parse_ogg_opus(&no_end_flag, MAX_OGG_SECONDS).expect("no end flag").frames, played);
     }
 
     #[test]
