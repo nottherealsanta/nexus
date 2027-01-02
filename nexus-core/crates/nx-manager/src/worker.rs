@@ -96,6 +96,8 @@ impl ManagerService {
                     () = wake.notified() => continue,
                 }
             };
+            // The user's own message may have taken the late answer along already.
+            let told = utterance.source == "late" && lock_state(&self).pending_results.is_empty();
             let message = utterance.message.clone();
             tokio::select! {
                 () = cancel.cancelled() => {
@@ -104,7 +106,8 @@ impl ManagerService {
                     }
                     return;
                 }
-                () = self.run_turn(&call, utterance) => {}
+                () = self.run_turn(&call, utterance), if !told => {}
+                () = std::future::ready(()), if told => {}
             }
             if call.typed_only {
                 let _lock = self.lock.lock().await;

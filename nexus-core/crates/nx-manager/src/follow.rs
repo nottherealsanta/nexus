@@ -22,5 +22,8 @@ pub trait Follow: Send + Sync {
     /// Report on this root session from `since` (the time just before the work was handed over).
     fn arm(&self, root_id: &str, since: f64) -> Result<(), String>;
 
+    /// Send Knuth's own message of a turn that no WhatsApp message started, once per key.
+    fn say(&self, key: &str, text: &str) -> Result<(), String>;
+
     async fn answer(&self, reply: Reply) -> Result<String, String>;
 }

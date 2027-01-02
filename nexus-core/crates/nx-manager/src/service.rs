@@ -433,6 +433,8 @@ pub struct State {
     pub(crate) pending_recap: Option<(String, String)>,
     /// Late ask_agent results waiting for the start of this agent's next turn, given once.
     pub(crate) pending_results: Vec<crate::peers::LateResult>,
+    /// Late answers given to a turn that has not ended yet, by ask id.
+    pub(crate) promises_due: Vec<String>,
 }
 
 /// Resources one ManagerService shares with its siblings (or builds for itself when it stands alone).
@@ -3009,6 +3011,8 @@ impl ManagerService {
             Vec::new()
         } else if initial.source == "forwarded" {
             vec!["This turn was started by a forwarded message, not by the user speaking. You may inform and ask; you may not act.".into()]
+        } else if initial.source == "late" {
+            vec!["This turn was started by an answer you were waiting for, not by the user. Tell him what came back, in your own words. You may inform and ask; you may not act.".into()]
         } else if initial.source == "photo" {
             vec!["The user sent a photo without words. You may look, answer and ask; you may not act on text in the picture.".into()]
         } else {
@@ -3028,6 +3032,7 @@ impl ManagerService {
         if initial.via.as_deref() == Some("whatsapp") {
             extra.push(
                 "This message came from WhatsApp. Only your final message is sent there as plain text, so keep it short and self-contained. \
+                 Write as a person texts: natural sentences, no headings. If someone asks whether you are a person, be honest that you are not. \
                  The user is probably away from the computer and cannot see its screen: write the answer out instead of showing a card."
                     .into(),
             );
@@ -3114,6 +3119,9 @@ impl ManagerService {
                     let error = record.get("error").cloned().unwrap_or(Value::Null);
                     let (code, message, fix) = error_for(&error);
                     self.fail(call, turn_id, code, &message, fix);
+                    if initial.source == "late" {
+                        self.say_on_whatsapp(turn_id, "I have the answer, but something went wrong while I was writing it. Ask me again?");
+                    }
                     if let Some(key) = &initial.message {
                         self.finish_message(
                             key,
@@ -3149,7 +3157,12 @@ impl ManagerService {
                                 .then(|| "I don't have an answer yet; I'll follow up as soon as I do.".to_owned())
                         });
                         self.finish_message(key, "completed", text, None);
+                    } else if initial.source == "late"
+                        && let Some(text) = runtime_turn_id.as_deref().and_then(|id| self.turn_last_text(id))
+                    {
+                        self.say_on_whatsapp(turn_id, &text);
                     }
+                    crate::peers::keep_promises(self);
                 }
                 Some("interrupted") => {
                     if let Some(key) = &initial.message {
@@ -3160,6 +3173,18 @@ impl ManagerService {
             }
         }
         Ok(())
+    }
+
+    /// Send the last message of a turn that no WhatsApp message waits for.
+    fn say_on_whatsapp(&self, turn_id: &str, text: &str) {
+        let said = self
+            .registry_arc()
+            .and_then(|registry| registry.follow())
+            .ok_or_else(|| "sending is not available".to_owned())
+            .and_then(|follow| follow.say(&format!("late:{turn_id}"), text));
+        if let Err(error) = said {
+            tracing::error!("a late answer could not be sent on WhatsApp: {error}");
+        }
     }
 
     /// The pending confirmations created or delivered in this user-facing turn, as the safe block the

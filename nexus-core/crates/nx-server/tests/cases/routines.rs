@@ -1818,7 +1818,7 @@ async fn outbox_tell_once_for_knuth_appends_once() {
     let records = env.store.db().preferences_with_prefix(OUTBOX_PREFIX).unwrap();
     assert_eq!(records.len(), 1, "{records:?}");
     let record: Value = serde_json::from_str(&records[0].1).unwrap();
-    assert_eq!(record["text"], json!("Knuth: It will rain."));
+    assert_eq!(record["text"], json!("It will rain."));
     let _ = env.app.shutdown().await;
 }
 

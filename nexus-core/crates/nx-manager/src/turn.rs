@@ -12,7 +12,8 @@ use crate::retrieval::Clock;
 
 /// Sources that carry the user's own words. Everything else is informational only.
 pub const USER_SOURCES: [&str; 2] = ["typed", "speech"];
-pub const SOURCES: [&str; 5] = ["typed", "speech", "wake", "forwarded", "photo"];
+/// `late`: a late `ask_agent` answer, with no words of the user.
+pub const SOURCES: [&str; 6] = ["typed", "speech", "wake", "forwarded", "photo", "late"];
 const MAX_CHUNK_CHARS: usize = 400;
 
 /// For whom the answer of a turn is. Every General agent turn is `owner` today; WhatsApp chat sessions are

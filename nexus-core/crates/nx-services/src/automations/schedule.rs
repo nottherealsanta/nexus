@@ -39,10 +39,17 @@ pub fn parse_duration(value: &Value) -> Result<u64, String> {
     u64::try_from(number).ok().and_then(|n| n.checked_mul(unit)).ok_or_else(bad)
 }
 
-/// A local `YYYY-MM-DD HH:MM` as an instant.
+/// A local `YYYY-MM-DD HH:MM`, with `:SS` where the second matters, as an instant.
 pub fn parse_moment(value: &Value) -> Result<f64, String> {
     let bad = || "at must be a local date and time such as \"2027-01-02 17:00\"".to_owned();
     let text = py_strip(value.as_str().ok_or_else(bad)?);
+    let (text, second) = match text.get(16..) {
+        Some(rest) if rest.len() == 3 && rest.starts_with(':') => {
+            let second = rest[1..].parse::<i64>().ok().filter(|s| (0..60).contains(s) && !rest.contains(['+', '-']));
+            (&text[..16], second.ok_or_else(bad)?)
+        }
+        _ => (text, 0),
+    };
     let number = |range: std::ops::Range<usize>| {
         text.get(range).filter(|part| part.bytes().all(|b| b.is_ascii_digit())).and_then(|part| part.parse::<i64>().ok())
     };
@@ -58,7 +65,7 @@ pub fn parse_moment(value: &Value) -> Result<f64, String> {
     // The day is found by its own inverse, so a date that does not exist is refused.
     let near = (year - 1970) * 365 + (year - 1969) / 4 + (month - 1) * 30 + day - 1;
     let days = (near - 40..=near + 40).find(|days| civil_from_days(*days) == (year, month, day)).ok_or_else(bad)?;
-    Ok(from_local(days * 86400 + hour * 3600 + minute * 60) as f64)
+    Ok(from_local(days * 86400 + hour * 3600 + minute * 60 + second) as f64)
 }
 
 /// A set of small numbers, as a bit mask.

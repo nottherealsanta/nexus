@@ -33,7 +33,9 @@ fn a_moment_is_an_existing_local_date_and_time() {
         let at = parse_moment(&json!(text)).expect(text);
         assert_eq!(nx_base::time::local_strftime("%Y-%m-%d %H:%M", at), text);
     }
-    for text in ["2027-02-29 10:00", "2027-13-01 10:00", "2027-01-02 24:00", "2027-01-02", "2027-1-2 17:00", "17:00", "२०२७-01"] {
+    let minute = parse_moment(&json!("2027-01-02 17:00")).unwrap();
+    assert_eq!(parse_moment(&json!("2027-01-02 17:00:05")).unwrap(), minute + 5.0);
+    for text in ["2027-02-29 10:00", "2027-13-01 10:00", "2027-01-02 24:00", "2027-01-02 10:00:60", "2027-01-02 10:00:+1", "2027-01-02", "2027-1-2 17:00", "17:00", "२०२७-01"] {
         assert!(parse_moment(&json!(text)).is_err(), "{text}");
     }
 }
@@ -42,11 +44,11 @@ fn a_moment_is_an_existing_local_date_and_time() {
 fn a_reminder_says_its_line_and_when_it_is_late() {
     let at = parse_moment(&json!("2027-01-02 17:00")).unwrap();
     let prompt = "- 2027-01-01 · call Ravi (WhatsApp)\n";
-    assert_eq!(super::routine::reminder_text(prompt, at, at + 14.0), "Reminder: call Ravi");
-    assert_eq!(super::routine::reminder_text(prompt, at, at + 3600.0), "Late reminder, for 17:00: call Ravi");
+    assert_eq!(super::routine::reminder_text(prompt, at, at + 14.0), ("Reminder".into(), "call Ravi".into()));
+    assert_eq!(super::routine::reminder_text(prompt, at, at + 3600.0), ("Late reminder, for 17:00".into(), "call Ravi".into()));
     assert_eq!(
         super::routine::reminder_text(prompt, at, at + 86400.0),
-        "Late reminder, for 2027-01-02 17:00: call Ravi"
+        ("Late reminder, for 2027-01-02 17:00".into(), "call Ravi".into())
     );
 }
 

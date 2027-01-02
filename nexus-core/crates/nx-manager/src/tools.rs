@@ -648,7 +648,7 @@ impl ManagerTools {
                     } else if routine.starts_with("once-") {
                         format!(
                             "remind you at {}: {}",
-                            plan.get("time").and_then(Value::as_str).unwrap_or(""),
+                            routines::spoken_time(plan.get("time").and_then(Value::as_str).unwrap_or("")),
                             plan.get("line").and_then(Value::as_str).unwrap_or("")
                         )
                     } else {
@@ -3030,7 +3030,7 @@ impl ManagerTools {
         let action = args
             .get("action")
             .and_then(Value::as_str)
-            .ok_or_else(|| ToolError::new("action must be list, add, once or remove"))?;
+            .ok_or_else(|| ToolError::new("action must be list, add, once, change or remove"))?;
         match action {
             "list" => {
                 let routine = match args.get("routine") {
@@ -3054,7 +3054,7 @@ impl ManagerTools {
                         let when = if line.time.is_empty() {
                             line.routine.clone()
                         } else {
-                            format!("{} {}", line.time, line.routine)
+                            format!("{} {}", routines::spoken_time(&line.time), line.routine)
                         };
                         let day = if line.day.is_empty() { "(no day)" } else { line.day.as_str() };
                         format!("{when} · {day} · {} [{}]", line.text, line.id)
@@ -3100,6 +3100,16 @@ impl ManagerTools {
                 })
                 .await
             }
+            "change" => {
+                // The line stays the user's own; only its time moves, so this never needs a second yes.
+                Self::routine_authority(svc, "changing a reminder")?;
+                let id = args.get("id").and_then(Value::as_str).map(py_strip).unwrap_or_default().to_owned();
+                let at = args.get("at").cloned().unwrap_or(Value::Null);
+                self.act(svc, "routine", "routine", args, false, async {
+                    routines::change_once(svc.agent_id(), &id, &at).map_err(ToolError::new)
+                })
+                .await
+            }
             "remove" => {
                 let turn = Self::routine_authority(svc, "removing a routine line")?;
                 let id = args
@@ -3112,7 +3122,8 @@ impl ManagerTools {
                 let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
                 let tainted = episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id));
                 let asked = turn.asked_by.is_some();
-                if tainted || asked {
+                // A one-off reminder is a single message to the user himself: his own request is enough to cancel it.
+                if (tainted || asked) && !id.starts_with("once-") {
                     let lines = routines::list(svc.agent_id(), None).map_err(ToolError::new)?;
                     let Some(line) = lines.iter().find(|line| line.id == id) else {
                         return Err(ToolError::new("no routine line has that id"));
@@ -3141,6 +3152,9 @@ impl ManagerTools {
                 }
                 self.act(svc, "routine", "routine", args, false, async {
                     let removed = routines::remove(svc.agent_id(), &id).map_err(ToolError::new)?;
+                    if id.starts_with("once-") {
+                        return Ok(format!("Cancelled the reminder for {}: {}", routines::spoken_time(&removed.time), removed.text));
+                    }
                     let when = if removed.time.is_empty() {
                         removed.routine.clone()
                     } else {
@@ -3150,7 +3164,7 @@ impl ManagerTools {
                 })
                 .await
             }
-            other => Err(ToolError::new(format!("action must be list, add, once or remove (got {other:?})"))),
+            other => Err(ToolError::new(format!("action must be list, add, once, change or remove (got {other:?})"))),
         }
     }
 

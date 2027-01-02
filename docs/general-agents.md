@@ -249,10 +249,27 @@ also refused in every asked turn that has no authority. A message through WhatsA
 conversations; details, the late-run limit and the outbox contract are in [automations.md](automations.md#general-agent-routines)
 and [channels.md](channels.md).
 
+`change {id, at}` moves a one-off reminder to another time and `remove` cancels it; both need the user's own request but never
+a second yes, because only his own message to himself is affected. A time from now is exact to the second; the scheduler
+looks every 15 seconds.
+
 `once` sets a one-off reminder: `line` is what to remind of, `at` is `HH:MM` (its next time), `YYYY-MM-DD HH:MM` or a
 time from now (`20m`), at most a year ahead. Any agent sets it itself, for the user's own words only, as `add` does. In a
 tainted conversation it needs no second yes when at least 80% of its content words are the user's own of this turn: no model
 runs for it, and it only says its line back to the user. See [automations.md](automations.md#one-off-reminders).
+
+## Nobody waits on WhatsApp
+
+In a turn that the user's own WhatsApp message started, `ask_agent` waits 5 seconds instead of 120. Then the agent is told to
+say in one sentence that it is on it, and its turn ends, so the user can write other things. When the asked agent is done, its
+answer starts a turn of its own (source `late`, at the end of the queue). That turn has no words of the user: it may inform and
+ask, not act. Its last message, with any `To confirm:` block, goes to the user's direct chat through the
+[outbox](channels.md#outgoing-messages-outbox) once. If the user's next message already took the answer along, no extra turn
+runs. The promise is stored (`ask.promised.<id>`) until a turn has delivered the answer; when Core restarts before that, the
+user is told once that the answer is lost.
+
+Messages from Knuth carry no name on WhatsApp, because he is the contact; other agents' messages start with theirs. He writes as
+a person texts, and says honestly that he is not one when asked. Groups get the bridge's introduction that he is an AI.
 
 ## Reporting back
 

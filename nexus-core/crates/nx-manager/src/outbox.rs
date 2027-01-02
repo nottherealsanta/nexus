@@ -302,6 +302,18 @@ impl OutboxService {
             .unwrap_or_else(|| agent_id.to_owned())
     }
 
+    /// What the user reads on WhatsApp. Knuth is the contact he texts with, so only the others say who they are.
+    fn signed(&self, agent_id: &str, text: &str) -> String {
+        let text = py_strip(text);
+        if agent_id == "knuth" { text.to_owned() } else { format!("{}: {text}", self.agent_name(agent_id)) }
+    }
+
+    /// Send a message that already stands in Knuth's conversation, once per key.
+    pub fn send_once(&self, key: &str, text: &str, expire_seconds: f64) -> Result<(), CoreError> {
+        let id = format!("outbox_{}", key_hash(key));
+        self.enqueue_once(&id, "knuth", &self.signed("knuth", text), "whatsapp", expire_seconds).map(|_| ())
+    }
+
     fn enqueue(&self, agent_id: &str, text: &str, origin: &str) -> Result<OutboxMessage, CoreError> {
         let _guard = self.lock();
         let now = nx_base::time::now();
@@ -490,8 +502,7 @@ impl Teller for OutboxService {
         whatsapp: bool,
         tainted: bool,
     ) -> Result<(), CoreError> {
-        let agent_name = self.agent_name(agent_id);
-        let prefixed = format!("{agent_name}: {}", py_strip(text));
+        let prefixed = self.signed(agent_id, text);
         if whatsapp {
             self.enqueue(agent_id, &prefixed, "whatsapp")?;
         }
@@ -511,8 +522,7 @@ impl Teller for OutboxService {
         let hash = key_hash(&tell.key);
         let lock = self.key_lock(&tell.key);
         let _guard = lock.lock().await;
-        let agent_name = self.agent_name(&tell.agent_id);
-        let prefixed = format!("{agent_name}: {}", py_strip(&tell.text));
+        let prefixed = self.signed(&tell.agent_id, &tell.text);
         if tell.whatsapp {
             self.enqueue_once(&format!("outbox_{hash}"), &tell.agent_id, &prefixed, "whatsapp", tell.expire_seconds)?;
         }

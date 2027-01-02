@@ -184,7 +184,7 @@ reminder, normally `<agent>-once-<id>.md`, written by the `routine` tool's `once
 itself: no model runs and no session starts. It goes the same way as a routine's message (desktop notification, the agent's
 conversation, and with `(WhatsApp)` the outbox, where it waits for up to 24 hours), then the file is deleted. Telling is
 keyed by the file and its time and comes before the deletion, so a stop in between still gives exactly one message. When
-Core was off at that time, the reminder comes once it is back and says for when it was. It cannot be run by hand (`409`),
+Core was off at that time, the reminder comes once it is back and says for when it was. Seconds (`17:00:05`) are allowed. It cannot be run by hand (`409`),
 and the 3-hour late rule does not apply.
 
 ## Notifications

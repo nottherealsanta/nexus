@@ -120,7 +120,14 @@ pub struct EnqueuedAsk {
     pub chain: Vec<String>,
 }
 
+/// An answer Knuth promised on WhatsApp (`ask.promised.<ask id>`: who was asked), until he has it.
+pub const PROMISED: &str = "ask.promised.";
+/// On WhatsApp nobody waits long: after this the agent says it is on it, and writes again with the answer.
+const WHATSAPP_ASK_SECONDS: f64 = 5.0;
+
 struct Asking {
+    /// The asking turn ended without the answer, which now starts a turn of its own.
+    promised: Arc<std::sync::atomic::AtomicBool>,
     svc: Arc<ManagerService>,
     ask_id: String,
     target_id: String,
@@ -329,6 +336,27 @@ fn store_outcome(asking: Asking, outcome: AskOutcome) {
         });
     }
     asking.svc.ask_notify.notify_waiters();
+    if asking.promised.load(std::sync::atomic::Ordering::SeqCst) {
+        tell_late(&asking.svc);
+    }
+}
+
+/// A turn that gives the user a late answer on WhatsApp. It has no words of his, so it may inform and ask, not act.
+fn tell_late(svc: &Arc<ManagerService>) {
+    let mut utterance = Utterance::new(format!("mt_{}", nx_base::ids::token_hex(6)), String::new(), "late");
+    utterance.audience = Audience::Owner;
+    utterance.via = Some("whatsapp".into());
+    let mut state = lock_state(svc);
+    state.last_activity = (svc.clock)();
+    if state.call.as_ref().is_none_or(|call| !call.active) {
+        let call = svc.new_typed_call();
+        state.worker = Some(svc.clone().spawn_worker(&call.call_id));
+        state.call = Some(call);
+    }
+    state.queue.push_back(utterance);
+    if let Some(worker) = &state.worker {
+        worker.wake.notify_one();
+    }
 }
 
 fn take_pending(svc: &ManagerService, ask_id: &str) -> Option<Value> {
@@ -499,6 +527,7 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
         return Err(ToolError::new("the Manager is shutting down"));
     };
     let asking = Asking {
+        promised: Arc::default(),
         svc: svc_arc,
         ask_id: String::new(),
         target_id: target.id.clone(),
@@ -694,12 +723,17 @@ async fn begin_and_wait(
     };
     asking.svc = svc_arc;
     asking.ask_id = enqueued.ask_id.clone();
+    let promised = asking.promised.clone();
     let reply = enqueued.reply.clone();
     tokio::spawn(async move {
         let outcome = reply.wait().await;
         store_outcome(asking, outcome);
     });
-    let timeout = *crate::retrieval::lock(&svc.ask_timeout_seconds);
+    let whatsapp = turn.via.as_deref() == Some("whatsapp") && turn.asked_by.is_none();
+    let mut timeout = *crate::retrieval::lock(&svc.ask_timeout_seconds);
+    if whatsapp {
+        timeout = timeout.min(WHATSAPP_ASK_SECONDS);
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
     loop {
         let notified = svc.ask_notify.notified();
@@ -711,10 +745,27 @@ async fn begin_and_wait(
         let now = tokio::time::Instant::now();
         if now >= deadline {
             drop(wait_edge);
+            let mut answer =
+                format!("{target_name} is still working on it; the result will be given to you at the start of your next turn.");
+            if whatsapp {
+                let promise = format!("{PROMISED}{}", enqueued.ask_id);
+                let _ = svc.store.db().set_preference(&promise, Some(target_name));
+                promised.store(true, std::sync::atomic::Ordering::SeqCst);
+                // It may have come between the last look and the promise.
+                if let Some(value) = take_pending(svc, &enqueued.ask_id) {
+                    let _ = svc.store.db().set_preference(&promise, None);
+                    return Ok(value.to_string());
+                }
+                answer = format!(
+                    "{target_name} is still working on it. Tell the user in one short, natural sentence that you are on it and will \
+                     get back to him, then end your turn. He can write other things meanwhile. When {target_name} is done, you \
+                     get the result and can write to him by yourself."
+                );
+            }
             return Ok(json!({
                 "agent": target_id,
                 "status": "still_working",
-                "answer": format!("{target_name} is still working on it; the result will be given to you at the start of your next turn."),
+                "answer": answer,
             })
             .to_string());
         }
@@ -776,6 +827,7 @@ pub async fn run_confirmed_ask(svc: &ManagerService, pending: &Pending) -> Resul
         return Err(ToolError::new("the Manager is shutting down"));
     };
     let asking = Asking {
+        promised: Arc::default(),
         svc: svc_arc,
         ask_id: String::new(),
         target_id: target.id.clone(),
@@ -893,11 +945,21 @@ pub fn deliver_late_results(svc: &ManagerService, episode_id: &str, utterance: u
     };
     for item in stale {
         audit_dropped_late(svc, &item, "the conversation that asked has rolled over");
+        let _ = svc.store.db().set_preference(&format!("{PROMISED}{}", item.ask_id), None);
     }
+    lock_state(svc).promises_due.extend(keep.iter().map(|item| item.ask_id.clone()));
     if keep.iter().any(|item| item.tainted) {
         taint::mark_episode_tainted(svc, episode_id);
     }
     keep
+}
+
+/// A turn that had the late answers is over, and the user has his message: the promises are kept.
+pub fn keep_promises(svc: &ManagerService) {
+    let kept = std::mem::take(&mut lock_state(svc).promises_due);
+    for id in kept {
+        let _ = svc.store.db().set_preference(&format!("{PROMISED}{id}"), None);
+    }
 }
 
 /// Record the end of an asked turn for the agent that asked it: pass on every stopped call in order.

@@ -400,7 +400,10 @@ pub fn turn_input(input: &TurnInput<'_>) -> String {
         ));
         return blocks.join("\n");
     }
-    blocks.push(format!("<user_said source=\"{}\">\n{}\n</user_said>", input.source, neutralize(input.utterance)));
+    // A late answer starts a turn in which the user said nothing.
+    if input.source != "late" {
+        blocks.push(format!("<user_said source=\"{}\">\n{}\n</user_said>", input.source, neutralize(input.utterance)));
+    }
     blocks.join("\n")
 }
 

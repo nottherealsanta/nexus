@@ -137,7 +137,10 @@ The user asking in a group gets the same limit, because others read the answer. 
       on WhatsApp; docs: [general agents](../docs/general-agents.md#reporting-back). Reviewed once by a separate agent, which
       found two ways for an unrelated yes to approve a command; both fixed and tested. **Not yet used with real models or the
       real WhatsApp account:** that is the trial in [101](101-connections.md#the-trial). Left: reporting for work given at the
-      computer when he asks for it.
+      computer when he asks for it. From the first real use (2027-01-02): on WhatsApp nobody waits for another agent any more.
+      Knuth says he is on it after 5 seconds and writes again with the answer
+      ([docs](../docs/general-agents.md#nobody-waits-on-whatsapp)). Reports themselves were not used yet: Nex answered that
+      request by himself, without a session.
 - [x] 5a. Knuth answers the user's WhatsApp chat and can list and read the WhatsApp chats; in groups he has his name and
       character and nothing else. Running on the test Nexus with the user's account since 2027-01-02.
 - [ ] 5b. Passing a friend's question on to the user. Needs outgoing messages ([104](104-routines.md), step 2).

@@ -280,6 +280,7 @@ impl FollowService {
         }
         let cancel = CancellationToken::new();
         *running = Some(cancel.clone());
+        self.break_promises(&cancel);
         let this = self.clone();
         tokio::spawn(async move {
             loop {
@@ -297,6 +298,33 @@ impl FollowService {
             }
         });
         self.0.wake.notify_one();
+    }
+
+    /// Knuth said he would get back to the user, and the answer was lost with the last Core: say so.
+    fn break_promises(&self, cancel: &CancellationToken) {
+        let promised = self.0.store.db().preferences_with_prefix(nx_manager::peers::PROMISED).unwrap_or_default();
+        for (name, asked) in promised {
+            let this = self.clone();
+            let cancel = cancel.clone();
+            tokio::spawn(async move {
+                let tell = Tell {
+                    key: name.clone(),
+                    agent_id: "knuth".into(),
+                    text: format!("Nexus restarted before {asked} was done, so that answer is lost. Shall I ask again?"),
+                    whatsapp: true,
+                    tainted: false,
+                    expire_seconds: DAY_SECONDS,
+                };
+                let told = tokio::select! {
+                    () = cancel.cancelled() => return,
+                    told = this.0.outbox.tell_once(tell) => told,
+                };
+                let cleared = told.and_then(|()| this.0.store.db().set_preference(&name, None).map_err(internal));
+                if let Err(error) = cleared {
+                    tracing::warn!("a lost answer could not be told: {error}");
+                }
+            });
+        }
     }
 
     pub(crate) fn stop(&self) {
@@ -795,6 +823,10 @@ impl Follow for FollowService {
         drop(sessions);
         self.0.wake.notify_one();
         Ok(())
+    }
+
+    fn say(&self, key: &str, text: &str) -> Result<(), String> {
+        self.0.outbox.send_once(key, text, DAY_SECONDS).map_err(|error| error.message().to_owned())
     }
 
     async fn answer(&self, reply: Reply) -> Result<String, String> {

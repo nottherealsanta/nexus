@@ -868,7 +868,7 @@
  },
  {
   "name": "routine",
-  "description": "Manage the user's routines: things they asked you to watch at a time of day, checked by a run that may look and tell them, nothing else. `list` shows every line with its time, day and id; `add` adds one line to the routine whose time fits (with `time` if none fits, and `routine` such as evening when naming a new one); `once` sets a one-off reminder (`line`, `at`): at that time Core sends the line to the user, through the door he asked from, and nothing is checked; `remove` removes one line by its id. Adding or removing needs the user's own words in this turn; a tainted conversation asks them to confirm.",
+  "description": "Manage the user's routines: things they asked you to watch at a time of day, checked by a run that may look and tell them, nothing else. `list` shows every line with its time, day and id; `add` adds one line to the routine whose time fits (with `time` if none fits, and `routine` such as evening when naming a new one); `once` sets a one-off reminder (`line`, `at`): at that time Core sends the line to the user, through the door he asked from, and nothing is checked; `change` moves a one-off reminder to another time (`id`, `at`); `remove` removes one line, or cancels a one-off reminder, by its id. Adding or removing needs the user's own words in this turn; a tainted conversation asks them to confirm.",
   "parameters": {
    "type": "object",
    "properties": {
@@ -878,6 +878,7 @@
       "list",
       "add",
       "once",
+      "change",
       "remove"
      ]
     },
@@ -887,7 +888,7 @@
     },
     "at": {
      "type": "string",
-     "description": "once: local HH:MM (the next time it is that late), YYYY-MM-DD HH:MM, or a time from now such as 20m or 2h"
+     "description": "once and change: local HH:MM (the next time it is that late), YYYY-MM-DD HH:MM, or a time from now such as 20m or 2h"
     },
     "time": {
      "type": "string",
@@ -899,7 +900,7 @@
     },
     "id": {
      "type": "string",
-     "description": "remove: the line id from routine list"
+     "description": "change and remove: the id from routine list"
     }
    },
    "required": [

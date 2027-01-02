@@ -28,6 +28,14 @@ impl Provider for Scripted {
     /// `None` never answers: the turn stays at work.
     fn stream(&self, request: Request) -> ProviderEvents {
         match (self.0)(&request) {
+            // Nex takes his time over this one.
+            Some(events) if user_text(&request).contains("Slowly") && request.instructions.contains("You are Nex") => {
+                let later = async move {
+                    tokio::time::sleep(Duration::from_secs(8)).await;
+                    futures::stream::iter(events)
+                };
+                Box::pin(futures::FutureExt::flatten_stream(later))
+            }
             Some(events) => Box::pin(futures::stream::iter(events)),
             None => Box::pin(futures::stream::pending()),
         }
@@ -106,7 +114,18 @@ impl Trial {
         let provider: Arc<dyn Provider> = Arc::new(Scripted(Box::new(move |request| {
             let user = user_text(request);
             if request.instructions.contains("You are Knuth, in Nexus") {
+                if user.contains("Late results from ask_agent") {
+                    return says(if user.contains("Three plans") { "Nex found three plans." } else { "Nothing came." });
+                }
+                let id = |result: &str| result.split("[once-").nth(1).map(|rest| format!("once-{}", &rest[..rest.find(']').unwrap()]));
                 return match after_tool(request) {
+                    Some(result) if user.contains("move it") && id(&result).is_some() => {
+                        calls("routine", json!({"action": "change", "id": id(&result), "at": "3h"}))
+                    }
+                    Some(result) if user.contains("cancel it") && id(&result).is_some() => {
+                        calls("routine", json!({"action": "remove", "id": id(&result)}))
+                    }
+                    None if user.contains("move it") || user.contains("cancel it") => calls("routine", json!({"action": "list"})),
                     Some(result) => says(&format!("Knuth: {result}")),
                     None if user.contains("ask nex: ") => {
                         let work = user.split("ask nex: ").nth(1).unwrap().lines().next().unwrap().to_owned();
@@ -126,6 +145,8 @@ impl Trial {
             if request.instructions.contains("You are Nex, in Nexus") {
                 return match after_tool(request) {
                     Some(result) => says(&result),
+                    None if user.contains("Forever") => None,
+                    None if user.contains("Slowly") => says("Three plans."),
                     None => {
                         let title = if user.contains("politely") { "Please push" } else { "Search fix" };
                         calls("start_session", json!({"project": "demo", "title": title, "prompt": title, "model": "codex/demo"}))
@@ -198,8 +219,7 @@ impl Trial {
         // Knuth's conversation has it too before the user can answer.
         let text = messages[0]["text"].as_str().unwrap().to_owned();
         for _ in 0..200 {
-            // His own message stands there without his name.
-            if self.conversation("knuth").await.contains(text.trim_start_matches("Knuth: ")) {
+            if self.conversation("knuth").await.contains(&text) {
                 return text;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -394,6 +414,39 @@ async fn work_that_continues_in_a_new_session_is_reported_once_from_there() {
     trial.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_answer_does_not_keep_the_user_waiting_and_comes_by_itself() {
+    let _lock = settings_lock().lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let trial = Trial::open(dir.path(), |_| says("Unused.")).await;
+    let started = std::time::Instant::now();
+    let first = trial.says(json!({"text": "ask nex: Slowly list the plans"})).await;
+    assert!(first.contains("still_working") && first.contains("get back to him"), "{first}");
+    let chat = trial.says(json!({"text": "small talk"})).await;
+    assert!(chat.contains("Lovely weather."), "{chat}");
+    assert!(started.elapsed() < Duration::from_secs(7), "both answered before Nex: {:?}", started.elapsed());
+    assert_eq!(trial.hears().await, "Nex found three plans.");
+    trial.quiet().await;
+    let promised = trial.store.db().preferences_with_prefix(nx_manager::peers::PROMISED).unwrap();
+    assert!(promised.is_empty(), "{promised:?}");
+    trial.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_promised_answer_lost_in_a_restart_is_said_once() {
+    let _lock = settings_lock().lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let trial = Trial::open(dir.path(), |_| says("Unused.")).await;
+    let first = trial.says(json!({"text": "ask nex: Forever list the plans"})).await;
+    assert!(first.contains("still_working"), "{first}");
+    let trial = trial.restart(|_| says("Unused.")).await;
+    let lost = trial.hears().await;
+    assert!(lost.contains("Nexus restarted before Nex was done"), "{lost}");
+    let trial = trial.restart(|_| says("Unused.")).await;
+    trial.quiet().await;
+    trial.close().await;
+}
+
 fn never_ends(_: &Request) -> Option<Events> {
     None
 }
@@ -452,6 +505,16 @@ async fn a_reminder_is_set_on_whatsapp_without_another_agent_and_told_once_even_
     assert!(other.contains("To confirm:") && other.contains("goldshop"), "{other}");
     let files = reminders();
     assert_eq!(files.len(), 2, "{files:?}");
+
+    // His own reminder can be moved and cancelled without a second yes, here too.
+    let moved = trial.says(json!({"text": "move it to 3 hours"})).await;
+    assert!(moved.contains("Reminder moved from "), "{moved}");
+    assert_eq!(reminders().len(), 2);
+    let cancelled = trial.says(json!({"text": "cancel it"})).await;
+    assert!(cancelled.contains("Cancelled the reminder for "), "{cancelled}");
+    assert_eq!(reminders().len(), 1);
+    std::fs::write(&path, &text).unwrap();
+    let files = reminders();
     for (other, _) in files.iter().filter(|(other, _)| *other != path) {
         std::fs::remove_file(other).unwrap();
     }
@@ -465,7 +528,7 @@ async fn a_reminder_is_set_on_whatsapp_without_another_agent_and_told_once_even_
     std::fs::write(&path, format!("{}{hour_ago}{}", &text[..start], &text[start + 16..])).unwrap();
     let trial = Trial::open(&store, |_| says("Unused.")).await;
     let told = trial.hears().await;
-    assert!(told.starts_with("Knuth: Late reminder, for ") && told.ends_with(": call Ravi"), "{told}");
+    assert!(told.starts_with("Late reminder, for ") && told.ends_with(": call Ravi"), "{told}");
     for _ in 0..100 {
         if reminders().is_empty() {
             break;

@@ -681,13 +681,13 @@ impl AutomationService {
 
     async fn tell_reminder(&self, automation: &Automation, at: f64) -> Result<()> {
         let id = automation.id.clone();
-        let text = super::routine::reminder_text(&automation.prompt, at, self.now());
+        let (title, what) = super::routine::reminder_text(&automation.prompt, at, self.now());
         if let Some(teller) = &self.0.teller {
             teller
                 .tell_once(Tell {
                     key: format!("reminder:{id}:{at}"),
                     agent_id: automation.general_agent.clone().unwrap_or_default(),
-                    text: text.clone(),
+                    text: format!("{title}: {what}"),
                     whatsapp: super::routine::routine_uses_whatsapp(&automation.prompt),
                     tainted: false,
                     expire_seconds: REMINDER_EXPIRE_SECONDS,
@@ -697,7 +697,7 @@ impl AutomationService {
         let name = automation.name.clone();
         self.blocking(move |this| {
             let record = json!({"id": id, "name": name, "firing_id": null, "session": null, "source": "agent",
-                                "level": "info", "title": "Reminder", "message": text, "created": this.now()});
+                                "level": "info", "title": title, "message": what, "created": this.now()});
             this.delete(&id)?;
             this.publish("automation.notified", record);
             Ok(())

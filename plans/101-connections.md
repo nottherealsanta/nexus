@@ -147,7 +147,7 @@ Chosen because in the 30 days before, the user asked to be told or reminded in 2
 - [ ] A finished job sends one message.
 - [ ] A job with a question sends it; the user answers "2" and the work continues.
 - [ ] A risky command is shown in full, and one yes runs only that command.
-- [ ] The reminder comes once, at 5.
+- [x] The reminder comes once, at its time (2027-01-02, on WhatsApp and the desktop).
 - [ ] A restart of Core or of the bridge loses and repeats nothing (tested on a scratch Core, not yet with the real bridge).
 - [ ] A friend in a group can neither trigger nor see any of it.
 

@@ -112,7 +112,8 @@ meaning of "will rain" in the line or the instructions. No new tool unless that 
       replaces it. The umbrella line itself keeps working.
 - [x] 5. *Once*: "remind me at 5 to call Ravi" (NEX-6). One message at its time through the door it was asked from, without a
       model run; a restart at that time still gives exactly one. On `main` 2027-01-02, tested on a scratch Core; the trial in
-      [101](101-connections.md#the-trial) is its first real use. Any agent sets it, so Knuth need not ask Annie.
+      [101](101-connections.md#the-trial) is its first real use. Any agent sets it, so Knuth need not ask Annie. First used 2027-01-02: it arrived on WhatsApp and the
+      desktop. Then added: moving and cancelling it, times from now exact to the second.
 
 ## Checks that matter
 

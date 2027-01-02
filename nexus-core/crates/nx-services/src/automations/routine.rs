@@ -311,13 +311,21 @@ pub fn plan_once(agent_id: &str, line_raw: &str, at: &Value, door: Option<&str>)
     if count > MAX_LINE_CHARS {
         return Err(format!("line is {count} characters; the most is {MAX_LINE_CHARS}"));
     }
+    let moment = reminder_moment(at)?;
+    let routine = format!("once-{}", nx_base::ids::token_hex(4));
+    let (stem, path) = plan_path(agent_id, &routine)?;
+    let body_line = format!("- {} · {line}", today());
+    Ok(AddPlan { agent_id: agent_id.to_owned(), routine, stem, path, time: moment, create: true, body_line, line })
+}
+
+/// When a reminder is due, as its file says it.
+fn reminder_moment(at: &Value) -> Result<String, String> {
     let help = "at must be HH:MM, YYYY-MM-DD HH:MM, or a time from now such as 20m";
     let text = at.as_str().map(py_strip).filter(|text| !text.is_empty()).ok_or(help)?;
     let now = now();
     let minute = |moment: f64| nx_base::time::local_strftime("%Y-%m-%d %H:%M", moment);
     let moment = if let Ok(seconds) = parse_duration(&Value::String(text.to_owned())) {
-        // Never earlier than asked.
-        parse_moment(&Value::String(minute(now + seconds as f64 + 59.0)))?
+        now + seconds as f64
     } else if text.len() <= 5 {
         let hm = parse_hm(&Value::String(text.to_owned())).map_err(|_| help.to_owned())?.ok_or(help)?;
         let on = |day: f64| parse_moment(&Value::String(format!("{} {}", &minute(day)[..10], hm_text(hm))));
@@ -332,27 +340,54 @@ pub fn plan_once(agent_id: &str, line_raw: &str, at: &Value, door: Option<&str>)
     if moment - now > 366.0 * 86400.0 {
         return Err("a reminder can be at most a year ahead".into());
     }
-    let routine = format!("once-{}", nx_base::ids::token_hex(4));
-    let (stem, path) = plan_path(agent_id, &routine)?;
-    let body_line = format!("- {} · {line}", today());
-    Ok(AddPlan { agent_id: agent_id.to_owned(), routine, stem, path, time: minute(moment), create: true, body_line, line })
+    let text = nx_base::time::local_strftime("%Y-%m-%d %H:%M:%S", moment);
+    Ok(text.strip_suffix(":00").unwrap_or(&text).to_owned())
 }
 
-/// What a due reminder says. It says so when it comes late.
-pub fn reminder_text(prompt: &str, at: f64, now: f64) -> String {
+/// A reminder's time as people say it, without seconds.
+pub fn spoken_time(time: &str) -> &str {
+    time.get(..16).unwrap_or(time)
+}
+
+/// Move a one-off reminder to another time; what it says stays.
+pub fn change_once(agent_id: &str, id: &str, at: &Value) -> Result<String, String> {
+    let bad = || "id must be a reminder's id from routine list".to_owned();
+    let (routine, _) = id.rsplit_once(':').ok_or_else(bad)?;
+    let (stem, path) = plan_path(agent_id, routine).map_err(|_| bad())?;
+    let file = read_file(path.clone(), stem.clone(), agent_id).map_err(|_| bad())?;
+    let Some(old) = &file.at else {
+        return Err("only a one-off reminder's time can be changed; remove a routine's line and add it again".into());
+    };
+    let moment = reminder_moment(at)?;
+    let head = file.text[..file.body_start].replacen(old.as_str(), &moment, 1);
+    let text = format!("{head}{}", &file.text[file.body_start..]);
+    files::parse_text(&text, &stem, "global", None, None, &path.to_string_lossy())?;
+    atomic_write(&path, &text)?;
+    reset_due(&stem)?;
+    let what = reminder_line(&file.text[file.body_start..]);
+    Ok(format!("Reminder moved from {} to {}: {what}", spoken_time(old), spoken_time(&moment)))
+}
+
+/// What a reminder is about, without its day and door.
+fn reminder_line(prompt: &str) -> String {
     let lines: Vec<String> = prompt
         .lines()
         .map(|line| parse_body_line(line).1)
         .filter(|line| !line.is_empty())
         .map(|line| line.trim_end_matches("(WhatsApp)").trim_end().to_owned())
         .collect();
-    let what = lines.join("; ");
+    lines.join("; ")
+}
+
+/// What a due reminder is called and what it says. It says so when it comes late.
+pub fn reminder_text(prompt: &str, at: f64, now: f64) -> (String, String) {
+    let what = reminder_line(prompt);
     if now - at <= LATE_REMINDER_SECONDS {
-        return format!("Reminder: {what}");
+        return ("Reminder".into(), what);
     }
     let clock = |format: &str, moment: f64| nx_base::time::local_strftime(format, moment);
     let same_day = clock("%Y-%m-%d", at) == clock("%Y-%m-%d", now);
-    format!("Late reminder, for {}: {what}", clock(if same_day { "%H:%M" } else { "%Y-%m-%d %H:%M" }, at))
+    (format!("Late reminder, for {}", clock(if same_day { "%H:%M" } else { "%Y-%m-%d %H:%M" }, at)), what)
 }
 
 fn atomic_write(path: &PathBuf, text: &str) -> Result<(), String> {
@@ -425,7 +460,7 @@ pub fn is_once(plan: &AddPlan) -> bool {
 pub fn add(plan: &AddPlan) -> Result<String, String> {
     write_add(plan)?;
     if is_once(plan) {
-        return Ok(format!("Reminder set for {}: {}", plan.time, plan.line));
+        return Ok(format!("Reminder set for {}: {}", spoken_time(&plan.time), plan.line));
     }
     Ok(format!("Added to the {} routine ({}): {}", plan.routine, plan.time, plan.line))
 }
