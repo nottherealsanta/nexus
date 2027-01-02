@@ -159,12 +159,14 @@ first; Done is latest first.
 - A tab, opened by a **Board** entry in the rail and the command `board.open`, always first in every project and General until it
   is closed (user, 2027-01-02; before, it replaced the sidebar and tabs). It shows all projects; a switch at the top narrows it to
   this project; all projects shows the project's name on each card.
-- Card: title, id, the question when it needs the user, checklist progress, whether an agent is running, and how long it has
-  waited or since its last update. Nothing else; Now is in the ticket.
+- Card: title, id, the question when it needs the user, checklist progress, whether its agent or any subagent is running, its
+  running shells and open browser tabs (user, 2027-01-02), and how long it has waited or since its last update. Nothing else;
+  Now is in the ticket.
 - Opening a card shows a panel at the right: question with options and an answer box, Now, Done when, Goal, Decisions, Log with
   pictures, sessions (open on click), worktree and branch. Its button is **Start**, **Continue**, or for a review **Accept** and
   **Send back**.
-- **New ticket** asks for a title, a goal, the project and "Work in a new worktree" (off), with **Create** and **Create and start**.
+- **New ticket** asks for a title, a goal, the project and "Work in a new worktree" (off), with **Create** and **Create and start**. Mic dictates live into the goal (user, 2027-01-02). Without a title, the goal's first
+  sentence is used, cut at a word within 80 characters.
 - Done shows the latest 5, then **Show all**.
 
 ### Look
@@ -175,7 +177,7 @@ One look at the board must answer "what needs me?". Weight follows that order; m
   Done is a plain list: one line each with title and date, no Now, no checklist.
 - Three columns: **To do** | **Needs you**, then **Working** | **Done**. The middle one is widest and has no "In progress"
   heading; an empty group is not shown. Group titles carry their count (user, 2027-01-02).
-- To do is plain rows, title and id. A Working card says id, branch or worktree if not main, ticks and subagents; no Now line.
+- To do is plain rows, title and id. A Working card says id, branch or worktree if not main, ticks, shells, browser tabs and subagents; no Now line.
 - Done shows the latest 5, then **Show all**.
 - Colour, marks, corners and type follow [DESIGN.md](../DESIGN.md).
 - An empty board says in one sentence what a ticket is for and offers **New ticket**.

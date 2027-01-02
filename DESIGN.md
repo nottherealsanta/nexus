@@ -187,12 +187,13 @@ Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop 
 - **Weight follows urgency:** needs-you cards are filled, working cards are only outlined, to-do tickets are plain rows
   with thin lines, done tickets are dimmed rows with a date (the last five, then "Show all").
 - **Needs-you card:** diamond, title, waiting time; the question; "Decision · NEX-14" and the ticks `1/2`.
-- **Working card:** dots, title, time; id, branch or worktree if not main, ticks, subagents. It does not say what is
-  happening now; the ticket does.
+- **Working card:** dots, title, time; id, branch or worktree if not main, ticks, shells, browser tabs, subagents. The dots
+  move while its agent or any subagent works; with only a shell left running it has the session row's shell mark. It does
+  not say what is happening now; the ticket does.
 - **Ticket**, 440 px at the right, beside the columns (over them in a narrow window): the question and its answer first, then Now, Done when, Sessions,
   Goal and Log, separated by thin lines. Options are bordered rows with a radio mark, and "Recommended" in grey.
 - **New ticket**: type straight onto the panel, without boxes or labels. The project is in the header; Create and Create
-  and start are the same size.
+  and start are the same size, with Mic before them. Speech appears in the goal as it is spoken.
 
 ## Phone
 
