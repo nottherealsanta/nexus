@@ -60,7 +60,13 @@ impl Recording {
 }
 
 fn info(session_id: &str, title: &str) -> SessionInfo {
-    SessionInfo { id: session_id.into(), title: title.into(), root_id: session_id.into(), root_title: title.into() }
+    SessionInfo {
+        id: session_id.into(),
+        title: title.into(),
+        root_id: session_id.into(),
+        root_title: title.into(),
+        general: false,
+    }
 }
 
 #[test]
@@ -258,6 +264,32 @@ async fn events_send_notifications() {
 }
 
 #[tokio::test]
+async fn general_sessions_send_no_notifications() {
+    let dir = tempdir().unwrap();
+    let sender = Arc::new(Recording::default());
+    let service = PushService::new(Some(dir.path().join("push")), sender.clone(), None, TestClock::new(1.0).clock());
+    service.subscribe(&sub()).unwrap();
+    let lookup = |id: Option<&str>| id.map(|id| SessionInfo { general: id == "nex", ..info(id, "Title") });
+    let not_busy = |_: &str| false;
+    for id in ["nex", "work"] {
+        for event in [
+            json!({"type": "session.status", "session_id": id, "data": {"status": "busy"}}),
+            json!({"type": "session.status", "session_id": id, "data": {"status": "idle"}}),
+            json!({"type": "permission.asked", "session_id": id, "data": {"tool": "bash", "args": {"command": "ls"}}}),
+            json!({"type": "question.asked", "session_id": id, "data": {"questions": [{"question": "Which?"}]}}),
+            json!({"type": "automation.notified", "data": {"name": "Daily", "message": "Done", "session": id}}),
+        ] {
+            service.observe(&event, &lookup, &not_busy);
+        }
+    }
+    service.drain().await;
+    let sent = sender.payloads();
+    assert_eq!(sent.len(), 4);
+    assert!(sent.iter().all(|p| p["sessionId"] == "work"));
+    service.close().await;
+}
+
+#[tokio::test]
 async fn finished_sends_once_when_the_root_goes_idle_and_failures_do_not_leak() {
     let dir = tempdir().unwrap();
     let sender = Arc::new(Recording::default());
@@ -269,6 +301,7 @@ async fn finished_sends_once_when_the_root_goes_idle_and_failures_do_not_leak() 
             title: "Child task".into(),
             root_id: "root".into(),
             root_title: "Build the thing".into(),
+            general: false,
         })
     };
     let busy = std::sync::atomic::AtomicBool::new(true);

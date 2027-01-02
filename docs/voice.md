@@ -232,7 +232,10 @@ root agent's own turn: sub-agent completions and synthetic parent-idle events do
 and the root can finish while sub-agents are still running. Replayed events, snapshots
 and services without an output device stay silent. `NEXUS_COMPLETION_SOUNDS=off`
 (also `0` or `false`) disables both cues. Settings › Notifications › Notification
-sounds is the per-client switch; it is on by default. The TUI plays them through
+sounds is the per-client switch; it is on by default. General sessions never sound either
+cue or send a system, terminal or push notification: a session whose root has `kind` `manager` or `chat`, which
+covers General agents' conversations, their subagents, WhatsApp chats and routine runs. A routine's message is
+still kept as a notice in the app. A reminder has no session, so it keeps its notification and cue. The TUI plays them through
 `rodio` in `nexus-tui/src/dictation.rs`; NSH uses Web Audio oscillators in
 `nexus-nsh/src/cues.ts`.
 

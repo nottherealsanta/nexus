@@ -100,7 +100,8 @@ The push payload is JSON, encrypted with `aes128gcm` (what Apple requires):
 `test`; `sessionId` is null when the notification has no session (a test, an
 automation notice, or a scheduled send that never created one). The service
 worker shows `title` and `body`, collapses notifications with the same `tag`,
-and opens the session on click.
+and opens the session on click. General sessions (the root has `kind` `manager` or
+`chat`) send no push.
 
 Triggers mirror the native client's notifications (`nexus-nsh/src/os-notify.ts`,
 `core/sync.ts`): a root session going from busy to idle (`finished`, one
