@@ -17,7 +17,7 @@ $NEXUS10_HOME/general/<id>/memory.md    optional
 ```markdown
 ---
 name: Annie
-description: Everyday things: where you are, cabs, food, meetings, questions
+description: Everyday things: reminders, weather, where you are, cabs, food, meetings, questions
 toolboxes: [web, browser, connections, meetings, location]
 ---
 You are Annie: warm, sassy and quick, and you never forget a thing…
@@ -54,7 +54,7 @@ Built-ins are embedded in `nx-manager` (`crates/nx-manager/src/general_agents/`)
 
 - **nex** — Nex: coding sessions, files and everything on the computer. Toolboxes: sessions, computer, web,
   browser, connections, screen.
-- **annie** — Annie: everyday things: where you are, cabs, food, meetings, questions. Toolboxes: web, browser,
+- **annie** — Annie: Everyday things: reminders, weather, where you are, cabs, food, meetings, questions. Toolboxes: web, browser,
   connections, meetings, location.
 - **knuth** — Knuth: WhatsApp: your chats and your groups. Toolboxes: web, whatsapp.
 
@@ -119,7 +119,8 @@ toolbox files, inserted at `{toolboxes}` in toolbox order (`nx-manager/src/toolb
 `computer`, `web`, `browser`, `connections`, `whatsapp`, `screen`, `location`). The `meetings` toolbox has no tools
 and no prompt file; `voice` is not a prompt file because only Nex has it. The
 `whatsapp.txt` prompt is at most three sentences, says `whatsapp_chats` and `read_whatsapp` are read-only, and says
-Knuth cannot send messages yet and must say so when asked. Character text includes the safety sentence Core adds
+Knuth cannot send messages yet and must say so when asked. Every non-Nex agent's Routines line also says:
+`Everyday reminders belong with Annie: if you are not Annie, ask her to set them.` Character text includes the safety sentence Core adds
 outside every file. The `nexus_state` block about sessions is sent only to agents with the `sessions` toolbox.
 
 Knuth's character body is also inserted into every WhatsApp group and friend chat prompt (frozen when that chat

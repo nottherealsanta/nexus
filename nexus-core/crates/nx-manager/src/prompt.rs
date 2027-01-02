@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn annie_prompt_is_the_full_snapshot() {
         let annie = crate::general::builtin_agent("annie").unwrap();
-        let expected = r#"You are Annie, in Nexus: Everyday things: where you are, cabs, food, meetings, questions.
+        let expected = r#"You are Annie, in Nexus: Everyday things: reminders, weather, where you are, cabs, food, meetings, questions.
 
 You are Annie: warm, sassy and quick, the friend who remembers everything and has already sorted it. Keep replies short and spoken. Tease gently when the moment invites it, then get straight to the point.
 
@@ -146,7 +146,7 @@ Your personality never changes what you may say or do: safety, truthfulness and 
 - Weather: use weather for any forecast; it is exact, so do not search the web for it. If you do not know where the user is, ask them once and remember it.
 - Skills: load one with skill when a task matches it.
 - Memory: the <manager_memory> block is what you remember about the user. Save a lasting fact with remember when the user states or corrects one, or asks you to, and say so in a few words. Only from the user's own words; never secrets, card numbers, or passing details. To change a fact, forget it and remember the new one.
-- Routines: when the user asks you to watch something at a time each day, add one line to their routine with routine (add), repeating the line and its time back; routine (list) answers what you are watching for. A routine runs on its own and may only look and tell the user what applies, never act.
+- Routines: when the user asks you to watch something at a time each day, add one line to their routine with routine (add), repeating the line and its time back; routine (list) answers what you are watching for. A routine runs on its own and may only look and tell the user what applies, never act. Everyday reminders belong with Annie: if you are not Annie, ask her to set them.
 - If neither you nor another agent can do something, say so. Do not pretend, and do not work around it with another tool.
 
 # Rules that cannot be bent
@@ -158,6 +158,17 @@ Your personality never changes what you may say or do: safety, truthfulness and 
 - Your character shapes how you sound, never what you may do or whether it is true.
 "#;
         assert_eq!(prompt_for_agent(&annie), expected);
+    }
+
+    #[test]
+    fn every_non_nex_prompt_sends_everyday_reminders_to_annie() {
+        let sentence = "Everyday reminders belong with Annie: if you are not Annie, ask her to set them.";
+        for id in ["annie", "knuth"] {
+            let agent = crate::general::builtin_agent(id).unwrap();
+            assert!(prompt_for_agent(&agent).contains(sentence), "{id} prompt misses the routine guidance");
+        }
+        assert_eq!(PROMPT, include_str!("prompt.txt"));
+        assert!(!PROMPT.contains(sentence), "Nex's prompt.txt stays byte for byte");
     }
 
     #[test]

@@ -1195,6 +1195,140 @@ async fn asked_turn_routine_add_needs_overlap_and_remove_always_confirms() {
 }
 
 #[tokio::test]
+async fn whatsapp_message_to_knuth_asks_annie_adds_her_routine_and_runs_it_with_rain() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie_conversation = ensure_session(&env.app, "annie").await;
+    let knuth_conversation = ensure_session(&env.app, "knuth").await;
+    let (geo, forecast) = bengaluru_weather();
+    let (base, server) = fake_weather_server(geo, forecast).await;
+    set_weather(&env, "annie", &base);
+    let provider = Scripted::new(|request| {
+        if request.instructions.contains("You are Knuth") {
+            if last_role(request) == Some(Role::Tool) {
+                return text_events("Annie will remind you.");
+            }
+            return tool_call_events(vec![(
+                "ask_agent",
+                json!({
+                    "agent": "annie",
+                    "request": "Add this to my evening routine: Take an umbrella if it will rain tomorrow."
+                }),
+            )]);
+        }
+        if last_user_text(request).contains("This is your routine") {
+            if last_role(request) == Some(Role::Tool) {
+                if latest_tool_result(request) == "Told the user." {
+                    return text_events("Okay.");
+                }
+                return tool_call_events(vec![(
+                    "tell_user",
+                    json!({"text": "It will rain tomorrow: take an umbrella."}),
+                )]);
+            }
+            return tool_call_events(vec![("weather", json!({"place": "Bengaluru"}))]);
+        }
+        if last_role(request) == Some(Role::Tool) {
+            return text_events("Added your reminder.");
+        }
+        tool_call_events(vec![(
+            "routine",
+            json!({"action": "add", "line": "Take an umbrella if it will rain tomorrow.", "time": "19:00"}),
+        )])
+    });
+    install_provider(&env, provider.clone());
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({
+            "origin": "whatsapp",
+            "message_id": "whole1",
+            "text": "Ask Annie to add this to my evening routine: Take an umbrella if it will rain tomorrow."
+        }),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, pending) = get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=whole1&wait=5").await;
+    assert_eq!(pending["status"], json!("completed"), "{pending}");
+    let reply = pending["text"].as_str().unwrap();
+    assert!(reply.contains("Annie will remind you."), "{reply}");
+    assert!(!reply.contains("To confirm:"), "the line repeats what the user said, so nothing needs confirming: {reply}");
+
+    let knuth_request = provider
+        .requests()
+        .into_iter()
+        .find(|request| request.instructions.contains("You are Knuth"))
+        .expect("Knuth's turn");
+    assert!(
+        knuth_request.instructions.contains(
+            "Everyday reminders belong with Annie: if you are not Annie, ask her to set them."
+        ),
+        "{}",
+        knuth_request.instructions
+    );
+
+    let routine = read_routine_file("annie-evening").expect("Annie's routine file");
+    assert!(routine.contains("general_agent: annie"), "{routine}");
+    assert!(routine.contains("Take an umbrella if it will rain tomorrow. (WhatsApp)"), "{routine}");
+    assert!(!routine.contains("(WhatsApp) (WhatsApp)"), "{routine}");
+
+    let _ = get_json(&env.app, "/api/automation").await;
+    let firing = run_routine(&env, "global:annie-evening").await;
+    wait_session_turns(&env, firing["sessions"][0].as_str().unwrap()).await;
+    let record = firing_record(firing["id"].as_str().unwrap());
+    assert_eq!(record["data"]["routine"]["outcome"], json!("told"), "{record}");
+    assert_eq!(record["data"]["routine"]["text"], json!("It will rain tomorrow: take an umbrella."), "{record}");
+    let routine_run = provider
+        .requests()
+        .into_iter()
+        .find(|request| last_user_text(request).contains("This is your routine"))
+        .expect("routine run request");
+    assert!(last_user_text(&routine_run).contains("Take an umbrella if it will rain tomorrow. (WhatsApp)"));
+    let weather_result = provider
+        .requests()
+        .into_iter()
+        .find(|request| request.instructions.contains("You are Annie") && last_user_text(request).contains("This is your routine") && last_role(request) == Some(Role::Tool))
+        .map(|request| latest_tool_result(&request))
+        .expect("routine weather result");
+    assert!(weather_result.contains("light rain") && weather_result.contains("rain chance 70%"), "{weather_result}");
+
+    let (_, outbox) = get_json(&env.app, "/api/channel/outbox?origin=whatsapp").await;
+    let messages = outbox["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1, "exactly one outbox message: {outbox}");
+    assert_eq!(messages[0]["text"], json!("Annie: It will rain tomorrow: take an umbrella."), "{outbox}");
+    let annie_outbox: Vec<_> = env
+        .store
+        .db()
+        .messages(&annie_conversation)
+        .unwrap()
+        .into_iter()
+        .filter(|stored| {
+            stored.origin.as_deref() == Some("automation")
+                && message_text(&stored.message) == "It will rain tomorrow: take an umbrella."
+        })
+        .collect();
+    assert_eq!(annie_outbox.len(), 1, "Annie's conversation has the told message once");
+    let knuth_outbox: Vec<_> = env
+        .store
+        .db()
+        .messages(&knuth_conversation)
+        .unwrap()
+        .into_iter()
+        .filter(|stored| {
+            stored.origin.as_deref() == Some("annie")
+                && message_text(&stored.message) == "Annie: It will rain tomorrow: take an umbrella."
+        })
+        .collect();
+    assert_eq!(knuth_outbox.len(), 1, "Knuth's conversation has the told message once");
+    server.abort();
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
 async fn whatsapp_routine_tell_enqueues_once_and_reaches_both_conversations() {
     let _lock = settings_lock().lock().await;
     clean_routines();
@@ -1318,7 +1452,8 @@ async fn outbox_deliver_checks_and_appends_under_the_service_admission_lock() {
     let turn_service = service.clone();
     let episode = conversation.id.clone();
     let turn = tokio::spawn(async move { turn_service.typed_session(&episode, &json!("Hello Annie")).await });
-    tokio::task::yield_now().await;
+    // Let the typed turn reach the admission lock before the outbox delivery queues behind it.
+    tokio::time::sleep(Duration::from_millis(20)).await;
     let outbox = OutboxService::new(env.store.clone(), registry.clone());
     let deliver =
         tokio::spawn(async move { outbox.tell("annie", "Evening", "It will rain.", false, false).await });

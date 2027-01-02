@@ -811,7 +811,7 @@ async fn conversation_search_is_own_agent_only_and_not_crowded_out() {
     configure_agents(&env.app, "codex/manager_demo").await;
     write_agent(
         "annie",
-        "---\nname: Annie\ndescription: Everyday things: where you are, cabs, food, meetings, questions\ntoolboxes: [sessions, web, browser, connections, meetings, location]\n---\nYou are Annie: warm, sassy and quick.\n",
+        "---\nname: Annie\ndescription: Everyday things: reminders, weather, where you are, cabs, food, meetings, questions\ntoolboxes: [sessions, web, browser, connections, meetings, location]\n---\nYou are Annie: warm, sassy and quick.\n",
     );
     let provider = Scripted::new(|request| {
         if last_role(request) == Some(Role::Tool) {
