@@ -49,7 +49,7 @@ const URL: &str = "http://127.0.0.1:4747";
 fn home() -> &'static PathBuf {
     static HOME: OnceLock<PathBuf> = OnceLock::new();
     HOME.get_or_init(|| {
-        let dir = tempfile::tempdir().expect("tempdir").keep();
+        let dir = nx_testdir::dir();
         // SAFETY: set once before any test reads the environment; tests only read NEXUS10_HOME afterwards.
         unsafe { std::env::set_var("NEXUS10_HOME", &dir) };
         std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("chmod");

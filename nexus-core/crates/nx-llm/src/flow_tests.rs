@@ -29,11 +29,11 @@ struct Scratch {
 
 async fn scratch() -> Scratch {
     static TURN: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
-    static ROOT: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
+    static ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
         use std::os::unix::fs::PermissionsExt;
-        let root = tempfile::tempdir().unwrap();
+        let root = nx_testdir::dir();
         // The real `security` would read this machine's Keychain.
-        let bin = root.path().join("bin");
+        let bin = root.join("bin");
         std::fs::create_dir(&bin).unwrap();
         let fake = bin.join("security");
         std::fs::write(&fake, "#!/bin/sh\ncat \"$HOME/keychain.json\" 2>/dev/null || exit 44\n").unwrap();
@@ -41,8 +41,8 @@ async fn scratch() -> Scratch {
         root
     });
     let turn = TURN.lock().await;
-    let path = format!("{}:/usr/bin:/bin", ROOT.path().join("bin").display());
-    let home = ROOT.path().join(nx_base::ids::token_hex(6));
+    let path = format!("{}:/usr/bin:/bin", ROOT.join("bin").display());
+    let home = ROOT.join(nx_base::ids::token_hex(6));
     std::fs::create_dir(&home).unwrap();
     // SAFETY: the tests that read the environment hold `TURN`, and the others read none of it.
     unsafe {

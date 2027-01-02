@@ -24,8 +24,7 @@ pub fn no() -> CoreError {
 pub fn test_home() -> &'static std::path::Path {
     static HOME: OnceLock<std::path::PathBuf> = OnceLock::new();
     HOME.get_or_init(|| {
-        let dir = tempfile::tempdir().expect("temp home");
-        let path = dir.keep();
+        let path = nx_testdir::dir();
         // Tests in this binary share one scratch home; never the real ~/.nexus.
         unsafe { std::env::set_var("NEXUS10_HOME", &path) };
         // The offline mock provider is development-only, as in the Python tests' provider table.

@@ -60,6 +60,7 @@ In `nexus-core/sidecar/` (a small uv project), each behind a process boundary th
 | `nx-manager` | manager (except live) |
 | `nx-services` | automations, scheduled_sends, attention, push, pair, wake, autoarchive |
 | `nx-runtime` | runtime, loop, recovery, continuation, handoff_tail, checks |
+| `nx-testdir` | nothing: tests only, temporary folders removed when the test process exits |
 | `nx-server` | server, fs_api, terminal_api, recorder_api, web, pwa_host |
 | `nexus` (binary) | cli, entry, daemon, client, doctor, update, migrate, perf, bench |
 

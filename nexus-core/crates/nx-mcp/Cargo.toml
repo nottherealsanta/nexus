@@ -27,6 +27,7 @@ thiserror.workspace = true
 jsonschema = { version = "0.33", default-features = false }
 
 [dev-dependencies]
+nx-testdir.workspace = true
 axum = { workspace = true, features = ["form", "json"] }
 reqwest.workspace = true
 tempfile.workspace = true

@@ -36,7 +36,7 @@ fn test_env_at(dir: PathBuf) -> TestEnv {
 }
 
 fn test_env() -> TestEnv {
-    let dir = tempfile::tempdir().expect("tempdir").keep();
+    let dir = nx_testdir::dir();
     test_env_at(dir)
 }
 
@@ -1452,7 +1452,9 @@ async fn outbox_deliver_checks_and_appends_under_the_service_admission_lock() {
     let guard = service.lock.lock().await;
     let turn_service = service.clone();
     let episode = conversation.id.clone();
-    let turn = tokio::spawn(async move { turn_service.typed_session(&episode, &json!("Hello Annie")).await });
+    let turn = tokio::spawn(async move {
+        turn_service.typed_session(&episode, &json!("Hello Annie"), &Value::Null).await
+    });
     // Let the typed turn reach the admission lock before the outbox delivery queues behind it.
     tokio::time::sleep(Duration::from_millis(20)).await;
     let outbox = OutboxService::new(env.store.clone(), registry.clone());

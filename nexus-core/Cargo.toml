@@ -26,6 +26,7 @@ nx-manager = { path = "crates/nx-manager" }
 nx-services = { path = "crates/nx-services" }
 nx-runtime = { path = "crates/nx-runtime" }
 nx-server = { path = "crates/nx-server" }
+nx-testdir = { path = "crates/nx-testdir" }
 
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws", "query", "matched-path"] }

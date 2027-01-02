@@ -2463,6 +2463,7 @@ bytes go to the artifact store ([Artifacts](#artifacts-k8), source `user`) and t
 (`{type: "image", name, artifact, mime}`, API 1.7). Core puts the bytes back for provider replay and exports;
 clients fetch them by id. Retention moves older messages' inline images over a few messages per pass. They are not
 workspace files or ephemeral browser URLs; a queued (pending) input keeps its bytes until it is delivered.
+A General agent's session accepts images too, in `send` mode only; it refuses `pastes` ([manager.md](manager.md)).
 
 Clicking a pasted composer thumbnail in desktop/web clients (the TUI and Rune) opens the image markup modal
 (`nexus-annotate`): four pen colours (`#ff3b30`, `#ffcc00`, `#34c759`, `#0a84ff`), freehand strokes, undo (`u` / `⌘Z`),

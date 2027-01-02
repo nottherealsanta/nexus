@@ -598,8 +598,8 @@ pub fn prompt(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 Some(Value::String(mode)) => mode != "send",
                 Some(_) => true,
             };
-            if truthy(body.get("images")) || truthy(body.get("pastes")) || wrong_mode {
-                return Err(invalid("Manager session prompts accept text in send mode only"));
+            if truthy(body.get("pastes")) || wrong_mode {
+                return Err(invalid("Manager session prompts accept text and images in send mode only"));
             }
             let registry = crate::manager::registry(&app.runtime)?;
             let service = registry.service_for_session(&found).map_err(|reason| CoreError::Conflict {
@@ -608,7 +608,11 @@ pub fn prompt(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 payload: None,
             })?;
             let mut result = service
-                .typed_session(&sid, body.get("text").unwrap_or(&Value::Null))
+                .typed_session(
+                    &sid,
+                    body.get("text").unwrap_or(&Value::Null),
+                    body.get("images").unwrap_or(&Value::Null),
+                )
                 .await
                 .map_err(super::manager::say_error)?;
             if let Some(key) = mutation.as_ref().map(|mutation| mutation.key.clone()) {

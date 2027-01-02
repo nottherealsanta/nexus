@@ -204,7 +204,7 @@ const WORKSPACE_TOOLS: [&str; 10] = [
 
 #[tokio::test]
 async fn manager_clones_files_codes_refuses_without_authority_and_keeps_jobs_pull_only() {
-    let root = tempfile::tempdir().expect("tempdir").keep();
+    let root = nx_testdir::dir();
     let home = root.join("home");
     let nexus_home = root.join("nexus10");
     let projects = home.join("projects");
