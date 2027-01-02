@@ -376,10 +376,10 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
         );
     }
     if !turn.authority() {
-        let origin = if turn.source == "forwarded" {
-            "a forwarded message"
-        } else {
-            "a notification"
+        let origin = match turn.source.as_str() {
+            "forwarded" => "a forwarded message",
+            "photo" => "a photo without words",
+            _ => "a notification",
         };
         return refused(
             svc,

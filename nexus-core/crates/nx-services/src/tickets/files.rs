@@ -408,6 +408,48 @@ fn parse_checks(body: &str) -> Result<Vec<Check>, String> {
     Ok(out)
 }
 
+/// A numbered line, `1. Text`, as its number and text.
+fn numbered(line: &str) -> Option<(usize, &str)> {
+    let (n, rest) = line.trim().split_once('.')?;
+    if n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) || !rest.starts_with(' ') {
+        return None;
+    }
+    Some((n.parse().ok()?, rest.trim()))
+}
+
+/// Where the offered answers begin: the numbered lines at the very end, back to their `1.`. Numbered lines
+/// before them belong to the question.
+fn options_start(lines: &[String]) -> usize {
+    let mut next = None;
+    for (at, line) in lines.iter().enumerate().rev() {
+        if line.is_empty() {
+            continue;
+        }
+        match numbered(line) {
+            Some((1, _)) if next.is_none_or(|n| n == 2) => return at,
+            Some((n, _)) if n > 1 && next.is_none_or(|next| next == n + 1) => next = Some(n),
+            _ => break,
+        }
+    }
+    lines.len()
+}
+
+/// The question as written to the file. One that offers no answers but ends in a numbered list of its own has
+/// that list escaped (`1\. Text`), so that reading does not take it for the answers.
+fn render_question(question: &str, has_options: bool) -> String {
+    let lines: Vec<String> = question.trim().lines().map(str::to_owned).collect();
+    let start = if has_options { lines.len() } else { options_start(&lines) };
+    let escape = |line: &String| if numbered(line).is_some() { line.replacen('.', "\\.", 1) } else { line.clone() };
+    lines.iter().enumerate().map(|(i, l)| if i >= start { escape(l) } else { l.clone() }).collect::<Vec<_>>().join("\n")
+}
+
+fn unescape_numbered(line: String) -> String {
+    match line.split_once("\\. ") {
+        Some((n, rest)) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("{n}. {rest}"),
+        _ => line,
+    }
+}
+
 fn parse_needs_you(body: &str) -> (String, Vec<String>, Option<usize>, Vec<String>) {
     let mut question_lines: Vec<String> = Vec::new();
     let mut options: Vec<String> = Vec::new();
@@ -423,22 +465,17 @@ fn parse_needs_you(body: &str) -> (String, Vec<String>, Option<usize>, Vec<Strin
             }
             continue;
         }
-        // A numbered option: `1. Text`.
-        let is_option = trimmed
-            .split_once('.')
-            .is_some_and(|(n, rest)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) && rest.starts_with(' '));
-        if is_option {
-            let (_, mut text) = trimmed.split_once('.').expect("option");
-            text = text.trim();
-            if let Some(stripped) = text.strip_suffix("(recommended)") {
-                text = stripped.trim_end();
-                recommended = Some(options.len() + 1);
-            }
-            options.push(text.to_owned());
-        } else if options.is_empty() {
-            question_lines.push(trimmed.to_owned());
-        }
+        question_lines.push(trimmed.to_owned());
     }
+    for line in question_lines.split_off(options_start(&question_lines)) {
+        let Some((_, mut text)) = numbered(&line) else { continue };
+        if let Some(stripped) = text.strip_suffix("(recommended)") {
+            text = stripped.trim_end();
+            recommended = Some(options.len() + 1);
+        }
+        options.push(text.to_owned());
+    }
+    let mut question_lines: Vec<String> = question_lines.into_iter().map(unescape_numbered).collect();
     while question_lines.first().is_some_and(|l| l.is_empty()) {
         question_lines.remove(0);
     }
@@ -766,7 +803,7 @@ pub fn render(ticket: &Ticket) -> String {
         let _ = kind;
         let mut parts = Vec::new();
         if !ticket.question.trim().is_empty() {
-            parts.push(ticket.question.trim().to_owned());
+            parts.push(render_question(&ticket.question, !ticket.options.is_empty()));
         }
         if !ticket.options.is_empty() {
             let options = ticket
@@ -775,7 +812,8 @@ pub fn render(ticket: &Ticket) -> String {
                 .enumerate()
                 .map(|(i, text)| {
                     let mark = if ticket.recommended == Some(i + 1) { " (recommended)" } else { "" };
-                    format!("{}. {text}{mark}", i + 1)
+                    // One line each: a second line would end the run of answers.
+                    format!("{}. {}{mark}", i + 1, text.split_whitespace().collect::<Vec<_>>().join(" "))
                 })
                 .collect::<Vec<_>>()
                 .join("\n");

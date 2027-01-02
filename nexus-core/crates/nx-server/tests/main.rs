@@ -2326,7 +2326,14 @@ async fn voice_routes_refuse_what_they_cannot_do() {
     assert!(status == 200 && body["stt"]["state"].is_string() && body["tts"]["state"].is_string(), "{body}");
     let bad = call(app, "POST", "/api/voice/transcribe", auth(), b"not audio".to_vec()).await;
     assert_eq!(bad.status, 400, "{}", json_body(&bad));
-    let partial = call(app, "POST", "/api/voice/transcribe?partial=2", auth(), Vec::new()).await;
+    let ogg = include_bytes!("fixtures/voice_note.ogg").to_vec();
+    let ogg_partial = call(app, "POST", "/api/voice/transcribe?partial=1", auth(), ogg.clone()).await;
+    assert_eq!(ogg_partial.status, 400, "{}", json_body(&ogg_partial));
+    assert_eq!(json_body(&ogg_partial)["code"], "voice_bad_audio");
+    let ogg_bad = call(app, "POST", "/api/voice/transcribe", auth(), b"OggS broken".to_vec()).await;
+    assert_eq!(ogg_bad.status, 400, "{}", json_body(&ogg_bad));
+    assert_eq!(json_body(&ogg_bad)["code"], "voice_bad_audio");
+    let partial = call(app, "POST", "/api/voice/transcribe?partial=2", auth(), ogg).await;
     assert_eq!(json_body(&partial), json!({"error": "partial must be 0 or 1"}));
     assert_eq!(send(app, "DELETE", "/api/voice/other", Value::Null).await.0, 404);
     assert_eq!(send(app, "POST", "/api/voice/speak/stop", json!({})).await, (200, json!({"stopped": false})));
@@ -2430,7 +2437,10 @@ async fn general_agents_api_lists_builtins_custom_agents_and_problems() {
     assert!(problems[0]["error"].as_str().unwrap().contains("nope"));
     let toolboxes = body["toolboxes"].as_array().unwrap();
     let toolbox_ids: Vec<&str> = toolboxes.iter().filter_map(|t| t["id"].as_str()).collect();
-    assert_eq!(toolbox_ids, ["sessions", "computer", "web", "browser", "connections", "screen", "meetings", "location", "whatsapp"]);
+    assert_eq!(
+        toolbox_ids,
+        ["sessions", "computer", "web", "browser", "connections", "screen", "meetings", "location", "whatsapp"]
+    );
     assert!(toolboxes.iter().all(|t| t["description"].as_str().is_some_and(|d| !d.contains('\n'))));
 
     let (status, response) = get(&env.app, "/api/general/agents/qa").await;
@@ -2475,7 +2485,10 @@ async fn manager_soul_and_memory_routes_use_general_nex_and_keep_frontmatter() {
         send(&env.app, "PUT", "/api/manager/soul", json!({"text": "My own Nex.", "revision": revision})).await;
     assert_eq!(status, 200, "{saved}");
     let agent = std::fs::read_to_string(dir.join("agent.md")).unwrap();
-    assert!(agent.starts_with("---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\n"), "{agent}");
+    assert!(
+        agent.starts_with("---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\n"),
+        "{agent}"
+    );
     assert!(agent.contains("My own Nex.") && !agent.contains("calm, dry and exact"), "{agent}");
     let revision = saved["revision"].as_str().unwrap().to_owned();
     let (status, saved) =

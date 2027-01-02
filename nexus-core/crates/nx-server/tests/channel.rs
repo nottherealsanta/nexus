@@ -634,6 +634,7 @@ async fn daily_limit_survives_restart_and_rollover_keeps_last_50() {
     assert_eq!(count.load(Ordering::SeqCst), 30);
     let (_, listed) = get(&env.app, "/api/channel/chats?origin=whatsapp").await;
     let row = listed["chats"].as_array().unwrap().iter().find(|row| row["chat_id"] == chat_id).unwrap();
+    let session_id = row["session_id"].as_str().unwrap().to_owned();
     assert_eq!(row["answers_today"], json!(30), "{row}");
     assert_eq!(row["name"], json!("Family"), "{row}");
     assert_eq!(row["kind"], json!("group"), "{row}");
@@ -674,6 +675,7 @@ async fn daily_limit_survives_restart_and_rollover_keeps_last_50() {
     install_provider(&env, provider);
     let mut body = message_body(chat_id, "Family", "group", "ans31", "Ravi", "owner", "after restart", true);
     body["at"] = json!(now);
+    body["images"] = json!([photo()]);
     let (status, accepted) = post(
         &env.app,
         "/api/channel/message",
@@ -687,6 +689,11 @@ async fn daily_limit_survives_restart_and_rollover_keeps_last_50() {
     assert_eq!(result["status"], json!("failed"), "{result}");
     assert_eq!(result["error"]["code"], json!("daily_limit"), "{result}");
     assert_eq!(fresh.load(Ordering::SeqCst), 0);
+    let stored = env.store.db().messages(&session_id).unwrap();
+    assert!(
+        !stored.iter().any(|stored| stored.message.parts.iter().any(|part| matches!(part, Part::Image(_)))),
+        "an image over the daily limit must not be stored"
+    );
 
     // Rollover: a different chat with more than 400 stored messages continues in a new session.
     let (status, accepted) = post(
@@ -1964,4 +1971,187 @@ async fn group_member_cannot_ask_nex_or_read_knuths_memory() {
     assert_eq!(std::fs::read_to_string(&memory).unwrap(), "- KNUTH_MEMORY_SECRET_PHRASE\n");
     let _ = std::fs::remove_dir_all(home().join("general/knuth"));
     let _ = env.app.shutdown().await;
+}
+
+const PNG_PHOTO: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+fn photo() -> Value {
+    json!({"name": "photo.png", "data_url": PNG_PHOTO})
+}
+
+fn last_user_message(request: &Request) -> &nx_types::Message {
+    request.messages.iter().rev().find(|message| message.role == Role::User).expect("a user message")
+}
+
+fn last_user_has_image(request: &Request) -> bool {
+    last_user_message(request).parts.iter().any(|part| match part {
+        Part::Image(image) => image.data_url.as_deref().is_some_and(|url| url.starts_with("data:image/png")),
+        _ => false,
+    })
+}
+
+fn stored_has_image(env: &Env, session_id: &str) -> bool {
+    env.store
+        .db()
+        .messages(session_id)
+        .unwrap()
+        .iter()
+        .any(|stored| stored.message.parts.iter().any(|part| matches!(part, Part::Image(_))))
+}
+
+#[tokio::test]
+async fn channel_photos_and_voice_notes_reach_the_model_and_store_image_parts() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let provider = Scripted::new(|_| text_reply("done"));
+    install_provider(&env, provider.clone());
+    configure_manager(&env.app, "codex/primary").await;
+
+    let group_photo = {
+        let mut body = message_body("1203@g.us", "Family", "group", "gp1", "Ravi", "owner", "look at this", true);
+        body["images"] = json!([photo()]);
+        body
+    };
+    let (status, accepted) = post(&env.app, "/api/channel/message", group_photo.clone()).await;
+    assert_eq!(status, 202, "{accepted}");
+    let group_session = accepted["session_id"].as_str().unwrap().to_owned();
+    let (_, result) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=1203@g.us&message_id=gp1&wait=5").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+    let (status, again) = post(&env.app, "/api/channel/message", group_photo).await;
+    assert_eq!(status, 202, "{again}");
+
+    let friend_photo = {
+        let mut body = message_body("friend-1", "Friend", "direct", "fp1", "Ravi", "approved", "for you", true);
+        body["images"] = json!([photo()]);
+        body
+    };
+    let (status, accepted) = post(&env.app, "/api/channel/message", friend_photo).await;
+    assert_eq!(status, 202, "{accepted}");
+    let friend_session = accepted["session_id"].as_str().unwrap().to_owned();
+    let (_, result) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=friend-1&message_id=fp1&wait=5").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+
+    let mut voice = message_body("1203@g.us", "Family", "group", "v1", "Ravi", "owner", "remind me at five", true);
+    voice["voice_note"] = json!(true);
+    let (status, accepted) = post(&env.app, "/api/channel/message", voice).await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, result) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=1203@g.us&message_id=v1&wait=5").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+
+    let mut quoted = message_body("1203@g.us", "Family", "group", "q1", "Ravi", "owner", "which one?", true);
+    quoted["images"] = json!([photo()]);
+    quoted["images_quoted"] = json!(true);
+    let (status, accepted) = post(&env.app, "/api/channel/message", quoted).await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, result) =
+        get(&env.app, "/api/channel/message?origin=whatsapp&chat_id=1203@g.us&message_id=q1&wait=5").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4, "the duplicate image message ran twice");
+    for request in &requests {
+        let names: Vec<String> = request.tools.iter().map(|tool| tool.name.clone()).collect();
+        assert_eq!(names, ["web_search", "web_fetch"], "chat sessions keep their two tools: {names:?}");
+    }
+    assert!(last_user_has_image(&requests[0]), "group photo did not reach the model as an image part");
+    let group_text = last_user_text(&requests[0]);
+    assert!(group_text.contains("look at this"), "{group_text}");
+    assert!(last_user_has_image(&requests[1]), "friend photo did not reach the model as an image part");
+    assert!(last_user_text(&requests[1]).contains("for you"));
+    let voice_text = last_user_text(&requests[2]);
+    assert!(voice_text.contains("voice_note=\"true\""), "{voice_text}");
+    assert!(voice_text.contains("This was a voice note, transcribed by Nexus"), "{voice_text}");
+    assert!(voice_text.contains("may contain mistakes"), "{voice_text}");
+    assert!(!last_user_has_image(&requests[2]));
+    assert!(last_user_has_image(&requests[3]));
+    assert!(last_user_text(&requests[3]).contains("The attached photo belongs to the quoted message."));
+
+    assert!(stored_has_image(&env, &group_session), "group session did not store the image part");
+    assert!(stored_has_image(&env, &friend_session), "friend session did not store the image part");
+    let group_images = env
+        .store
+        .db()
+        .messages(&group_session)
+        .unwrap()
+        .iter()
+        .filter(|stored| stored.message.parts.iter().any(|part| matches!(part, Part::Image(_))))
+        .count();
+    assert_eq!(group_images, 2, "the duplicate must not store a second image message");
+    let voice_stored = stored_texts(&env, &group_session).into_iter().any(|(_, text, _)| {
+        text.contains("voice_note=\"true\"") && text.contains("This was a voice note, transcribed by Nexus")
+    });
+    assert!(voice_stored, "the voice note was not marked in the channel fence");
+
+    // The durable chat index and stored preferences never carry image data.
+    let prefs = env.store.db().preferences_with_prefix("channel.whatsapp").unwrap();
+    for (name, value) in prefs {
+        assert!(!value.contains("data:image") && !value.contains("iVBOR"), "{name} holds image data");
+    }
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn channel_message_validates_media_fields_limits_and_9mb_body() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    let base = |id: &str, text: String| message_body("val-chat", "Val", "group", id, "Ravi", "owner", text, true);
+
+    let mut no_answer = base("b1", "hi".into());
+    no_answer["images"] = json!([photo()]);
+    no_answer["answer"] = json!(false);
+    let mut voice_no_answer = base("b2", "hi".into());
+    voice_no_answer["voice_note"] = json!(true);
+    voice_no_answer["answer"] = json!(false);
+    let mut quoted_alone = base("b3", "hi".into());
+    quoted_alone["images_quoted"] = json!(true);
+    let mut quoted_bad_type = base("b4", "hi".into());
+    quoted_bad_type["images_quoted"] = json!("yes");
+    let mut voice_bad_type = base("b5", "hi".into());
+    voice_bad_type["voice_note"] = json!("yes");
+    let mut bad_image = base("bad-image", "hi".into());
+    bad_image["images"] = json!([{"name": "a.png", "data_url": PNG_PHOTO.replace("iVBOR", "AAAAA")}]);
+    let mut blank_with_image = base("b7", "   ".into());
+    blank_with_image["images"] = json!([photo()]);
+    let too_long_plain = base("b8", "x".repeat(4001));
+    let mut too_long_voice = base("b9", "x".repeat(16001));
+    too_long_voice["voice_note"] = json!(true);
+    let mut nine_images = base("b10", "hi".into());
+    nine_images["images"] = json!(vec![photo(); 9]);
+    let bad = [
+        no_answer,
+        voice_no_answer,
+        quoted_alone,
+        quoted_bad_type,
+        voice_bad_type,
+        bad_image,
+        blank_with_image,
+        too_long_plain,
+        too_long_voice,
+        nine_images,
+    ];
+    for body in &bad {
+        let (status, response) = post(&env.app, "/api/channel/message", body.clone()).await;
+        assert_eq!(status, 400, "{body} -> {response}");
+        let error = response["error"].as_str().unwrap_or_default();
+        assert!(!error.contains("data:image") && !error.contains("iVBOR"), "{error}");
+    }
+    let (_, listed) = get(&env.app, "/api/channel/chats?origin=whatsapp").await;
+    assert!(listed["chats"].as_array().unwrap().is_empty(), "refused messages created a chat: {listed}");
+
+    // A voice-note transcript over 4,000 characters passes validation; Manager disabled is the next gate.
+    let mut long_voice = base("long-voice", "x".repeat(5000));
+    long_voice["voice_note"] = json!(true);
+    let (status, response) = post(&env.app, "/api/channel/message", long_voice).await;
+    assert_eq!(status, 409, "{response}");
+    assert!(matches!(response["code"].as_str(), Some("manager_disabled" | "consent_required")), "{response}");
+
+    let huge = format!("data:image/png;base64,{}", "A".repeat(9 * 1024 * 1024));
+    let mut big = base("big-channel", "hi".into());
+    big["images"] = json!([{"name": "big.png", "data_url": huge}]);
+    let (status, response) = post(&env.app, "/api/channel/message", big).await;
+    assert_eq!(status, 400, "9 MiB body -> {response}");
+    assert!(response["error"].as_str().is_some_and(|e| !e.contains("data:image")), "{response}");
 }

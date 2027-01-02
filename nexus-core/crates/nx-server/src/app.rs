@@ -319,6 +319,9 @@ pub fn body_limit(method: &str, path: &str) -> usize {
     if path == "/api/browser/ext/comment" {
         return MAX_PROMPT_BYTES;
     }
+    if path == "/api/manager/message" || path == "/api/channel/message" {
+        return MAX_PROMPT_BYTES;
+    }
     if path.ends_with("/prompt") { MAX_PROMPT_BYTES } else { MAX_BODY_BYTES }
 }
 

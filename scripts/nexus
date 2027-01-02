@@ -37,6 +37,8 @@
 #                             `list` shows them all, `clean` removes the finished ones (`--dry-run`)
 #   nexus sweep [flags]       trim ~/.cargo/build and Core's build folders to a size cap (`--max-size 40G`, `--dry-run`);
 #                             `nexus sweep install` runs it every 6h from launchd, `uninstall` removes it
+#   nexus whatsapp [link|start|stop|status|logs|unlink]
+#                             the WhatsApp bridge for this home; launchd keeps it running (docs/channels.md)
 #   nexus doctor              versions and paths, then Core's checks (daemon code, sign-ins, ...)
 #   nexus update [flags]      update Nexus (release or checkout); --check reports only,
 #                             --json prints the check, --yes skips the prompt
@@ -1335,6 +1337,7 @@ case "${1:-}" in
   components)          shift; components "$@" ;;
   sweep)               shift; exec python3 "$ROOT/scripts/cargo-build-sweep.py" "$@" ;;
   worktree)            shift; exec python3 "$ROOT/scripts/worktree.py" "$@" ;;
+  whatsapp)            shift; ensure_home; exec python3 "$ROOT/scripts/whatsapp.py" "$@" ;;
   doctor)              shift; doctor "$@" ;;
   update)
     shift

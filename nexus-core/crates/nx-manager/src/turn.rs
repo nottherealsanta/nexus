@@ -12,7 +12,7 @@ use crate::retrieval::Clock;
 
 /// Sources that carry the user's own words. Everything else is informational only.
 pub const USER_SOURCES: [&str; 2] = ["typed", "speech"];
-pub const SOURCES: [&str; 4] = ["typed", "speech", "wake", "forwarded"];
+pub const SOURCES: [&str; 5] = ["typed", "speech", "wake", "forwarded", "photo"];
 const MAX_CHUNK_CHARS: usize = 400;
 
 /// For whom the answer of a turn is. Every General agent turn is `owner` today; WhatsApp chat sessions are
@@ -96,6 +96,9 @@ pub struct TurnState {
     pub user_via: Option<String>,
     pub quoted: Option<crate::service::QuotedMessage>,
     pub message: Option<crate::service::MessageKey>,
+    pub images: crate::service::AttachedImages,
+    pub images_quoted: bool,
+    pub voice_note: bool,
     /// The ask that started this turn came from a tainted conversation.
     pub source_tainted: bool,
     /// The ask was let through without a yes only because the target had no privileged toolbox then.

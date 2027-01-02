@@ -181,6 +181,9 @@ impl ManagerService {
                 turn.via = utterance.via;
                 turn.quoted = utterance.quoted;
                 turn.message = utterance.message;
+                turn.images = utterance.images;
+                turn.images_quoted = utterance.images_quoted;
+                turn.voice_note = utterance.voice_note;
                 turn.source_tainted = utterance.source_tainted;
                 turn.taint_bypass = utterance.taint_bypass;
                 state.turn = Some(turn);

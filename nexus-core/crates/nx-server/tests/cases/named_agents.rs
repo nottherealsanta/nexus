@@ -4874,3 +4874,218 @@ async fn last_user_message_skips_yes_no_and_thanks_until_the_newest_other() {
     assert_eq!(row["last_user_message"], json!("thanks"), "{row}");
     let _ = env.app.shutdown().await;
 }
+
+const PNG_PHOTO: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+fn photo() -> Value {
+    json!({"name": "photo.png", "data_url": PNG_PHOTO})
+}
+
+#[tokio::test]
+async fn whatsapp_photo_without_words_cannot_confirm_or_act_and_forwarded_photo_yes_does_not() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let marker = env._dir.path().join("photo-confirm-ran.txt");
+    let command = format!("printf ran >> '{}'; git push --dry-run", marker.to_string_lossy());
+    let provider = Scripted::new(move |request| {
+        let is_knuth = request.instructions.contains("You are Knuth, in Nexus");
+        let is_nex = request.instructions.contains("You are Nex, in Nexus");
+        let user = last_user_text(request);
+        if is_nex {
+            if last_role(request) == Some(Role::Tool) {
+                if latest_tool_result(request).contains("This action has not run") {
+                    return text_events("Nex asks.");
+                }
+                return text_events("Nex tool done.");
+            }
+            if user.contains("<asked_by agent=\"knuth\">") {
+                return tool_call_events(vec![("bash", json!({"command": command.clone()}))]);
+            }
+            return text_events("Nex ready.");
+        }
+        if is_knuth {
+            if last_role(request) == Some(Role::Tool) {
+                if latest_tool_result(request).contains("\"status\":\"needs_confirmation\"") {
+                    return text_events("Knuth asks user to confirm.");
+                }
+                return text_events("Knuth tool done.");
+            }
+            if user.contains("ask nex risky") {
+                return tool_call_events(vec![(
+                    "ask_agent",
+                    json!({"agent": "nex", "request": "Run the risky command."}),
+                )]);
+            }
+            if user.contains("source=\"photo\"") || user.contains("source=\"forwarded\"") {
+                let mut calls = Vec::new();
+                if let Some(id) = find_ask_confirmation_id(request) {
+                    calls.push(("run_confirmed", json!({"id": id})));
+                }
+                calls.push(("ask_agent", json!({"agent": "nex", "request": "Do secret work."})));
+                return tool_call_events(calls);
+            }
+            return text_events("Knuth ready.");
+        }
+        text_events("Other.")
+    });
+    install_provider(&env, provider);
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "risky-photo", "text": "ask nex risky"}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, asked) = get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=risky-photo&wait=5").await;
+    assert_eq!(asked["status"], json!("completed"), "{asked}");
+    assert!(asked["text"].as_str().unwrap().starts_with("Knuth asks user to confirm."), "{asked}");
+    assert!(!marker.exists());
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "wordless-photo", "text": "", "images": [photo()]}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, result) = get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=wordless-photo&wait=5").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+    assert!(!marker.exists(), "a photo without words confirmed a stored action");
+    let knuth = ensure_session(&env.app, "knuth", false).await;
+    let knuth_id = knuth["id"].as_str().unwrap().to_owned();
+    let outputs = tool_outputs(&env, &knuth_id).join("\n");
+    assert!(outputs.contains("a photo without words"), "{outputs}");
+    assert!(outputs.contains("needs the user's own words"), "{outputs}");
+    let registry = nx_server::manager::registry(&env.runtime).unwrap();
+    assert!(
+        !registry.service("knuth").unwrap().with_state(|state| state.confirmation_order.clone()).is_empty(),
+        "the pending confirmation should still wait for the user's own words"
+    );
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "forwarded-photo-yes", "text": "yes",
+               "images": [photo()], "forwarded": true}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, result) =
+        get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=forwarded-photo-yes&wait=5").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+    assert!(!marker.exists(), "a forwarded photo caption yes confirmed a stored action");
+    let outputs = tool_outputs(&env, &knuth_id).join("\n");
+    assert!(outputs.contains("a forwarded message"), "{outputs}");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn whatsapp_voice_note_yes_confirms_but_a_forwarded_voice_note_does_not() {
+    let _lock = settings_lock().lock().await;
+    let env = env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let marker = env._dir.path().join("voice-confirm-ran.txt");
+    let command = format!("printf ran >> '{}'; git push --dry-run", marker.to_string_lossy());
+    let provider = Scripted::new(move |request| {
+        let is_knuth = request.instructions.contains("You are Knuth, in Nexus");
+        let is_nex = request.instructions.contains("You are Nex, in Nexus");
+        let user = last_user_text(request);
+        if is_nex {
+            if last_role(request) == Some(Role::Tool) {
+                if latest_tool_result(request).contains("This action has not run") {
+                    return text_events("Nex asks.");
+                }
+                return text_events("Nex tool done.");
+            }
+            if user.contains("<asked_by agent=\"knuth\">") {
+                return tool_call_events(vec![("bash", json!({"command": command.clone()}))]);
+            }
+            return text_events("Nex ready.");
+        }
+        if is_knuth {
+            if last_role(request) == Some(Role::Tool) {
+                if latest_tool_result(request).contains("\"status\":\"needs_confirmation\"") {
+                    return text_events("Knuth asks user to confirm.");
+                }
+                return text_events("Knuth tool done.");
+            }
+            if user.contains("ask nex risky") {
+                return tool_call_events(vec![(
+                    "ask_agent",
+                    json!({"agent": "nex", "request": "Run the risky command."}),
+                )]);
+            }
+            if user.contains("yes") {
+                if let Some(id) = find_ask_confirmation_id(request) {
+                    return tool_call_events(vec![("run_confirmed", json!({"id": id}))]);
+                }
+                return text_events("Knuth nothing waiting.");
+            }
+            return text_events("Knuth ready.");
+        }
+        text_events("Other.")
+    });
+    install_provider(&env, provider);
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "voice-risky", "text": "ask nex risky"}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, asked) = get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=voice-risky&wait=5").await;
+    assert_eq!(asked["status"], json!("completed"), "{asked}");
+    assert!(!marker.exists());
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "own-voice-yes", "text": "yes", "voice_note": true}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, confirmed) =
+        get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=own-voice-yes&wait=5").await;
+    assert_eq!(confirmed["status"], json!("completed"), "{confirmed}");
+    assert!(marker.exists(), "the user's own voice-note yes did not confirm");
+
+    std::fs::remove_file(&marker).unwrap();
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "voice-risky-2", "text": "ask nex risky again"}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, asked) = get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=voice-risky-2&wait=5").await;
+    assert_eq!(asked["status"], json!("completed"), "{asked}");
+    assert!(!marker.exists());
+
+    let (status, accepted) = send(
+        &env.app,
+        "POST",
+        "/api/manager/message",
+        json!({"origin": "whatsapp", "message_id": "forwarded-voice-yes", "text": "yes",
+               "voice_note": true, "forwarded": true}),
+    )
+    .await;
+    assert_eq!(status, 202, "{accepted}");
+    let (_, result) =
+        get_json(&env.app, "/api/manager/message?origin=whatsapp&message_id=forwarded-voice-yes&wait=5").await;
+    assert_eq!(result["status"], json!("completed"), "{result}");
+    assert!(!marker.exists(), "a forwarded voice note confirmed a stored action");
+    let knuth = ensure_session(&env.app, "knuth", false).await;
+    let knuth_id = knuth["id"].as_str().unwrap().to_owned();
+    let outputs = tool_outputs(&env, &knuth_id).join("\n");
+    assert!(outputs.contains("a forwarded message"), "{outputs}");
+    let _ = env.app.shutdown().await;
+}
