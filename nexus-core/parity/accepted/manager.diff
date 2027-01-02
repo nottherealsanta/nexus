@@ -389,7 +389,7 @@
 @@ -770 +946,4 @@
 -    ⏎   tool result says it did. \"Go back\" is navigate with back.\n- If the user's screen is not reported, say you cannot see it rather than guessing.\n",
 +    ⏎   tool result says it did. \"Go back\" is navigate with back.\n- If the user's screen is not reported, say you cannot see it rather than guessing.\n
-+    ⏎ \n# Other agents\nAnnie (annie): Everyday things: where you are, cabs, food, meetings, questions\n
++    ⏎ \n# Other agents\nAnnie (annie): Everyday things: reminders, weather, where you are, cabs, food, meetings, questions\n
 +    ⏎ Knuth (knuth): WhatsApp: your chats and groups\n\nEach of them remembers what the user told them, and you cannot see it. So when the user asks about themselves, their things, people or plans and
 +    ⏎  your own memory does not have it, do not answer that you do not know: first ask the agent who most likely heard it, with ask_agent. Say that you do not know only when they do not know either.",
 @@ -778 +957,5 @@
@@ -1200,7 +1200,7 @@
 +      "cursor": "<log:1>:36"
 @@ -2288 +2998 @@
 -     "25385"
-+     "45818"
++     "45838"
 @@ -2300,4 +3010,4 @@
 -    ⏎ coding sessions, and you also answer everyday questions. The user talks to you by voice or by typing. The Concierge reads your replies aloud: keep them short, plain sentences. You are not a codi
 -    ⏎ ng\\nagent: you run no commands; project_brief is your only project-file read. Never use shell commands to open anything. You find, read, start,\\n
@@ -1391,7 +1391,7 @@
 -    ⏎ n\":\"Capture beyond the viewport (full page)\",\"default\":false},\"max_dim\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1800,\"default\":1200,\"description\":\"Downscale to this many pixe
 -    ⏎ ls (default 1200, limit 1800)\"}}},\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":false,\"reasoning\":{\"summary\":\"auto\",\"effort\":\"medium\"},\"store\":false,\"stream\"
 -    ⏎ :true,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"<ses:1>\"}"
-+    ⏎ \\n# Other agents\\nAnnie (annie): Everyday things: where you are, cabs, food, meetings, questions\\n
++    ⏎ \\n# Other agents\\nAnnie (annie): Everyday things: reminders, weather, where you are, cabs, food, meetings, questions\\n
 +    ⏎ Knuth (knuth): WhatsApp: your chats and groups\\n\\nEach of them remembers what the user told them, and you cannot see it. So when the user asks about themselves, their things, people or plans a
 +    ⏎ nd your own memory does not have it, do not answer that you do not know: first ask the agent who most likely heard it, with ask_agent. Say that you do not know only when they do not know either.
 +    ⏎ \",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<manager_memory>\\n
@@ -1964,7 +1964,7 @@
 @@ -3739 +4664,5 @@
 -    ⏎   tool result says it did. \\\"Go back\\\" is navigate with back.\\n- If the user's screen is not reported, say you cannot see it rather than guessing.\\n\"",
 +    ⏎   tool result says it did. \\\"Go back\\\" is navigate with back.\\n- If the user's screen is not reported, say you cannot see it rather than guessing.\\n
-+    ⏎ \\n# Other agents\\nAnnie (annie): Everyday things: where you are, cabs, food, meetings, questions\\n
++    ⏎ \\n# Other agents\\nAnnie (annie): Everyday things: reminders, weather, where you are, cabs, food, meetings, questions\\n
 +    ⏎ Knuth (knuth): WhatsApp: your chats and groups\\n\\nEach of them remembers what the user told them, and you cannot see it. So when the user asks about themselves, their things, people or plans a
 +    ⏎ nd your own memory does not have it, do not answer that you do not know: first ask the agent who most likely heard it, with ask_agent. Say that you do not know only when they do not know either.
 +    ⏎ \"",
@@ -2953,7 +2953,7 @@
 +    ⏎ - After you start or message a session, say which one you reached, using its name from the tool result.\\n
 @@ -4727 +6107,4 @@
 -    ⏎ \", \"directory\": \"<TMP>/home/manager\"}",
-+    ⏎ \\n# Other agents\\nAnnie (annie): Everyday things: where you are, cabs, food, meetings, questions\\n
++    ⏎ \\n# Other agents\\nAnnie (annie): Everyday things: reminders, weather, where you are, cabs, food, meetings, questions\\n
 +    ⏎ Knuth (knuth): WhatsApp: your chats and groups\\n\\nEach of them remembers what the user told them, and you cannot see it. So when the user asks about themselves, their things, people or plans a
 +    ⏎ nd your own memory does not have it, do not answer that you do not know: first ask the agent who most likely heard it, with ask_agent. Say that you do not know only when they do not know either.
 +    ⏎ \", \"directory\": \"<TMP>/user\", \"model_fallbacks\": {\"primary\": \"openai/gpt-6-test\", \"models\": [], \"skipped\": [\"codex/gpt-6-luna\"]}}",
