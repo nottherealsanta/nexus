@@ -186,7 +186,8 @@ Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop 
 - **Three columns:** To do | Needs you, Working, Paused | Done. The middle one is wider. Paused is begun work that no agent
   and no shell is at. There is no "In progress" heading.
 - **Weight follows urgency:** needs-you cards are filled, the other cards are only outlined, to-do tickets are plain rows
-  with thin lines and titles of up to two lines, done tickets are dimmed rows with a date (the last five, then "Show all").
+  with thin lines and titles of up to two lines, done tickets are dimmed rows with "NEX-14 · Today", the date under the number when the board is narrow.
+- **Done is the last day.** Older tickets are under "Archived 47", a closed row below Done that opens in place.
 - **Needs-you card:** diamond, title, waiting time; the question; "Decision · NEX-14" and the ticks `1/2`.
 - **Working or paused card:** dots while an agent works, title, time; two lines of where it stands (Now); id, branch or
   worktree if not main, ticks, shells, browser tabs, subagents. The dots move while its agent or any subagent works; with only
