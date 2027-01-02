@@ -7,6 +7,7 @@ use tempfile::tempdir;
 
 use super::condition::{ConditionError, Expression, Path as JPath, Selector};
 use super::files;
+use super::routine;
 use super::schedule::{Cron, Schedule, from_local, parse_duration, to_local};
 use super::service::{AutomationService, Options};
 use super::store::{AutomationStore, Set};
@@ -466,7 +467,7 @@ impl Fixture {
             core.clone(),
             core.store.clone(),
             Options {
-                path: Some(home.dir.path().join("automations.db")),
+                path: None,
                 clock: clock.clock(),
                 providers: provider_lookup(provider.clone()),
                 ..Options::default()
@@ -702,7 +703,7 @@ async fn a_claimed_firing_is_not_run_again_after_a_restart() {
     env.service.tick().await.unwrap();
     let due = env.service.store().unwrap().state(&aid).unwrap().next_due.unwrap();
     // The process died right after claiming the firing.
-    let path = env._home.dir.path().join("automations.db");
+    let path = env._home.home.join("automations.db");
     let crashed = AutomationStore::open(&path).unwrap().claim(&aid, due, "schedule").unwrap().unwrap();
     env.clock.advance(3601.0);
     let restarted = AutomationService::new(
@@ -847,4 +848,116 @@ async fn listing_writing_deleting_and_tool_text() {
     assert_eq!(tool::definition().name, "automation");
     assert_eq!(tool::notify_definition().name, "notify");
     assert!(tool::notify_definition().description.contains("At most 5 per run"));
+}
+
+fn set_clock(clock: &TestClock, iso: &str) {
+    let target = nx_base::time::parse_iso(iso).expect("iso");
+    clock.advance(target - clock.now());
+}
+
+fn at(iso: &str) -> f64 {
+    nx_base::time::parse_iso(iso).expect("iso")
+}
+
+#[tokio::test]
+async fn an_edited_cron_recomputes_a_stale_due_time() {
+    let _tz = set_tz_guard("UTC");
+    let env = Fixture::new().await;
+    set_clock(&env.clock, "2027-01-02T06:00:00Z");
+    env.write("rain", "---\ncron: \"10 6 * * *\"\n---\nCheck the sky.\n");
+    let aid = env.id("rain");
+    env.service.tick().await.unwrap();
+    let store = env.service.store().unwrap();
+    assert_eq!(store.state(&aid).unwrap().next_due, Some(at("2027-01-02T06:10:00Z")));
+    env.clock.advance(10.0 * 60.0 + 1.0);
+    env.service.tick().await.unwrap();
+    env.service.settle().await;
+    assert_eq!(store.state(&aid).unwrap().next_due, Some(at("2027-01-03T06:10:00Z")));
+    assert_eq!(store.firings(&aid, 50).unwrap().len(), 1);
+
+    env.write("rain", "---\ncron: \"4 7 * * *\"\n---\nCheck the sky.\n");
+    env.service.tick().await.unwrap();
+    assert_eq!(store.state(&aid).unwrap().next_due, Some(at("2027-01-02T07:04:00Z")));
+    env.clock.advance((53.0 * 60.0) + 59.0);
+    assert_eq!(env.service.tick().await.unwrap(), vec![aid.clone()]);
+    env.service.settle().await;
+    assert_eq!(store.firings(&aid, 50).unwrap().len(), 2);
+    assert_eq!(store.last_firing(&aid).unwrap().unwrap()["scheduled"], at("2027-01-02T07:04:00Z"));
+}
+
+#[tokio::test]
+async fn a_routine_rewritten_or_deleted_resets_its_due_time() {
+    let _tz = set_tz_guard("UTC");
+    let env = Fixture::new().await;
+    set_clock(&env.clock, "2027-01-02T06:00:00Z");
+    let plan = routine::plan_add("annie", "Take the umbrella", &json!("06:10"), &json!("rain"), None).unwrap();
+    routine::add(&plan).unwrap();
+    let aid = "global:annie-rain".to_owned();
+    env.service.tick().await.unwrap();
+    let store = env.service.store().unwrap();
+    assert_eq!(store.state(&aid).unwrap().next_due, Some(at("2027-01-02T06:10:00Z")));
+    env.clock.advance(10.0 * 60.0 + 1.0);
+    env.service.tick().await.unwrap();
+    env.service.settle().await;
+    assert_eq!(store.state(&aid).unwrap().next_due, Some(at("2027-01-03T06:10:00Z")));
+
+    let line = routine::list("annie", None).unwrap().into_iter().next().unwrap();
+    routine::remove("annie", &line.id).unwrap();
+    assert_eq!(store.state(&aid).unwrap().next_due, None);
+    assert_eq!(store.firings(&aid, 50).unwrap().len(), 1, "history stays after deletion");
+    let plan = routine::plan_add("annie", "Take the umbrella", &json!("07:04"), &json!("rain"), None).unwrap();
+    routine::add(&plan).unwrap();
+    env.service.tick().await.unwrap();
+    assert_eq!(store.state(&aid).unwrap().next_due, Some(at("2027-01-02T07:04:00Z")));
+    env.clock.advance((53.0 * 60.0) + 59.0);
+    env.service.tick().await.unwrap();
+    env.service.settle().await;
+    assert_eq!(store.firings(&aid, 50).unwrap().len(), 2);
+    assert_eq!(store.last_firing(&aid).unwrap().unwrap()["scheduled"], at("2027-01-02T07:04:00Z"));
+
+    // Delete and add again within the same minute must not fire the same schedule point twice.
+    let line = routine::list("annie", None).unwrap().into_iter().next().unwrap();
+    routine::remove("annie", &line.id).unwrap();
+    let plan = routine::plan_add("annie", "Take the umbrella", &json!("07:04"), &json!("rain"), None).unwrap();
+    routine::add(&plan).unwrap();
+    env.service.tick().await.unwrap();
+    env.service.settle().await;
+    assert_eq!(store.firings(&aid, 50).unwrap().len(), 2);
+    assert_eq!(store.state(&aid).unwrap().next_due, Some(at("2027-01-03T07:04:00Z")));
+}
+
+#[tokio::test]
+async fn a_late_start_keeps_the_late_scheduled_time_and_rules() {
+    let _tz = set_tz_guard("UTC");
+    let env = Fixture::new().await;
+    set_clock(&env.clock, "2027-01-02T06:00:00Z");
+    env.write("hourly", "---\nevery: 1h\n---\nWork.\n");
+    let global = files::global_dir().unwrap();
+    std::fs::create_dir_all(&global).unwrap();
+    std::fs::write(
+        global.join("annie-late.md"),
+        "---\ncron: \"4 7 * * *\"\ngeneral_agent: annie\n---\n- 2027-01-02 · Take the umbrella\n",
+    )
+    .unwrap();
+    env.service.tick().await.unwrap();
+    let store = env.service.store().unwrap();
+    let hourly = env.id("hourly");
+    let late = "global:annie-late".to_owned();
+    assert_eq!(store.state(&hourly).unwrap().next_due, Some(at("2027-01-02T07:00:00Z")));
+    assert_eq!(store.state(&late).unwrap().next_due, Some(at("2027-01-02T07:04:00Z")));
+
+    env.clock.advance(4.0 * 3600.0 + 30.0 * 60.0);
+    let started = env.service.tick().await.unwrap();
+    assert!(started.contains(&hourly) && started.contains(&late));
+    env.service.settle().await;
+    let hourly_firing = store.last_firing(&hourly).unwrap().unwrap();
+    assert_eq!(hourly_firing["status"], "started");
+    assert_eq!(hourly_firing["scheduled"], at("2027-01-02T07:00:00Z"));
+    assert_eq!(store.state(&hourly).unwrap().next_due, Some(at("2027-01-02T11:00:00Z")));
+
+    let late_firing = store.last_firing(&late).unwrap().unwrap();
+    assert_eq!(late_firing["status"], "skipped");
+    assert_eq!(late_firing["reason"], "more than 3 hours late");
+    assert_eq!(late_firing["scheduled"], at("2027-01-02T07:04:00Z"));
+    assert_eq!(store.state(&late).unwrap().next_due, Some(at("2027-01-03T07:04:00Z")));
 }

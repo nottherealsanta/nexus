@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use nx_store::NewMutation;
 use nx_types::{
     Approval, BeforeCreate, CoreApi, CoreError, CoreResult, EventSink, McpApi, Message, NewSession, Project,
-    PromptOptions, ReplyOptions, RetryPolicy, Session, StoredMessage, ToolCall, ToolOutput,
+    PromptOptions, ReplyOptions, RetryPolicy, RoutineRunRequest, Session, StoredMessage, ToolCall, ToolOutput,
 };
 use serde_json::{Map, Value};
 
@@ -132,6 +132,16 @@ impl CoreApi for Runtime {
 
     fn prompt(&self, session_id: &str, text: &str, options: PromptOptions) -> CoreResult<Value> {
         Runtime::prompt(self, session_id, prompt_args(text.to_owned(), options))
+    }
+
+    async fn create_general_run_session(&self, request: RoutineRunRequest) -> CoreResult<Session> {
+        let services = self.services().ok_or_else(|| CoreError::Internal("the Manager is not available".into()))?;
+        services.create_general_run_session(request).await
+    }
+
+    fn general_agent_memory(&self, agent_id: &str) -> CoreResult<String> {
+        let Some(services) = self.services() else { return Ok(String::new()) };
+        services.general_agent_memory(agent_id)
     }
 
     async fn interrupt(&self, session_id: &str, reason: &str) -> CoreResult<bool> {

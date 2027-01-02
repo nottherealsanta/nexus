@@ -513,6 +513,9 @@ fn linked_location(state: Option<&Value>) -> (Option<String>, Option<String>) {
 
 /// The tool's result text.
 pub async fn run(service: &TicketService, session: &Session, args: &Value) -> Result<String, ToolError> {
+    if session.kind != "user" || session.parent_id.is_some() {
+        return Err(ToolError::new("the ticket tool is only available in root sessions"));
+    }
     let Some(action) = args["action"].as_str().filter(|action| ACTIONS.contains(action)) else {
         return Err(ToolError::new(format!("action must be one of: {}", ACTIONS.join(", "))));
     };

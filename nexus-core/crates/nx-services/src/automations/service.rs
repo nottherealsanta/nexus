@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use async_trait::async_trait;
 use futures::FutureExt;
 use nx_base::json::{PyOptions, py_dumps};
 use nx_files::diskspace;
@@ -17,7 +18,7 @@ use nx_llm::oneshot;
 use nx_store::Store;
 use nx_types::{
     CancellationToken, CoreApi, CoreError, McpApi, Message, NewSession, Part, PromptOptions, Publish, Request, Role,
-    Text,
+    RoutineRunRequest, Text,
 };
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot as channel;
@@ -25,8 +26,11 @@ use tokio::task::JoinHandle;
 
 use super::condition::MAX_MATCHES;
 use super::files::{self, Automation, Found, Limits, Repeat};
+use super::schedule::Schedule;
 use super::store::{AutomationStore, Run, Set};
-use super::tool::{MAX_NOTIFICATIONS_PER_RUN, MAX_NOTIFY_CHARS, MAX_NOTIFY_TITLE_CHARS, NOTIFY_LEVELS};
+use super::tool::{
+    MAX_NOTIFICATIONS_PER_RUN, MAX_NOTIFY_CHARS, MAX_NOTIFY_TITLE_CHARS, MAX_TELL_CHARS, NOTIFY_LEVELS,
+};
 use crate::util::{Clock, head, lock, panic_text, py_value_repr, resolve, system_clock};
 use crate::{ProviderLookup, default_providers};
 
@@ -36,6 +40,22 @@ pub const CHECK_TIMEOUT_S: f64 = 60.0;
 pub const MAX_RESULT_RECORD_CHARS: usize = 16_000;
 pub const MAX_CHECK_INPUT_CHARS: usize = 40_000;
 pub const LIMIT_NOTICE: &str = "[Nexus notice: automation limit]";
+/// General agent routine runs may start at most this long after their scheduled time.
+pub const LATE_LIMIT_SECONDS: f64 = 3.0 * 3600.0;
+
+/// Where a routine's message to the user goes beyond the notification path: the outbox plus the agent's and
+/// Knuth's conversations. Implemented by the server's outbox adapter.
+#[async_trait]
+pub trait Teller: Send + Sync {
+    async fn tell(
+        &self,
+        agent_id: &str,
+        routine_name: &str,
+        text: &str,
+        whatsapp: bool,
+        tainted: bool,
+    ) -> std::result::Result<(), CoreError>;
+}
 
 type Result<T> = std::result::Result<T, CoreError>;
 
@@ -136,6 +156,7 @@ struct Inner {
     scheduler: Mutex<Option<JoinHandle<()>>>,
     cancel: Mutex<CancellationToken>,
     last_error: Mutex<Option<String>>,
+    teller: Option<Arc<dyn Teller>>,
 }
 
 /// Clones share one service. The synchronous methods read files and SQLite: call them off the async threads.
@@ -148,11 +169,18 @@ pub struct Options {
     pub tick_seconds: f64,
     pub clock: Clock,
     pub providers: ProviderLookup,
+    pub teller: Option<Arc<dyn Teller>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { path: None, tick_seconds: TICK_SECONDS, clock: system_clock(), providers: default_providers() }
+        Self {
+            path: None,
+            tick_seconds: TICK_SECONDS,
+            clock: system_clock(),
+            providers: default_providers(),
+            teller: None,
+        }
     }
 }
 
@@ -171,6 +199,7 @@ impl AutomationService {
             scheduler: Mutex::default(),
             cancel: Mutex::default(),
             last_error: Mutex::default(),
+            teller: options.teller,
         }))
     }
 
@@ -560,6 +589,14 @@ impl AutomationService {
                         store.set_state(&automation.id, &[Set::NextDue(Some(next(state.anchor)?))])?;
                         continue;
                     };
+                    let stale = match &automation.schedule {
+                        Schedule::Cron(cron) => !cron.matches_local(super::schedule::to_local(scheduled)),
+                        Schedule::Every(seconds) => scheduled > now + *seconds as f64,
+                    };
+                    if stale {
+                        store.set_state(&automation.id, &[Set::NextDue(Some(next(None)?))])?;
+                        continue;
+                    }
                     if scheduled > now || lock(&this.0.inflight).contains_key(&automation.id) {
                         continue;
                     }
@@ -615,7 +652,7 @@ impl AutomationService {
         let cancel = lock(&self.0.cancel).clone();
         let key = id.clone();
         let task = tokio::spawn(async move {
-            let record = this.run_firing(automation, firing_id, cancel).await;
+            let record = this.run_firing(automation, firing_id, scheduled, cancel).await;
             lock(&this.0.inflight).remove(&id);
             if let Err(error) = &record {
                 tracing::error!("automation {id}: the firing could not be recorded: {error}");
@@ -651,17 +688,28 @@ impl AutomationService {
 
     // -- one firing --------------------------------------------------------------------------------------------------
 
-    async fn run_firing(&self, automation: Automation, firing_id: String, cancel: CancellationToken) -> Result<Value> {
+    async fn run_firing(
+        &self,
+        automation: Automation,
+        firing_id: String,
+        scheduled: f64,
+        cancel: CancellationToken,
+    ) -> Result<Value> {
         let mut data = Map::new();
         data.insert("schedule".into(), automation.schedule.describe().into());
         // The last run's turn waits until `automation.fired` is out.
         let mut held = None;
-        let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err("Nexus stopped while this check ran".to_owned()),
-            outcome = AssertUnwindSafe(self.evaluate_and_run(&automation, &firing_id, &mut data, &mut held)).catch_unwind() => {
-                match outcome {
-                    Ok(outcome) => outcome.map_err(|e| e.to_string()),
-                    Err(panic) => Err(format!("RuntimeError: {}", panic_text(&*panic))),
+        let late = automation.general_agent.is_some() && self.now() - scheduled > LATE_LIMIT_SECONDS;
+        let outcome = if late {
+            Ok(("skipped", Some("more than 3 hours late".to_owned()), Vec::new()))
+        } else {
+            tokio::select! {
+                _ = cancel.cancelled() => Err("Nexus stopped while this check ran".to_owned()),
+                outcome = AssertUnwindSafe(self.evaluate_and_run(&automation, &firing_id, &mut data, &mut held)).catch_unwind() => {
+                    match outcome {
+                        Ok(outcome) => outcome.map_err(|e| e.to_string()),
+                        Err(panic) => Err(format!("RuntimeError: {}", panic_text(&*panic))),
+                    }
                 }
             }
         };
@@ -670,34 +718,53 @@ impl AutomationService {
             Ok(outcome) => outcome,
             Err(reason) => ("error", Some(reason), Vec::new()),
         };
-        self.blocking(move |this| {
+        let notice_reason = if stopped {
+            None
+        } else if status == "error" && automation.general_agent.is_some() {
+            Some(reason.clone().unwrap_or_else(|| "the check failed".into()))
+        } else if status == "skipped" && late {
+            Some("more than 3 hours late".to_owned())
+        } else {
+            None
+        };
+        let closure_automation = automation.clone();
+        let closure_firing = firing_id.clone();
+        let record = self.blocking(move |this| {
             let store = this.store()?;
-            store.finish(&firing_id, status, reason.as_deref(), &data, &sessions)?;
+            store.finish(&closure_firing, status, reason.as_deref(), &data, &sessions)?;
             if stopped {
-                return Ok(store.firing(&firing_id)?.unwrap_or(Value::Null));
+                return Ok(store.firing(&closure_firing)?.unwrap_or(Value::Null));
             }
-            if status == "error" && automation.notify == "failures" {
+            if status == "error"
+                && closure_automation.notify == "failures"
+                && closure_automation.general_agent.is_none()
+            {
                 this.publish_notification(
-                    &automation.id,
-                    &automation.name,
-                    &firing_id,
+                    &closure_automation.id,
+                    &closure_automation.name,
+                    &closure_firing,
                     None,
                     "nexus",
                     "error",
-                    &format!("{}: check failed", automation.name),
+                    &format!("{}: check failed", closure_automation.name),
                     reason.as_deref().filter(|r| !r.is_empty()).unwrap_or("the check failed"),
                 )?;
             }
             if status == "started" {
-                store.set_state(&automation.id, &[Set::LastStarted(Some(this.now()))])?;
+                store.set_state(&closure_automation.id, &[Set::LastStarted(Some(this.now()))])?;
             }
-            let event = json!({"id": automation.id, "firing_id": firing_id, "status": status, "reason": reason,
+            let event = json!({"id": closure_automation.id, "firing_id": closure_firing, "status": status, "reason": reason,
                                "sessions": sessions});
             this.publish("automation.fired", event.clone());
             drop(held);
-            Ok(store.firing(&firing_id)?.unwrap_or(event))
+            Ok(store.firing(&closure_firing)?.unwrap_or(event))
         })
-        .await
+        .await?;
+        if let Some(reason) = notice_reason {
+            let manager_off = reason.contains("the Manager is off");
+            self.notify_routine_failure(&automation, &firing_id, &reason, None, manager_off, false).await;
+        }
+        Ok(record)
     }
 
     async fn evaluate_and_run(
@@ -994,6 +1061,33 @@ impl AutomationService {
             return Err(CoreError::Internal(diskspace::refusal_message()));
         }
         let core = &self.0.core;
+        if let Some(agent_id) = &automation.general_agent {
+            let request = RoutineRunRequest {
+                agent_id: agent_id.clone(),
+                automation_id: automation.id.clone(),
+                automation_name: automation.name.clone(),
+                firing_id: firing_id.to_owned(),
+                title: automation.name.clone(),
+                limits: automation.limits.json(),
+                notify: automation.notify.clone(),
+            };
+            let session = core.create_general_run_session(request).await?;
+            self.store()?.add_run(&session.id, &automation.id, firing_id, &automation.name, self.now())?;
+            let fired_at = nx_base::time::local_iso(self.now(), false);
+            let mut text = files::render_routine_prompt(automation, &fired_at);
+            if let Ok(memory) = core.general_agent_memory(agent_id)
+                && !memory.is_empty()
+            {
+                text.push_str("\n\n");
+                text.push_str(&memory);
+            }
+            let options = PromptOptions { via: Some("automation".into()), ..PromptOptions::default() };
+            *held = Some(core.hold_turn(&session.id));
+            core.prompt(&session.id, &text, options)?;
+            let described = core.session_json(&core.session(&session.id)?, None)?;
+            core.events().publish("session.updated", described, Publish::session(session.id.clone()))?;
+            return Ok(session.id);
+        }
         let project_id = {
             let automation = automation.clone();
             self.blocking(move |s| s.run_project(&automation)).await?
@@ -1100,7 +1194,188 @@ impl AutomationService {
         Ok(())
     }
 
-    // -- notifications -----------------------------------------------------------------------------------------------
+    // -- routines ---------------------------------------------------------------------------------------------------
+
+    /// Whether a routine run's session has been marked tainted by an outside tool result.
+    fn routine_run_tainted(&self, session_id: &str) -> bool {
+        self.0
+            .store
+            .db()
+            .preference(&format!("manager.tainted.{session_id}"))
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+    }
+
+    fn routine_notice_key(&self, automation_id: &str, reason: &str) -> String {
+        use sha2::Digest;
+        let digest = sha2::Sha256::digest(reason.as_bytes());
+        let hash: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        format!("routine.notice.{automation_id}.{hash}")
+    }
+
+    /// Tell the user a routine could not run (or was skipped as too late), once a day per routine and reason,
+    /// whatever `notify` says, through the same path and door as a told message. With the Manager off only the
+    /// ordinary notification path is used.
+    async fn notify_routine_failure(
+        &self,
+        automation: &Automation,
+        firing_id: &str,
+        reason: &str,
+        session_id: Option<&str>,
+        manager_off: bool,
+        tainted: bool,
+    ) {
+        let Some(agent_id) = automation.general_agent.clone() else { return };
+        let plain: String = reason
+            .split(|c: char| c.is_whitespace() || (c as u32) < 32 || c == '\x7f')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let reason: String = if plain.is_empty() { "could not check".into() } else { plain.chars().take(300).collect() };
+        let text = format!("{}: {}", automation.name, reason);
+        let today = nx_base::time::local_strftime("%Y-%m-%d", self.now());
+        let key = self.routine_notice_key(&automation.id, &reason);
+        let already = matches!(self.0.store.db().preference(&key), Ok(Some(value)) if value == today);
+        if already {
+            return;
+        }
+        if let Err(error) = self.0.store.db().set_preference(&key, Some(&today)) {
+            tracing::warn!(%error, "could not record the routine failure notice");
+        }
+        if let Err(error) = self.publish_notification(
+            &automation.id,
+            &automation.name,
+            firing_id,
+            session_id,
+            "nexus",
+            "error",
+            &automation.name,
+            &text,
+        ) {
+            tracing::error!("routine failure notification for {}: {error}", automation.name);
+        }
+        if !manager_off && let Some(teller) = &self.0.teller
+            && let Err(error) = teller
+                .tell(
+                    &agent_id,
+                    &automation.name,
+                    &text,
+                    super::routine::routine_uses_whatsapp(&automation.prompt),
+                    tainted,
+                )
+                .await
+        {
+            tracing::error!("routine failure tell for {}: {error}", automation.name);
+        }
+    }
+
+    /// `tell_user` in a General agent routine run: at most 1000 characters, at most once; tells the user through
+    /// the notification path and the outbox.
+    pub async fn routine_tell(&self, session_id: &str, args: &Value) -> Result<String> {
+        let invalid = |message: String| CoreError::Invalid(message);
+        let store = self.store()?;
+        let run = store.run(session_id)?.ok_or_else(|| invalid("tell_user is only for an automation's run".into()))?;
+        let automation = self
+            .automation(&run.automation_id)
+            .ok_or_else(|| invalid("this run's routine file is no longer available".into()))?;
+        let agent_id = automation
+            .general_agent
+            .clone()
+            .ok_or_else(|| invalid("tell_user is only for a General agent's routine run".into()))?;
+        let text = args["text"]
+            .as_str()
+            .map(nx_base::compat::py_strip)
+            .filter(|text| !text.is_empty())
+            .ok_or_else(|| invalid("text must be a non-empty string".into()))?;
+        let length = text.chars().count();
+        if length > MAX_TELL_CHARS {
+            return Err(invalid(format!("text is {length} characters; at most {MAX_TELL_CHARS}")));
+        }
+        if !store.claim_routine_outcome(&run.firing_id, "told", Some(text))? {
+            return Err(invalid("this run already reported to the user; tell_user may be called at most once".into()));
+        }
+        self.publish_notification(
+            &run.automation_id,
+            &run.name,
+            &run.firing_id,
+            Some(session_id),
+            "agent",
+            "info",
+            &run.name,
+            text,
+        )?;
+        if let Some(teller) = &self.0.teller {
+            let tainted = self.routine_run_tainted(session_id);
+            teller
+                .tell(
+                    &agent_id,
+                    &run.name,
+                    text,
+                    super::routine::routine_uses_whatsapp(&automation.prompt),
+                    tainted,
+                )
+                .await?;
+        }
+        Ok("Told the user.".into())
+    }
+
+    /// `nothing_to_tell` in a General agent routine run.
+    pub fn routine_nothing(&self, session_id: &str) -> Result<String> {
+        let invalid = |message: String| CoreError::Invalid(message);
+        let store = self.store()?;
+        let run = store.run(session_id)?.ok_or_else(|| invalid("nothing_to_tell is only for an automation's run".into()))?;
+        let automation = self
+            .automation(&run.automation_id)
+            .ok_or_else(|| invalid("this run's routine file is no longer available".into()))?;
+        if automation.general_agent.is_none() {
+            return Err(invalid("nothing_to_tell is only for a General agent's routine run".into()));
+        }
+        if !store.claim_routine_outcome(&run.firing_id, "nothing_to_tell", None)? {
+            return Err(invalid("this run already reported to the user; nothing_to_tell may be called at most once".into()));
+        }
+        Ok("Nothing to tell the user.".into())
+    }
+
+    /// A General agent routine run ended (completed, failed or stopped) without a report: Core tells the user
+    /// it could not check, in one line with the routine's name.
+    pub fn routine_turn_ended(&self, session_id: &str) {
+        let this = self.clone();
+        let session_id = session_id.to_owned();
+        tokio::spawn(async move {
+            if let Err(error) = this.routine_turn_ended_async(&session_id).await {
+                tracing::error!("routine failure notice for {session_id}: {error}");
+            }
+        });
+    }
+
+    async fn routine_turn_ended_async(&self, session_id: &str) -> Result<()> {
+        let store = self.store()?;
+        let Some(run) = store.run(session_id)? else { return Ok(()) };
+        let Some(automation) = self.automation(&run.automation_id) else { return Ok(()) };
+        if automation.general_agent.is_none() {
+            return Ok(());
+        }
+        let failure = self
+            .0
+            .store
+            .db()
+            .turns_for_session(session_id)
+            .ok()
+            .and_then(|turns| turns.into_iter().last())
+            .filter(|turn| turn["status"] == "failed")
+            .and_then(|turn| turn["error"]["message"].as_str().map(str::to_owned));
+        let reason = failure.unwrap_or_else(|| "could not check".into());
+        let text = format!("{}: {}", run.name, reason);
+        if !store.claim_routine_outcome(&run.firing_id, "could_not_check", Some(&text))? {
+            return Ok(());
+        }
+        let tainted = self.routine_run_tainted(session_id);
+        self.notify_routine_failure(&automation, &run.firing_id, &reason, Some(session_id), false, tainted)
+            .await;
+        Ok(())
+    }
 
     /// The `notify` tool: a run tells the user something. Recorded on its firing and published to the clients.
     pub fn notify(&self, session_id: &str, args: &Value) -> Result<String> {

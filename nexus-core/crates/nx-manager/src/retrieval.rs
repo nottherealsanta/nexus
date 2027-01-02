@@ -804,6 +804,8 @@ pub struct Find {
     pub context: RankingContext,
     pub include_archived: bool,
     pub widen: bool,
+    /// Include restricted WhatsApp chat sessions (`kind == "chat"`).
+    pub include_chat: bool,
 }
 
 impl Default for Find {
@@ -818,6 +820,7 @@ impl Default for Find {
             context: RankingContext::default(),
             include_archived: true,
             widen: true,
+            include_chat: false,
         }
     }
 }
@@ -1110,7 +1113,10 @@ impl Retriever {
             self.store.db().projects(false)?.into_iter().map(|p| (p.id.clone(), p)).collect();
         let archived = if find.include_archived { "include" } else { "exclude" };
         let project_id = search.project.map(|p| p.id.as_str());
-        let sessions = self.store.db().sessions(project_id, archived, Some("user"))?;
+        let mut sessions = self.store.db().sessions(project_id, archived, Some("user"))?;
+        if find.include_chat && project_id.is_none() {
+            sessions.extend(self.store.db().sessions(None, archived, Some("chat"))?);
+        }
         let value = |session: &Session| {
             find.states
                 .as_ref()
@@ -1199,7 +1205,15 @@ impl Retriever {
         let archived = if search.find.include_archived { "include" } else { "exclude" };
         let project_id = search.project.map(|p| p.id.as_str());
         let row_limit = (search.limit * 6).max(40);
-        let query = |text: &str| self.store.db().search(text, project_id, archived, row_limit, "user");
+        let kinds: &[&str] =
+            if search.find.include_chat && project_id.is_none() { &["user", "chat"] } else { &["user"] };
+        let query = |text: &str| -> Result<Vec<serde_json::Map<String, Value>>, RetrievalError> {
+            let mut rows = Vec::new();
+            for kind in kinds {
+                rows.extend(self.store.db().search(text, project_id, archived, row_limit, kind)?);
+            }
+            Ok(rows)
+        };
         for row in query(&search.tokens.join(" "))? {
             take_fts(&mut hits, &row, search.tokens);
         }

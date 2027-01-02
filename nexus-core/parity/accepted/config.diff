@@ -100,3 +100,6 @@
 -   "value": "[context]\ntitle_models = []\n\n[web]\nsearch_url = \"http://search.invalid/search\"\n\n[usage]\nrefresh_minutes = 1440\n\n[ui]\n\n[defaults]\npermission = \"ask\"\n"
 +   "value": "[context]\ntitle_models = []\n\n[web]\nsearch_url = \"http://search.invalid/search\"\n
 +    ⏎ \n[usage]\nrefresh_minutes = 1440\n\n[tickets]\ntool = false\n\n[ui]\n\n[defaults]\npermission = \"ask\"\n"
+@@ -3068 +3133 @@
+-    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
++    ⏎   episode_id text,\n  turn_id text,\n  agent text,\n  chain text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"

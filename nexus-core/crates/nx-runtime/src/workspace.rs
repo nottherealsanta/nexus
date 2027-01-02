@@ -160,6 +160,9 @@ impl Runtime {
             return Err(invalid("source must be 'tool' or 'api'"));
         }
         let session = self.session(session_id)?;
+        if session.kind == "chat" {
+            return Err(CoreError::conflict("A WhatsApp chat session keeps its fixed directory"));
+        }
         if self.worker_ref(&session)?.is_some() {
             return Err(CoreError::conflict(
                 "External workers cannot change directory; start a new sub agent in the target directory",
@@ -617,6 +620,9 @@ impl Runtime {
     /// model call.
     pub async fn shell(&self, session_id: &str, command: &str, timeout: f64) -> CoreResult<Value> {
         let session = self.session(session_id)?;
+        if session.kind == "chat" {
+            return Err(CoreError::conflict("A WhatsApp chat session has no workspace shell"));
+        }
         if command.trim().is_empty() {
             return Err(invalid("Type a command after ! to run it with bash"));
         }

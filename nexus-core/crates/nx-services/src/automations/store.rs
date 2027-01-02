@@ -177,6 +177,15 @@ impl AutomationStore {
         })
     }
 
+    /// Drop the schedule state and seen keys but keep the firing history.
+    pub fn forget_state(&self, automation_id: &str) -> Result<()> {
+        self.db.transaction(|db| {
+            db.execute("delete from automation_state where id = ?", [automation_id])?;
+            db.execute("delete from seen where automation_id = ?", [automation_id])?;
+            Ok(())
+        })
+    }
+
     /// A new firing id, or None when this schedule point was already claimed.
     pub fn claim(&self, automation_id: &str, scheduled: f64, trigger: &str) -> Result<Option<String>> {
         let firing_id = new_id("fir");
@@ -246,6 +255,37 @@ impl AutomationStore {
                 params![py_dumps(&data, &Default::default()), firing_id],
             )?;
             Ok(())
+        })
+    }
+
+    /// The outcome a routine run recorded on its firing, if any.
+    pub fn routine_outcome(&self, firing_id: &str) -> Result<Option<Value>> {
+        let stored: Option<String> =
+            self.db.with(|db| db.query_row("select data from firing where id = ?", [firing_id], |r| r.get(0)).optional())?;
+        Ok(stored
+            .and_then(|text| loads(&text).ok())
+            .and_then(|value| value.get("routine").cloned())
+            .filter(|value| !value.is_null()))
+    }
+
+    /// Claim the one report a routine run may give: `told`, `nothing_to_tell` or `could_not_check`.
+    /// False when the run already gave one.
+    pub fn claim_routine_outcome(&self, firing_id: &str, outcome: &str, text: Option<&str>) -> Result<bool> {
+        self.db.transaction(|db| {
+            let stored: Option<String> =
+                db.query_row("select data from firing where id = ?", [firing_id], |r| r.get(0)).optional()?;
+            let Some(stored) = stored else { return Ok(false) };
+            let mut data = loads(&stored).unwrap_or_else(|_| json!({}));
+            let Some(map) = data.as_object_mut() else { return Ok(false) };
+            if map.get("routine").is_some_and(|r| r.get("outcome").is_some_and(|o| !o.is_null())) {
+                return Ok(false);
+            }
+            map.insert("routine".into(), json!({"outcome": outcome, "text": text}));
+            db.execute(
+                "update firing set data = ? where id = ?",
+                params![py_dumps(&data, &Default::default()), firing_id],
+            )?;
+            Ok(true)
         })
     }
 

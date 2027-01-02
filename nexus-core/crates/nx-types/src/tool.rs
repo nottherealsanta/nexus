@@ -76,6 +76,8 @@ pub type StoreOutput =
 #[derive(Clone)]
 pub struct ToolContext {
     pub workspace: PathBuf,
+    /// The session whose agent is calling, when known.
+    pub session_id: Option<String>,
     /// The model's tool call id.
     pub call_id: Option<String>,
     /// Serializes file mutations; `None` outside a session.
@@ -93,6 +95,7 @@ impl ToolContext {
     pub fn new(workspace: impl Into<PathBuf>) -> Self {
         Self {
             workspace: workspace.into(),
+            session_id: None,
             call_id: None,
             file_lock: None,
             model_visible: true,

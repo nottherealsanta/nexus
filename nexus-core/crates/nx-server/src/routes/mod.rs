@@ -4,9 +4,11 @@
 
 pub mod automations;
 pub mod browser;
+pub mod channel;
 pub mod config;
 pub mod events;
 pub mod fs;
+pub mod general;
 pub mod info;
 pub mod live;
 pub mod lsp;
@@ -37,8 +39,20 @@ const GET_DELETE: &[&str] = &["GET", "DELETE"];
 /// equals Python's table. Move an entry into `specs()` in Python order when its handler lands.
 pub const PENDING: &[(&str, &str)] = &[];
 
-/// Routes this Rust Core adds beyond the Python server's table (plans/102-tickets.md).
+/// Routes this Rust Core adds beyond the Python server's table (plans/102-tickets.md, channel and General agents).
 pub const RUST_ONLY: &[(&str, &str)] = &[
+    ("GET", "/api/channel/message"),
+    ("POST", "/api/channel/message"),
+    ("GET", "/api/channel/chats"),
+    ("GET", "/api/channel/outbox"),
+    ("POST", "/api/channel/outbox/{id}"),
+    ("GET", "/api/general/agents"),
+    ("GET", "/api/general/agents/{id}"),
+    ("POST", "/api/general/agents/{id}/session"),
+    ("GET", "/api/general/agents/{id}/memory"),
+    ("PUT", "/api/general/agents/{id}/memory"),
+    ("GET", "/api/general/agents/{id}/character"),
+    ("PUT", "/api/general/agents/{id}/character"),
     ("GET", "/api/ticket"),
     ("POST", "/api/ticket"),
     ("GET", "/api/ticket/{id}"),
@@ -92,6 +106,21 @@ pub fn specs() -> Vec<RouteSpec> {
         },
         RouteSpec { methods: GET, pattern: "/api/agent", wrapped: true, handler: config::agent_list },
         RouteSpec { methods: GET, pattern: "/api/agent/{name}", wrapped: true, handler: config::agent_one },
+        RouteSpec { methods: GET, pattern: "/api/general/agents", wrapped: true, handler: general::agents },
+        RouteSpec { methods: POST, pattern: "/api/general/agents/{id}/session", wrapped: true, handler: general::session },
+        RouteSpec {
+            methods: GET_PUT,
+            pattern: "/api/general/agents/{id}/memory",
+            wrapped: true,
+            handler: general::memory,
+        },
+        RouteSpec {
+            methods: GET_PUT,
+            pattern: "/api/general/agents/{id}/character",
+            wrapped: true,
+            handler: general::character,
+        },
+        RouteSpec { methods: GET, pattern: "/api/general/agents/{id}", wrapped: true, handler: general::agent },
         RouteSpec {
             methods: POST,
             pattern: "/api/agent/{name}/customize",
@@ -677,6 +706,15 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: POST, pattern: "/api/manager/live/start", wrapped: true, handler: manager::live_start },
         RouteSpec { methods: POST, pattern: "/api/manager/say", wrapped: true, handler: manager::say },
         RouteSpec { methods: POST, pattern: "/api/manager/cancel", wrapped: true, handler: manager::cancel },
+        RouteSpec { methods: GET_POST, pattern: "/api/channel/message", wrapped: true, handler: channel::message },
+        RouteSpec { methods: GET, pattern: "/api/channel/chats", wrapped: true, handler: channel::chats },
+        RouteSpec { methods: GET, pattern: "/api/channel/outbox", wrapped: true, handler: channel::outbox },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/channel/outbox/{id}",
+            wrapped: true,
+            handler: channel::outbox_report,
+        },
         RouteSpec { methods: POST, pattern: "/api/manager/activity", wrapped: true, handler: manager::activity },
         RouteSpec {
             methods: POST,

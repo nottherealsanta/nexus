@@ -57,6 +57,9 @@ pub fn definition() -> ToolSpec {
 }
 
 pub const NOTIFY: &str = "notify";
+pub const TELL_USER: &str = "tell_user";
+pub const NOTHING_TO_TELL: &str = "nothing_to_tell";
+pub const MAX_TELL_CHARS: usize = 1000;
 pub const NOTIFY_LEVELS: [&str; 3] = ["info", "warning", "error"];
 pub const MAX_NOTIFY_CHARS: usize = 500;
 pub const MAX_NOTIFY_TITLE_CHARS: usize = 80;
@@ -84,6 +87,42 @@ pub fn notify_definition() -> ToolSpec {
                           "description": "info (default), warning (needs a look) or error (something failed)"},
             },
             "required": ["message"],
+            "additionalProperties": false,
+        }),
+    }
+}
+
+/// The tool a General agent routine run uses to tell the user what applies.
+pub fn tell_user_definition() -> ToolSpec {
+    ToolSpec {
+        name: TELL_USER.into(),
+        description: format!(
+            "Tell the user what applies from this routine run. Write one short message; at most \
+             {MAX_TELL_CHARS} characters and at most once per run. Call nothing_to_tell instead when \
+             nothing applies."
+        ),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "text": {"type": "string",
+                         "description": format!("The message to the user (at most {MAX_TELL_CHARS} characters)")},
+            },
+            "required": ["text"],
+            "additionalProperties": false,
+        }),
+    }
+}
+
+/// The tool a General agent routine run uses to say nothing applies.
+pub fn nothing_to_tell_definition() -> ToolSpec {
+    ToolSpec {
+        name: NOTHING_TO_TELL.into(),
+        description: "Say that nothing from this routine applies, so the user is not told anything. Call this or \
+                      tell_user once before ending the run."
+            .into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {},
             "additionalProperties": false,
         }),
     }

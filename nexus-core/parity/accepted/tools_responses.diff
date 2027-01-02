@@ -1,56 +1,462 @@
 --- golden+texts
 +++ rust
-@@ -34581 +34581 @@
+@@ -14,0 +15 @@
++    "general_agent": null,
+@@ -2140,0 +2142 @@
++       "general_agent": null,
+@@ -2317,0 +2320 @@
++       "general_agent": null,
+@@ -2511,0 +2515 @@
++       "general_agent": null,
+@@ -5796,0 +5801 @@
++       "general_agent": null,
+@@ -9152,0 +9158 @@
++       "general_agent": null,
+@@ -12575,0 +12582 @@
++       "general_agent": null,
+@@ -16065,0 +16073 @@
++       "general_agent": null,
+@@ -19621,0 +19630 @@
++       "general_agent": null,
+@@ -23257,0 +23267 @@
++       "general_agent": null,
+@@ -26943,0 +26954 @@
++       "general_agent": null,
+@@ -30695,0 +30707 @@
++       "general_agent": null,
+@@ -34581 +34593 @@
 -     "36142"
 +     "37472"
-@@ -34823 +34823 @@
+@@ -34823 +34835 @@
 -     "36381"
 +     "37711"
-@@ -35067 +35067 @@
+@@ -35067 +35079 @@
 -     "36563"
 +     "37893"
-@@ -35312 +35312 @@
+@@ -35312 +35324 @@
 -     "36780"
 +     "38110"
-@@ -35559 +35559 @@
+@@ -35559 +35571 @@
 -     "36963"
 +     "38293"
-@@ -35807 +35807 @@
+@@ -35807 +35819 @@
 -     "37206"
 +     "38536"
-@@ -36056 +36056 @@
+@@ -36056 +36068 @@
 -     "37388"
 +     "38718"
-@@ -36307 +36307 @@
+@@ -36307 +36319 @@
 -     "37667"
 +     "38997"
-@@ -36559 +36559 @@
+@@ -36559 +36571 @@
 -     "37850"
 +     "39180"
-@@ -36812 +36812 @@
+@@ -36812 +36824 @@
 -     "38326"
 +     "39656"
-@@ -37069 +37069 @@
+@@ -37069 +37081 @@
 -     "38509"
 +     "39839"
-@@ -37327 +37327 @@
+@@ -37327 +37339 @@
 -     "38749"
 +     "40079"
-@@ -37588 +37588 @@
+@@ -37588 +37600 @@
 -     "38932"
 +     "40262"
-@@ -37850 +37850 @@
+@@ -37850 +37862 @@
 -     "39147"
 +     "40477"
-@@ -38113 +38113 @@
+@@ -38113 +38125 @@
 -     "39330"
 +     "40660"
-@@ -38377 +38377 @@
+@@ -38377 +38389 @@
 -     "39524"
 +     "40854"
-@@ -38642 +38642 @@
+@@ -38642 +38654 @@
 -     "39707"
 +     "41037"
-@@ -38909 +38909 @@
+@@ -38909 +38921 @@
 -     "40119"
 +     "41449"
+@@ -39552 +39564 @@
+-    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
++    ⏎   episode_id text,\n  turn_id text,\n  agent text,\n  chain text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
+@@ -39936,16 +39948,16 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"New session\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"l
+-    ⏎ aunched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\
+-    ⏎ ",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser
+-    ⏎ _screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"versio
+-    ⏎ n\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint
+-    ⏎ \":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\
+-    ⏎ "status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\"
+-    ⏎ ,\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"descr
+-    ⏎ iption\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"s
+-    ⏎ ubagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the
+-    ⏎  context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout
+-    ⏎ .md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecr
+-    ⏎ awl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_sessio
+-    ⏎ n\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":nu
+-    ⏎ ll,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_f
+-    ⏎ rom\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"New session\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"pa
++    ⏎ rent_call_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effo
++    ⏎ rt_source\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"b
++    ⏎ rowser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[]
++    ⏎ ,\"snapshot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/b
++    ⏎ uild.md\",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<
++    ⏎ TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_too
++    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"n
++    ⏎ ame\":\"quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's 
++    ⏎ context.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the m
++    ⏎ aterial and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nex
++    ⏎ us/builtin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\"
++    ⏎ ,\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_ses
++    ⏎ sion\",\"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,
++    ⏎ \"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"sta
++    ⏎ te\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+@@ -39966,16 +39978,16 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
+@@ -40011,16 +40023,16 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
+@@ -40553,17 +40565,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
+@@ -41096,17 +41108,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
+@@ -41642,17 +41654,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
+@@ -42188,17 +42200,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
+@@ -42743,17 +42755,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
+@@ -43289,17 +43301,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
+@@ -43832,17 +43844,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
+@@ -44376,17 +44388,17 @@
+-     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launched
+-    ⏎ _by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"too
+-    ⏎ ls\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screen
+-    ⏎ shot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snapshot\":{\"version\":2,\
+-    ⏎ "origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md\",\"fingerprint\":\"sh
+-    ⏎ a256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status
+-    ⏎ \":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\"read\",\"grep\",\"glob
+-    ⏎ \",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\"quick\",\"description\
+-    ⏎ ":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context.\",\"mode\":\"subagent
+-    ⏎ \",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material and reports the contex
+-    ⏎ t that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/scout.md\",\
+-    ⏎ "fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\
+-    ⏎ "ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"]},\
+-    ⏎ "skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"pe
+-    ⏎ rmission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":null,\"continued_from\":n
+-    ⏎ ull,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":\"finished\",\"since\":
+-    ⏎ <epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",
++     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"read\",\"agent\":\"build\",\"kind\":\"user\",\"general_agent\":null,\"parent_id\":null,\"parent_ca
++    ⏎ ll_id\":null,\"launched_by\":\"user\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_sour
++    ⏎ ce\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_
++    ⏎ exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",\"inspect_session\"],\"disabled_tools\":[],\"snap
++    ⏎ shot\":{\"version\":2,\"origin\":\"created\",\"created\":<epoch>,\"directory\":\"<TMP>/work\",\"agent\":{\"name\":\"build\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/build.md
++    ⏎ \",\"fingerprint\":\"sha256:<measured>\"},\"instructions\":{\"path\":\"<TMP>/work/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"current_instructions\":{\"path\":\"<TMP>/wo
++    ⏎ rk/AGENTS.md\",\"status\":\"missing\",\"bytes\":null,\"sha256\":null},\"workspace\":{\"entry\":false,\"active\":true},\"directory_changes\":0,\"messaging\":{\"active\":true},\"granted_tools\":[\
++    ⏎ "read\",\"grep\",\"glob\",\"bash\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\"],\"child_agents\":[{\"name\":\
++    ⏎ "quick\",\"description\":\"Does a small, self-contained task fast and returns only what the agent that launched it needs to know. For work whose details should stay out of the launcher's context
++    ⏎ .\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/builtin_agents/quick.md\",\"fingerprint\":\"sha256:<measured>\"},{\"name\":\"scout\",\"description\":\"Reads the material
++    ⏎  and reports the context that is relevant to a question or task, with paths, line numbers and quotes. Changes nothing.\",\"mode\":\"subagent\",\"source\":\"builtin\",\"path\":\"<CORE>/nexus/buil
++    ⏎ tin_agents/scout.md\",\"fingerprint\":\"sha256:<measured>\"}],\"tool_order\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_
++    ⏎ fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"browser_screenshot\",\"session\",\"fork\",\"automation\",\"change_session_directory\",\"worktree\",\"message_session\",\"list_session\",
++    ⏎ \"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"direc
++    ⏎ tory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":2,\"state\":nu
++    ⏎ ll,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":<epoch>,\"run_started_at\":<epoch>,\"attention\":{\"state\":
++    ⏎ \"finished\",\"since\":<epoch>,\"reason\":\"finished\",\"session_id\":\"<ses:1>\"}}",

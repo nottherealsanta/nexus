@@ -928,6 +928,17 @@ impl TurnRun {
                             None => return Err(setup(error)),
                         }
                     }
+                    Err(error) if session.kind == "chat" => {
+                        match crate::channel_turn::build_fallback(runtime, &session, &self.live, &error)
+                            .map_err(setup)?
+                        {
+                            Some((built, previous, reason)) => {
+                                preflight = Some((previous, built.agent.model_ref.clone(), reason));
+                                built
+                            }
+                            None => return Err(setup(error)),
+                        }
+                    }
                     Err(error) => return Err(setup(error)),
                 };
                 let history = runtime.store.db().messages(&self.session_id).map_err(|e| setup(e.into()))?;
@@ -976,7 +987,7 @@ impl TurnRun {
                 p.fallback_from = built.as_ref().and_then(|built| built.agent.fallback_from.clone());
             }
             p.builtin_lsp = builtin_lsp;
-            p.manager = session.kind == "manager";
+            p.manager = matches!(session.kind.as_str(), "manager" | "chat");
             p.turn_started = Some(start.started_at);
             let scheduling = run_started.saturating_duration_since(start.started_at).as_secs_f64() * 1000.0;
             p.phases.insert("scheduling".into(), scheduling.max(0.0));

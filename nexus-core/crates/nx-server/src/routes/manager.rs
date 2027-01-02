@@ -57,6 +57,13 @@ pub(crate) fn manager(app: &App) -> Result<Arc<ManagerService>, CoreError> {
     crate::manager::service(&app.runtime)
 }
 
+/// Knuth's service gets the user's direct WhatsApp messages; every other `/api/manager/*` route means Nex.
+fn knuth(app: &App) -> Result<Arc<ManagerService>, CoreError> {
+    crate::manager::attach(&app.runtime, &app.client_views);
+    let registry = crate::manager::registry(&app.runtime)?;
+    registry.service("knuth").ok_or_else(|| CoreError::Internal("agent \"knuth\" is not available".into()))
+}
+
 fn conflict(error: Conflict) -> CoreError {
     let mut payload = Map::new();
     if let Some((key, value)) = error.extra {
@@ -158,14 +165,14 @@ fn manager_file(_app: Arc<App>, mut ctx: Ctx, kind: &'static str) -> Reply {
                     if put {
                         let text = text.unwrap_or_default();
                         if revision.as_ref().is_some_and(|revision| *revision != current) {
-                            return Ok(json!({"error": "conflict", "text": soul::read_soul(&path, true),
+                            return Ok(json!({"error": "conflict", "text": soul::read_soul(&path, false),
                                              "revision": current}));
                         }
                         let written = soul::write_soul(&text, &path).map_err(CoreError::Invalid)?;
                         let revision = soul::soul_revision(&path, None);
                         return Ok(json!({"text": written, "revision": revision, "limit": limit, "applies": applies}));
                     }
-                    let text = soul::read_soul(&path, true);
+                    let text = soul::read_soul(&path, false);
                     let revision = soul::soul_revision(&path, None);
                     json!({"text": text, "revision": revision, "limit": limit, "applies": applies})
                 }
@@ -366,7 +373,14 @@ pub fn message(app: Arc<App>, mut ctx: Ctx) -> Reply {
     Box::pin(async move {
         if ctx.method == "POST" {
             let body = ctx.body().await?;
-            let result = manager(&app)?.send_message(&Value::Object(body)).await.map_err(say_error)?;
+            let nex = manager(&app)?;
+            let old = body
+                .get("origin")
+                .and_then(Value::as_str)
+                .zip(body.get("message_id").and_then(Value::as_str))
+                .is_some_and(|(origin, id)| nex.message_exists(origin, id));
+            let service = if old { nex } else { knuth(&app)? };
+            let result = service.send_message(&Value::Object(body)).await.map_err(say_error)?;
             return Ok(HttpResponse::json(202, &result));
         }
         let origin = ctx.query_param("origin");
@@ -389,7 +403,13 @@ pub fn message(app: Arc<App>, mut ctx: Ctx) -> Reply {
                 wait
             }
         };
-        let Some(result) = manager(&app)?.message_status(origin, message_id, wait).await else {
+        let knuth_service = knuth(&app)?;
+        let result = if knuth_service.message_exists(origin, message_id) {
+            knuth_service.message_status(origin, message_id, wait).await
+        } else {
+            manager(&app)?.message_status(origin, message_id, wait).await
+        };
+        let Some(result) = result else {
             return Err(CoreError::NotFound("no message with that id".into()));
         };
         ok_no_store(&result)

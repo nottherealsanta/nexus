@@ -248,6 +248,7 @@ struct Toolbox {
     host: Arc<dyn Host>,
     hooks: Option<Arc<HookRunner>>,
     turn_id: Option<String>,
+    session_id: Option<String>,
     workspace: std::path::PathBuf,
     file_lock: Option<Arc<tokio::sync::Mutex<()>>>,
     cwd_changed: bool,
@@ -460,6 +461,7 @@ impl Toolbox {
         // Weak: the context may be kept by a kernel after the turn.
         let toolbox = Arc::downgrade(self);
         let mut ctx = ToolContext::new(self.workspace.clone());
+        ctx.session_id = self.session_id.clone();
         ctx.call_id = Some(call_id.to_owned());
         ctx.file_lock = self.file_lock.clone();
         ctx.cwd_changed = self.cwd_changed;
@@ -713,6 +715,7 @@ impl Agent {
             host: host.clone(),
             hooks: self.hooks.clone(),
             turn_id: self.turn_id.clone(),
+            session_id: Some(self.conversation_id.clone()),
             workspace: self.workspace.clone(),
             file_lock: self.file_lock.clone(),
             cwd_changed: self.cwd_changed,

@@ -1,0 +1,5 @@
+--- golden+texts
++++ rust
+@@ -694 +694 @@
+-    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
++    ⏎   episode_id text,\n  turn_id text,\n  agent text,\n  chain text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"

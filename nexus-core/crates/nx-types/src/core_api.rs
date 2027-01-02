@@ -47,6 +47,18 @@ pub struct PromptOptions {
     pub notice: bool,
 }
 
+/// What Core needs to start one General agent automation run session.
+#[derive(Clone, Debug, Default)]
+pub struct RoutineRunRequest {
+    pub agent_id: String,
+    pub automation_id: String,
+    pub automation_name: String,
+    pub firing_id: String,
+    pub title: String,
+    pub limits: Value,
+    pub notify: String,
+}
+
 impl Default for PromptOptions {
     fn default() -> Self {
         Self {
@@ -142,6 +154,15 @@ pub trait CoreApi: Send + Sync {
 
     // Turns and messages.
     fn prompt(&self, session_id: &str, text: &str, options: PromptOptions) -> CoreResult<Value>;
+    /// Create the Manager-kind session of a General agent's routine run, owned by that agent but not its
+    /// current conversation. `Err` when no General agents are wired.
+    async fn create_general_run_session(&self, _request: RoutineRunRequest) -> CoreResult<Session> {
+        Err(CoreError::Internal("General agent routine runs are not available".into()))
+    }
+    /// The agent's memory as a `<manager_memory>` block, or empty.
+    fn general_agent_memory(&self, _agent_id: &str) -> CoreResult<String> {
+        Ok(String::new())
+    }
     async fn interrupt(&self, session_id: &str, reason: &str) -> CoreResult<bool>;
     /// Session ids with a turn task (`turns`).
     fn running_sessions(&self) -> Vec<String>;

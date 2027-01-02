@@ -196,5 +196,26 @@ fn a_fresh_database_has_the_python_schema() {
         .unwrap();
     let version: i64 = db.query_row("pragma user_version", [], |r| r.get(0)).unwrap();
     assert_eq!(version, theirs["version"].as_i64().unwrap());
-    assert_eq!(Value::Array(objects), theirs["objects"]);
+    // Rust adds `manager_audit.agent` (which General agent acted) on top of the Python schema.
+    let mut expected = theirs["objects"].clone();
+    let mut adjusted = false;
+    if let Some(rows) = expected.as_array_mut() {
+        for row in rows {
+            if row.get(0).and_then(Value::as_str) == Some("table")
+                && row.get(1).and_then(Value::as_str) == Some("manager_audit")
+                && let Some(sql) = row.get(3).and_then(Value::as_str)
+            {
+                let with_chain = sql.replacen(
+                    "turn_id text,\n  tool text not null",
+                    "turn_id text,\n  agent text,\n  chain text,\n  tool text not null",
+                    1,
+                );
+                assert_ne!(with_chain, sql, "manager_audit schema changed shape: {sql}");
+                row[3] = json!(with_chain);
+                adjusted = true;
+            }
+        }
+    }
+    assert!(adjusted, "Python schema has no manager_audit table: {}", theirs["objects"]);
+    assert_eq!(Value::Array(objects), expected);
 }

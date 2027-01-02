@@ -1,0 +1,1 @@
+- Browser: browser_exec runs Python that drives a web browser, and browser_screenshot shows you the page. Use it when a page needs clicking, typing or signing in. "nexus" is Nexus's own browser; "user" is the user's, with their sign-ins, and needs a reason. Use it only for pages, never to change files or run programs on the computer.

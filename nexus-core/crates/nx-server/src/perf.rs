@@ -76,6 +76,7 @@ pub struct Request<'a> {
     id: u64,
     started: Instant,
     cpu: f64,
+    wait_seconds: Option<f64>,
 }
 
 /// A finished request's rounded wall and CPU milliseconds, as the `server-timing` header shows them.
@@ -118,9 +119,20 @@ impl Perf {
     }
 
     pub fn begin(&self, route: String, trace: Option<String>) -> Request<'_> {
+        self.begin_with_wait(route, trace, None)
+    }
+
+    /// A request that waits by design: it is not called slow below its `wait` plus one second.
+    pub fn begin_with_wait(&self, route: String, trace: Option<String>, wait_seconds: Option<f64>) -> Request<'_> {
         let (id, started) = (self.next.fetch_add(1, Ordering::Relaxed), Instant::now());
         self.state().inflight.insert(id, (route, started, trace));
-        Request { perf: self, id, started, cpu: cpu_time(libc::CLOCK_THREAD_CPUTIME_ID) }
+        Request {
+            perf: self,
+            id,
+            started,
+            cpu: cpu_time(libc::CLOCK_THREAD_CPUTIME_ID),
+            wait_seconds,
+        }
     }
 
     pub fn end(&self, request: Request<'_>, status: u16, bytes: Option<usize>) -> Timing {
@@ -140,7 +152,11 @@ impl Perf {
             stats.recent.pop_front();
         }
         stats.recent.push_back(wall);
-        if wall >= self.slow_ms {
+        let slow_ms = match request.wait_seconds {
+            Some(wait) => self.slow_ms.max(wait.max(0.0) * 1000.0 + 1000.0),
+            None => self.slow_ms,
+        };
+        if wall >= slow_ms {
             tracing::warn!("slow request {route} {wall:.0} ms ({bytes:?} bytes, trace {trace:?})");
             let row = json!({"at": round3(nx_base::time::now()), "route": route, "status": status, "ms": timing.ms,
                              "cpu_ms": timing.cpu_ms, "bytes": bytes, "trace": trace});
@@ -230,5 +246,22 @@ mod tests {
         assert_eq!(report["inflight"].as_array().unwrap().len(), 1);
         drop(open);
         assert_eq!(perf.json(1.0, &turns)["inflight"], json!([]));
+    }
+
+    #[test]
+    fn waiting_requests_are_not_slow_below_wait_plus_one_second_but_real_slowness_is_logged() {
+        let perf = Perf { slow_ms: 0.0, ..Perf::default() };
+        let request = perf.begin_with_wait("GET /api/channel/outbox".into(), None, Some(0.4));
+        std::thread::sleep(Duration::from_millis(800));
+        perf.end(request, 200, Some(1));
+        let turns = nx_runtime::perf::Perf::new();
+        assert!(perf.json(1.0, &turns)["slow"].as_array().unwrap().is_empty(), "below wait plus one second");
+
+        let request = perf.begin_with_wait("GET /api/manager/message".into(), None, Some(0.4));
+        std::thread::sleep(Duration::from_millis(1450));
+        perf.end(request, 200, Some(1));
+        let report = perf.json(1.0, &turns);
+        assert_eq!(report["slow"].as_array().unwrap().len(), 1);
+        assert_eq!(report["slow"][0]["route"], "GET /api/manager/message");
     }
 }

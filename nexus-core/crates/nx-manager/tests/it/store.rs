@@ -47,6 +47,7 @@ async fn a_manager_episode_is_in_snapshot_but_not_user_only_store_queries() {
     let rig = TestRig::new();
     let episode = run_a_manager_turn(&rig).await;
     assert_eq!(episode.kind, "manager");
+    assert_eq!(episode.title, "Nex");
     assert!(!rig.store.db().messages(&episode.id).unwrap().is_empty());
 
     let user_sessions = rig.store.db().sessions(None, "include", Some("user")).unwrap();
@@ -71,6 +72,9 @@ async fn a_manager_episode_is_in_snapshot_but_not_user_only_store_queries() {
     let sessions = snapshot["sessions"].as_array().unwrap();
     let listed = sessions.iter().find(|s| s["id"] == json!(episode.id)).expect("episode in snapshot");
     assert!(listed["project_id"].is_null(), "{listed}");
+    assert_eq!(listed["general_agent"], json!("nex"));
+    assert_eq!(listed["last_user_message"], json!("what's going on?"));
+    assert!(listed["ticket"].is_null());
     assert_eq!(
         snapshot["projects"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect::<Vec<_>>(),
         vec![json!("nexus")]
@@ -120,6 +124,8 @@ async fn stream_carries_a_manager_episodes_events_and_log_keeps_them() {
         .find(|e| e["session_id"] == json!(episode.id) && e["type"] == json!("session.created"))
         .expect("session.created for the episode");
     assert_eq!(created["data"]["kind"], json!("manager"));
+    assert_eq!(created["data"]["title"], json!("Nex"));
+    assert_eq!(created["data"]["general_agent"], json!("nex"));
     assert!(created["data"]["project_id"].is_null(), "{created}");
     assert!(
         events.iter().any(|e| e["session_id"] == json!(episode.id) && e["type"] == json!("message.added")),
@@ -150,8 +156,14 @@ async fn a_manager_session_json_is_minimal_and_never_a_user_session() {
     let episode = run_a_manager_turn(&rig).await;
     let data = rig.service.session_json(&episode);
     assert_eq!(data["kind"], json!("manager"));
+    assert_eq!(data["general_agent"], json!("nex"));
+    // An old episode created before general agents still reports Nex.
+    let mut old = episode.clone();
+    old.title = "Manager".into();
+    assert_eq!(rig.service.session_json(&old)["general_agent"], json!("nex"));
     assert_eq!(data["model"], json!("mock/manager_demo"));
     assert_eq!(data["children"], json!([]));
+    assert_eq!(data["last_user_message"], json!("what's going on?"));
     assert!(data.get("snapshot").is_none(), "{data}");
 }
 

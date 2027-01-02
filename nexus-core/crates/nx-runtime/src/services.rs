@@ -18,9 +18,20 @@ pub trait Services: Send + Sync {
     async fn shutdown_manager(&self);
     /// `manager.session_json`.
     fn manager_session_json(&self, session: &nx_types::Session) -> Result<serde_json::Value, nx_types::CoreError>;
+    /// `manager.session_jsons`: many Manager session summaries with batched lookups.
+    fn manager_session_jsons(
+        &self,
+        sessions: &[nx_types::Session],
+    ) -> Result<Vec<serde_json::Value>, nx_types::CoreError> {
+        sessions.iter().map(|session| self.manager_session_json(session)).collect()
+    }
     /// `manager.build_agent`: the frozen snapshot's provider, prompt and tools, the episode's messages and
     /// `max_steps 10` as an [`nx_types::AgentSpec`]. `None` when no Manager is wired.
     fn manager_agent(&self, _session: &nx_types::Session) -> Result<Option<nx_types::AgentSpec>, nx_types::CoreError> {
+        Ok(None)
+    }
+    /// A channel chat's frozen snapshot tools and prompt (`kind == "chat"`).
+    fn channel_agent(&self, _session: &nx_types::Session) -> Result<Option<nx_types::AgentSpec>, nx_types::CoreError> {
         Ok(None)
     }
     /// `automations.session_tag`.
@@ -62,6 +73,25 @@ pub trait Services: Send + Sync {
         content: &serde_json::Value,
         project_id: Option<&str>,
     ) -> Result<(), String>;
+    /// Start one General agent routine run session (`kind: manager`, `launched_by: automation`).
+    async fn create_general_run_session(
+        &self,
+        _request: nx_types::RoutineRunRequest,
+    ) -> Result<nx_types::Session, nx_types::CoreError> {
+        Err(nx_types::CoreError::Internal("General agent routine runs are not available".into()))
+    }
+    /// The General agent's memory as a `<manager_memory>` block, or empty.
+    fn general_agent_memory(&self, _agent_id: &str) -> Result<String, nx_types::CoreError> {
+        Ok(String::new())
+    }
+    /// `tell_user` in a General agent routine run.
+    async fn routine_tell(&self, _session_id: &str, _args: &serde_json::Value) -> Result<String, nx_types::ToolError> {
+        Err(nx_types::ToolError::new("tell_user is only for a General agent routine run"))
+    }
+    /// `nothing_to_tell` in a General agent routine run.
+    fn routine_nothing(&self, _session_id: &str) -> Result<String, nx_types::ToolError> {
+        Err(nx_types::ToolError::new("nothing_to_tell is only for a General agent routine run"))
+    }
     /// The ticket whose current session is this one: `{id, title}`.
     fn ticket_for_session(&self, _session_id: &str) -> Option<serde_json::Value> {
         None

@@ -1,7 +1,7 @@
 # 103 — Named agents in General
 
-State: **steps 1, 2, 3 and 5a built on `feat/named-agents`, running on the test Nexus** (2027-01-02), merged with `main`'s
-Tickets but not on `main`: the user wants it really good first. Voice (step 6) is
+State: **steps 0 to 3 and 5a on `main`** (2027-01-02), not released. The user chose to merge now and test over the next
+days. Voice (step 6) is
 researched and waits for the user. Direction and reasons: [101](101-connections.md).
 
 ## Goal
@@ -123,11 +123,9 @@ The user asking in a group gets the same limit, because others read the answer. 
 
 ## Steps
 
-- [x] 0. General on the rail, and WhatsApp chats visible in Rune. Built on `nexus-rune` `feat/whatsapp-chats` (`98afc28`), not
-      merged.
+- [x] 0. General on the rail, and WhatsApp chats visible in Rune. On `main` since 2027-01-02.
 - [x] 1. Agents on disk: load, check, migrate the Manager's soul and memory to Nex. Still one agent running. Behaviour
-      unchanged, apart from the name and his character. Built on `feat/named-agents` (2027-01-01), not on `main`: it
-      waits for Tickets and for use on the test Nexus.
+      unchanged, apart from the name and his character. On `main` since 2027-01-02.
 - [x] 2. Several agents: conversation, queue, turn, confirmations, model and audit per agent. Voice stays one call at a
       time. Annie can be written to in General. Built as one Manager service per agent, so that nothing can mix;
       toolboxes take effect here. An agent's toolboxes divide the work; they are not a sandbox (`browser_exec` runs
@@ -141,11 +139,11 @@ The user asking in a group gets the same limit, because others read the answer. 
 - [ ] 5b. Passing a friend's question on to the user. Needs outgoing messages ([104](104-routines.md), step 2).
 - [ ] 6. Voice as the agent itself: the experiment above, then the design it points to.
 - [ ] 7. Toolboxes: the format, then *meetings* and *location* for Annie.
-- [ ] 8. General in Rune. Done on `nexus-rune` `feat/whatsapp-chats`: rows with the agent's name, New conversation with an
+- [ ] 8. General in Rune. Done, on `main`: rows with the agent's name, New conversation with an
       agent, the user's words without the context block, tickets of all projects. Left: New agent, edit character and
       memory.
 
-Steps 1 to 5 are Core, in this order, each on `main` only after it was used on the test Nexus. Step 8 can follow step 2.
+Steps 1 to 5 are Core, in this order. Step 8 can follow step 2.
 
 ## Voice: the voice is the agent (researched 2027-01-01)
 

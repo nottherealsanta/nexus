@@ -116,8 +116,8 @@ The phone ([100](100-phone.md)) is the last resort, for apps with no connection 
 
 ## Order of work
 
-- [ ] 1. Land what is in flight: [tickets](102-tickets.md), then WhatsApp groups ([98](98-whatsapp.md)), then named agents
-      ([103](103-named-agents.md)), whose branch already contains the groups.
+- [x] 1. Land what is in flight: [tickets](102-tickets.md), WhatsApp groups ([98](98-whatsapp.md)), named agents
+      ([103](103-named-agents.md)) and routines ([104](104-routines.md)). On `main` since 2027-01-02.
 - [ ] 2. **The umbrella reminder, end to end** on the test Nexus ([104](104-routines.md)): Annie, one routine, one WhatsApp
       message. It tests the whole chain without money or a new account.
 - [ ] 3. Read-only: calendar, then orders and deliveries from email.

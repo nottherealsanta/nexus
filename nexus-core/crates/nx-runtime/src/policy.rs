@@ -383,7 +383,7 @@ impl Runtime {
         // The Manager is pull-only: a background job's result is context for the next user turn, never a new
         // turn or speech on its own. During an active turn it goes through the inbox so it lands after the
         // current tool result and before the next model call.
-        let manager = session.kind == "manager";
+        let manager = matches!(session.kind.as_str(), "manager" | "chat");
         let busy = self.has_turn(session_id);
         // A held session saves notices as context; nothing may start a new turn for it before the hold lifts.
         let held = self.is_rate_held(session_id);

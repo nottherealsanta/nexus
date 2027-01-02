@@ -383,6 +383,8 @@ create table if not exists manager_audit (
   time real not null,
   episode_id text,
   turn_id text,
+  agent text,
+  chain text,
   tool text not null,
   target text,
   heard text,

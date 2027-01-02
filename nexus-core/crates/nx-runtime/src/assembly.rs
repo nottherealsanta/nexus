@@ -213,6 +213,9 @@ impl Runtime {
         if session.kind == "manager" {
             return crate::manager_turn::build(self, session, live);
         }
+        if session.kind == "chat" {
+            return crate::channel_turn::build(self, session, live);
+        }
         let snapshot = self.snapshot_for(session)?;
         let spec = &snapshot["agent"];
         let reference = self.resolve_model(session, spec)?.0;

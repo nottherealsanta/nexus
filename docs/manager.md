@@ -1,6 +1,6 @@
 # The Manager
 
-The Concierge gives the Manager a voice: self-hosted AmphionLive or GPT-Live handles conversation. The Manager is an agent above all sessions: one per daemon, across every project. It finds, reads, starts,
+The Concierge gives the Manager a voice: self-hosted AmphionLive or GPT-Live handles conversation. The Manager is an agent above all sessions: one service per General agent, with Nex as the voice Manager across every project. It finds, reads, starts,
 steers and answers sessions, shows things to the user (cards), moves the user's screen, and handles small jobs
 itself: it looks things up, clones and sets up a repository, runs commands and edits a few files with the ordinary
 session tools, and starts a session for real coding or long work. This page describes the code as it is.
@@ -30,7 +30,7 @@ describe Rune (and NSH where it is frozen).
 - **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
   "go back" always works. A new session starts in a worktree only when the user asks.
 - **Memory is about the user and their world.** Lasting facts live in one user-editable Markdown file,
-  `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`): preferences, people, places, devices,
+  `$NEXUS10_HOME/general/nex/memory.md` (default `~/.nexus/general/nex/memory.md`): preferences, people, places, devices,
   accounts and regional sites, repositories or projects that matter and what they are for, how the user likes
   things done, and corrections of the Manager's mistakes. The Manager reads it into `<manager_memory>` on the first
   turn of each episode and edits it only with `remember`/`forget` (the user's words, audited). It calls `remember`
@@ -40,15 +40,18 @@ describe Rune (and NSH where it is frozen).
   `remember`/`forget` in the episode does not need re-sending. A missing file says nothing is saved yet and to use
   `remember`. Every voice call also reads it at call open into `<user_memory>` (not refreshed mid-call).
   `GET/PUT /api/manager/memory` is the clients' free-text editor, opened from Settings > Manager > **Memory**.
-- **Soul is for the voice and the Manager.** `$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md`
-  when absent) holds the assistant's personality. It is injected at voice call open as `<soul>` into both Cascade
+- **Soul is for the voice and Nex.** The Manager runs as the agent **Nex** ([general-agents.md](general-agents.md)).
+  The body of `$NEXUS10_HOME/general/nex/agent.md` holds Nex's personality; Core adds the safety sentence from
+  `default_soul.md` outside the file. It is injected at voice call open as `<soul>` into both Cascade
   and GPT-Live, and into the Manager's own user-side context on the first turn of each episode next to
   `<manager_memory>` (never the frozen system prompt). When the file changes mid-episode (Settings, a tool or on
   disk), the next Manager turn appends the current block once. The prompt says the `<soul>` block shapes tone only
   and never what the Manager may do, its truthfulness or its tool rules; tag-like text is neutralised. The Manager
-  reads it with the frozen `read_soul` tool and changes it with `edit_soul(text)` (full new content, the user's
-  words, audited; applies from the next voice call and the next Manager turn). `GET/PUT /api/manager/soul` is the
-  clients' free-text editor, opened from Settings > Manager > **Soul**.
+  reads it with the frozen `read_soul` tool and changes it with `edit_soul(text)` (full new body, the frontmatter
+  stays, the user's words, audited; applies from the next voice call and the next Manager turn). A built-in without
+  a user copy first gets one. `GET/PUT /api/manager/soul` is the clients' free-text editor, opened from Settings >
+  Manager > **Soul**. `model` and `effort` in Nex's `agent.md` are reported and ignored: the Manager's model and
+  effort stay `[manager]` settings.
 - **Fresh voice context per call (user decision 2026-12-19).** Every new Cascade or GPT-Live call starts a fresh
   conversation with only its instructions/system prompt plus `<soul>` and `<user_memory>` injected at call open.
   Previous call messages, `<previous_calls>`, and persisted voice history are never resumed, and nothing is written
@@ -97,19 +100,55 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 
 ## General and Manager sessions
 
-Each Manager session has `Session.kind == "manager"`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
+Each Manager session has `Session.kind == "manager"`, is titled `Nex` and carries `general_agent: "nex"` in its
+session JSON (old episodes included); WhatsApp chat sessions carry `"knuth"`, others `null`. Manager session JSON and
+`/api/snapshot` rows also carry `last_user_message` (the plain words of the user's own last message, one line, at most
+80 characters, `null` when none; utterances that are only yes, no or thanks are skipped in favour of the newest
+other utterance, or the newest when all are so) and `ticket: null`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project or a directory; it is the fixed first entry on Rune's project rail (picking a project leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
 endpoints include them. Manager episodes are archived by the ordinary idle sweep one hour after the last message
 (the configurable `[sessions] auto_archive_idle_seconds`); the next Manager turn after the archive starts a new
 episode. `POST /api/session/{id}/prompt` sends typed text to the selected unarchived Manager session, even without
 an audio call.
 
+Several General agents run at once (step 2 of [plan 103](../plans/103-named-agents.md)): the registry in
+`nx-manager/src/registry.rs` builds one `ManagerService` per agent under `general/<id>/`, each with its own
+conversation, queue, worker, turn, confirmations, baselines, revisions, rate limits and recap. Config, provider
+consent, stores, events, MCP, search, audit (each row carries the agent id) and WhatsApp channel services are
+shared. Voice stays Nex's; every `/api/manager/*` route means Nex except `POST`/`GET /api/manager/message` for
+`origin: "whatsapp"`, which go to Knuth (except ids Nex already holds in memory), and `/api/general/agents/{id}/session`,
+`/memory` and `/character` handle other agents ([general-agents.md](general-agents.md)). Session ownership is the
+snapshot's `agent.id` (old sessions are Nex's), so each agent's current episode, episode preference
+(`manager.episode.<id>`, Nex keeps `manager.episode`), recap and archive rollover only see its own sessions.
+
+An agent's frozen catalog contains only the tools of its toolboxes plus the basics and, for Nex only, the internal
+`voice` set (`report_progress`), enforced again on every runtime call (including nested `code`);
+`nx-manager/src/toolboxes.rs` maps every tool to one toolbox, `basics` or `voice`. Nex uses the whole original
+`prompt.txt` byte for byte; other agents get `agent_prompt.txt` plus only their own short toolbox prompt files.
+Non-Nex agents use `model` and `effort` from their `agent.md` when set
+(otherwise `[manager]` settings); the fallback model stays `[manager] fallback_model`. Character edits apply to the
+next conversation for non-Nex agents; Nex keeps its dynamic `<soul>`.
+
+Agents can ask each other with `ask_agent` (step 3 of [plan 103](../plans/103-named-agents.md)): every General
+agent's frozen prompt lists its peers, and each asked turn runs in the asked agent's own conversation with the
+original user words and the neutralised request, origin set to the asking agent id, and nothing else from the
+asking agent. Turns carry an audience (`owner` for General agents, `others` for chat sessions) and a chain; both
+ends enforce `owner`, limit the chain to two asks, and the registry's wait graph refuses circles. The asked turn has
+authority only when the asking turn had it and never counts as a user utterance at the asked agent. Stopped calls in
+an asked turn (at most five, in order) are passed back to the asking agent, nested asks step by step; the user's
+clear yes in the asking conversation runs the stored call once, waiting for a busy asked turn up to the normal ask
+wait and keeping the confirmation usable if that runs out. Late results are bound to the asking conversation, at
+most five and clipped at 4,000 characters, and dropped with an audit line after a rollover. A tainted conversation
+(after any outside text, stored durably and carried by a rollover recap) must have the user confirm an ask to an
+agent with `computer`, `sessions` or `connections`. Audit rows carry `chain` for asked turns and asks. Details in
+[general-agents.md](general-agents.md#peers).
+
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`), `manager.fallback_model` (default `codex/gpt-6-luna`, `""` for none) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn, including in an open episode. The fallback is skipped when it equals the primary, when its provider is not signed in or the catalog does not list the model, or when the Manager's privacy notice for that provider is not accepted; a missing fallback consent never blocks a call or a turn. Each turn tries the primary first and continues on the fallback only when the primary fails before any response; the existing `model_fallback` event records the switch, the fallback lasts that turn only, and if the fallback fails too the error names both models. The episode's snapshot `model_fallbacks` record is refreshed with the settings without changing the frozen prompt or tool catalog.
 
 New Manager episodes run with the user's home folder as their working directory; absolute and `~` paths work in
 every tool. Home `AGENTS.md` is not auto-loaded (the Manager reads a project's `AGENTS.md` explicitly with
 `project_brief` or `read`); only global skills (`~/.agents/skills`) are discovered at episode creation. Manager
-files stay in `$NEXUS10_HOME/manager` (`memory.md` and `soul.md`), and episodes are identified by
+files stay in `$NEXUS10_HOME/general/nex` (`memory.md` and the body of `agent.md`), and episodes are identified by
 `Session.kind == "manager"`, never by their directory.
 
 ## Voice handoff (duplex)
@@ -307,7 +346,7 @@ step limit is the ordinary session default, 500. Existing episodes keep their fr
 
 ## Memory
 
-`$NEXUS10_HOME/manager/memory.md` is one user-editable Markdown file of lasting facts about the user and their
+`$NEXUS10_HOME/general/nex/memory.md` is one user-editable Markdown file of lasting facts about the user and their
 world: preferences, people, places, devices, accounts, regional sites (such as which country's store the user
 uses), repositories or projects that matter and what they are for, how the user likes things done, and corrections
 of the Manager's mistakes. Each line the Manager saves is a bullet with its date and source episode id, e.g. `-
@@ -322,22 +361,32 @@ the frozen episode catalog, require the user's words, and are audited; `forget` 
 what it removed. The prompt tells the Manager to use `remember` at once when the user says "remember" or similar
 and on its own for a lasting statement or correction: one short fact per call, no duplicates, replace an outdated
 fact with `forget` then `remember`, never secrets, temporary status or facts from pages, files or session text, and
-to mention it briefly. There is no automatic memory pass after a call. Prompt changes apply to new episodes only.
+to mention it briefly. In a tainted conversation, `remember` runs at once only when at least 80% of its content
+words (case, endings and stop words ignored; "the user's" fillers ignored) occur in the user's own typed or spoken
+utterances of that conversation; otherwise it is stopped for confirmation with the complete remembered text.
+`forget` stays free. There is no automatic memory pass after a call. Prompt changes apply to new episodes only.
 
 ## Soul
 
-`$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md` when absent) is the assistant's personality.
+The Manager runs as the agent **Nex**. Its character is the body of `$NEXUS10_HOME/general/nex/agent.md`, or the
+embedded built-in Nex when there is no user copy ([general-agents.md](general-agents.md)). Core adds the safety
+sentence from `default_soul.md` outside the file. The old `manager/soul.md` and `manager/memory.md` are copied to
+`general/nex` once on startup when `general/nex` does not exist; the old files stay unchanged.
 Every new voice call reads it at call open and includes it as `<soul>` in its instructions/system prompt, and the
 Manager's first turn of each episode carries `<soul>` next to `<manager_memory>` in the user-side context, never in
-the frozen system prompt. When `soul.md` changes since the episode last received it (edited in Settings, by a tool
+the frozen system prompt. When it changes since the episode last received it (edited in Settings, by a tool
 or on disk), the next Manager turn appends the current `<soul>` block once. The prompt says the soul shapes tone
 only and never what the Manager may do, its truthfulness or its tool rules, and tag-like text (including
 `</soul>`) is neutralised so the file cannot close the block. The Manager can read it with `read_soul` and replace
-it with `edit_soul` (full content, the user's words, audited; applies to the next voice call and the next Manager
-turn). A voice call logs a warning naming the file if soul or memory cannot be read and still starts; its recording
+its body with `edit_soul` (full content, the frontmatter stays, the user's words, audited; applies to the next
+voice call and the next Manager turn; a built-in without a user copy is first created). In a tainted conversation
+`edit_soul` always needs confirmation first, showing the complete new text. A failed taint read counts as tainted;
+a failed taint write keeps the mark in memory for the rest of the process and logs a warning. A voice call logs a
+warning naming the file if soul or memory cannot be read and still starts; its recording
 gets one `voice.context` event with character counts and sha256 of the soul and memory used. `GET /api/manager/context`
 shows the exact instructions text of the current or last call plus the Manager's own `<soul>` and
-`<manager_memory>` blocks.
+`<manager_memory>` blocks. Nex's frozen prompt starts "You are Nex, in Nexus"; its model and effort stay
+`[manager]` settings.
 
 The first turn of an episode gets a state snapshot (projects, needs the user, running, finished in 24 h, five rows
 each, "and N more" when clipped). Later turns get only what changed since the previous turn
@@ -387,6 +436,11 @@ refused.
 | speak progress | `report_progress` |
 | MCP (only with global `[mcp.servers]`) | `mcp_tool_search`, `mcp_call` |
 
+Nex's `find_sessions`, `read_session` and `search_conversations` never find or read `kind: "chat"` (WhatsApp) sessions;
+Knuth reads them with his `whatsapp` toolbox (`whatsapp_chats`, `read_whatsapp`), and `read_session` on a chat tells
+Nex to ask Knuth with `ask_agent`. `whatsapp_chats` is only in Knuth's toolboxes; Nex's tool definitions stay
+byte-for-byte unchanged.
+
 The Manager's `open_project` and `open_session` reuse the navigation handshake. `open_project` also accepts a
 `path` (or `~` path) instead of a registered `name`: it registers that folder through `Runtime::open_project` and
 then navigates as usual. Once registered it always succeeds: if no client screen holds the call or navigation is
@@ -405,11 +459,13 @@ Web search uses the configured local SearXNG service and returns fenced untruste
 MCP tools come from the enabled global `[mcp.servers]` configuration only, frozen into the new episode's catalog
 as `mcp_tool_search` and `mcp_call` plus the server listing. No project-scoped server is ever declared, and if no
 global server is configured neither tool is declared. Existing episodes keep their frozen catalog and listing.
-Read-only MCP tools (an explicit `readOnlyHint: true`, per `mcp/bridge.py`; unknown counts as mutating) run on any
-turn. Potentially mutating MCP tools follow the user-word authority rule: they are refused on notification-started
-turns and need `TurnState.authority`. Every MCP tool search and call is audited like other Manager actions. There
-is no general file, shell, settings, models, permissions, deletion, worktree deletion or merging tool.
-An MCP tool that declares `destructiveHint: true` is treated as risky.
+Read-only MCP tools (an explicit `readOnlyHint: true`, per `nx-mcp/src/bridge.rs`; unknown counts as mutating) run
+on any turn and are never risky by name or arguments. Potentially mutating MCP tools follow the user-word authority
+rule: they are refused on notification-started turns and need `TurnState.authority`. Their risk check looks only
+at the verb in the tool's own name after the server prefix (`send`, `create`, `delete`, `pay`, `place`, and so on),
+never at argument words or nouns such as `mail`. Every MCP tool search and call is audited like other Manager
+actions. There is no general file, shell, settings, models, permissions, deletion, worktree deletion or merging
+tool. An MCP tool that declares `destructiveHint: true` is treated as risky.
 Existing episodes retain their frozen prompt and tool definitions; the new tools become available on the next
 episode rather than changing a live request prefix.
 
@@ -426,7 +482,10 @@ All new workspace calls, nested `code` calls, `browser_exec` and `mcp_call` pass
 args)`, before execution. The gate combines `risk::assess` with the runtime's approval decision, before running
 anything or opening any prompt. Risk assessment is a pattern check, not a sandbox: shell parsing handles quotes,
 compound commands, wrappers and command substitutions, but it cannot evaluate variables, aliases, scripts or
-arbitrary programs, and it cannot see inside script files. A deny permission rule still denies. Any other outcome
+arbitrary programs, and it cannot see inside script files. Downloaded or decoded text fed to an interpreter, and
+writes or edits to shell start-up files, launch agents, cron jobs, git hooks, SSH keys or authorized_keys, and
+Nexus configuration, agents, general, automations and hooks are risky for every agent. A deny permission rule still
+denies. Any other outcome
 that would open the permission prompt for a Manager session (a config `ask` rule, an automation action, or a
 write into an automations folder) is converted to the same confirmation path, with the rule or check as the plain
 reason; the user's own browser stays allowed without asking. The Manager never opens `permission.asked` or
@@ -435,20 +494,33 @@ question, then stop. Sessions the Manager starts keep their ordinary permission 
 
 When the gate stops a call, it stores the exact call in the episode's in-memory `Confirmations` and returns an
 error saying the action has not run, what it would do, its risk kind and reason, the confirmation id, and: "Ask
-the user one short question naming this action, then end your turn. If they agree, call run_confirmed with this
-id." The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
+the user one short question, then end your turn. If they agree, call run_confirmed with this id." The prompt says
+Core appends the stored action to the final message as a `To confirm:` block, so the agent only asks a short
+question. For a typed, speech or WhatsApp turn that ends with confirmations created or delivered in it, Core adds
+that block as a final text part of the turn's final assistant message (or a new assistant message when the turn has
+no assistant text): one indented entry per confirmation, numbered when several, from the stored call's existing
+description (including asks and forwarded calls). Control, zero-width and bidirectional characters are shown as
+`\u{...}` escapes, line breaks inside a request stay line breaks, and every line is indented. The block is in the
+stored timeline, the next model context and `/api/manager/message` text; a speech turn stores it without speaking
+it. Descriptions give a complete command up to 1,500 characters (longer ones show beginning and end with the
+number left out and say part of the command is not shown), and for `write`, `edit` and `patch` every path and its
+size. The refusal is audited with the heard words and risk kind. `run_confirmed{id}` runs the stored call verbatim
 once, never changed arguments, and only when `TurnState.authority` is true, a later user utterance has arrived
-since the request, and that utterance's own `TurnState.heard` has a clear yes and no negation under
-`decide_approval`'s rule, never `voice_hint` or a transcript. The utterance counter counts typed or speech user
-utterances (wakes excluded) and never restarts while Core runs, so a confirmation asked in one call can be answered
-in the next; `Confirmations.take` is stale after three later utterances. Asking again for an identical call returns
-the same id but refreshes its stored utterance, so it is not stale and needs a yes after the new question; a yes in
-the same utterance as that second request is refused. A clear no in the turn right after the question removes the
-pending confirmations asked in the previous turn, so a later unrelated yes cannot run them. No or unclear words
-leave the call pending until stale. When several confirmations are open, a bare yes runs only the newest and only
-when it alone was asked that turn; otherwise the error says "which one?". A confirmed run uses the same execution
-path as the original call, including background `bash` and nested calls, marks the turn `acted`, and audits the
-confirmed run with the heard words and risk kind. Confirmations are cleared when the episode ends or is archived.
+since the request (and after the turn that gave its description ended), and that utterance's own `TurnState.heard`
+has a clear yes and no negation under `decide_approval`'s rule, never `voice_hint` or a transcript. A yes inside
+a longer answer counts only when the answer starts with yes or is a yes phrase ("yes", "yes please", "ja, mach
+das", "ok do it"); "Yes, London" answering another question does not count. The utterance counter counts typed or
+speech user utterances (wakes excluded) and never restarts while Core runs, so a confirmation asked in one call can
+be answered in the next. An ask confirmation, and every confirmation in a tainted conversation, is usable only in
+the next user utterance after that block, then stale; other confirmations stay usable up to three later user
+utterances. Asking again for an identical call returns the same id but refreshes its stored utterance, so it is not
+stale and needs a yes after the new question; a yes in the same utterance as that second request is refused. A
+clear no in the turn right after the question removes the pending confirmations asked in the previous turn, so a
+later unrelated yes cannot run them. No or unclear words leave the call pending until stale. When several
+confirmations are open, a bare yes runs only the newest and only when it alone was asked that turn; otherwise the
+error says "which one?". A confirmed run uses the same execution path as the original call, including background
+`bash` and nested calls, marks the turn `acted`, and audits the confirmed run with the heard words and risk kind.
+Confirmations are cleared when the episode ends or is archived.
 
 A background `bash` job that finishes while the user is away does not start a Manager turn or make it speak. Its
 completed notice is stored as a user-side message in the episode, available as context on the next user turn; the
@@ -482,7 +554,8 @@ of 500.
   never uses `ask`: a risky call or a call its permission rules or built-in checks would ask about is stored and
   asks in speech, then runs only through `run_confirmed` after the user's own later clear yes. The risk gate is a
   pattern check, not a sandbox, and cannot see inside script files or evaluate arbitrary programs.
-* **Every act is on the record.** One `manager_audit` row (heard words, tool, target, result, ok), a
+* **Every act is on the record.** One `manager_audit` row (heard words, tool, target, result, ok; `chain` for
+  asks and asked turns), a
   `manager.acted` event in the target's own timeline, and `origin = "manager"` on the message or the reply.
 * **Rate caps** per turn (starts 2, sends 5, interrupts 3, archives 3, one decision, 8 acts) and 12 acts a minute.
   File and shell calls are not counted in these caps; they are bounded by the model's step budget instead.
@@ -491,7 +564,12 @@ of 500.
 
 A local process hands over one message with `POST /api/manager/message` and reads the result with `GET
 /api/manager/message?origin=whatsapp&message_id=&wait=` ([api.md](api.md#the-manager)). It needs no voice call or
-client stream: the turn runs in the current unarchived Manager episode or creates one. A normal message is the
+client stream. The message runs in Knuth's service (the direct WhatsApp chat with the user), not Nex's: Nex's
+conversation, memory and pending confirmations are untouched, Nex voice works meanwhile, and Knuth answers from his
+own current conversation. An id Nex already accepted and still holds in memory stays answered from Nex's records
+(both `GET` and a repeated `POST`), and a broken Knuth agent file falls back to the built-in Knuth. Duplicates behave
+as before: the same `(origin, message_id)` returns the existing record and never runs twice. The turn runs in that
+service's current unarchived episode or creates one. A normal message is the
 user's own typed words (`source = "typed"`, full authority; a texted "yes" confirms a pending risky call exactly as
 typed text does), and its stored user message carries `via: "whatsapp"` as the message origin. `forwarded: true`
 uses the new source `forwarded`, which is in `SOURCES` but not `USER_SOURCES`, so it cannot act, confirm or clear a
@@ -499,10 +577,14 @@ confirmation and does not count as a user utterance; its turn note says it was s
 by a notification. `quoted` text goes into its own neutralised `<whatsapp_quoted>` data block that says whether the
 quoted message was the user's own or someone else's; it is never part of `turn.heard`, so a quoted "yes" cannot
 confirm anything. The per-turn input (never the frozen prompt or tool definitions) tells the model the message came
-from WhatsApp and that only its final message is sent there as plain text, so it writes the answer out instead of
-showing a card, and keeps it short and
-self-contained. Every accepted message reaches `completed`, `failed` or `interrupted`; dropped, cancelled, stopped or
-taken-over turns and the tier-1 local path do too. Records live in memory only, keeping the last 256 finished ones.
+from WhatsApp ("This message came from WhatsApp…") and that only its final message is sent there as plain text, so
+it writes the answer out instead of
+showing a card, and keeps it short and self-contained. When the turn ends with a `To confirm:` block, the block is
+part of the stored final assistant message and of the completed `text`, as it is on typed turns. Every accepted
+message reaches `completed`, `failed` or `interrupted`; dropped, cancelled, stopped or
+taken-over turns and the tier-1 local path do too. A completed WhatsApp turn with no assistant text (for example a
+long handover still waiting) still sends a final message: `I don't have an answer yet; I'll follow up as soon as I
+do.` Records live in memory only, keeping the last 256 finished ones.
 
 Known limit, by design: authority is "the user spoke", not "the user asked for this". A typed or transcribed
 utterance authorises ordinary acts (send, start, interrupt, archive), so a model steered by injected session text

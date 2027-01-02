@@ -175,8 +175,8 @@ impl Db {
                 None => project.path.clone(),
             },
         };
-        if !matches!(new.kind.as_str(), "user" | "manager" | "btw") {
-            return Err(Error::value("kind must be 'user', 'manager' or 'btw'"));
+        if !matches!(new.kind.as_str(), "user" | "manager" | "btw" | "chat") {
+            return Err(Error::value("kind must be 'user', 'manager', 'btw' or 'chat'"));
         }
         let last_user = new
             .inherit
@@ -333,7 +333,7 @@ impl Db {
     pub fn sessions(&self, project_id: Option<&str>, archived: &str, kind: Option<&str>) -> Result<Vec<Session>> {
         let mut clause = archive_clause(archived)?.to_owned();
         if let Some(kind) = kind {
-            if !matches!(kind, "user" | "manager" | "detached" | "btw") {
+            if !matches!(kind, "user" | "manager" | "detached" | "btw" | "chat") {
                 return Err(Error::value("invalid session kind"));
             }
             clause.push_str(&format!(" and kind = '{kind}'"));
@@ -711,7 +711,7 @@ impl Db {
         Ok(())
     }
 
-    /// One row for every Manager act.
+    /// One row for every Manager act (Nex's default for callers that predate named agents).
     #[allow(clippy::too_many_arguments)]
     pub fn add_audit(
         &self,
@@ -723,10 +723,43 @@ impl Db {
         episode_id: Option<&str>,
         turn_id: Option<&str>,
     ) -> Result<i64> {
+        self.add_audit_for("nex", tool, target, heard, ok, result, episode_id, turn_id)
+    }
+
+    /// One row for every Manager act, with the General agent that did it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_audit_for(
+        &self,
+        agent: &str,
+        tool: &str,
+        target: Option<&str>,
+        heard: Option<&str>,
+        ok: bool,
+        result: &str,
+        episode_id: Option<&str>,
+        turn_id: Option<&str>,
+    ) -> Result<i64> {
+        self.add_audit_for_chain(agent, tool, target, heard, ok, result, episode_id, turn_id, None)
+    }
+
+    /// One row for every Manager act, with the agent that did it and the request path when asked.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_audit_for_chain(
+        &self,
+        agent: &str,
+        tool: &str,
+        target: Option<&str>,
+        heard: Option<&str>,
+        ok: bool,
+        result: &str,
+        episode_id: Option<&str>,
+        turn_id: Option<&str>,
+        chain: Option<&str>,
+    ) -> Result<i64> {
         let result: String = result.chars().take(2000).collect();
         self.exec(
-            "insert into manager_audit (time, episode_id, turn_id, tool, target, heard, ok, result) values (?, ?, ?, ?, ?, ?, ?, ?)",
-            (now(), episode_id, turn_id, tool, target, heard, i64::from(ok), result),
+            "insert into manager_audit (time, episode_id, turn_id, agent, chain, tool, target, heard, ok, result) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (now(), episode_id, turn_id, agent, chain, tool, target, heard, i64::from(ok), result),
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -744,6 +777,9 @@ impl Db {
         for row in &mut rows {
             let ok = row.get("ok").and_then(Value::as_i64).unwrap_or(0) != 0;
             row.insert("ok".into(), ok.into());
+            if row.get("agent").is_none_or(Value::is_null) {
+                row.insert("agent".into(), json!("nex"));
+            }
         }
         Ok(rows)
     }
@@ -760,6 +796,15 @@ impl Db {
     /// A machine-wide value, or `None` when it was never set.
     pub fn preference(&self, name: &str) -> Result<Option<String>> {
         Ok(self.one("select value from preference where name = ?", [name], |r| r.get(0))?.flatten())
+    }
+
+    /// Every preference whose name starts with `prefix`, in insertion order.
+    pub fn preferences_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        self.rows(
+            "select name, value from preference where substr(name, 1, ?) = ? order by rowid",
+            (prefix.len() as i64, prefix),
+            |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default())),
+        )
     }
 
     /// Set a value, or remove it when `value` is `None`.

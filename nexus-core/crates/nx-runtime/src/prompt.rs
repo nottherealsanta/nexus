@@ -201,6 +201,13 @@ impl Runtime {
     /// Start a turn with the message, or queue or steer it. Must be called on a Tokio runtime.
     pub fn prompt(&self, session_id: &str, args: Prompt) -> CoreResult<Value> {
         let session = self.session(session_id)?;
+        if session.kind == "chat" && args.via.as_deref() != Some("whatsapp") {
+            return Err(CoreError::Conflict {
+                message: "WhatsApp chat sessions can only be prompted by the channel bridge".into(),
+                code: Some("chat_read_only".into()),
+                payload: None,
+            });
+        }
         let mut mode = args.mode.as_deref().unwrap_or("send");
         if !matches!(mode, "send" | "steer" | "queue") {
             return Err(CoreError::Invalid("mode must be send, steer or queue".into()));
@@ -265,7 +272,7 @@ impl Runtime {
             }
             return Ok(json!({"input_id": item["id"], "mode": mode, "state": "pending"}));
         }
-        if session.title == "New session" {
+        if session.kind == "user" && session.title == "New session" {
             let full: String = if has_text {
                 text_parts.iter().filter(|p| !given || !p.collapsed).map(|p| p.text.as_str()).collect()
             } else {
@@ -313,6 +320,9 @@ impl Runtime {
     /// steers and queued messages stay and run after it. Idle, this is `send`.
     pub async fn interrupt_prompt(&self, session_id: &str, args: Prompt, suppress_report: bool) -> CoreResult<Value> {
         let session = self.session(session_id)?;
+        if session.kind == "chat" {
+            return Err(CoreError::conflict("WhatsApp chat sessions cannot be prompted from a client"));
+        }
         if self.state().closing_sessions.contains(session_id) {
             return Err(CoreError::conflict("session is being deleted"));
         }
@@ -589,6 +599,9 @@ impl Runtime {
     /// Start a turn from the stored context, with no new user message: an explicit client action.
     pub fn continue_session(&self, session_id: &str, mutation: Option<NewMutation>) -> CoreResult<Value> {
         let session = self.session(session_id)?;
+        if session.kind == "chat" {
+            return Err(CoreError::conflict("WhatsApp chat sessions continue on their own between turns"));
+        }
         if self.state().resume_waiting.contains_key(session_id) {
             return Err(CoreError::conflict(format!("session {session_id} is resuming its interrupted sub agents")));
         }

@@ -11,17 +11,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use nx_base::compat::{is_py_space, py_repr, py_strip};
-use nx_types::{Session, StoredMessage, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolSpec};
+use nx_services::automations::routine as routines;
+use nx_types::{Part, Role, Session, StoredMessage, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolSpec};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::consent;
 use crate::context as ctx;
 use crate::files::{memory as memory_mod, soul as soul_mod};
-use crate::menu::{AFFIRMATIVE, FILLER, NEGATIVE};
+use crate::menu::{AFFIRMATIVE, FILLER, YES_TRAILERS};
 use crate::redact::redact;
 use crate::retrieval::{RankingContext, RetrievalError, tokens};
 use crate::risk::{self, Confirmations, Pending, Risk, RiskContext, RiskKind};
@@ -38,6 +39,40 @@ pub const TEXT_CLIP: usize = 2000;
 pub const EXCHANGE_CLIP: usize = 600;
 pub const MAX_PROMPT: usize = 8000;
 const FINGERPRINT_KEYS: [&str; 5] = ["session_id", "tool", "args", "questions", "grant"];
+const MEMORY_STOP: &[&str] = &[
+    "a", "an", "and", "any", "are", "as", "at", "be", "been", "being", "both", "but", "by", "can", "could", "did",
+    "do", "does", "done", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he", "her",
+    "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "may", "me", "might",
+    "more", "most", "must", "my", "mine", "no", "nor", "not", "of", "off", "on", "once", "only", "or", "other",
+    "our", "ours", "out", "over", "own", "please", "s", "same", "she", "should", "so", "some", "such", "t", "than",
+    "that", "the", "their", "theirs", "them", "then", "there", "these", "they", "this", "those", "through", "to",
+    "too", "under", "up", "user", "users", "very", "was", "we", "well", "were", "what", "when", "where", "which",
+    "while", "who", "whom", "why", "will", "with", "would", "you", "your", "yours", "remember", "remembered",
+    "memory", "memories",
+];
+
+/// The one explicit allow list of tools a General-agent routine run may use. Everything else is refused and
+/// left out of a run's catalog. `mcp_call` is further limited to read-only servers, and `ask_agent` to agents
+/// without `computer`, `sessions` or `connections`.
+pub const ROUTINE_TOOLS: &[&str] = &[
+    "web_search",
+    "web_fetch",
+    "weather",
+    "mcp_tool_search",
+    "mcp_call",
+    "read_soul",
+    "skill",
+    "whatsapp_chats",
+    "read_whatsapp",
+    "ask_agent",
+    "tell_user",
+    "nothing_to_tell",
+];
+
+/// Whether `name` is on the routine run allow list.
+pub fn routine_allows(name: &str) -> bool {
+    ROUTINE_TOOLS.contains(&name)
+}
 
 /// A hash of what a pending request asks, so a decision binds to what the user was shown.
 pub fn fingerprint(request: &Value) -> String {
@@ -270,10 +305,36 @@ impl ManagerTools {
         args: Value,
         ctx: ToolContext,
     ) -> Result<ToolOutput, ToolError> {
+        if let Some(session_id) = Self::routine_session_id(svc, &ctx) {
+            let outcome = self.routine_output(svc, name, args, ctx, &session_id).await;
+            if crate::taint::tool_taints(name) {
+                crate::taint::mark_episode_tainted(svc, &session_id);
+            }
+            return outcome;
+        }
+        if !svc.allowed_tool(name) {
+            let message = format!(
+                "{name} is not in this agent's toolboxes ({}); nothing ran",
+                if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") }
+            );
+            Self::audit_if_turn(svc, name, None, false, &message)?;
+            return Err(ToolError::new(message));
+        }
+        if matches!(name, "browser_exec" | "browser_screenshot") {
+            let turn = lock_state(svc).turn.clone();
+            if turn.as_ref().is_some_and(|turn| turn.asked_by.is_some() && !turn.authority()) {
+                let message = format!(
+                    "{name} needs the user's own authority in an asked turn; this asked turn has none, so nothing ran"
+                );
+                Self::audit_if_turn(svc, name, Self::audit_target(name, &args).as_deref(), false, &message)?;
+                return Err(ToolError::new(message));
+            }
+        }
         svc.pump_caught_up().await;
-        match name {
+        let outcome = match name {
             "web_search" => self.web(svc, name, args).await,
             "web_fetch" => self.web(svc, name, args).await,
+            "weather" => self.weather(svc, args).await,
             "browser_exec" | "browser_screenshot" => {
                 self.browser_output(svc, name, &args, ctx.call_id.as_deref()).await
             }
@@ -284,6 +345,107 @@ impl ManagerTools {
             "code" => self.code_output(svc, args, ctx).await,
             "run_confirmed" => self.run_confirmed_output(svc, &args, ctx).await,
             _ => self.call_text(svc, name, args).await.map(ToolOutput::from),
+        };
+        if crate::taint::tool_taints(name)
+            && let Some(episode) = Self::current_episode_id(svc)
+        {
+            crate::taint::mark_episode_tainted(svc, &episode);
+        }
+        outcome
+    }
+
+    /// The routine-run session when this call belongs to one (`kind: manager`, `launched_by: automation`).
+    fn routine_session_id(svc: &ManagerService, ctx: &ToolContext) -> Option<String> {
+        let id = ctx.session_id.as_deref()?;
+        let session = svc.store.db().session(id).ok().flatten()?;
+        (session.kind == "manager" && session.launched_by == "automation").then_some(session.id)
+    }
+
+    fn routine_refuse(message: impl Into<String>) -> ToolError {
+        ToolError::new(format!(
+            "this routine run may look and tell the user, nothing else: {}",
+            message.into()
+        ))
+    }
+
+    /// A routine run may look and tell the user, nothing else. No user spoke in it, so it has no authority.
+    async fn routine_output(
+        &self,
+        svc: &ManagerService,
+        name: &str,
+        args: Value,
+        ctx: ToolContext,
+        session_id: &str,
+    ) -> Result<ToolOutput, ToolError> {
+        if !routine_allows(name) {
+            return Err(Self::routine_refuse(format!("{name} is not allowed")));
+        }
+        match name {
+            "web_search" | "web_fetch" => self.web(svc, name, args).await,
+            "weather" => self.weather(svc, args).await,
+            "read_soul" => self.read_soul(svc).await.map(ToolOutput::from),
+            "skill" => self.workspace_output_confirmed(svc, name, args, ctx).await,
+            "mcp_tool_search" => self.routine_mcp_search(svc, session_id, &args).await,
+            "mcp_call" => {
+                let target = args.get("tool").and_then(Value::as_str).unwrap_or("");
+                if !Self::mcp_read_only(svc, target) {
+                    return Err(Self::routine_refuse("only read-only MCP calls are allowed"));
+                }
+                self.routine_mcp_call(svc, session_id, args).await
+            }
+            "whatsapp_chats" => self.whatsapp_chats(svc, &args).await.map(ToolOutput::from),
+            "read_whatsapp" => self.read_whatsapp(svc, &args).await.map(ToolOutput::from),
+            "ask_agent" => crate::peers::routine_ask(svc, session_id, &args).await.map(ToolOutput::from),
+            "tell_user" => Err(Self::routine_refuse("tell_user is bound by the runtime for running runs")),
+            "nothing_to_tell" => {
+                Err(Self::routine_refuse("nothing_to_tell is bound by the runtime for running runs"))
+            }
+            other => Err(Self::routine_refuse(format!("{other} is not allowed"))),
+        }
+    }
+
+    async fn routine_mcp_search(
+        &self,
+        svc: &ManagerService,
+        session_id: &str,
+        args: &Value,
+    ) -> Result<ToolOutput, ToolError> {
+        match svc.external_tools() {
+            Some(tools) => tools.mcp_search(session_id, args).await,
+            None => svc.runtime.mcp_search(session_id, args).await.map_err(|e| ToolError::new(e.to_string())),
+        }
+    }
+
+    async fn routine_mcp_call(
+        &self,
+        svc: &ManagerService,
+        session_id: &str,
+        args: Value,
+    ) -> Result<ToolOutput, ToolError> {
+        let target = args
+            .get("tool")
+            .and_then(Value::as_str)
+            .map(py_strip)
+            .filter(|target| !target.is_empty())
+            .ok_or_else(|| ToolError::new("tool must be server/tool, as mcp_tool_search shows it"))?
+            .to_owned();
+        if !target.contains('/') {
+            return Err(ToolError::new("tool must be server/tool, as mcp_tool_search shows it"));
+        }
+        let Some(session) = svc.store.db().session(session_id).ok().flatten() else {
+            return Err(ToolError::new("there is no session for this routine run"));
+        };
+        let server = target.split('/').next().unwrap_or("");
+        let allowed = svc.runtime.mcp_allowed(&session).unwrap_or_default();
+        if !allowed.iter().any(|a| a == server) {
+            return Err(ToolError::new(format!("server {} is not available in this session", py_repr(server))));
+        }
+        if !Self::mcp_read_only(svc, &target) {
+            return Err(Self::routine_refuse("only read-only MCP calls are allowed"));
+        }
+        match svc.external_tools() {
+            Some(tools) => tools.mcp_call(session_id, &args).await,
+            None => svc.runtime.mcp_call(session_id, &args).await.map_err(|e| ToolError::new(e.to_string())),
         }
     }
 
@@ -315,25 +477,61 @@ impl ManagerTools {
             .map(|session| PathBuf::from(session.directory))
             .unwrap_or_else(nx_base::paths::user_home);
         let context = RiskContext { cwd: &cwd, home: &nx_base::paths::user_home() };
-        let mut found = risk::assess(tool, args, &context);
-        if found.is_none() && tool == "mcp_call" && Self::mcp_destructive(svc, args) {
+        let mcp_read_only = tool == "mcp_call"
+            && args
+                .get("tool")
+                .and_then(Value::as_str)
+                .is_some_and(|target| Self::mcp_read_only(svc, target));
+        let mut found = if mcp_read_only { None } else { risk::assess(tool, args, &context) };
+        if found.is_none() && tool == "mcp_call" && !mcp_read_only && Self::mcp_destructive(svc, args) {
             found = Some(Risk { kind: RiskKind::Delete, reason: "this MCP tool declares destructive actions".into() });
         }
         if let Some(reason) = permission_reason {
             found = Some(match found {
                 Some(risk) => Risk {
-                    kind: risk.kind,
+                    kind: if reason.contains("writes inside an automations folder")
+                        && risk.reason.contains("automations or hooks")
+                    {
+                        RiskKind::Permission
+                    } else {
+                        risk.kind
+                    },
                     reason: format!("{}; {}", risk.reason.trim_end_matches('.'), reason),
                 },
                 None => Risk { kind: RiskKind::Permission, reason },
             });
         }
         let Some(risk) = found else { return Ok(()) };
-        let utterance = lock_state(svc).turn.as_ref().map_or(0, |turn| turn.utterance);
+        self.stop_for_confirmation(svc, tool, args, risk)
+    }
+
+    fn stop_for_confirmation(
+        &self,
+        svc: &ManagerService,
+        tool: &str,
+        args: &Value,
+        risk: Risk,
+    ) -> Result<(), ToolError> {
+        let episode_id = Self::current_episode_id(svc);
+        let current_turn = lock_state(svc).turn.clone();
+        let utterance = current_turn.as_ref().map_or(0, |turn| turn.utterance);
+        let turn_id = current_turn.as_ref().map(|turn| turn.turn_id.clone());
+        let chain = current_turn.as_ref().map(|turn| turn.chain.clone()).unwrap_or_default();
+        let asked = current_turn.as_ref().is_some_and(|turn| turn.asked_by.is_some());
+        let heard = current_turn.as_ref().map(|turn| turn.heard.clone()).unwrap_or_default();
         let id = {
             let mut state = lock_state(svc);
             Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
-            let id = state.confirmations.request(tool, args, risk.clone(), utterance);
+            let id = state.confirmations.request_for_turn(
+                tool,
+                args,
+                risk.clone(),
+                utterance,
+                turn_id.as_deref(),
+                &chain,
+                asked,
+                &heard,
+            );
             if !state.confirmation_order.contains(&id) {
                 state.confirmation_order.push(id.clone());
             }
@@ -392,7 +590,7 @@ impl ManagerTools {
             })
     }
 
-    fn risk_kind_name(kind: RiskKind) -> &'static str {
+    pub(crate) fn risk_kind_name(kind: RiskKind) -> &'static str {
         match kind {
             RiskKind::Delete => "delete",
             RiskKind::Overwrite => "overwrite",
@@ -400,6 +598,7 @@ impl ManagerTools {
             RiskKind::Money => "money",
             RiskKind::Publish => "publish",
             RiskKind::Security => "security",
+            RiskKind::Execute => "execute",
             RiskKind::Permission => "permission",
         }
     }
@@ -411,37 +610,374 @@ impl ManagerTools {
         format!("{}…", text.chars().take(limit.saturating_sub(1)).collect::<String>())
     }
 
-    fn describe_risky_call(tool: &str, args: &Value) -> String {
+    pub(crate) fn describe_risky_call(tool: &str, args: &Value) -> String {
         let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("");
         match tool {
-            "bash" => format!("run the command {}", Self::short(&redact(text("command")), 180)),
-            "write" => format!("write {}", Self::short(text("path"), 180)),
-            "patch" => "apply the patch".into(),
+            "bash" => format!("run the command {}", Self::long_command(&redact(text("command")))),
+            "write" => format!("write {} ({} characters)", text("path"), text("content").chars().count()),
+            "edit" => format!(
+                "edit {} (replace {} characters with {} characters)",
+                text("path"),
+                text("old_string").chars().count(),
+                text("new_string").chars().count()
+            ),
+            "patch" => {
+                let patch = args.get("patch").or_else(|| args.get("input")).and_then(Value::as_str).unwrap_or("");
+                let paths = Self::patch_paths_and_sizes(patch);
+                if paths.is_empty() {
+                    format!("apply a patch ({} characters)", patch.chars().count())
+                } else {
+                    format!("apply a patch: {}", paths.join(", "))
+                }
+            }
+            "remember" => format!("remember {}", text("text")),
+            "edit_soul" => format!("replace the soul with {}", text("text")),
             "mcp_call" => format!("call the MCP tool {}", Self::short(text("tool"), 120)),
             "browser_exec" => "run the browser code".into(),
+            "routine" => {
+                if let Some(plan) = args.get("_plan").and_then(Value::as_object) {
+                    let routine = plan.get("routine").and_then(Value::as_str).unwrap_or(text("routine"));
+                    if plan.get("remove").and_then(Value::as_bool) == Some(true) {
+                        let time = plan.get("time").and_then(Value::as_str).unwrap_or("");
+                        let when = if time.is_empty() { routine.to_owned() } else { format!("{routine} ({time})") };
+                        format!(
+                            "remove from the {when} routine: {} (id {})",
+                            plan.get("text").and_then(Value::as_str).unwrap_or(""),
+                            plan.get("id").and_then(Value::as_str).unwrap_or("")
+                        )
+                    } else {
+                        format!(
+                            "add to the {} routine ({}): {}",
+                            routine,
+                            plan.get("time").and_then(Value::as_str).unwrap_or(""),
+                            plan.get("line").and_then(Value::as_str).unwrap_or("")
+                        )
+                    }
+                } else if text("action") == "remove" {
+                    format!("remove routine line {}", text("id"))
+                } else {
+                    let routine = text("routine");
+                    let time = text("time");
+                    if routine.is_empty() && time.is_empty() {
+                        format!("add to a routine: {}", text("line"))
+                    } else {
+                        format!("add to the {routine} routine ({time}): {}", text("line"))
+                    }
+                }
+            }
             other => format!("run {other} with those arguments"),
         }
     }
 
-    /// The existing yes/no-negation rule used for approvals and confirmations.
+    /// The safe block Core puts at the end of a user-facing answer that ended with pending confirmations.
+    pub(crate) fn confirmation_block(entries: &[String]) -> String {
+        if entries.is_empty() {
+            return String::new();
+        }
+        let mut lines = vec!["To confirm:".to_owned()];
+        let numbered = entries.len() > 1;
+        for (index, entry) in entries.iter().enumerate() {
+            let prefix = if numbered { format!("  {}. ", index + 1) } else { "  ".to_owned() };
+            let continuation = " ".repeat(prefix.chars().count());
+            let escaped = Self::safe_confirmation_text(entry);
+            let mut parts = escaped.split('\n');
+            if let Some(first) = parts.next() {
+                lines.push(format!("{prefix}{first}"));
+            }
+            for line in parts {
+                lines.push(format!("{continuation}{line}"));
+            }
+        }
+        lines.join("\n")
+    }
+
+    fn safe_confirmation_text(text: &str) -> String {
+        let text = text.replace("\r\n", "\n");
+        let mut out = String::with_capacity(text.len());
+        for ch in text.chars() {
+            if ch == '\n' {
+                out.push('\n');
+                continue;
+            }
+            if ch.is_control() || Self::invisible_or_bidi(ch) {
+                out.push_str(&format!("\\u{{{:x}}}", ch as u32));
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    }
+
+    fn invisible_or_bidi(ch: char) -> bool {
+        matches!(
+            ch as u32,
+            0x00AD
+                | 0x061C
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x2028
+                | 0x2029
+                | 0x202A..=0x202E
+                | 0x2060..=0x206F
+                | 0xFEFF
+        )
+    }
+
+    fn long_command(command: &str) -> String {
+        const LIMIT: usize = 1500;
+        let total = command.chars().count();
+        if total <= LIMIT {
+            return command.to_owned();
+        }
+        let head: String = command.chars().take(700).collect();
+        let tail: String = command.chars().skip(total.saturating_sub(700)).collect();
+        let omitted = total.saturating_sub(1400);
+        format!("{head}… ({omitted} characters left out; part of this command is not shown) …{tail}")
+    }
+
+    fn patch_paths_and_sizes(patch: &str) -> Vec<String> {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        let mut current: Option<(String, usize)> = None;
+        let flush = |current: &mut Option<(String, usize)>, out: &mut Vec<(String, usize)>| {
+            if let Some(item) = current.take() {
+                out.push(item);
+            }
+        };
+        for line in patch.lines() {
+            let header = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
+                .iter()
+                .find_map(|prefix| line.strip_prefix(prefix).map(|rest| (rest.trim(), *prefix == "*** Move to: ")));
+            if let Some((path, is_move)) = header {
+                if is_move
+                    && let Some((name, size)) = current.as_mut()
+                {
+                    out.push((std::mem::take(name), *size));
+                    *size = 0;
+                    *name = path.to_owned();
+                    continue;
+                }
+                flush(&mut current, &mut out);
+                current = Some((path.to_owned(), 0));
+            } else if let Some((_, size)) = current.as_mut() {
+                *size += line.chars().count() + 1;
+            }
+        }
+        flush(&mut current, &mut out);
+        out.into_iter().map(|(path, size)| format!("\"{path}\" ({size} characters)")).collect()
+    }
+
+    /// The existing yes/no-negation rule used for approvals and confirmations. A yes inside a longer
+    /// answer counts only at its start or when the answer is just the yes phrase.
     fn clear_yes(heard: &str) -> bool {
-        let heard: HashSet<String> = tokens(Some(heard)).into_iter().collect();
-        let says_yes = heard.iter().any(|w| AFFIRMATIVE.contains(&w.as_str()))
-            || (heard.contains("do") && heard.contains("it"));
-        let negative = heard.iter().any(|w| NEGATIVE.contains(&w.as_str()));
-        says_yes && !negative
+        nx_base::confirmation::clear_yes(heard)
+    }
+
+    fn yes_tail(word: &str) -> bool {
+        FILLER.contains(&word) || YES_TRAILERS.contains(&word) || AFFIRMATIVE.contains(&word) || word == "s"
     }
 
     /// A clear no under the same rule, without a clear yes.
     pub(crate) fn clear_no(heard: &str) -> bool {
-        let words: HashSet<String> = tokens(Some(heard)).into_iter().collect();
-        let negative = words.iter().any(|w| NEGATIVE.contains(&w.as_str()));
-        negative && !Self::clear_yes(heard)
+        nx_base::confirmation::clear_no(heard)
     }
 
     fn bare_yes(heard: &str) -> bool {
         let words = tokens(Some(heard));
-        !words.is_empty() && words.iter().all(|w| FILLER.contains(&w.as_str()) || w == "s")
+        !words.is_empty() && words.iter().all(|w| Self::yes_tail(w))
+    }
+
+    fn memory_matches_user_words(svc: &ManagerService, episode_id: &str, text: &str) -> bool {
+        static SOURCE: LazyLock<Option<Regex>> =
+            LazyLock::new(|| Regex::new(r#"<user_said source="([^"]*)">"#).ok());
+        let mut user_text = String::new();
+        if let Ok(messages) = svc.store.db().messages(episode_id) {
+            for stored in messages {
+                if stored.message.role != Role::User {
+                    continue;
+                }
+                let body: String = stored
+                    .message
+                    .parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        Part::Text(text) => Some(text.text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                if body.contains("<asked_by") {
+                    continue;
+                }
+                let source = SOURCE
+                    .as_ref()
+                    .and_then(|re| re.captures(&body))
+                    .map(|caps| caps[1].to_owned())
+                    .unwrap_or_default();
+                if !matches!(source.as_str(), "typed" | "speech") {
+                    continue;
+                }
+                if let Some(said) = ctx::utterance_of(&body) {
+                    user_text.push_str(&said);
+                    user_text.push('\n');
+                }
+            }
+        }
+        if let Ok(turn) = Self::turn(svc)
+            && turn.asked_by.is_none()
+            && matches!(turn.source.as_str(), "typed" | "speech")
+        {
+            user_text.push_str(&turn.heard);
+        }
+        Self::user_words_overlap(text, &user_text, 4, 5)
+    }
+
+    /// Whether at least `percent`% of the content words of `text` occur in `said`.
+    fn user_words_overlap(text: &str, said: &str, numerator: usize, denominator: usize) -> bool {
+        let wanted = Self::memory_content_stems(text);
+        if wanted.is_empty() {
+            return true;
+        }
+        let said: HashSet<String> = Self::memory_content_stems(said).into_iter().collect();
+        let matched = wanted.iter().filter(|word| said.contains(*word)).count();
+        matched * denominator >= wanted.len() * numerator
+    }
+
+    /// The same check for a routine line's subject: checking and time words are ignored, and a line with no
+    /// subject left needs the user's yes.
+    fn routine_words_overlap(text: &str, said: &str, numerator: usize, denominator: usize) -> bool {
+        let wanted = Self::routine_content_stems(text);
+        if wanted.is_empty() {
+            return false;
+        }
+        let said: HashSet<String> = Self::routine_content_stems(said).into_iter().collect();
+        let matched = wanted.iter().filter(|word| said.contains(*word)).count();
+        matched * denominator >= wanted.len() * numerator
+    }
+
+    fn routine_content_stems(text: &str) -> Vec<String> {
+        static CLOCK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+            Regex::new(
+                r"(?i)\b(?:\d{1,2}[.:]\d{2}|\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?|am|pm|uhr|बजे)|\d{1,2}\s*o'?clock)\b",
+            )
+            .ok()
+        });
+        static STOP: LazyLock<HashSet<String>> = LazyLock::new(|| {
+            const WORDS: &[&str] = &[
+                // English checking and time words, as listed for the routine overlap check.
+                "check", "checks", "checking", "whether", "see", "look", "find", "tell", "let", "know", "notify",
+                "message", "send", "remind", "reminder", "alert", "warn", "day", "days", "daily", "every", "each",
+                "today", "tomorrow", "tonight", "next", "morning", "afternoon", "evening", "night", "week", "weeks",
+                "weekly", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue",
+                "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "hour", "hours", "minute", "minutes",
+                "time", "times", "am", "pm", "o'clock", "oclock", "clock", "forecast", "expected", "expect",
+                // German checking, time and function words.
+                "prüf", "prüfe", "prüfen", "prüft", "pruf", "prufe", "prufen", "pruft", "nachsehen", "nachschauen",
+                "schau", "schaue", "schauen", "sieh", "sehe", "sehen", "guck", "gucke", "gucken", "finde", "finden",
+                "sag", "sage", "sagen", "erinner", "erinnere", "erinnern", "erinnerung", "melde", "melden",
+                "benachrichtige", "benachrichtigen", "schick", "schicke", "schicken", "sende", "senden", "warne",
+                "warnen", "ob", "tag", "tage", "tagen", "täglich", "taglich", "jeden", "jede", "jeder", "jedes",
+                "alle", "heute", "morgen", "morgens", "nächste", "nächsten", "nächster", "nachste", "nachsten",
+                "nachmittag", "nachmittags", "abend", "abends", "nacht", "nachts", "woche", "wochen", "wöchentlich",
+                "wochentlich", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+                "stunde", "stunden", "minute", "minuten", "zeit", "uhr", "vorhersage", "vorhersagen", "erwartet",
+                "erwarte", "erwarten", "wie", "was", "wenn", "falls", "daran", "darauf", "dass", "der", "die", "das",
+                "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines", "und", "oder", "aber", "ich",
+                "du", "er", "sie", "es", "wir", "ihr", "mich", "mir", "dich", "dir", "sich", "uns", "euch", "mein",
+                "meine", "meinen", "meinem", "meiner", "dein", "deine", "deinen", "deinem", "deiner", "sein", "seine",
+                "seinen", "ihrem", "ihren", "zu", "zum", "zur", "im", "in", "an", "auf", "aus", "bei", "mit", "von",
+                "vom", "vor", "für", "fur", "nach", "um", "bis", "über", "uber", "unter", "durch", "gegen", "ohne",
+                "ist", "sind", "war", "waren", "wird", "werden", "wurde", "hat", "haben", "hatte", "kann", "können",
+                "konnen", "muss", "müssen", "mussen", "soll", "sollen", "will", "willst", "bitte", "auch", "noch",
+                "schon", "mal", "man", "nicht", "kein", "keine", "keinen", "als", "so", "da", "dort", "hier",
+                // Hindi checking, time and function words.
+                "देख", "देखें", "देखो", "देखना", "जांच", "जाँच", "जाच", "चेक", "परख", "निरीक्षण", "कि", "क्या", "या",
+                "नज़र", "नजर", "ढूंढ", "ढूँढ", "ढूंढो", "ढूंढें", "पता", "बताओ", "बताएं", "बताएँ", "बता", "बताना",
+                "कहो", "कहें", "कहना", "दो", "दें", "देना", "चलो", "जान", "जानो", "जानें", "जानना", "मालूम",
+                "सूचित", "सूचना", "सूचनाएं", "संदेश", "मैसेज", "भेज", "भेजो", "भेजें", "भेजना", "याद", "दिलाओ",
+                "दिलाएं", "दिलाएँ", "दिलाना", "अनुस्मारक", "रिमाइंडर", "चेतावनी", "अलर्ट", "सतर्क", "चेताओ",
+                "चेताएं", "चेताना", "दिन", "दिनों", "दैनिक", "रोज", "रोज़", "हर", "प्रत्येक", "प्रति", "आज", "कल",
+                "अगला", "अगले", "अगली", "आगामी", "सुबह", "सबेरे", "प्रातः", "दोपहर", "अपराह्न", "शाम", "सायं",
+                "रात", "रात्रि", "सप्ताह", "हफ्ता", "हफ़्ता", "हफ्ते", "हफ़्ते", "सोमवार", "मंगलवार", "बुधवार",
+                "गुरुवार", "शुक्रवार", "शनिवार", "रविवार", "घंटा", "घंटे", "घंटों", "मिनट", "मिनटों", "समय", "वक्त",
+                "बजे", "बार", "पूर्वाह्न", "पूर्वानुमान", "पूर्वानुमानित", "अनुमान", "अपेक्षित", "उम्मीद", "संभावित",
+                "मुझे", "मैं", "मेरा", "मेरी", "मेरे", "अपना", "अपनी", "अपने", "तुम", "तुम्हारा", "तुम्हारी",
+                "तुम्हारे", "आप", "आपका", "आपकी", "आपके", "उसका", "उसकी", "उसके", "इसका", "इसकी", "इसके", "को",
+                "की", "का", "के", "में", "से", "पर", "तक", "और", "तो", "भी", "ही", "नहीं", "ना", "जब", "तब", "अगर",
+                "यदि", "है", "हैं", "हो", "हूँ", "हूं", "था", "थी", "थे", "होगा", "होगी", "होंगे", "कर", "करो",
+                "करें", "करना", "रहा", "रही", "रहे", "लिए", "वाला", "वाली", "वाले", "साथ", "फिर", "अब", "बस",
+                "थोड़ा", "जरा", "कृपया", "कृप्या", "प्लीज़", "प्लीज",
+            ];
+            let mut out = HashSet::new();
+            for word in WORDS {
+                for token in ManagerTools::routine_tokens(word) {
+                    out.insert(token.clone());
+                    out.insert(ManagerTools::memory_stem(&token));
+                }
+            }
+            out
+        });
+        let cleaned = match &*CLOCK {
+            Some(pattern) => pattern.replace_all(text, " ").into_owned(),
+            None => text.to_owned(),
+        };
+        let mut stems = Self::routine_tokens(&cleaned)
+            .into_iter()
+            .filter(|word| word.chars().count() > 1 && !MEMORY_STOP.contains(&word.as_str()))
+            .map(|word| Self::memory_stem(&word))
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<String>>();
+        stems.retain(|stem| {
+            !STOP.contains(stem)
+                && !(stem.chars().all(|c| c.is_ascii_digit()) && stem.parse::<u32>().is_ok_and(|n| n <= 24))
+        });
+        stems
+    }
+
+    fn routine_tokens(text: &str) -> Vec<String> {
+        static WORDS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}\p{M}]+").ok());
+        let folded = crate::retrieval::fold(text);
+        WORDS.as_ref().map(|w| w.find_iter(&folded).map(|m| m.as_str().to_owned()).collect()).unwrap_or_default()
+    }
+
+    fn memory_content_stems(text: &str) -> Vec<String> {
+        tokens(Some(text))
+            .into_iter()
+            .filter(|word| word.chars().count() > 1 && !MEMORY_STOP.contains(&word.as_str()))
+            .map(|word| Self::memory_stem(&word))
+            .filter(|word| !word.is_empty())
+            .collect()
+    }
+
+    fn memory_stem(word: &str) -> String {
+        let mut stem = word.to_owned();
+        if stem.len() > 3 && stem.ends_with("ies") {
+            stem.truncate(stem.len() - 3);
+            stem.push('y');
+        } else if stem.len() > 4 && stem.ends_with("ing") {
+            stem.truncate(stem.len() - 3);
+            Self::drop_double_end(&mut stem);
+        } else if stem.len() > 3 && stem.ends_with("ed") {
+            stem.truncate(stem.len() - 2);
+            Self::drop_double_end(&mut stem);
+        } else if stem.len() > 4
+            && ["ses", "xes", "zes", "ches", "shes"].iter().any(|suffix| stem.ends_with(suffix))
+        {
+            stem.truncate(stem.len() - 2);
+        } else if stem.len() > 2 && stem.ends_with('s') && !stem.ends_with("ss") {
+            stem.truncate(stem.len() - 1);
+        } else if stem.len() > 4 && stem.ends_with("er") {
+            stem.truncate(stem.len() - 2);
+        }
+        if stem.len() > 3 && stem.ends_with('e') {
+            stem.pop();
+        }
+        stem
+    }
+
+    fn drop_double_end(stem: &mut String) {
+        let bytes = stem.as_bytes();
+        if bytes.len() > 2 && bytes[bytes.len() - 1] == bytes[bytes.len() - 2] {
+            stem.pop();
+        }
     }
 
     fn mutating_workspace(name: &str) -> bool {
@@ -565,7 +1101,8 @@ impl ManagerTools {
             Self::audit_if_turn(svc, name, target.as_deref(), false, &message)?;
             return Err(ToolError::new(message));
         };
-        let Some(episode_id) = self.episode_id(svc) else {
+        let routine_id = Self::routine_session_id(svc, &ctx);
+        let Some(episode_id) = routine_id.or_else(|| self.episode_id(svc)) else {
             let message = "there is no Manager episode for this call";
             Self::audit_if_turn(svc, name, target.as_deref(), false, message)?;
             return Err(ToolError::new(message));
@@ -713,9 +1250,14 @@ impl ManagerTools {
             "forget" => self.forget(svc, &args).await,
             "report_progress" => self.report_progress(svc, &args).await,
             "read_soul" => self.read_soul(svc).await,
+            "weather" => self.weather(svc, args).await.map(|output| output.text),
             "edit_soul" => self.edit_soul(svc, &args).await,
             "mcp_tool_search" => self.mcp_tool_search(svc, &args).await,
             "mcp_call" => self.mcp_call(svc, &args).await,
+            "ask_agent" => crate::peers::ask_agent(svc, &args).await,
+            "whatsapp_chats" => self.whatsapp_chats(svc, &args).await,
+            "read_whatsapp" => self.read_whatsapp(svc, &args).await,
+            "routine" => self.routine_tool(svc, &args).await,
             _ => Err(ToolError::new(format!("unknown Manager tool {name}"))),
         }
     }
@@ -727,6 +1269,10 @@ impl ManagerTools {
             )));
         };
         if name == "web_search" { tools.web_search(args).await } else { tools.web_fetch(args).await }
+    }
+
+    async fn weather(&self, svc: &ManagerService, args: Value) -> Result<ToolOutput, ToolError> {
+        crate::weather::run(args, &svc.weather_endpoints()).await.map(ToolOutput::from)
     }
 
     fn turn(svc: &ManagerService) -> Result<crate::turn::TurnState, ToolError> {
@@ -747,6 +1293,48 @@ impl ManagerTools {
             )));
         }
         Ok(())
+    }
+
+    fn whatsapp_channel(
+        svc: &ManagerService,
+    ) -> Result<Arc<crate::channel::ChannelService>, ToolError> {
+        svc.registry_arc()
+            .and_then(|registry| registry.channel())
+            .ok_or_else(|| ToolError::new("the WhatsApp channel service is not available"))
+    }
+
+    pub async fn whatsapp_chats(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let query = match args.get("query") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) => Some(text.as_str()).filter(|text| !py_strip(text).is_empty()),
+            Some(_) => return Err(ToolError::new("query must be text")),
+        };
+        Ok(Self::whatsapp_channel(svc)?.whatsapp_chats(query))
+    }
+
+    pub async fn read_whatsapp(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let Some(chat) = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .map(py_strip)
+            .filter(|chat| !chat.is_empty())
+        else {
+            return Err(ToolError::new("chat must be a non-empty chat name or handle"));
+        };
+        let limit = match args.get("limit") {
+            None | Some(Value::Null) => 30,
+            Some(Value::Number(number)) => {
+                let Some(value) = number.as_i64().filter(|value| *value >= 1) else {
+                    return Err(ToolError::new("limit must be an integer from 1 to 100"));
+                };
+                value.min(100) as usize
+            }
+            Some(_) => return Err(ToolError::new("limit must be an integer from 1 to 100")),
+        };
+        let before = args.get("before").filter(|value| !value.is_null());
+        Self::whatsapp_channel(svc)?
+            .read_whatsapp(chat, limit, before)
+            .map_err(ToolError::new)
     }
 
     fn handle(svc: &ManagerService, session: &Session) -> String {
@@ -827,8 +1415,21 @@ impl ManagerTools {
         };
         match svc.store.db().session(&session_id).ok().flatten() {
             Some(session) if session.kind == "user" => Ok(session),
+            Some(session) if session.kind == "chat" => Err(ToolError::new(
+                "WhatsApp chats belong to Knuth; ask Knuth with ask_agent",
+            )),
             _ => Err(ToolError::new("that session no longer exists")),
         }
+    }
+
+    /// Manager acts never touch a restricted WhatsApp chat session.
+    fn actable(session: &Session) -> Result<(), ToolError> {
+        if session.kind == "chat" {
+            return Err(ToolError::new(
+                "A WhatsApp chat session is read-only for the Manager; it cannot be messaged, interrupted, answered, archived or started",
+            ));
+        }
+        Ok(())
     }
 
     /// Record that the user could now know about this pending item (section 9 rule 4).
@@ -941,9 +1542,11 @@ impl ManagerTools {
 
     fn audit(svc: &ManagerService, tool: &str, target: Option<&str>, ok: bool, result: &str) -> Result<(), ToolError> {
         let turn = Self::turn(svc)?;
+        let chain = (turn.chain.len() > 1).then(|| turn.chain.join(">"));
         svc.store
             .db()
-            .add_audit(
+            .add_audit_for_chain(
+                svc.agent.id(),
                 tool,
                 target,
                 Some(&turn.heard),
@@ -951,6 +1554,7 @@ impl ManagerTools {
                 &redact(result),
                 turn.episode_id.as_deref(),
                 Some(&turn.turn_id),
+                chain.as_deref(),
             )
             .map(|_| ())
             .map_err(|e| ToolError::new(e.to_string()))
@@ -958,6 +1562,9 @@ impl ManagerTools {
 
     /// The target's timeline learns who did this and on whose words.
     fn acted(svc: &ManagerService, tool: &str, session: &Session, ok: bool, result: &str) {
+        if svc.agent.id() != "nex" {
+            return;
+        }
         let heard = Self::turn(svc).map(|t| t.heard).unwrap_or_default();
         let heard: String = heard.chars().take(500).collect();
         let result: String = result.chars().take(300).collect();
@@ -1180,6 +1787,7 @@ impl ManagerTools {
             context: Self::context(svc),
             include_archived: true,
             widen: true,
+            include_chat: false,
         };
         let result = svc.retriever.find_sessions(&find).map_err(|e| match e {
             RetrievalError::ProjectNotFound(m)
@@ -1444,11 +2052,18 @@ impl ManagerTools {
         let query = args.get("query").and_then(Value::as_str).map(py_strip).filter(|q| !q.is_empty());
         let Some(query) = query else { return Err(ToolError::new("query must be text")) };
         let since = parse_since(args.get("since"), (svc.clock)())?;
-        let hits = svc.store.db().search(query, None, "include", 10, "manager").unwrap_or_default();
+        let hits = svc
+            .store
+            .db()
+            .search_agent(query, None, "include", 10, "manager", svc.agent_id())
+            .unwrap_or_default();
         let mut lines = Vec::new();
         for hit in hits {
             let Some(id) = hit.get("session_id").and_then(Value::as_str) else { continue };
             let Some(episode) = svc.store.db().session(id).ok().flatten() else { continue };
+            if episode.kind != "manager" {
+                continue;
+            }
             if since.is_some_and(|s| episode.updated < s) {
                 continue;
             }
@@ -1585,6 +2200,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty());
             let Some(text) = text else { return Err(ToolError::new("text must be the message, as text")) };
             let count = args.get("text").and_then(Value::as_str).map(|t| t.chars().count()).unwrap_or(0);
@@ -1637,6 +2253,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let turn = Self::turn(svc)?;
             let question_arg = args.get("question").and_then(Value::as_str).map(str::to_owned);
             let (_, questions) = Self::pending(svc, &session);
@@ -1669,6 +2286,7 @@ impl ManagerTools {
         let args = args.clone();
         self.act(svc, "decide_approval", "decide_approval", &args, true, async {
             let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            Self::actable(&session)?;
             let turn = Self::turn(svc)?;
             let approval_id = args.get("approval").and_then(Value::as_str).unwrap_or("").to_owned();
             let Some(allow) = args.get("allow").and_then(Value::as_bool) else {
@@ -1785,6 +2403,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let stopped = svc
                 .runtime
                 .interrupt(&session.id, "stopped by the Manager on the user's request")
@@ -1805,6 +2424,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let root = Self::root(svc, &session)?;
             svc.runtime.archive_session(&root.id, true, false).map_err(|e| ToolError::new(e.to_string()))?;
             Ok(format!("Archived {} and its sub agents.", Self::handle(svc, &root)))
@@ -1818,6 +2438,7 @@ impl ManagerTools {
             let Some(session) = self.session(svc, &args).ok() else {
                 return Err(ToolError::new("that session no longer exists"));
             };
+            Self::actable(&session)?;
             let root = Self::root(svc, &session)?;
             svc.runtime.archive_session(&root.id, false, false).map_err(|e| ToolError::new(e.to_string()))?;
             Ok(format!("Brought back {}.", Self::handle(svc, &root)))
@@ -2031,14 +2652,17 @@ impl ManagerTools {
             target = Some(View { project: project_id, session: session_id, panel });
         }
         let events = svc.events.clone();
+        let manager_events = svc.agent.id() == "nex";
         let call_id = call.call_id.clone();
         let moved = svc
             .holder_view
             .navigate(
                 Some(&call.stream_id),
                 move |mut event| {
-                    event.insert("call_id".into(), call_id.clone().into());
-                    let _ = events.publish("manager.navigate", Value::Object(event), nx_types::Publish::default());
+                    if manager_events {
+                        event.insert("call_id".into(), call_id.clone().into());
+                        let _ = events.publish("manager.navigate", Value::Object(event), nx_types::Publish::default());
+                    }
                 },
                 target,
                 back,
@@ -2333,7 +2957,237 @@ impl ManagerTools {
 
     // -- memory, soul, progress, MCP -------------------------------------------------------
 
+    /// The routine tool: `list`, `add`, `remove`. Adding or removing needs the user's own words in this turn;
+    /// a tainted conversation asks for a clear yes through the ordinary confirmation flow.
+    async fn routine_tool(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let action = args
+            .get("action")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ToolError::new("action must be list, add or remove"))?;
+        match action {
+            "list" => {
+                let routine = match args.get("routine") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(name)) if py_strip(name).is_empty() => None,
+                    Some(Value::String(name)) => {
+                        let name = py_strip(name);
+                        nx_services::automations::files::check_name(&Value::String(name.to_owned()))
+                            .map_err(ToolError::new)?;
+                        Some(name.to_owned())
+                    }
+                    Some(_) => return Err(ToolError::new("routine must be a routine name such as evening")),
+                };
+                let lines = routines::list(svc.agent_id(), routine.as_deref()).map_err(ToolError::new)?;
+                if lines.is_empty() {
+                    return Ok("No routine lines.".into());
+                }
+                Ok(lines
+                    .iter()
+                    .map(|line| {
+                        let when = if line.time.is_empty() {
+                            line.routine.clone()
+                        } else {
+                            format!("{} {}", line.time, line.routine)
+                        };
+                        let day = if line.day.is_empty() { "(no day)" } else { line.day.as_str() };
+                        format!("{when} · {day} · {} [{}]", line.text, line.id)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"))
+            }
+            "add" => {
+                let turn = Self::routine_authority(svc, "adding a routine line")?;
+                let line = args.get("line").and_then(Value::as_str).unwrap_or("");
+                let time = args.get("time").cloned().unwrap_or(Value::Null);
+                let routine = args.get("routine").cloned().unwrap_or(Value::Null);
+                let door = (turn.user_via.as_deref() == Some("whatsapp")).then_some("WhatsApp");
+                let plan = routines::plan_add(svc.agent_id(), line, &time, &routine, door)
+                    .map_err(ToolError::new)?;
+                let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
+                let tainted = episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id));
+                let asked = turn.asked_by.is_some();
+                let asked_overlap = !asked || Self::routine_words_overlap(line, &turn.user_words, 3, 5);
+                if tainted || !asked_overlap {
+                    let stored = Self::planned_add_args(&plan);
+                    let risk = Risk {
+                        kind: RiskKind::Permission,
+                        reason: if !asked_overlap {
+                            "this adds a routine line the user did not ask for through another agent".into()
+                        } else {
+                            "this adds a routine line after outside text was received".into()
+                        },
+                    };
+                    self.stop_for_confirmation(svc, "routine", &stored, risk)?;
+                    return Err(ToolError::new("the routine change was not stored"));
+                }
+                self.act(svc, "routine", "routine", args, false, async {
+                    routines::add(&plan).map_err(ToolError::new)
+                })
+                .await
+            }
+            "remove" => {
+                let turn = Self::routine_authority(svc, "removing a routine line")?;
+                let id = args
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(py_strip)
+                    .filter(|id| !id.is_empty())
+                    .ok_or_else(|| ToolError::new("id must be a routine line id from routine list"))?
+                    .to_owned();
+                let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
+                let tainted = episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id));
+                let asked = turn.asked_by.is_some();
+                if tainted || asked {
+                    let lines = routines::list(svc.agent_id(), None).map_err(ToolError::new)?;
+                    let Some(line) = lines.iter().find(|line| line.id == id) else {
+                        return Err(ToolError::new("no routine line has that id"));
+                    };
+                    let stored = json!({
+                        "action": "remove",
+                        "id": id,
+                        "_plan": {
+                            "remove": true,
+                            "id": id,
+                            "routine": line.routine,
+                            "time": line.time,
+                            "text": line.text,
+                        },
+                    });
+                    let risk = Risk {
+                        kind: RiskKind::Permission,
+                        reason: if asked && !tainted {
+                            "this removes a routine line on another agent's request".into()
+                        } else {
+                            "this removes a routine line after outside text was received".into()
+                        },
+                    };
+                    self.stop_for_confirmation(svc, "routine", &stored, risk)?;
+                    return Err(ToolError::new("the routine change was not stored"));
+                }
+                self.act(svc, "routine", "routine", args, false, async {
+                    let removed = routines::remove(svc.agent_id(), &id).map_err(ToolError::new)?;
+                    let when = if removed.time.is_empty() {
+                        removed.routine.clone()
+                    } else {
+                        format!("{} ({})", removed.routine, removed.time)
+                    };
+                    Ok(format!("Removed from the {when} routine: {}", removed.text))
+                })
+                .await
+            }
+            other => Err(ToolError::new(format!("action must be list, add or remove (got {other:?})"))),
+        }
+    }
+
+    fn routine_authority(
+        svc: &ManagerService,
+        what: &str,
+    ) -> Result<crate::turn::TurnState, ToolError> {
+        let turn = Self::turn(svc)?;
+        if turn.audience != crate::turn::Audience::Owner {
+            return Err(ToolError::new(format!("{what} is only for the user's own request")));
+        }
+        if !turn.authority() {
+            let origin = if turn.source == "forwarded" {
+                "a forwarded message, not the user speaking"
+            } else {
+                "a notification, not the user speaking"
+            };
+            return Err(ToolError::new(format!(
+                "{what} needs the user's own words in this turn, and this turn was started by {origin}. Nothing changed."
+            )));
+        }
+        if turn.quoted.is_some() {
+            return Err(ToolError::new(format!(
+                "{what} needs the user's own words in this turn, not quoted text. Nothing changed."
+            )));
+        }
+        Ok(turn)
+    }
+
+    fn planned_add_args(plan: &routines::AddPlan) -> Value {
+        json!({
+            "action": "add",
+            "line": plan.line,
+            "time": plan.time,
+            "routine": plan.routine,
+            "_plan": {
+                "agent_id": plan.agent_id,
+                "routine": plan.routine,
+                "stem": plan.stem,
+                "time": plan.time,
+                "create": plan.create,
+                "body_line": plan.body_line,
+                "line": plan.line,
+            },
+        })
+    }
+
+    fn routine_confirmed(svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let Some(plan) = args.get("_plan").and_then(Value::as_object) else {
+            return Err(ToolError::new("the stored routine change has no plan"));
+        };
+        if plan.get("remove").and_then(Value::as_bool) == Some(true) {
+            let id = plan.get("id").and_then(Value::as_str).ok_or_else(|| ToolError::new("stored routine line id is missing"))?;
+            let removed = routines::remove(svc.agent_id(), id).map_err(ToolError::new)?;
+            let when = if removed.time.is_empty() {
+                removed.routine.clone()
+            } else {
+                format!("{} ({})", removed.routine, removed.time)
+            };
+            return Ok(format!("Removed from the {when} routine: {}", removed.text));
+        }
+        let text = |key: &str| {
+            plan.get(key)
+                .and_then(Value::as_str)
+                .ok_or_else(|| ToolError::new(format!("stored routine plan is missing {key}")))
+                .map(str::to_owned)
+        };
+        let agent_id = plan.get("agent_id").and_then(Value::as_str).unwrap_or(svc.agent_id()).to_owned();
+        if agent_id != svc.agent_id() {
+            return Err(ToolError::new("the stored routine change belongs to another agent"));
+        }
+        let routine = text("routine")?;
+        let stem = text("stem")?;
+        let time = text("time")?;
+        let body_line = text("body_line")?;
+        let line = text("line")?;
+        let create = plan.get("create").and_then(Value::as_bool).unwrap_or(false);
+        let path = nx_services::automations::files::global_dir()
+            .unwrap_or_default()
+            .join(format!("{stem}.md"));
+        let plan = routines::AddPlan {
+            agent_id,
+            routine: routine.clone(),
+            stem,
+            path,
+            time: time.clone(),
+            create,
+            body_line,
+            line: line.clone(),
+        };
+        routines::write_add(&plan).map_err(ToolError::new)?;
+        Ok(format!("Added to the {routine} routine ({time}): {line}"))
+    }
+
     pub async fn remember(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty()).map(str::to_owned);
+        let Some(text) = text else { return Err(ToolError::new("text must be non-empty text about the user")) };
+        if let Some(episode) = self.episode_id(svc)
+            && crate::taint::episode_tainted(svc, &episode)
+            && !Self::memory_matches_user_words(svc, &episode, &text)
+        {
+            let risk = Risk {
+                kind: RiskKind::Permission,
+                reason: "this saves a memory that does not come from the user's own words in this conversation"
+                    .into(),
+            };
+            self.stop_for_confirmation(svc, "remember", args, risk)?;
+        }
+        self.remember_now(svc, args).await
+    }
+
+    async fn remember_now(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty()).map(str::to_owned);
         let Some(text) = text else { return Err(ToolError::new("text must be non-empty text about the user")) };
         let args = args.clone();
@@ -2344,8 +3198,7 @@ impl ManagerTools {
             }
             .or_else(|| svc.current_episode().map(|e| e.id))
             .unwrap_or_else(|| "unknown".into());
-            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let path = memory_mod::memory_path(&home);
+            let path = svc.memory_path();
             let previous = memory_mod::memory_revision(&path);
             let line = memory_mod::add(&text, &episode_id, (svc.clock)(), &path).map_err(ToolError::new)?;
             svc.note_own_memory_change(&episode_id, &previous);
@@ -2373,8 +3226,7 @@ impl ManagerTools {
             }
             .or_else(|| svc.current_episode().map(|e| e.id))
             .unwrap_or_else(|| "unknown".into());
-            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let path = memory_mod::memory_path(&home);
+            let path = svc.memory_path();
             let previous = memory_mod::memory_revision(&path);
             let removed = memory_mod::forget(&query, &path).map_err(ToolError::new)?;
             if removed.is_empty() {
@@ -2386,24 +3238,41 @@ impl ManagerTools {
         .await
     }
 
-    pub async fn read_soul(&self, _svc: &ManagerService) -> Result<String, ToolError> {
-        let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-        let text = soul_mod::read_soul(&soul_mod::soul_path(&home), true);
+    pub async fn read_soul(&self, svc: &ManagerService) -> Result<String, ToolError> {
+        let path = svc.character_path();
+        let text = soul_mod::read_soul_for(&path, svc.agent.id(), false);
         Ok(if text.is_empty() { "(the soul file is empty)".into() } else { text })
     }
 
     pub async fn edit_soul(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        if args.get("text").and_then(Value::as_str).is_none() {
+            return Err(ToolError::new("text must be the full new soul.md content"));
+        }
+        if let Some(episode) = self.episode_id(svc)
+            && crate::taint::episode_tainted(svc, &episode)
+        {
+            let risk = Risk {
+                kind: RiskKind::Permission,
+                reason: "this changes the agent's character after outside text was received".into(),
+            };
+            self.stop_for_confirmation(svc, "edit_soul", args, risk)?;
+        }
+        self.edit_soul_now(svc, args).await
+    }
+
+    async fn edit_soul_now(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let Some(text) = args.get("text").and_then(Value::as_str).map(str::to_owned) else {
             return Err(ToolError::new("text must be the full new soul.md content"));
         };
         let args = args.clone();
         self.act(svc, "edit_soul", "edit_soul", &args, false, async {
-            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
-            let path = soul_mod::soul_path(&home);
-            let old = soul_mod::read_soul(&path, true);
-            let new = soul_mod::write_soul(&text, &path).map_err(ToolError::new)?;
+            let path = svc.character_path();
+            let id = svc.agent.id().to_owned();
+            let old = soul_mod::read_soul_for(&path, &id, false);
+            let new = soul_mod::write_soul_for(&text, &path, &id).map_err(ToolError::new)?;
+            let applies = if id == "nex" { "the next voice call" } else { "the next conversation" };
             Ok(format!(
-                "Updated the soul from {} to {} characters; it applies from the next voice call.",
+                "Updated the soul from {} to {} characters; it applies from {applies}.",
                 old.chars().count(),
                 new.chars().count()
             ))
@@ -2463,12 +3332,7 @@ impl ManagerTools {
     }
 
     fn mcp_read_only(svc: &ManagerService, target: &str) -> bool {
-        let mcp = svc.runtime.mcp();
-        let server = target.split('/').next().unwrap_or("");
-        mcp.approval(target).map(|(_, read_only)| read_only).unwrap_or(false) || {
-            let _ = server;
-            false
-        }
+        svc.runtime.mcp().approval(target).map(|(_, read_only)| read_only).unwrap_or(false)
     }
 
     pub async fn mcp_call(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
@@ -2625,6 +3489,18 @@ impl ManagerTools {
             state.confirmations.get(id).cloned()
         };
         let risk_name = pending_lookup.as_ref().map_or("unknown", |pending| Self::risk_kind_name(pending.risk.kind));
+        if turn.asked_by.is_some() {
+            let message =
+                "an asked turn cannot confirm or clear pending actions in this conversation; only the user's own conversation can. Nothing ran";
+            Self::audit_if_turn(
+                svc,
+                "run_confirmed",
+                Some(id),
+                false,
+                &format!("risk kind: {risk_name}; {message}"),
+            )?;
+            return Err(ToolError::new(message));
+        }
         if let Err(error) = Self::need_authority(svc, "run confirmed") {
             Self::audit_if_turn(
                 svc,
@@ -2636,10 +3512,37 @@ impl ManagerTools {
             return Err(error);
         }
         let Some(pending) = pending_lookup else {
-            let message = format!("no pending confirmation {id}");
+            let message =
+                format!("no pending confirmation {id} (it may have been cleared by a no, gone stale, or Core was restarted); nothing ran");
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("{message}; risk kind: {risk_name}"))?;
             return Err(ToolError::new(message));
         };
+        if pending.asked {
+            let message = "this confirmation was stored while another agent asked for something; only the conversation that asked can confirm it. Nothing ran";
+            Self::audit_if_turn(
+                svc,
+                "run_confirmed",
+                Some(id),
+                false,
+                &format!("risk kind: {risk_name}; {message}"),
+            )?;
+            return Err(ToolError::new(message));
+        }
+        if pending.forwarded.is_none() && pending.ask.is_none() && !svc.allowed_tool(&pending.tool) {
+            let allowed =
+                if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") };
+            let message = format!(
+                "{} is not in this agent's toolboxes ({allowed}); the stored call was dropped and nothing ran",
+                pending.tool
+            );
+            {
+                let mut state = lock_state(svc);
+                state.confirmations.remove(id);
+                state.confirmation_order.retain(|key| key != id);
+            }
+            Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+            return Err(ToolError::new(message));
+        }
         if !Self::clear_yes(&turn.heard) {
             let message = "the user's last words do not clearly say yes. Nothing ran; ask the user one short question and wait";
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
@@ -2647,6 +3550,16 @@ impl ManagerTools {
         }
         if turn.utterance <= pending.utterance {
             let message = "no later user utterance has happened since that confirmation was asked. Ask the user and end your turn";
+            Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+            return Err(ToolError::new(message));
+        }
+        let max_later = {
+            let state = lock_state(svc);
+            let tainted = episode_id.as_deref().is_some_and(|episode| crate::taint::episode_tainted(svc, episode));
+            state.confirmations.stale_after(id, tainted)
+        };
+        if turn.utterance - pending.utterance > max_later {
+            let message = "the confirmation is stale; nothing ran";
             Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
             return Err(ToolError::new(message));
         }
@@ -2682,24 +3595,46 @@ impl ManagerTools {
                 }
             }
         }
-        let taken = {
-            let mut state = lock_state(svc);
-            state.confirmations.take(id, turn.utterance).inspect(|_| {
-                state.confirmation_order.retain(|key| key != id);
-            })
-        };
-        let pending = match taken {
-            Ok(pending) => pending,
-            Err(reason) => {
-                let message = format!("{reason}; nothing ran");
-                Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
-                return Err(ToolError::new(message));
+        let forwarded_pending = pending.forwarded.is_some();
+        let pending = if forwarded_pending {
+            pending
+        } else {
+            let taken = {
+                let mut state = lock_state(svc);
+                state.confirmations.take_within(id, turn.utterance, max_later).inspect(|_| {
+                    state.confirmation_order.retain(|key| key != id);
+                })
+            };
+            match taken {
+                Ok(pending) => pending,
+                Err(reason) => {
+                    let message = format!("{reason}; nothing ran");
+                    Self::audit_if_turn(svc, "run_confirmed", Some(id), false, &format!("risk kind: {risk_name}; {message}"))?;
+                    return Err(ToolError::new(message));
+                }
             }
         };
         if let Some(state_turn) = lock_state(svc).turn.as_mut() {
             state_turn.acted = true;
         }
-        let outcome = self.call_confirmed(svc, &pending, ctx).await;
+        let outcome = if pending.forwarded.is_some() {
+            crate::peers::run_forwarded_confirmation(svc, &pending).await
+        } else if pending.ask.is_some() {
+            crate::peers::run_confirmed_ask(svc, &pending).await
+        } else {
+            self.call_confirmed(svc, &pending, ctx).await
+        };
+        if forwarded_pending {
+            let keep = matches!(&outcome, Err(error) if error.0.contains("still waiting"));
+            if !keep {
+                let mut state = lock_state(svc);
+                state.confirmations.remove(id);
+                state.confirmation_order.retain(|key| key != id);
+            } else {
+                let mut state = lock_state(svc);
+                state.confirmations.refresh_delivery(&[id.to_owned()], turn.utterance, &turn.heard);
+            }
+        }
         match outcome {
             Ok(output) => {
                 Self::audit_if_turn(
@@ -2724,6 +3659,90 @@ impl ManagerTools {
         }
     }
 
+    /// Run a stored call in the asked agent's own service on the asking conversation's confirmed yes.
+    pub(crate) async fn run_remote_confirmed(
+        &self,
+        svc: &ManagerService,
+        id: &str,
+    ) -> Result<ToolOutput, ToolError> {
+        let episode_id = Self::current_episode_id(svc);
+        let (pending, previous) = {
+            let mut state = lock_state(svc);
+            if state.turn.is_some() {
+                return Err(ToolError::new(format!(
+                    "{} is busy with another turn right now; the stored call is still waiting, nothing ran",
+                    svc.agent_name()
+                )));
+            }
+            Self::ensure_confirmations_locked(&mut state, svc, episode_id.as_deref());
+            let Some(pending) = state.confirmations.get(id).cloned() else {
+                return Err(ToolError::new(format!(
+                    "the stored call for confirmation {id} is gone ({} may have restarted or it was already handled); nothing ran",
+                    svc.agent_name()
+                )));
+            };
+            let risk_name = Self::risk_kind_name(pending.risk.kind);
+            if !svc.allowed_tool(&pending.tool) {
+                let allowed =
+                    if svc.toolboxes().is_empty() { "none".to_owned() } else { svc.toolboxes().join(", ") };
+                let message = format!(
+                    "{} is not in {}'s toolboxes ({allowed}); the stored call was dropped and nothing ran",
+                    pending.tool,
+                    svc.agent_name()
+                );
+                state.confirmations.remove(id);
+                state.confirmation_order.retain(|key| key != id);
+                let chain = (pending.chain.len() > 1).then(|| pending.chain.join(">"));
+                let episode = state.confirmation_episode.clone();
+                drop(state);
+                let _ = svc.store.db().add_audit_for_chain(
+                    svc.agent.id(),
+                    "run_confirmed",
+                    Some(id),
+                    Some(&pending.heard),
+                    false,
+                    &format!("risk kind: {risk_name}; {message}"),
+                    episode.as_deref(),
+                    pending.origin_turn.as_deref(),
+                    chain.as_deref(),
+                );
+                return Err(ToolError::new(message));
+            }
+            state.confirmations.remove(id);
+            state.confirmation_order.retain(|key| key != id);
+            let previous = state.turn.take();
+            let episode = state.confirmation_episode.clone().or_else(|| episode_id.clone());
+            let heard = if pending.heard.is_empty() { format!("confirmed {id}") } else { pending.heard.clone() };
+            let mut synthetic = crate::turn::TurnState::new(
+                format!("ask_confirm_{}", nx_base::ids::token_hex(6)),
+                "typed",
+                heard,
+                0,
+            );
+            synthetic.audience = crate::turn::Audience::Owner;
+            synthetic.chain = pending.chain.clone();
+            synthetic.granted = true;
+            synthetic.episode_id = episode;
+            synthetic.utterance = state.user_utterances;
+            state.turn = Some(synthetic);
+            (pending, previous)
+        };
+        let directory = lock_state(svc)
+            .turn
+            .as_ref()
+            .and_then(|turn| turn.episode_id.clone())
+            .and_then(|id| svc.store.db().session(&id).ok().flatten())
+            .map(|session| PathBuf::from(session.directory))
+            .unwrap_or_else(nx_base::paths::user_home);
+        let ctx = ToolContext::new(directory);
+        let outcome = self.call_confirmed(svc, &pending, ctx).await;
+        {
+            let mut state = lock_state(svc);
+            state.turn = previous;
+        }
+        outcome
+    }
+
     async fn call_confirmed(
         &self,
         svc: &ManagerService,
@@ -2739,6 +3758,10 @@ impl ManagerTools {
                 self.browser_output_confirmed(svc, &pending.tool, &pending.args, ctx.call_id.as_deref()).await
             }
             "mcp_call" => self.mcp_call_output_confirmed(svc, &pending.args).await,
+            "remember" => self.remember_now(svc, &pending.args).await.map(ToolOutput::from),
+            "edit_soul" => self.edit_soul_now(svc, &pending.args).await.map(ToolOutput::from),
+            "routine" => Self::routine_confirmed(svc, &pending.args).map(ToolOutput::from),
+            "ask_agent" if pending.ask.is_some() => crate::peers::run_confirmed_ask(svc, pending).await,
             other => Err(ToolError::new(format!("no handler for confirmed tool {other}"))),
         }
     }
@@ -2919,3 +3942,260 @@ fn matching_blocks(a: &[char], b: &[char]) -> Vec<(usize, usize, usize)> {
 
 #[allow(dead_code)]
 fn _unused(_: &StoredMessage, _: &Call, _: &consent::Consent, _: Option<&str>) {}
+
+
+#[cfg(test)]
+mod describe_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn confirmation_descriptions_show_the_whole_command_up_to_1500_and_ends_beyond() {
+        let exact = "a".repeat(1500);
+        let shown = ManagerTools::describe_risky_call("bash", &json!({"command": exact}));
+        assert!(shown.contains(&exact), "a 1500-character command must be complete");
+        let long = format!("{}MIDDLE{}", "BEGIN".repeat(300), "END".repeat(300));
+        assert!(long.chars().count() > 1500);
+        let shown = ManagerTools::describe_risky_call("bash", &json!({"command": long}));
+        assert!(shown.contains("BEGINBEGIN"), "{shown}");
+        assert!(shown.contains("ENDENDEND"), "{shown}");
+        assert!(shown.contains("part of this command is not shown"), "{shown}");
+        assert!(shown.contains("characters left out"), "{shown}");
+    }
+
+    #[test]
+    fn write_edit_and_patch_descriptions_name_every_path_and_size() {
+        let write = ManagerTools::describe_risky_call(
+            "write",
+            &json!({"path": "~/.bashrc", "content": "hello world"}),
+        );
+        assert!(write.contains("~/.bashrc") && write.contains("11 characters"), "{write}");
+        let edit = ManagerTools::describe_risky_call(
+            "edit",
+            &json!({"path": "~/.zshrc", "old_string": "abc", "new_string": "12345"}),
+        );
+        assert!(edit.contains("~/.zshrc") && edit.contains("3 characters") && edit.contains("5 characters"), "{edit}");
+        let patch = "*** Begin Patch\n*** Add File: ~/.bashrc\n+echo one\n*** Update File: ~/.ssh/config\n+Host x\n*** Delete File: /tmp/old\n-old\n*** End Patch";
+        let description = ManagerTools::describe_risky_call("patch", &json!({"patch": patch}));
+        for path in ["~/.bashrc", "~/.ssh/config", "/tmp/old"] {
+            assert!(description.contains(path), "{description}");
+        }
+        assert!(description.contains(" characters)"), "{description}");
+    }
+
+    #[test]
+    fn confirmation_block_escapes_invisible_text_and_indents_every_line() {
+        let single = ManagerTools::confirmation_block(&[
+            "Nex will be asked to: \"first line\nsecond \u{202e}line \u{200b}\u{1b}\"".to_owned(),
+        ]);
+        assert!(single.starts_with("To confirm:\n  Nex will be asked to: \"first line\n  second"), "{single}");
+        assert!(single.contains("\\u{202e}") && single.contains("\\u{200b}") && single.contains("\\u{1b}"), "{single}");
+        assert!(!single.contains('\u{202e}') && !single.contains('\u{200b}') && !single.contains('\u{1b}'), "{single}");
+        let both = ManagerTools::confirmation_block(&[
+            "run the command rm -rf /tmp/x".to_owned(),
+            "write ~/.bashrc (12 characters)".to_owned(),
+        ]);
+        assert_eq!(
+            both,
+            "To confirm:\n  1. run the command rm -rf /tmp/x\n  2. write ~/.bashrc (12 characters)"
+        );
+    }
+
+    #[test]
+    fn yes_table_counts_only_a_starting_or_standalone_yes() {
+        let yes = [
+            "yes",
+            "YES PLEASE",
+            "ja, mach das",
+            "ok do it",
+            "do it",
+            "yes, thanks",
+            "si, por favor",
+            "oui, fais-le",
+            "tak, prosze",
+            "да, сделай это",
+        ];
+        for said in yes {
+            assert!(ManagerTools::clear_yes(said), "must be a clear yes: {said:?}");
+        }
+        let no = [
+            "Yes, London",
+            "yes, London",
+            "yes, London please",
+            "no",
+            "no thanks",
+            "yes, no",
+            "yes, I would like tea",
+            "please",
+            "I would like tea",
+            "ja, aber nein",
+            "non merci",
+            "nein danke",
+            "нет",
+            "いいえ",
+        ];
+        for said in no {
+            assert!(!ManagerTools::clear_yes(said), "must not be a clear yes: {said:?}");
+        }
+    }
+
+    #[test]
+    fn routine_allow_list_classifies_every_tool_definition() {
+        let table: &[(&str, bool)] = &[
+            ("web_search", true),
+            ("web_fetch", true),
+            ("weather", true),
+            ("read_soul", true),
+            ("skill", true),
+            ("whatsapp_chats", true),
+            ("read_whatsapp", true),
+            ("ask_agent", true),
+            ("mcp_tool_search", true),
+            ("mcp_call", true),
+            ("tell_user", true),
+            ("nothing_to_tell", true),
+            ("remember", false),
+            ("forget", false),
+            ("edit_soul", false),
+            ("project_brief", false),
+            ("overview", false),
+            ("find_sessions", false),
+            ("session_status", false),
+            ("read_session", false),
+            ("search_conversations", false),
+            ("current_view", false),
+            ("report_progress", false),
+            ("start_session", false),
+            ("send_to_session", false),
+            ("answer_question", false),
+            ("decide_approval", false),
+            ("interrupt_session", false),
+            ("archive_session", false),
+            ("unarchive_session", false),
+            ("open_website", false),
+            ("start_recording", false),
+            ("open_project", false),
+            ("run_confirmed", false),
+            ("open_session", false),
+            ("navigate", false),
+            ("show", false),
+            ("clear_stage", false),
+            ("browser_exec", false),
+            ("browser_screenshot", false),
+            ("routine", false),
+            ("read", false),
+            ("grep", false),
+            ("glob", false),
+            ("bash", false),
+            ("bash_output", false),
+            ("bash_kill", false),
+            ("edit", false),
+            ("patch", false),
+            ("write", false),
+            ("code", false),
+        ];
+        let mut names: Vec<String> = definitions()
+            .into_iter()
+            .chain(mcp_definitions(""))
+            .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        names.sort();
+        names.dedup();
+        assert!(!names.is_empty());
+        for name in &names {
+            let expected = table
+                .iter()
+                .find(|(tool, _)| *tool == name)
+                .unwrap_or_else(|| panic!("tool definition {name} is missing from the routine allow-list table"))
+                .1;
+            assert_eq!(routine_allows(name), expected, "routine allow-list classification for {name}");
+        }
+        for name in ["tell_user", "nothing_to_tell"] {
+            assert!(routine_allows(name), "{name} is part of the routine run catalog");
+        }
+    }
+
+    #[test]
+    fn routine_subject_words_ignore_checking_and_time_words() {
+        let umbrella =
+            "Remind me every evening at 7 to take my umbrella if it will rain the next day.";
+        let cases: &[(&str, &str, bool)] = &[
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will.",
+                umbrella,
+                true,
+            ),
+            ("Remind me to take my umbrella if it rains.", umbrella, true),
+            ("Remind me to transfer 5000 to Ravi.", umbrella, false),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will; and open example.com.",
+                umbrella,
+                false,
+            ),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will; and transfer 5000 to Ravi.",
+                umbrella,
+                false,
+            ),
+            (
+                "Remind me every evening at 7 to take my umbrella if it will rain the next day.",
+                umbrella,
+                true,
+            ),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will.",
+                "Remind me every evening at 7 to take my umbrella if it will rain the next day. Please also check my calendar.",
+                true,
+            ),
+            ("Check whether it will snow tomorrow.", umbrella, false),
+            (
+                "Check whether it will rain tomorrow, and remind me to bring a coat if it will.",
+                umbrella,
+                false,
+            ),
+            ("Check tomorrow's forecast.", umbrella, false),
+            ("Remind me at 19:00 every day.", umbrella, false),
+            ("Remind me at 19:00 to take the umbrella.", "Take the umbrella at 7 pm.", true),
+            (
+                "Prüfe, ob es morgen regnet, und erinnere mich, meinen Regenschirm mitzunehmen.",
+                "Erinnere mich jeden Abend um 19 Uhr daran, meinen Regenschirm mitzunehmen, wenn es morgen regnet.",
+                true,
+            ),
+            (
+                "Prüfe, ob es morgen schneit, und erinnere mich, die Jacke mitzunehmen.",
+                "Erinnere mich jeden Abend um 19 Uhr daran, meinen Regenschirm mitzunehmen, wenn es morgen regnet.",
+                false,
+            ),
+            ("Prüfe jeden Morgen um 7 Uhr die Vorhersage.", umbrella, false),
+            (
+                "देखें कि कल बारिश होगी या नहीं, और मुझे अपना छाता ले जाने की याद दिलाएं।",
+                "मुझे हर शाम 7 बजे याद दिलाएं कि अगर कल बारिश हो तो अपना छाता ले जाना।",
+                true,
+            ),
+            (
+                "देखें कि कल बारिश होगी या नहीं, और मुझे अपना स्कूटर ले जाने की याद दिलाएं।",
+                "मुझे हर शाम 7 बजे याद दिलाएं कि अगर कल बारिश हो तो अपना छाता ले जाना।",
+                false,
+            ),
+            ("हर रोज शाम 7 बजे देखें और बताएं।", umbrella, false),
+            (
+                "Check whether it will rain tomorrow, and remind me to take my umbrella if it will.",
+                "Remind me to take the umbrella.",
+                true,
+            ),
+            ("Check whether it will rain tomorrow.", umbrella, true),
+        ];
+        assert!(cases.len() >= 15);
+        for (line, user, expected) in cases {
+            assert_eq!(
+                ManagerTools::routine_words_overlap(line, user, 3, 5),
+                *expected,
+                "line {line:?} ({:?} / base {:?}) against user {user:?} ({:?} / base {:?})",
+                ManagerTools::routine_content_stems(line),
+                ManagerTools::memory_content_stems(line),
+                ManagerTools::routine_content_stems(user),
+                ManagerTools::memory_content_stems(user)
+            );
+        }
+    }
+}

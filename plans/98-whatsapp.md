@@ -4,7 +4,7 @@ State: linked to a real account on 2027-01-01; A1 passed in real use. The user's
 work on the real account against a **separate test Nexus** (`~/.nexus-wa-test`, port 4757). The user
 wants it really good before it joins the Nexus they use (2027-01-01). Nexus gets its own WhatsApp account: the
 user texts it, adds it to group chats, and it can talk with people there. The phone that Nexus operates is a separate
-plan, [100](100-phone.md).
+plan, [100](100-phone.md). Core and Rune parts are on `main` since 2027-01-02 (user: merge now, test over the next days).
 
 ## Decisions (user, 2027-01-01)
 
@@ -130,7 +130,7 @@ user may reach it, and its answers never go to a group.
       restart after a crash, and `nexus-whatsapp` as a component.
 - [x] A4. Groups and approved people, as above. Built 2027-01-02: Core on `feat/named-agents` (contains the former
       `feat/whatsapp-groups`), bridge on `nexus-whatsapp` `main` (`bd20d90`). Used in a real group with an approved friend.
-      Reviewed for ways out of the restricted session: none found. Core is not merged until the user is satisfied.
+      Reviewed for ways out of the restricted session: none found. On `main` since 2027-01-02.
 - [ ] A5. Message someone first: the user sees the exact recipient and text, and approves that one message.
 - [ ] A6. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
 

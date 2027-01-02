@@ -52,6 +52,9 @@ impl Drop for TurnGuard<'_> {
             let error = state.call.as_ref().filter(|c| c.call_id == self.call_id).and_then(|c| c.error.clone());
             (turn, state.live.clone(), error)
         };
+        if let Some(turn) = &turn {
+            crate::peers::complete_asked_turn(self.service, turn, error.as_ref());
+        }
         if let Some(message) = &self.message {
             self.service.finish_message(message, "interrupted", None, None);
         }
@@ -67,6 +70,7 @@ impl Drop for TurnGuard<'_> {
                 self.service.publish_state(&call);
             }
         }
+        self.service.publish_agent_state();
     }
 }
 
@@ -123,6 +127,7 @@ impl ManagerService {
         let turn_id = utterance.turn_id.clone();
         let delegation_id = utterance.delegation_id.clone();
         let message_key = utterance.message.clone();
+        let mut dropped_forwarded = Vec::new();
         let active = {
             let mut state = lock_state(self);
             let active = state.call.as_ref().is_some_and(|c| c.active && c.call_id == call.call_id);
@@ -142,28 +147,78 @@ impl ManagerService {
                     state.user_utterances += 1;
                     if crate::tools::ManagerTools::clear_no(&utterance.text) {
                         let previous = state.user_utterances.saturating_sub(1);
-                        let removed = state.confirmations.discard_asked_at(previous);
-                        state.confirmation_order.retain(|key| !removed.contains(key));
+                        let removed = state.confirmations.discard_asked_at_pending(previous);
+                        let ids: Vec<String> = removed.iter().map(|(id, _)| id.clone()).collect();
+                        state.confirmation_order.retain(|key| !ids.contains(key));
+                        dropped_forwarded = removed;
                     }
                 }
                 let utterance_number = state.user_utterances;
+                let text_for_words = utterance.text.clone();
+                let source_for_words = utterance.source.clone();
                 let mut turn = TurnState::new(utterance.turn_id, utterance.source, utterance.text, turns);
                 turn.utterance = utterance_number;
+                turn.audience = utterance.audience;
+                turn.chain = if utterance.chain.is_empty() {
+                    vec![self.agent_id().to_owned()]
+                } else {
+                    utterance.chain.clone()
+                };
+                turn.granted = utterance.granted.unwrap_or(from_user);
+                turn.user_words = utterance.user_words.clone().unwrap_or(text_for_words);
+                turn.user_source = utterance.user_source.clone().unwrap_or(source_for_words);
+                turn.asked_by = utterance.asked_by.clone();
+                turn.ask_reply = utterance.ask_reply.clone();
                 turn.delegation_id = utterance.delegation_id;
                 turn.episode_id = utterance.episode_id;
                 turn.voice_transcript = utterance.voice_transcript;
                 turn.voice_hint = utterance.voice_hint;
                 turn.local = utterance.local;
+                let via = utterance.via.clone();
+                turn.user_via = utterance.user_via.clone().or_else(|| {
+                    (utterance.asked_by.is_none()).then(|| via.clone()).flatten()
+                });
                 turn.via = utterance.via;
                 turn.quoted = utterance.quoted;
                 turn.message = utterance.message;
+                turn.source_tainted = utterance.source_tainted;
+                turn.taint_bypass = utterance.taint_bypass;
                 state.turn = Some(turn);
             }
             active
         };
+        if !dropped_forwarded.is_empty() {
+            crate::peers::drop_removed(self, &dropped_forwarded);
+        }
         if !active {
             if let Some(key) = &message_key {
                 self.finish_message(key, "interrupted", None, None);
+            }
+            return;
+        }
+        let raced = {
+            let mut state = lock_state(self);
+            let raced = state
+                .turn
+                .as_ref()
+                .is_some_and(|turn| {
+                    turn.asked_by.is_some()
+                        && turn.taint_bypass
+                        && crate::taint::privileged_target(&self.toolboxes())
+                });
+            if raced { state.turn.take() } else { None }
+        };
+        if let Some(turn) = raced {
+            let name = self.agent_name();
+            if let Some(reply) = &turn.ask_reply {
+                reply.complete(crate::peers::AskOutcome {
+                    status: crate::peers::AskStatus::Failed,
+                    answer: format!(
+                        "{name} now has computer, sessions or connections access, and this ask came from a tainted conversation and was let through without the user's confirmation only because {name} did not have those toolboxes then; nothing ran. Ask the user again from the user's conversation."
+                    ),
+                    pending: Vec::new(),
+                    tainted: true,
+                });
             }
             return;
         }
@@ -177,6 +232,7 @@ impl ManagerService {
             delegation_id,
             message: message_key.clone(),
         };
+        self.publish_agent_state();
         self.set_phase(&call.call_id, "thinking");
         let message = match AssertUnwindSafe(self.execute(call, &turn_id)).catch_unwind().await {
             Ok(Ok(())) => return,

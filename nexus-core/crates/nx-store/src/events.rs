@@ -613,6 +613,19 @@ impl Db {
         self.transaction(|| self.insert_message(session_id, message, now(), origin, notices))
     }
 
+    /// Add one part at the end of an already stored message and return the updated row.
+    pub fn append_message_part(&self, message_id: &str, part: &Part) -> Result<StoredMessage> {
+        self.transaction(|| {
+            let Some(mut stored) = self.stored_messages("select * from message where id = ?", [message_id])?.into_iter().next() else {
+                return Err(Error::NotFound(format!("no message {message_id}")));
+            };
+            stored.message.parts.push(part.clone());
+            let parts = stored.message.to_json();
+            self.exec("update message set parts = ? where id = ?", (text(&parts["parts"]), message_id))?;
+            Ok(stored)
+        })
+    }
+
     /// The first message of a continued session: the summary, tagged `handoff`.
     pub fn append_handoff(&self, session_id: &str, message: &Message, notices: &[Value]) -> Result<StoredMessage> {
         let mut stored = self.transaction(|| {

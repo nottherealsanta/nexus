@@ -14,6 +14,7 @@
 pub mod agent_loop;
 pub mod approvals;
 pub mod assembly;
+pub(crate) mod channel_turn;
 pub mod checks;
 pub mod children;
 pub mod common;

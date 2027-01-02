@@ -22,7 +22,7 @@ use crate::yaml;
 
 pub const MAX_FILE_BYTES: usize = 128 * 1024;
 pub const MAX_PROMPT_MATCH_CHARS: usize = 60_000;
-const FIELDS: [&str; 14] = [
+const FIELDS: [&str; 15] = [
     "agent",
     "batch",
     "condition",
@@ -32,6 +32,7 @@ const FIELDS: [&str; 14] = [
     "effort",
     "enabled",
     "every",
+    "general_agent",
     "limits",
     "model",
     "notify",
@@ -174,6 +175,7 @@ pub struct Automation {
     pub schedule: Schedule,
     pub prompt: String,
     pub agent: Option<String>,
+    pub general_agent: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub run_in: String,
@@ -192,7 +194,8 @@ impl Automation {
         let value = json!({
             "id": self.id, "name": self.name, "scope": self.scope, "project_id": self.project_id, "path": self.path,
             "directory": self.directory, "description": self.description, "schedule": self.schedule.describe(),
-            "agent": self.agent, "model": self.model, "run_in": self.run_in, "enabled": self.enabled,
+            "agent": self.agent, "general_agent": self.general_agent, "model": self.model, "run_in": self.run_in,
+            "enabled": self.enabled,
             "condition": condition,
             "repeat": self.repeat.describe(), "batch": self.batch, "limits": self.limits.json(),
             "notify": self.notify,
@@ -372,7 +375,43 @@ pub fn parse_text(
     let null = Value::Null;
     let get = |key: &str| meta.get(key).unwrap_or(&null);
     let schedule = Schedule::parse(get("every"), get("cron"))?;
-    let directory = if scope == "global" {
+    let general_agent = match get("general_agent") {
+        Value::Null => None,
+        Value::String(id)
+            if (1..=32).contains(&id.len())
+                && id.starts_with(|c: char| c.is_ascii_lowercase())
+                && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') =>
+        {
+            if scope != "global" {
+                return Err("general_agent is for global automations only (~/.nexus/automations)".into());
+            }
+            for (key, message) in [
+                ("agent", "general_agent replaces agent; use one or the other"),
+                ("directory", "general_agent replaces directory; a general agent routine has no directory"),
+                ("condition", "a general_agent routine cannot have a condition; it checks its lines each run"),
+                ("model", "a general_agent routine uses its agent's model; model is not allowed"),
+                ("effort", "a general_agent routine uses its agent's effort; effort is not allowed"),
+            ] {
+                if !get(key).is_null() {
+                    return Err(message.into());
+                }
+            }
+            if get("run_in").as_str() == Some("worktree") {
+                return Err("a general_agent routine cannot run in a worktree (run_in: worktree)".into());
+            }
+            Some(id.clone())
+        }
+        Value::String(_) => {
+            return Err(
+                "general_agent must be a General agent id: 1-32 lowercase letters, digits or '-', starting with a letter"
+                    .into(),
+            );
+        }
+        _ => return Err("general_agent must be a string".into()),
+    };
+    let directory = if general_agent.is_some() {
+        String::new()
+    } else if scope == "global" {
         let directory = get("directory")
             .as_str()
             .filter(|d| !py_strip(d).is_empty())
@@ -424,6 +463,7 @@ pub fn parse_text(
         schedule,
         prompt,
         agent: text_of("agent"),
+        general_agent,
         model: text_of("model"),
         effort: text_of("effort"),
         run_in,
@@ -573,4 +613,19 @@ pub fn render_prompt(automation: &Automation, matches: &[Value], fired_at: &str)
         body = format!("{body}\n\n{block}");
     }
     body
+}
+
+/// The first message of a General agent's routine run: check every line, tell what applies, or nothing.
+pub fn render_routine_prompt(automation: &Automation, fired_at: &str) -> String {
+    let lines = automation
+        .prompt
+        .replace("{{name}}", &automation.name)
+        .replace("{{fired_at}}", fired_at);
+    format!(
+        "This is your routine \"{}\" ({fired_at}). Check every line below. Say what applies in one short message \
+         with tell_user; if a check failed, say what could not be checked with tell_user; otherwise call \
+         nothing_to_tell. You have no authority to act in this run: no user spoke, so you may only look and tell \
+         the user what applies, nothing else.\n\n{lines}",
+        automation.name
+    )
 }

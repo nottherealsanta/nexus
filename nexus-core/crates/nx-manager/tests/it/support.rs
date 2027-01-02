@@ -34,18 +34,34 @@ pub fn test_home() -> &'static std::path::Path {
     })
 }
 
-/// Serializes tests that read or write `<home>/manager/memory.md` or `soul.md` (the test binary shares one home).
+/// Serializes tests that read or write `<home>/general/nex/memory.md` or `agent.md` (the test binary shares one home).
 pub async fn lock_home() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     LOCK.lock().await
 }
 
 pub fn home_memory_path() -> std::path::PathBuf {
-    test_home().join("manager").join("memory.md")
+    test_home().join("general").join("nex").join("memory.md")
 }
 
 pub fn home_soul_path() -> std::path::PathBuf {
-    test_home().join("manager").join("soul.md")
+    test_home().join("general").join("nex").join("agent.md")
+}
+
+pub fn soul_file_text(body: &str) -> String {
+    format!(
+        "---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\ntoolboxes: [sessions, computer, web, browser, connections, screen]\n---\n{body}\n"
+    )
+}
+
+pub fn write_soul_body(body: &str) {
+    let path = home_soul_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, soul_file_text(body)).unwrap();
+}
+
+pub fn soul_block(body: &str) -> String {
+    format!("<soul>\n{}\n</soul>", nx_manager::general::character_text(body))
 }
 
 pub fn clear_home_files() {

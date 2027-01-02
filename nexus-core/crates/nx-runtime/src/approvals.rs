@@ -464,7 +464,7 @@ impl Runtime {
             chrome,
             verdict,
             reason,
-            manager: session.kind == "manager",
+            manager: matches!(session.kind.as_str(), "manager" | "chat"),
         }))
     }
 

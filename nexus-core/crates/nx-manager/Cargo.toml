@@ -13,6 +13,7 @@ nx-store.workspace = true
 nx-llm.workspace = true
 nx-files.workspace = true
 nx-tools.workspace = true
+nx-services.workspace = true
 futures.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true

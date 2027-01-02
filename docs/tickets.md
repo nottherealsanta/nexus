@@ -70,7 +70,7 @@ id and `todo`), and is never overwritten.
 
 New root sessions of primary agents (including automation runs) freeze the `ticket` control tool in their snapshot
 when `[tickets] tool` is true (the default; [config.md](config.md#tickets-settings)); `false` leaves it out of new
-sessions. Named sub agents, the Manager and existing sessions never get it. A fork keeps its parent's tool list and
+sessions. Named sub agents, the Manager, WhatsApp chat sessions and existing sessions never get it. A fork keeps its parent's tool list and
 definitions byte for byte for the prompt cache, but a `ticket` call in a fork (including `/btw`) is refused and changes
 nothing: report back to the parent instead. It changes only tickets and starts no agent, so it never waits for approval
 (a deny rule still refuses it).
@@ -89,9 +89,10 @@ Limits, picture checks and the single write are the same as the file's; pictures
 
 Session JSON has `ticket: {id, title}` or `null`. A session works on at most one ticket and a ticket has one current
 session (the last id in `sessions`). A handoff moves the link to the new session and logs Handed off. Core also logs
-Started when a session takes a ticket and Session archived when the current session is archived. As the current
-session's directory changes, `worktree` and `branch` follow a linked Git worktree and clear again in the project
-checkout. All of these Core facts are logged by `nexus`.
+Started when a root user session takes a ticket and Session archived when the current session is archived; a link
+naming a chat, Manager or child session is ignored, and start, answer and the forgotten-update notice never act on
+it. As the current session's directory changes, `worktree` and `branch` follow a linked Git worktree and clear again
+in the project checkout. All of these Core facts are logged by `nexus`.
 
 When a turn of a ticket's current root session completes after an edit, command, sub agent launch or nested code-cell
 call since the session's last successful `ticket` `take`, `update` or `ask` (or since the ticket was linked), and the

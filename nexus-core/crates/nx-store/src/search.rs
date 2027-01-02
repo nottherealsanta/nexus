@@ -338,6 +338,31 @@ impl Db {
         limit: usize,
         kind: &str,
     ) -> Result<Vec<Map<String, Value>>> {
+        self.search_scoped(q, project_id, archived, limit, kind, None)
+    }
+
+    /// Like [`Db::search`], but only Manager sessions owned by `agent` (legacy sessions without an owner are Nex's).
+    pub fn search_agent(
+        &self,
+        q: &str,
+        project_id: Option<&str>,
+        archived: &str,
+        limit: usize,
+        kind: &str,
+        agent: &str,
+    ) -> Result<Vec<Map<String, Value>>> {
+        self.search_scoped(q, project_id, archived, limit, kind, Some(agent))
+    }
+
+    fn search_scoped(
+        &self,
+        q: &str,
+        project_id: Option<&str>,
+        archived: &str,
+        limit: usize,
+        kind: &str,
+        agent: Option<&str>,
+    ) -> Result<Vec<Map<String, Value>>> {
         static WORD: LazyLock<Option<regex::Regex>> = LazyLock::new(|| regex::Regex::new(r"[\p{L}\p{N}_]+").ok());
         let words: Vec<&str> = WORD.as_ref().map(|w| w.find_iter(q).map(|m| m.as_str()).collect()).unwrap_or_default();
         if words.is_empty() {
@@ -347,8 +372,12 @@ impl Db {
             self.backfill_final_answers(EVENT_MIGRATION_BATCH, Some(SEARCH_MIGRATION_SEARCH))?;
         }
         let matching = words.iter().map(|w| format!("\"{w}\"*")).collect::<Vec<_>>().join(" ");
-        let mut sql = "with matched as ( select i.session_id session_id, i.kind kind, i.message_id message_id, i.rowid rid, bm25(search_index) score from search_index i join session s on s.id = i.session_id where search_index match ? and s.kind = ?".to_owned();
+        let mut sql = "with matched as ( select i.session_id session_id, i.kind kind, i.message_id message_id, i.rowid rid, bm25(search_index) score from search_index i join session s on s.id = i.session_id left join session_snapshot ss on ss.session_id = s.id where search_index match ? and s.kind = ?".to_owned();
         let mut params = vec![Sql::from(matching.clone()), Sql::from(kind.to_owned())];
+        if let Some(agent) = agent {
+            sql.push_str(" and coalesce(nullif(json_extract(ss.data, '$.agent.id'), ''), 'nex') = ?");
+            params.push(agent.to_owned().into());
+        }
         if let Some(project) = project_id.filter(|p| !p.is_empty()) {
             sql.push_str(" and s.project_id = ?");
             params.push(project.to_owned().into());

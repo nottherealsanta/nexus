@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add named agents under General, first on the project rail: Nex runs your coding work (the Manager until now), Annie helps with everyday things and Knuth looks after WhatsApp. Each has its own character, conversation and memory, and they can ask each other. Your Manager's memory and character move to Nex (Rune).
+- Ask an agent to watch for something, such as rain in the evening, and it tells you only when it applies or when it could not check.
 - Add a Board of tickets for work that outlives a session, per project and across projects, on desktop, web and phone. An agent keeps its ticket up to date, asks for your decision there, and only you move a ticket to Done. Answering continues the work, in a new session if the old one was archived. Tickets are Markdown files in `~/.nexus/tickets/`.
 - Let the Manager do small jobs itself: run commands, read and edit files, clone a repository and open it as a project. It starts a session for real coding or long work. New Manager conversations work from your home folder; open ones keep their old tools.
 - Ask for a spoken yes before the Manager does something it recognises as risky, such as pushing commits. It recognises risk by patterns, not with a sandbox, so it can miss one, for example inside a script. The Manager no longer opens permission prompts; a `deny` rule still denies.

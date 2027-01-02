@@ -227,7 +227,7 @@ impl CallHost {
         let service = self.service.upgrade().ok_or("the Manager is shutting down")?;
         let context = tokio::task::spawn_blocking(move || service.voice_context())
             .await
-            .map_err(|error| format!("could not load manager/memory.md or manager/soul.md: {error}"))?;
+            .map_err(|error| format!("could not load general/nex/memory.md or general/nex/agent.md: {error}"))?;
         let text = |key: &str| context[key].as_str().unwrap_or("").to_owned();
         Ok((text("memory"), text("soul")))
     }

@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use nx_base::compat::{is_py_space, py_strip};
 use nx_config::{ConfigFile, config};
 use nx_store::Store;
-use nx_types::{CoreApi, EventSink, Publish, Session};
+use nx_types::{CoreApi, EventSink, Publish, RoutineRunRequest, Session};
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
@@ -26,7 +26,11 @@ use crate::consent::Consent;
 use crate::context::{self as ctx, WorldRow};
 use crate::files::{memory as memory_mod, soul as soul_mod};
 use crate::menu;
-use crate::prompt::PROMPT;
+use crate::messages::{MessageTracker, wait_message};
+use crate::general::GeneralAgent;
+use crate::prompt::prompt_for_agent_with_peers;
+use crate::registry::{AgentBinding, Registry};
+use crate::toolboxes;
 use crate::redact::redact;
 use crate::retrieval::{HandleRegistry, Retriever};
 use crate::stage::Stage;
@@ -39,7 +43,6 @@ use crate::voice_context::{Line, transcript_block};
 use crate::worker::Worker;
 
 pub const MAX_UTTERANCE_CHARS: usize = 4000;
-pub const MESSAGE_RECORD_LIMIT: usize = 256;
 pub const LIVE_CONSENT_REF: &str = "codex/gpt-live";
 /// The ordinary session default step limit (`nx-runtime`'s `agent_loop::MAX_STEPS`).
 pub const MAX_STEPS: usize = 500;
@@ -267,11 +270,7 @@ pub struct Call {
     pub transcript_handed: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct MessageKey {
-    pub origin: String,
-    pub message_id: String,
-}
+pub use crate::messages::{MessageKey, MessageRecord, is_final_status};
 
 #[derive(Clone, Debug)]
 pub struct QuotedMessage {
@@ -289,77 +288,31 @@ pub struct MessageRequest {
     pub forwarded: bool,
 }
 
-#[derive(Debug)]
-pub struct MessageRecord {
-    pub origin: String,
-    pub message_id: String,
-    pub turn_id: String,
-    pub status: String,
-    pub text: Option<String>,
-    pub error: Option<Value>,
-    changed: tokio::sync::watch::Sender<Value>,
-}
-
-impl MessageRecord {
-    fn new(key: MessageKey, turn_id: String) -> Self {
-        let (changed, _) = tokio::sync::watch::channel(Value::Null);
-        let record = Self {
-            origin: key.origin,
-            message_id: key.message_id,
-            turn_id,
-            status: "queued".into(),
-            text: None,
-            error: None,
-            changed,
-        };
-        record.publish();
-        record
-    }
-
-    pub fn view(&self) -> Value {
-        json!({
-            "message_id": self.message_id,
-            "turn_id": self.turn_id,
-            "status": self.status,
-            "text": self.text,
-            "error": self.error,
-        })
-    }
-
-    fn accepted_view(&self) -> Value {
-        json!({
-            "message_id": self.message_id,
-            "turn_id": self.turn_id,
-            "status": self.status,
-        })
-    }
-
-    fn publish(&self) {
-        self.changed.send_replace(self.view());
-    }
-
-    fn is_final(&self) -> bool {
-        is_final_status(&self.status)
-    }
-}
-
-pub fn is_final_status(status: &str) -> bool {
-    matches!(status, "completed" | "failed" | "interrupted")
-}
-
 #[derive(Clone, Debug)]
 pub struct Utterance {
     pub turn_id: String,
     pub text: String,
     pub source: String,
+    pub audience: crate::turn::Audience,
+    pub chain: Vec<String>,
+    pub granted: Option<bool>,
+    pub user_words: Option<String>,
+    pub user_source: Option<String>,
+    pub asked_by: Option<crate::turn::AskedBy>,
+    pub ask_reply: Option<std::sync::Arc<crate::peers::AskReply>>,
     pub delegation_id: Option<String>,
     pub episode_id: Option<String>,
     pub local: Option<menu::Binding>,
     pub voice_transcript: Option<String>,
     pub voice_hint: Option<String>,
     pub via: Option<String>,
+    /// The door of the user's own message in an ask chain (`whatsapp`); set on asked turns.
+    pub user_via: Option<String>,
     pub quoted: Option<QuotedMessage>,
     pub message: Option<MessageKey>,
+    pub source_tainted: bool,
+    /// A tainted ask let through only because the target then had no privileged toolbox.
+    pub taint_bypass: bool,
 }
 
 impl Utterance {
@@ -368,14 +321,24 @@ impl Utterance {
             turn_id: turn_id.into(),
             text: text.into(),
             source: source.into(),
+            audience: crate::turn::Audience::Owner,
+            chain: Vec::new(),
+            granted: None,
+            user_words: None,
+            user_source: None,
+            asked_by: None,
+            ask_reply: None,
             delegation_id: None,
             episode_id: None,
             local: None,
             voice_transcript: None,
             voice_hint: None,
             via: None,
+            user_via: None,
             quoted: None,
             message: None,
+            source_tainted: false,
+            taint_bypass: false,
         }
     }
 }
@@ -421,8 +384,7 @@ pub struct State {
     pub(crate) told_view: Option<(Option<String>, Option<String>, Option<String>)>,
     pub(crate) told_view_set: bool,
     pub(crate) queue: VecDeque<Utterance>,
-    pub(crate) messages: HashMap<MessageKey, MessageRecord>,
-    pub(crate) finished_messages: VecDeque<MessageKey>,
+    pub(crate) messages: MessageTracker,
     pub(crate) voice_carry: Vec<(String, String)>,
     pub live: Option<Arc<dyn VoiceFront>>,
     pub(crate) live_starting: bool,
@@ -430,9 +392,43 @@ pub struct State {
     pub(crate) last_activity: f64,
     pub(crate) idle: Option<CancellationToken>,
     pub(crate) worker: Option<Worker>,
+    /// Recap of the archived episode for a conversation rolled over by the session route, carried into its first turn.
+    pub(crate) pending_recap: Option<(String, String)>,
+    /// Late ask_agent results waiting for the start of this agent's next turn, given once.
+    pub(crate) pending_results: Vec<crate::peers::LateResult>,
+}
+
+/// Resources one ManagerService shares with its siblings (or builds for itself when it stands alone).
+#[derive(Clone)]
+pub struct SharedManager {
+    pub runtime: Arc<dyn CoreApi>,
+    pub store: Store,
+    pub events: Arc<dyn EventSink>,
+    pub config: ConfigFile,
+    pub clock: crate::retrieval::Clock,
+    pub handles: Arc<HandleRegistry>,
+    pub retriever: Retriever,
+    pub consent: Consent,
+}
+
+impl SharedManager {
+    pub fn new(
+        runtime: Arc<dyn CoreApi>,
+        store: Store,
+        config: ConfigFile,
+        clock: crate::retrieval::Clock,
+    ) -> Self {
+        let events = runtime.events();
+        let handles = crate::registry::build_handles(&store);
+        let retriever = crate::registry::build_retriever(store.clone(), clock.clone(), handles.clone());
+        let consent = crate::registry::build_consent(store.clone(), clock.clone());
+        Self { runtime, store, events, config, clock, handles, retriever, consent }
+    }
 }
 
 pub struct ManagerService {
+    pub agent: Arc<AgentBinding>,
+    registry: Mutex<std::sync::Weak<Registry>>,
     pub runtime: Arc<dyn CoreApi>,
     pub store: Store,
     pub events: Arc<dyn EventSink>,
@@ -454,6 +450,9 @@ pub struct ManagerService {
     pub external_tools: Mutex<Option<Arc<dyn ExternalTools>>>,
     pub provider_lookup: Mutex<Arc<dyn ProviderLookup>>,
     pub call_idle_seconds: Mutex<f64>,
+    pub ask_timeout_seconds: Mutex<f64>,
+    pub weather_endpoints: Mutex<crate::weather::Endpoints>,
+    pub(crate) ask_notify: tokio::sync::Notify,
     pub lock: AsyncMutex<()>,
     pub(crate) state: Arc<Mutex<State>>,
     pump: Mutex<Option<tokio::sync::mpsc::UnboundedSender<tokio::sync::oneshot::Sender<()>>>>,
@@ -466,7 +465,16 @@ pub(crate) fn lock_state(service: &ManagerService) -> std::sync::MutexGuard<'_, 
     crate::retrieval::lock(&service.state)
 }
 
-fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut data: Map<String, Value>) {
+fn publish_via(
+    state: &Mutex<State>,
+    events: &dyn EventSink,
+    manager_events: bool,
+    kind: &str,
+    mut data: Map<String, Value>,
+) {
+    if !manager_events {
+        return;
+    }
     let (call_id, live, delegation) = {
         let state = crate::retrieval::lock(state);
         let Some(call) = state.call.as_ref().filter(|c| c.active) else { return };
@@ -508,6 +516,7 @@ fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut dat
 fn preview_via(
     state: &Mutex<State>,
     events: &dyn EventSink,
+    manager_events: bool,
     call_id: &str,
     text: &str,
     source: &str,
@@ -548,7 +557,13 @@ fn preview_via(
         }
     };
     if publish {
-        publish_via(state, events, "manager.preview", Map::from_iter([("preview".to_owned(), preview)]));
+        publish_via(
+            state,
+            events,
+            manager_events,
+            "manager.preview",
+            Map::from_iter([("preview".to_owned(), preview)]),
+        );
     }
 }
 
@@ -560,29 +575,29 @@ impl ManagerService {
         clock: crate::retrieval::Clock,
         views: Option<Arc<dyn ViewSource>>,
     ) -> Result<Arc<Self>, String> {
-        let events = runtime.events();
-        let handles_map = store.db().handles().unwrap_or_default();
-        let store_for_assign = store.clone();
-        let handles = Arc::new(
-            HandleRegistry::new(
-                handles_map.into_iter().collect::<Vec<_>>(),
-                Some(Box::new(move |session_id, handle| {
-                    let _ = store_for_assign.db().save_handle(session_id, handle);
-                })),
-            )
-            .unwrap_or_default(),
-        );
-        let retriever = Retriever::new(store.clone(), Some(clock.clone()), Some(handles.clone()));
-        let consent = Consent::new(store.clone(), clock.clone());
+        let shared = SharedManager::new(runtime, store, config, clock);
+        let binding = Arc::new(AgentBinding::new(crate::general::builtin_nex()));
+        Self::new_with(binding, shared, views)
+    }
+
+    /// Build one service for one agent over shared resources. The service owns its state, lock, queue, worker,
+    /// turn, confirmations, baselines, revisions, rate limits and recap.
+    pub fn new_with(
+        agent: Arc<AgentBinding>,
+        shared: SharedManager,
+        views: Option<Arc<dyn ViewSource>>,
+    ) -> Result<Arc<Self>, String> {
+        let SharedManager { runtime, store, events, config, clock, handles, retriever, consent } = shared;
         let limiter = Arc::new(Mutex::new(RateLimiter::new(clock.clone())));
         let state: Arc<Mutex<State>> = Arc::default();
         let stage = Stage::new({
             let state = state.clone();
             let events = events.clone();
+            let manager_events = agent.id() == "nex";
             move |card| {
                 let mut data = Map::new();
                 data.insert("card".into(), card.map_or(Value::Null, |c| Value::Object(c.clone())));
-                publish_via(&state, events.as_ref(), "manager.card", data);
+                publish_via(&state, events.as_ref(), manager_events, "manager.card", data);
             }
         });
         let topics = Topics::new(store.clone(), None, None);
@@ -591,6 +606,8 @@ impl ManagerService {
         let service = Arc::new_cyclic(|weak| {
             let weak = weak.clone();
             ManagerService {
+                agent,
+                registry: Mutex::new(std::sync::Weak::new()),
                 runtime,
                 store,
                 events,
@@ -612,6 +629,9 @@ impl ManagerService {
                 external_tools: Mutex::new(None),
                 provider_lookup: Mutex::new(Arc::new(HubProviderLookup)),
                 call_idle_seconds: Mutex::new(CALL_IDLE_SECONDS),
+                ask_timeout_seconds: Mutex::new(120.0),
+                weather_endpoints: Mutex::new(crate::weather::Endpoints::default()),
+                ask_notify: tokio::sync::Notify::new(),
                 lock: AsyncMutex::new(()),
                 state,
                 pump: Mutex::default(),
@@ -629,6 +649,102 @@ impl ManagerService {
             }));
         }
         Ok(service)
+    }
+
+    pub fn set_registry(&self, registry: std::sync::Weak<Registry>) {
+        *crate::retrieval::lock(&self.registry) = registry;
+    }
+
+    pub fn registry_arc(&self) -> Option<Arc<Registry>> {
+        crate::retrieval::lock(&self.registry).upgrade()
+    }
+
+    /// The agent's id: stable for the service's life, also when its files become unavailable.
+    pub fn agent_id(&self) -> &str {
+        self.agent.id()
+    }
+
+    /// The agent's current definition, or the reason it is broken/removed.
+    pub fn agent_def(&self) -> Result<GeneralAgent, String> {
+        self.agent.agent()
+    }
+
+    pub fn agent_name(&self) -> String {
+        self.agent_def().map(|agent| agent.name).unwrap_or_else(|_| self.agent.id().to_owned())
+    }
+
+    pub fn memory_path(&self) -> std::path::PathBuf {
+        let home = nx_base::paths::home().unwrap_or_default();
+        memory_mod::memory_path_for(&home, self.agent.id())
+    }
+
+    pub fn character_path(&self) -> std::path::PathBuf {
+        let home = nx_base::paths::home().unwrap_or_default();
+        soul_mod::soul_path_for(&home, self.agent.id())
+    }
+
+    /// `[manager] model`, or the agent file's model for every agent except Nex; absent means the Manager's.
+    pub fn effective_model(&self) -> String {
+        let settings = self.settings();
+        if self.agent.id() == "nex" {
+            return settings.model;
+        }
+        self.agent_def()
+            .ok()
+            .and_then(|agent| agent.model)
+            .filter(|model| !model.is_empty())
+            .unwrap_or(settings.model)
+    }
+
+    /// `[manager] effort`, or the agent file's effort for every agent except Nex; absent means the Manager's.
+    pub fn effective_effort(&self) -> String {
+        let settings = self.settings();
+        if self.agent.id() == "nex" {
+            return settings.effort;
+        }
+        self.agent_def().ok().and_then(|agent| agent.effort).unwrap_or(settings.effort)
+    }
+
+    pub fn allowed_tool(&self, name: &str) -> bool {
+        match self.agent_def() {
+            Ok(agent) => toolboxes::allows(self.agent.id(), &agent.toolboxes, name),
+            Err(_) => self.agent.id() == "nex" && toolboxes::toolbox_of(name).is_some(),
+        }
+    }
+
+    pub fn toolboxes(&self) -> Vec<String> {
+        self.agent_def().map(|agent| agent.toolboxes).unwrap_or_default()
+    }
+
+    pub fn require_available(&self) -> Result<GeneralAgent, String> {
+        self.agent.agent()
+    }
+
+    /// Why a General-agent routine run cannot start now, if it cannot: broken/removed agent, the Manager off,
+    /// no model, or missing consent.
+    pub fn routine_start_check(&self) -> Result<(), String> {
+        if let Some(registry) = self.registry_arc()
+            && let Some(problem) = registry.agents().problems.iter().find(|problem| problem.id == self.agent.id())
+        {
+            return Err(format!("agent {:?} is broken: {}", self.agent.id(), problem.error));
+        }
+        self.require_available()?;
+        if !self.settings().enabled {
+            return Err("the Manager is off; turn it on in Settings, Manager ([manager] enabled)".into());
+        }
+        if self.effective_model().trim().is_empty() {
+            return Err("no model selected; set [manager] model".into());
+        }
+        self.require_consent(false).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    async fn refresh_from_registry(&self) {
+        if let Some(registry) = self.registry_arc()
+            && let Err(error) = registry.refresh_async().await
+        {
+            tracing::warn!(%error, "reloading General agents failed");
+        }
     }
 
     pub fn settings(&self) -> ManagerSettings {
@@ -686,6 +802,20 @@ impl ManagerService {
 
     pub fn set_live_factory(&self, factory: LiveFactory) {
         *crate::retrieval::lock(&self.live_factory) = Some(factory);
+    }
+
+    /// Test seam for the wait before ask_agent returns `still_working` (default 120 s).
+    pub fn set_ask_timeout_seconds(&self, seconds: f64) {
+        *crate::retrieval::lock(&self.ask_timeout_seconds) = seconds;
+    }
+
+    /// Tests point the weather tool's endpoints at a local fake server; production uses the fixed Open-Meteo URLs.
+    pub fn set_weather_endpoints(&self, endpoints: crate::weather::Endpoints) {
+        *crate::retrieval::lock(&self.weather_endpoints) = endpoints;
+    }
+
+    pub fn weather_endpoints(&self) -> crate::weather::Endpoints {
+        crate::retrieval::lock(&self.weather_endpoints).clone()
     }
 
     pub fn set_farewell_timing(&self, grace: f64, timeout: f64) {
@@ -793,7 +923,7 @@ impl ManagerService {
     }
 
     pub fn publish(&self, kind: &str, data: Map<String, Value>) {
-        publish_via(&self.state, self.events.as_ref(), kind, data);
+        publish_via(&self.state, self.events.as_ref(), self.agent.id() == "nex", kind, data);
     }
 
     /// Speak one bounded, redacted interim update on an active unmuted spoken turn.
@@ -849,6 +979,12 @@ impl ManagerService {
 
     /// Start the call on this client, or move it here from another. Same holder again: the same call.
     pub async fn start(&self, stream_id: &str, client_id: &str, audio: bool) -> Result<Value, StartError> {
+        if self.agent.id() != "nex" {
+            return Err(StartError::Conflict(Conflict::new(
+                "voice is only available for Nex",
+                "agent_no_voice",
+            )));
+        }
         let settings = self.settings();
         if !settings.enabled {
             return Err(StartError::Conflict(Conflict::new(
@@ -921,7 +1057,7 @@ impl ManagerService {
 
     fn require_consent(&self, audio: bool) -> Result<(), StartError> {
         let settings = self.settings();
-        let mut refs = vec![settings.model.clone()];
+        let mut refs = vec![self.effective_model()];
         if settings.mode == "live" && audio {
             refs.push(LIVE_CONSENT_REF.into());
         }
@@ -1433,6 +1569,46 @@ impl ManagerService {
         }
     }
 
+    /// Create the agent's current conversation when there is none (the General session route).
+    pub async fn ensure_conversation(&self) -> Result<Session, StoreError> {
+        self.refresh_from_registry().await;
+        self.require_available().map_err(StoreError::Message)?;
+        let _lock = self.lock.lock().await;
+        let archived = match self.current_episode() {
+            Some(session) if session.archived == 0 => return Ok(session),
+            Some(session) => Some(session),
+            None => None,
+        };
+        let recap = match &archived {
+            Some(previous) => self.recap(previous).await,
+            None => None,
+        };
+        self.connect_global_mcp().await;
+        let model = self.effective_model();
+        let session = self.new_episode(&model, archived.as_ref().map(|s| s.id.as_str()))?;
+        if let Some(text) = recap {
+            lock_state(self).pending_recap = Some((session.id.clone(), text));
+        }
+        Ok(session)
+    }
+
+    /// Start a fresh conversation for the agent (the General session route with `new: true`). Refused while a turn
+    /// is running.
+    pub async fn new_conversation(&self) -> Result<Session, StoreError> {
+        self.refresh_from_registry().await;
+        self.require_available().map_err(StoreError::Message)?;
+        let _lock = self.lock.lock().await;
+        if self.is_working()
+            || !lock_state(self).queue.is_empty()
+            || lock_state(self).call.as_ref().is_some_and(|call| call.active)
+        {
+            return Err(StoreError::Message("a turn is running for this agent".into()));
+        }
+        self.connect_global_mcp().await;
+        let model = self.effective_model();
+        self.new_episode(&model, None)
+    }
+
     pub(crate) fn self_arc(&self) -> Option<Arc<ManagerService>> {
         crate::retrieval::lock(&self.weak).upgrade()
     }
@@ -1440,12 +1616,15 @@ impl ManagerService {
     /// Ensure the persistent current session; never start audio or a model request.
     pub async fn debug_session(&self) -> Value {
         let _lock = self.lock.lock().await;
+        if let Err(error) = self.require_available() {
+            return json!({"error": error, "code": "agent_unavailable"});
+        }
         match self.current_episode() {
             Some(session) => self.session_summary(&session),
             None => {
                 self.connect_global_mcp().await;
-                let settings = self.settings();
-                match self.new_episode(&settings.model, None) {
+                let model = self.effective_model();
+                match self.new_episode(&model, None) {
                     Ok(session) => self.session_summary(&session),
                     Err(error) => json!({"error": error.to_string()}),
                 }
@@ -1464,8 +1643,7 @@ impl ManagerService {
         call.transcript_handed = call.transcript.len();
     }
     pub fn voice_context(&self) -> Value {
-        let home = nx_base::paths::home().unwrap_or_default();
-        let memory_path = memory_mod::memory_path(&home);
+        let memory_path = self.memory_path();
         let memory = match memory_mod::read_memory_checked(&memory_path) {
             Ok(text) => text,
             Err(error) => {
@@ -1473,15 +1651,28 @@ impl ManagerService {
                 String::new()
             }
         };
-        let soul_path = soul_mod::soul_path(&home);
-        let soul = match soul_mod::read_soul_checked(&soul_path, true) {
+        let soul_path = self.character_path();
+        let id = self.agent.id();
+        let soul = match soul_mod::read_soul_checked_for(&soul_path, id, false) {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for the voice assistant");
-                soul_mod::default_soul()
+                if id == "nex" {
+                    tracing::warn!(
+                        path = %soul_path.display(),
+                        %error,
+                        "could not read the Nex soul file for the voice assistant"
+                    );
+                } else {
+                    tracing::warn!(
+                        path = %soul_path.display(),
+                        %error,
+                        "could not read the agent soul file for the voice assistant"
+                    );
+                }
+                soul_mod::default_soul_for(id)
             }
         };
-        json!({ "memory": memory, "soul": soul })
+        json!({ "memory": memory, "soul": crate::general::character_text(&soul) })
     }
 
     pub fn set_voice_instructions(&self, text: &str) {
@@ -1494,8 +1685,7 @@ impl ManagerService {
 
     /// The Manager's own `remember`/`forget` changes memory for the current episode without re-sending it.
     pub(crate) fn note_own_memory_change(&self, episode_id: &str, previous_revision: &str) {
-        let home = nx_base::paths::home().unwrap_or_default();
-        let path = memory_mod::memory_path(&home);
+        let path = self.memory_path();
         let revision = memory_mod::memory_revision(&path);
         let missing = !path.exists();
         let mut state = lock_state(self);
@@ -1613,8 +1803,15 @@ impl ManagerService {
 
     /// Queue the user's words in the selected Manager session, even without a voice call.
     pub async fn typed_session(&self, episode_id: &str, text: &Value) -> Result<Value, SayError> {
+        self.refresh_from_registry().await;
+        if let Err(reason) = self.require_available() {
+            return Err(SayError::Conflict(Conflict::new(reason, "agent_unavailable")));
+        }
         match self.store.db().session(episode_id).ok().flatten() {
-            Some(episode) if episode.kind == "manager" => {}
+            Some(episode) if episode.kind == "manager" && self.owns(&episode) => {}
+            Some(episode) if episode.kind == "manager" => {
+                return Err(SayError::Value("not a session of this agent".into()));
+            }
             _ => return Err(SayError::Value("not a Manager session".into())),
         }
         if self.store.db().session(episode_id).ok().flatten().is_some_and(|e| e.archived != 0) {
@@ -1649,6 +1846,12 @@ impl ManagerService {
         utterance.episode_id = Some(episode_id.to_owned());
         self.queue_utterance(utterance);
         Ok(json!({"turn_id": turn_id, "status": "busy"}))
+    }
+
+    pub(crate) fn require_message_gate(&self) -> Result<(), SayError> {
+        self.manager_enabled()?;
+        self.require_consent(false).map_err(consent_error)?;
+        Ok(())
     }
 
     fn manager_enabled(&self) -> Result<(), SayError> {
@@ -1732,12 +1935,12 @@ impl ManagerService {
         self.require_consent(false).map_err(consent_error)?;
         let Some(this) = self.self_arc() else { return Err(SayError::Value("the Manager is shutting down".into())) };
         let _lock = self.lock.lock().await;
-        let key = MessageKey { origin: request.origin, message_id: request.message_id };
+        let key = MessageKey::manager(&request.origin, &request.message_id);
         let turn_id = format!("mt_{}", nx_base::ids::token_hex(6));
         let mut dropped = Vec::new();
         let view = {
             let mut state = lock_state(self);
-            if let Some(record) = state.messages.get(&key) {
+            if let Some(record) = state.messages.record(&key) {
                 return Ok(record.accepted_view());
             }
             if state.call.as_ref().is_none_or(|c| !c.active) {
@@ -1747,9 +1950,9 @@ impl ManagerService {
                 state.call = Some(call);
             }
             state.last_activity = (self.clock)();
-            let record = MessageRecord::new(key.clone(), turn_id.clone());
+            let record = MessageRecord::manager(key.clone(), turn_id.clone());
             let view = record.accepted_view();
-            state.messages.insert(key.clone(), record);
+            state.messages.insert(record);
             let source = if request.forwarded { "forwarded" } else { "typed" };
             let mut utterance = Utterance::new(turn_id, request.text, source);
             utterance.via = Some("whatsapp".into());
@@ -1765,81 +1968,24 @@ impl ManagerService {
         Ok(view)
     }
 
-    fn message_record(&self, key: &MessageKey) -> Option<Value> {
-        lock_state(self).messages.get(key).map(MessageRecord::view)
+    /// Whether this service accepted a message with this `(origin, message_id)` and still holds its record.
+    pub fn message_exists(&self, origin: &str, message_id: &str) -> bool {
+        let key = MessageKey::manager(origin, message_id);
+        lock_state(self).messages.record(&key).is_some()
     }
 
     /// Wait for an accepted message, up to `wait` seconds, and return its current record.
     pub async fn message_status(&self, origin: &str, message_id: &str, wait: f64) -> Option<Value> {
-        let key = MessageKey { origin: origin.to_owned(), message_id: message_id.to_owned() };
-        let (mut view, mut changed) = {
-            let state = lock_state(self);
-            let record = state.messages.get(&key)?;
-            let changed = record.changed.subscribe();
-            (record.view(), changed)
-        };
-        if wait <= 0.0 || view["status"].as_str().is_some_and(is_final_status) {
-            return Some(view);
-        }
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs_f64(wait);
-        loop {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
-                return self.message_record(&key).or(Some(view));
-            }
-            tokio::select! {
-                result = changed.changed() => {
-                    if result.is_err() {
-                        return self.message_record(&key).or(Some(view));
-                    }
-                    let next = changed.borrow_and_update().clone();
-                    if next.is_null() {
-                        return Some(view);
-                    }
-                    if next["status"].as_str().is_some_and(is_final_status) {
-                        return Some(next);
-                    }
-                    view = next;
-                }
-                () = tokio::time::sleep(remaining) => {
-                    return self.message_record(&key).or(Some(view));
-                }
-            }
-        }
+        let key = MessageKey::manager(origin, message_id);
+        wait_message(&key, wait, |key| lock_state(self).messages.lookup(key)).await
     }
 
     pub(crate) fn set_message_running(&self, key: &MessageKey) {
-        let mut state = lock_state(self);
-        if let Some(record) = state.messages.get_mut(key)
-            && record.status == "queued"
-        {
-            record.status = "running".into();
-            record.publish();
-        }
+        lock_state(self).messages.set_running(key);
     }
 
     pub(crate) fn finish_message(&self, key: &MessageKey, status: &str, text: Option<String>, error: Option<Value>) {
-        let mut state = lock_state(self);
-        {
-            let Some(record) = state.messages.get_mut(key) else { return };
-            if record.is_final() {
-                return;
-            }
-            record.status = status.to_owned();
-            record.text = text;
-            record.error = error;
-            record.publish();
-        }
-        if !is_final_status(status) {
-            return;
-        }
-        state.finished_messages.push_back(key.clone());
-        while state.finished_messages.len() > MESSAGE_RECORD_LIMIT {
-            let Some(old) = state.finished_messages.pop_front() else { break };
-            if state.messages.get(&old).is_some_and(MessageRecord::is_final) {
-                state.messages.remove(&old);
-            }
-        }
+        lock_state(self).messages.finish(key, status, text, error);
     }
 
     pub(crate) fn interrupt_utterances(&self, utterances: &[Utterance]) {
@@ -1858,13 +2004,39 @@ impl ManagerService {
         Some(json!({"turn_id": turn_id}))
     }
 
-    /// The Manager session in the preferences, as the running turn's tools see it.
+    /// The Manager session in the preferences, as the running turn's tools see it. Each agent has its own key;
+    /// Nex keeps the old `manager.episode`.
+    pub fn episode_pref_key(&self) -> String {
+        if self.agent.id() == "nex" {
+            EPISODE_PREF.to_owned()
+        } else {
+            format!("{EPISODE_PREF}.{}", self.agent.id())
+        }
+    }
+
     pub(crate) fn preferred_episode_id(&self) -> Option<String> {
-        self.store.db().preference(EPISODE_PREF).ok().flatten()
+        let id = self.store.db().preference(&self.episode_pref_key()).ok().flatten()?;
+        let session = self.store.db().session(&id).ok().flatten()?;
+        self.owns(&session).then_some(id)
+    }
+
+    /// Whether a Manager session belongs to this service's agent; old sessions without a recorded owner are Nex's.
+    pub fn owns(&self, session: &Session) -> bool {
+        if session.kind != "manager" {
+            return false;
+        }
+        let snapshot = self.store.db().snapshot(&session.id).ok().flatten().unwrap_or(Value::Null);
+        crate::general::snapshot_agent_id(&snapshot) == self.agent.id()
     }
 
     pub fn episodes(&self) -> Vec<Session> {
-        self.store.db().sessions(None, "include", Some("manager")).unwrap_or_default()
+        self.store
+            .db()
+            .sessions(None, "include", Some("manager"))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|session| self.owns(session) && session.launched_by != "automation")
+            .collect()
     }
 
     pub fn current_episode(&self) -> Option<Session> {
@@ -1876,17 +2048,18 @@ impl ManagerService {
     pub fn context_view(&self) -> Value {
         let current = self.current_episode();
         let episodes = self.episodes();
-        let home = nx_base::paths::home().unwrap_or_default();
-        let memory_path = memory_mod::memory_path(&home);
+        let memory_path = self.memory_path();
         let memory = memory_mod::read_memory_checked(&memory_path).unwrap_or_else(|error| {
             tracing::warn!(path = %memory_path.display(), %error, "could not read the Manager memory file for the context view");
             String::new()
         });
-        let soul_path = soul_mod::soul_path(&home);
-        let soul = soul_mod::read_soul_checked(&soul_path, true).unwrap_or_else(|error| {
-            tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for the context view");
-            soul_mod::default_soul()
+        let soul_path = self.character_path();
+        let id = self.agent.id();
+        let soul = soul_mod::read_soul_checked_for(&soul_path, id, false).unwrap_or_else(|error| {
+            tracing::warn!(path = %soul_path.display(), %error, "could not read the agent soul file for the context view");
+            soul_mod::default_soul_for(id)
         });
+        let soul = crate::general::character_text(&soul);
         let instructions = self.voice_instructions();
         let files = ctx::DebugFiles {
             memory: &memory,
@@ -2004,10 +2177,65 @@ impl ManagerService {
 
     pub fn session_summary(&self, session: &Session) -> Value {
         let snapshot = self.store.db().snapshot(&session.id).ok().flatten();
-        let tools = snapshot.as_ref().and_then(|s| s.get("tools")).cloned().unwrap_or_else(|| json!(self.tool_names()));
+        let previews = if session.kind == "manager" && session.launched_by != "automation" {
+            self.store.db().last_user_messages(std::slice::from_ref(&session.id)).unwrap_or_default()
+        } else {
+            HashMap::new()
+        };
+        self.session_summary_from(session, snapshot.as_ref(), previews.get(&session.id).cloned())
+    }
+
+    /// Session JSON for many Manager sessions with one snapshot lookup and one user-message lookup for all.
+    pub fn session_jsons(&self, sessions: &[Session]) -> Vec<Value> {
+        let ids: Vec<String> = sessions.iter().map(|session| session.id.clone()).collect();
+        let snapshots = self.store.db().snapshots_shared(&ids).unwrap_or_default();
+        let previews = self.store.db().last_user_messages(&ids).unwrap_or_default();
+        sessions
+            .iter()
+            .map(|session| {
+                let snapshot = snapshots.get(&session.id).map(|snapshot| snapshot.as_ref());
+                let preview = (session.launched_by != "automation").then(|| previews.get(&session.id).cloned()).flatten();
+                self.session_summary_from(session, snapshot, preview)
+            })
+            .collect()
+    }
+
+    fn session_summary_from<S: for<'a> std::ops::Index<&'a str, Output = Value>>(
+        &self,
+        session: &Session,
+        snapshot: Option<&S>,
+        last_user_message: Option<String>,
+    ) -> Value {
+        let tools = snapshot
+            .map(|snapshot| snapshot["tools"].clone())
+            .filter(|tools| !tools.is_null())
+            .unwrap_or_else(|| json!(self.tool_names()));
+        let general_agent = if session.kind == "manager" {
+            let owner = snapshot
+                .and_then(|snapshot| snapshot["agent"].get("id"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| "nex".to_owned());
+            json!(owner)
+        } else if session.kind == "chat" {
+            json!("knuth")
+        } else {
+            Value::Null
+        };
+        let automation = if session.launched_by == "automation" {
+            snapshot
+                .map(|snapshot| snapshot["automation"].clone())
+                .filter(|value| !value.is_null())
+                .unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
         json!({
             "id": session.id, "project_id": null, "directory": session.directory,
-            "title": session.title, "agent": session.agent, "kind": session.kind, "parent_id": null, "fork": null,
+            "title": session.title, "agent": session.agent, "kind": session.kind,
+            "general_agent": general_agent,
+            "parent_id": null, "fork": null,
             "model": session.model, "model_source": "session", "effort": session.effort,
             "effort_source": if session.effort.is_some() { "session" } else { "provider" },
             "tools": tools,
@@ -2017,7 +2245,12 @@ impl ManagerService {
             "created": session.created, "updated": session.updated,
             "last_user_message_at": session.last_user_message_at,
             "run_started_at": session.run_started_at, "children": [],
-            "ticket": null,
+            "ticket": null, "automation": automation,
+            "last_user_message": if session.kind == "manager" && session.launched_by != "automation" {
+                json!(last_user_message)
+            } else {
+                Value::Null
+            },
         })
     }
 
@@ -2030,17 +2263,24 @@ impl ManagerService {
         crate::tools::definitions()
             .iter()
             .filter_map(|d| d.get("name").and_then(Value::as_str).map(str::to_owned))
+            .filter(|name| self.allowed_tool(name))
             .collect()
     }
 
-    /// The Manager's system prompt.
-    pub fn prompt(&self) -> &'static str {
-        PROMPT
+    /// The agent's system prompt (Nex's is the original Prompt exactly).
+    pub fn prompt(&self) -> String {
+        let peers = self.registry_arc().map(|registry| registry.peers()).unwrap_or_default();
+        match self.agent_def() {
+            Ok(agent) => prompt_for_agent_with_peers(&agent, &peers),
+            Err(_) if self.agent.id() == "nex" => crate::prompt::PROMPT.to_owned(),
+            Err(_) => String::new(),
+        }
     }
 
     /// `build_agent`: the frozen snapshot's provider, prompt and tools, the episode's messages, and the standard
     /// retry policy. The runtime builds its Agent loop from this; Manager tools enforce authority themselves.
     pub fn build_agent(&self, session: &Session) -> Result<nx_types::AgentSpec, String> {
+        self.require_available()?;
         let reference = session.model.clone();
         if reference.is_empty() {
             return Err("no model selected; set [manager] model".into());
@@ -2058,6 +2298,9 @@ impl ManagerService {
         let tools = self.tools.clone();
         let mut built = Vec::with_capacity(ManagerTools::specs(mcp).len());
         for spec in ManagerTools::specs(mcp) {
+            if !self.allowed_tool(&spec.name) {
+                continue;
+            }
             let (weak, tools, name) = (weak.clone(), tools.clone(), spec.name.clone());
             let run = Box::new(move |args: Value, ctx: nx_types::ToolContext| {
                 let (weak, tools, name) = (weak.clone(), tools.clone(), name.clone());
@@ -2088,14 +2331,21 @@ impl ManagerService {
             }
             None => built,
         };
+        let fallback_prompt = self.prompt();
         let instructions = snapshot
             .get("system_prompt")
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
-            .unwrap_or(PROMPT)
+            .unwrap_or(&fallback_prompt)
             .to_owned();
         let messages =
             self.store.db().messages(&session.id).unwrap_or_default().into_iter().map(|m| m.message).collect();
+        let max_steps = snapshot
+            .get("agent")
+            .and_then(|agent| agent.get("steps"))
+            .and_then(Value::as_u64)
+            .map(|steps| steps as usize)
+            .unwrap_or(MAX_STEPS);
         Ok(nx_types::AgentSpec {
             provider,
             model,
@@ -2104,7 +2354,7 @@ impl ManagerService {
             tools,
             instructions,
             reasoning_effort: session.effort.clone(),
-            max_steps: MAX_STEPS,
+            max_steps,
             messages,
             conversation_id: session.id.clone(),
         })
@@ -2122,7 +2372,8 @@ impl ManagerService {
     fn snapshot(&self, reference: &str) -> Result<Value, StoreError> {
         let found = nx_tools::skills::discover(None);
         let skill_items = nx_tools::skills::records(&found, &[]);
-        let definitions = crate::tools::definitions_for(&skill_items);
+        let toolboxes = self.toolboxes();
+        let definitions = crate::definitions::definitions_for_agent(&skill_items, self.agent.id(), &toolboxes);
         let names: Vec<String> = self.runtime.mcp().names(false);
         let mcp = if names.is_empty() {
             json!({"servers": [], "unavailable": {}, "off": [], "scopes": {}, "listing": ""})
@@ -2160,7 +2411,13 @@ impl ManagerService {
         let mut defs: Vec<Value> = definitions.clone();
         if !names.is_empty() {
             for definition in crate::tools::mcp_definitions(mcp["listing"].as_str().unwrap_or("")) {
-                defs.push(definition);
+                let allowed = definition
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| toolboxes::allows(self.agent.id(), &toolboxes, name));
+                if allowed {
+                    defs.push(definition);
+                }
             }
         }
         let tool_names: Vec<Value> = defs.iter().filter_map(|d| d.get("name").cloned()).collect();
@@ -2169,13 +2426,16 @@ impl ManagerService {
             .filter_map(|d| d.get("name").and_then(Value::as_str).map(|n| (n.to_owned(), d.clone())))
             .collect();
         let home = nx_base::paths::user_home();
+        let prompt = self.prompt();
+        let agent_id = self.agent.id();
+        let effort = self.effective_effort();
         let mut snapshot = json!({
             "version": 1, "origin": "manager", "created": nx_base::time::now(), "kind": "manager",
-            "agent": {"name": "manager", "model": reference, "effort": self.settings().effort, "steps": MAX_STEPS,
+            "agent": {"id": agent_id, "name": "manager", "model": reference, "effort": effort, "steps": MAX_STEPS,
                       "source": "builtin", "path": null, "fingerprint": "builtin"},
             "tools": tool_names, "tool_definitions": tool_definitions, "mcp": mcp,
             "skills": {"items": skill_items, "off": {}},
-            "system_prompt": PROMPT, "directory": home,
+            "system_prompt": prompt, "directory": home,
         });
         if let Some(record) = self.fallback_snapshot_record(reference) {
             snapshot["model_fallbacks"] = record;
@@ -2194,19 +2454,110 @@ impl ManagerService {
         }
     }
 
+    /// The agent's `<manager_memory>` block, or empty when it has no saved memories.
+    pub fn general_memory_block(&self) -> String {
+        let path = self.memory_path();
+        match memory_mod::read_memory_checked(&path) {
+            Ok(text) if !py_strip(&text).is_empty() => {
+                format!("<manager_memory>\n{}\n</manager_memory>", crate::context::neutralize(&text))
+            }
+            Ok(_) => String::new(),
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "could not read the agent memory file for a routine run");
+                String::new()
+            }
+        }
+    }
+
+    fn routine_snapshot(&self, reference: &str, request: &RoutineRunRequest) -> Result<Value, StoreError> {
+        let mut snapshot = self.snapshot(reference)?;
+        let mut names: Vec<Value> = snapshot
+            .get("tools")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|name| name.as_str().is_some_and(crate::tools::routine_allows))
+            .collect();
+        if let Some(defs) = snapshot.get_mut("tool_definitions").and_then(Value::as_object_mut) {
+            defs.retain(|name, _| crate::tools::routine_allows(name));
+        }
+        for spec in [
+            nx_services::automations::tool::tell_user_definition(),
+            nx_services::automations::tool::nothing_to_tell_definition(),
+        ] {
+            names.push(json!(spec.name));
+            let definition = json!({
+                "name": spec.name,
+                "description": spec.description,
+                "parameters": spec.parameters,
+            });
+            if let Some(defs) = snapshot.get_mut("tool_definitions").and_then(Value::as_object_mut) {
+                defs.insert(spec.name.clone(), definition);
+            }
+        }
+        snapshot["tools"] = Value::Array(names);
+        if let Some(cap) = request.limits.get("steps").and_then(Value::as_i64)
+            && let Some(agent) = snapshot.get_mut("agent").and_then(Value::as_object_mut)
+            && agent.get("steps").and_then(Value::as_i64).is_none_or(|steps| steps > cap)
+        {
+            agent.insert("steps".into(), cap.into());
+        }
+        snapshot["automation"] = json!({
+            "id": request.automation_id,
+            "name": request.automation_name,
+            "firing_id": request.firing_id,
+            "limits": request.limits,
+            "notify": request.notify,
+        });
+        snapshot["routine"] = json!({"name": request.automation_name, "automation_id": request.automation_id});
+        Ok(snapshot)
+    }
+
+    /// One General agent routine run: its own Manager-kind session, launched by the automation, not its episode.
+    pub async fn new_routine_session(&self, request: RoutineRunRequest) -> Result<Session, StoreError> {
+        self.require_available().map_err(StoreError::Message)?;
+        if request.agent_id != self.agent.id() {
+            return Err(StoreError::Message(format!(
+                "this is {}, not the routine's agent {:?}",
+                self.agent.id(),
+                request.agent_id
+            )));
+        }
+        self.connect_global_mcp().await;
+        let reference = self.effective_model();
+        let snapshot = self.routine_snapshot(&reference, &request)?;
+        let project = self.project()?;
+        let title = if request.title.is_empty() { request.automation_name.clone() } else { request.title.clone() };
+        let mut new = nx_store::NewSession::new(title, "manager");
+        new.model = reference;
+        new.permission = "allow".into();
+        new.effort = Some(self.effective_effort()).filter(|e| !e.is_empty());
+        new.kind = "manager".into();
+        new.launched_by = "automation".into();
+        new.snapshot = Some(snapshot);
+        new.directory = Some(nx_base::paths::user_home().to_string_lossy().into_owned());
+        let session = self.store.db().create_session(&project, new)?;
+        let json = self.session_summary(&session);
+        let _ = self.events.publish("session.created", json, Publish::session(session.id.clone()));
+        Ok(session)
+    }
+
     pub fn new_episode(&self, reference: &str, continued_from: Option<&str>) -> Result<Session, StoreError> {
         let project = self.project()?;
         let snapshot = self.snapshot(reference)?;
-        let mut new = nx_store::NewSession::new("Manager", "manager");
+        let title = self.agent_name();
+        let mut new = nx_store::NewSession::new(title, "manager");
         new.model = reference.to_owned();
         new.permission = "allow".into();
-        new.effort = Some(self.settings().effort).filter(|e| !e.is_empty());
+        new.effort = Some(self.effective_effort()).filter(|e| !e.is_empty());
         new.kind = "manager".into();
         new.snapshot = Some(snapshot);
         new.directory = Some(nx_base::paths::user_home().to_string_lossy().into_owned());
         new.continued_from = continued_from.map(str::to_owned);
         let session = self.store.db().create_session(&project, new)?;
-        self.store.db().set_preference(EPISODE_PREF, Some(&session.id))?;
+        self.store.db().set_preference(&self.episode_pref_key(), Some(&session.id))?;
+        crate::taint::carry_taint_on_rollover(self, continued_from, &session.id);
         {
             let mut state = lock_state(self);
             state.baseline = None;
@@ -2214,37 +2565,47 @@ impl ManagerService {
             state.confirmations = Default::default();
             state.confirmation_order.clear();
             state.confirmation_episode = None;
+            state.pending_recap = None;
         }
+        crate::peers::drop_stale_late_results(self, &session.id);
         let json = self.session_summary(&session);
         let _ = self.events.publish("session.created", json.clone(), Publish::session(session.id.clone()));
-        let _ = self.events.publish("manager.session", json!({"session": json}), Publish::default());
+        if self.agent.id() == "nex" {
+            let _ = self.events.publish("manager.session", json!({"session": json}), Publish::default());
+        }
+        self.publish_agent_state();
         Ok(session)
     }
 
     /// The episode this turn runs in, whether it is a fresh one, and the recap it starts from.
     pub async fn admit(&self, target_id: Option<&str>) -> Result<(Session, bool, Option<String>), StoreError> {
-        let settings = self.settings();
+        self.refresh_from_registry().await;
+        self.require_available().map_err(StoreError::Message)?;
+        let model = self.effective_model();
+        let effort = self.effective_effort();
         let episode = match target_id {
             Some(id) => Some(self.store.db().session(id)?).flatten(),
             None => self.current_episode(),
         };
-        if target_id.is_some() && episode.as_ref().is_none_or(|e| e.kind != "manager" || e.archived != 0) {
+        if target_id.is_some()
+            && episode.as_ref().is_none_or(|e| !self.owns(e) || e.archived != 0)
+        {
             return Err(StoreError::Message("the selected Manager session is unavailable".into()));
         }
         match episode {
             Some(episode) if episode.archived == 0 => {
                 let updated =
-                    if episode.model != settings.model || episode.effort.as_deref().unwrap_or("") != settings.effort {
+                    if episode.model != model || episode.effort.as_deref().unwrap_or("") != effort {
                         let update = nx_store::SessionUpdate {
-                            model: Some(settings.model.clone()),
-                            effort: Some(settings.effort.clone()),
+                            model: Some(model.clone()),
+                            effort: Some(effort),
                             ..Default::default()
                         };
                         self.store.db().update_session(&episode.id, update)?.unwrap_or(episode)
                     } else {
                         episode
                     };
-                self.refresh_fallbacks(&updated.id, &settings.model)?;
+                self.refresh_fallbacks(&updated.id, &model)?;
                 Ok((updated, false, None))
             }
             episode => {
@@ -2253,7 +2614,7 @@ impl ManagerService {
                     None => (None, None),
                 };
                 self.connect_global_mcp().await;
-                Ok((self.new_episode(&settings.model, continued_from.as_deref())?, true, recap))
+                Ok((self.new_episode(&model, continued_from.as_deref())?, true, recap))
             }
         }
     }
@@ -2298,7 +2659,7 @@ impl ManagerService {
         if let Some(narrator) = narrator {
             return narrator(material).await;
         }
-        let primary = self.settings().model;
+        let primary = self.effective_model();
         let mut references = vec![primary.clone()];
         if let Some(fallback) = self.usable_fallback(&primary) {
             references.push(fallback);
@@ -2414,7 +2775,19 @@ impl ManagerService {
     }
 
     pub(crate) fn publish_state(&self, call: &Call) {
+        if self.agent.id() != "nex" {
+            return;
+        }
         let _ = self.events.publish("manager.state", self.state_data(call), Publish::default());
+    }
+
+    pub fn publish_agent_state(&self) {
+        let session_id = self.current_episode().map(|session| session.id);
+        let _ = self.events.publish(
+            "general.agent",
+            json!({"id": self.agent.id(), "running": self.is_working(), "session_id": session_id}),
+            Publish::default(),
+        );
     }
 
     pub(crate) fn fail(&self, call: &Call, turn_id: &str, code: &str, message: &str, fix: &str) {
@@ -2456,8 +2829,19 @@ impl ManagerService {
 
     pub(crate) async fn execute(&self, call: &Call, turn_id: &str) -> Result<(), String> {
         let initial = self.turn_of(turn_id).ok_or_else(|| "the Manager turn ended".to_owned())?;
-        let (episode, first, recap) = self.admit(initial.episode_id.as_deref()).await.map_err(|e| e.to_string())?;
+        let (episode, first, mut recap) = self.admit(initial.episode_id.as_deref()).await.map_err(|e| e.to_string())?;
+        {
+            let mut state = lock_state(self);
+            if let Some((id, text)) = state.pending_recap.take()
+                && id == episode.id
+            {
+                recap.get_or_insert(text);
+            }
+        }
         self.update_turn(turn_id, |turn| turn.episode_id = Some(episode.id.clone()));
+        if initial.source == "forwarded" || initial.quoted.is_some() || initial.source_tainted {
+            crate::taint::mark_episode_tainted(self, &episode.id);
+        }
         let has_user = self
             .store
             .db()
@@ -2466,8 +2850,7 @@ impl ManagerService {
             .iter()
             .any(|m| m.message.role == nx_types::Role::User);
         let first_turn = first || !has_user;
-        let home = nx_base::paths::home().unwrap_or_default();
-        let memory_path = memory_mod::memory_path(&home);
+        let memory_path = self.memory_path();
         let memory_missing = !memory_path.exists();
         let memory_text = match memory_mod::read_memory_checked(&memory_path) {
             Ok(text) => text,
@@ -2477,15 +2860,17 @@ impl ManagerService {
             }
         };
         let memory_revision = memory_mod::memory_revision(&memory_path);
-        let soul_path = soul_mod::soul_path(&home);
-        let soul_text = match soul_mod::read_soul_checked(&soul_path, true) {
+        let agent_id = self.agent.id().to_owned();
+        let soul_path = self.character_path();
+        let soul_body = match soul_mod::read_soul_checked_for(&soul_path, &agent_id, false) {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!(path = %soul_path.display(), %error, "could not read the Manager soul file for an episode turn");
-                soul_mod::default_soul()
+                tracing::warn!(path = %soul_path.display(), %error, "could not read the agent soul file for an episode turn");
+                soul_mod::default_soul_for(&agent_id)
             }
         };
-        let soul_revision = soul_mod::soul_revision(&soul_path, Some(&soul_text));
+        let soul_revision = soul_mod::soul_revision(&soul_path, Some(&soul_body));
+        let soul_text = crate::general::character_text(&soul_body);
         let (send_memory, send_soul) = {
             let mut state = lock_state(self);
             if first_turn || state.context_episode.as_deref() != Some(episode.id.as_str()) {
@@ -2497,7 +2882,10 @@ impl ManagerService {
             } else {
                 let memory_changed = state.context_memory_revision.as_deref() != Some(memory_revision.as_str())
                     || state.context_memory_missing != memory_missing;
-                let soul_changed = state.context_soul_revision.as_deref() != Some(soul_revision.as_str());
+                // Other agents freeze their character in the conversation's system prompt; only Nex's soul is
+                // re-sent when the file changes (its existing behaviour).
+                let soul_changed = agent_id == "nex"
+                    && state.context_soul_revision.as_deref() != Some(soul_revision.as_str());
                 if memory_changed {
                     state.context_memory_revision = Some(memory_revision);
                     state.context_memory_missing = memory_missing;
@@ -2510,12 +2898,14 @@ impl ManagerService {
         };
         let memory = (send_memory && !memory_text.is_empty()).then_some(memory_text.as_str());
         let memory_missing_block = send_memory && (memory_missing || memory_text.is_empty());
-        let soul = (send_soul && !soul_text.is_empty()).then_some(soul_text.as_str());
-        let rows = self.world(None, true);
-        let pending = self.pending_refs();
+        let soul = (send_soul && agent_id == "nex" && !soul_text.is_empty()).then_some(soul_text.as_str());
+        let has_sessions =
+            self.agent_def().map(|agent| agent.toolboxes.iter().any(|t| t == "sessions")).unwrap_or(true);
         let mut snapshot: Option<String> = None;
         let mut delta: Option<Vec<String>> = None;
-        {
+        if has_sessions {
+            let rows = self.world(None, true);
+            let pending = self.pending_refs();
             let mut state = lock_state(self);
             let fresh =
                 first || state.baseline.is_none() || state.baseline_episode.as_deref() != Some(episode.id.as_str());
@@ -2561,6 +2951,8 @@ impl ManagerService {
         }
         let view = self.view_for_turn(call);
         let dismissed = self.stage.take_dismissed();
+        let late_items = crate::peers::deliver_late_results(self, &episode.id, initial.utterance, &initial.heard);
+        let late_results = (!late_items.is_empty()).then(|| crate::peers::late_results_block(&late_items));
         let text = ctx::turn_input(&ctx::TurnInput {
             utterance: &initial.heard,
             source: &initial.source,
@@ -2576,6 +2968,8 @@ impl ManagerService {
             voice_hint: initial.voice_hint.as_deref(),
             quoted: initial.quoted.as_ref(),
             extra: &extra,
+            asked_by: initial.asked_by.as_ref(),
+            results: late_results.as_deref(),
         });
         if let Some(call) = lock_state(self).call.as_mut().filter(|c| c.call_id == call.call_id) {
             call.preview = None;
@@ -2639,6 +3033,12 @@ impl ManagerService {
                     }
                 }
                 Some("completed") => {
+                    if let Some(turn) = self.turn_of(turn_id)
+                        && let Some(block) = self.confirmation_block(&turn)
+                        && self.append_confirmation_block(runtime_turn_id.as_deref(), &block).is_none()
+                    {
+                        tracing::warn!("could not append the confirmation block to the Manager's final answer");
+                    }
                     let updated = {
                         let mut state = lock_state(self);
                         match state.call.as_mut().filter(|c| c.call_id == call.call_id) {
@@ -2653,7 +3053,10 @@ impl ManagerService {
                         self.publish_state(&updated);
                     }
                     if let Some(key) = &initial.message {
-                        let text = runtime_turn_id.as_deref().and_then(|id| self.turn_last_text(id));
+                        let text = runtime_turn_id.as_deref().and_then(|id| self.turn_last_text(id)).or_else(|| {
+                            (initial.via.as_deref() == Some("whatsapp"))
+                                .then(|| "I don't have an answer yet; I'll follow up as soon as I do.".to_owned())
+                        });
                         self.finish_message(key, "completed", text, None);
                     }
                 }
@@ -2668,16 +3071,46 @@ impl ManagerService {
         Ok(())
     }
 
-    /// The last assistant message of a runtime turn that has text: its text parts joined as stored.
-    fn turn_last_text(&self, turn_id: &str) -> Option<String> {
+    /// The pending confirmations created or delivered in this user-facing turn, as the safe block the
+    /// user reads and the model keeps in its context.
+    fn confirmation_block(&self, turn: &TurnState) -> Option<String> {
+        if turn.asked_by.is_some() {
+            return None;
+        }
+        let user_facing = matches!(turn.source.as_str(), "typed" | "speech") || turn.via.as_deref() == Some("whatsapp");
+        if !user_facing {
+            return None;
+        }
+        let entries: Vec<String> = {
+            let state = lock_state(self);
+            state
+                .confirmation_order
+                .iter()
+                .filter_map(|id| state.confirmations.get(id))
+                .filter(|pending| pending.utterance == turn.utterance)
+                .map(|pending| {
+                    if let Some(forwarded) = &pending.forwarded {
+                        forwarded.description.clone()
+                    } else if let Some(ask) = &pending.ask {
+                        format!("{} will be asked to: \"{}\"", ask.target_name, ask.request)
+                    } else {
+                        crate::tools::ManagerTools::describe_risky_call(&pending.tool, &pending.args)
+                    }
+                })
+                .collect()
+        };
+        (!entries.is_empty()).then(|| crate::tools::ManagerTools::confirmation_block(&entries))
+    }
+
+    fn runtime_turn_messages(&self, turn_id: &str) -> Option<(String, Vec<nx_types::StoredMessage>)> {
         let turn = self.store.db().turn(turn_id).ok().flatten()?;
-        let session_id = turn.get("session_id").and_then(Value::as_str)?;
+        let session_id = turn.get("session_id").and_then(Value::as_str)?.to_owned();
         let start_seq = turn.get("start_seq").and_then(Value::as_i64)?;
         let started = turn.get("started").and_then(Value::as_f64).unwrap_or(0.0);
         let through = self
             .store
             .db()
-            .turns_for_session(session_id)
+            .turns_for_session(&session_id)
             .ok()?
             .into_iter()
             .filter_map(|other| {
@@ -2687,12 +3120,51 @@ impl ManagerService {
                     .then(|| other.get("start_seq").and_then(Value::as_i64))?
             })
             .min();
-        let messages = self.store.db().messages(session_id).ok()?;
+        let messages = self
+            .store
+            .db()
+            .messages(&session_id)
+            .ok()?
+            .into_iter()
+            .filter(|stored| stored.seq > start_seq && !through.is_some_and(|through| stored.seq > through))
+            .collect();
+        Some((session_id, messages))
+    }
+
+    fn append_confirmation_block(&self, runtime_turn_id: Option<&str>, block: &str) -> Option<String> {
+        let turn_id = runtime_turn_id?;
+        let (session_id, messages) = self.runtime_turn_messages(turn_id)?;
+        let final_text = messages.iter().rev().find(|stored| {
+            stored.message.role == nx_types::Role::Assistant
+                && stored.message.parts.iter().any(|part| match part {
+                    nx_types::Part::Text(text) => !py_strip(&text.text).is_empty(),
+                    _ => false,
+                })
+        });
+        if let Some(stored) = final_text {
+            let part = nx_types::Part::Text(nx_types::Text::new(format!("\n\n{block}")));
+            if let Err(error) = self.store.db().append_message_part(&stored.id, &part) {
+                tracing::warn!(%error, "appending the confirmation block failed");
+                return None;
+            }
+        } else {
+            let message = nx_types::Message::new(
+                nx_types::Role::Assistant,
+                vec![nx_types::Part::Text(nx_types::Text::new(block))],
+            );
+            if let Err(error) = self.store.db().append_message(&session_id, &message, None, &[]) {
+                tracing::warn!(%error, "storing the confirmation block answer failed");
+                return None;
+            }
+        }
+        self.turn_last_text(turn_id)
+    }
+
+    /// The last assistant message of a runtime turn that has text: its text parts joined as stored.
+    fn turn_last_text(&self, turn_id: &str) -> Option<String> {
+        let (_, messages) = self.runtime_turn_messages(turn_id)?;
         for stored in messages.into_iter().rev() {
             if stored.message.role != nx_types::Role::Assistant {
-                continue;
-            }
-            if stored.seq <= start_seq || through.is_some_and(|through| stored.seq > through) {
                 continue;
             }
             let joined: String = stored
@@ -2759,7 +3231,17 @@ impl ManagerService {
 
     /// A bounded debug excerpt, never a conversation/history surface.
     pub fn preview(&self, call_id: &str, text: &str, source: &str, tool: Option<Value>, force: bool) {
-        preview_via(&self.state, self.events.as_ref(), call_id, text, source, tool, force, &self.clock);
+        preview_via(
+            &self.state,
+            self.events.as_ref(),
+            self.agent.id() == "nex",
+            call_id,
+            text,
+            source,
+            tool,
+            force,
+            &self.clock,
+        );
     }
 
     /// Wait until the pump has handled every event published so far. A tool publishes straight to the
@@ -2787,6 +3269,7 @@ impl ManagerService {
         let sink = self.events.clone();
         let state = self.state.clone();
         let clock = self.clock.clone();
+        let manager_events = self.agent.id() == "nex";
         let call_id = call.call_id.clone();
         let stream_id = call.stream_id.clone();
         let mode = self.settings().mode;
@@ -2826,6 +3309,7 @@ impl ManagerService {
                         preview_via(
                             &state,
                             sink.as_ref(),
+                            manager_events,
                             &call_id,
                             &preview_text,
                             &preview_source,
@@ -2866,6 +3350,7 @@ impl ManagerService {
                             preview_via(
                                 &state,
                                 sink.as_ref(),
+                                manager_events,
                                 &call_id,
                                 &output,
                                 "Tool result",
@@ -2877,6 +3362,7 @@ impl ManagerService {
                             preview_via(
                                 &state,
                                 sink.as_ref(),
+                                manager_events,
                                 &call_id,
                                 &preview_text,
                                 &preview_source,
@@ -2891,7 +3377,16 @@ impl ManagerService {
                 if kind == "text_delta" {
                     fed = true;
                     for sentence in splitter.feed(data.get("text").and_then(Value::as_str).unwrap_or("")) {
-                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
+                        emit_sentence(
+                            &state,
+                            sink.as_ref(),
+                            manager_events,
+                            &call_id,
+                            &stream_id,
+                            &mode,
+                            &turn_id,
+                            &sentence,
+                        );
                     }
                 } else if kind == "message.added" && data.get("role").and_then(Value::as_str) == Some("assistant") {
                     let whole: String = data
@@ -2908,15 +3403,43 @@ impl ManagerService {
                         .unwrap_or_default();
                     if !fed {
                         for sentence in splitter.feed(&whole) {
-                            emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
+                            emit_sentence(
+                                &state,
+                                sink.as_ref(),
+                                manager_events,
+                                &call_id,
+                                &stream_id,
+                                &mode,
+                                &turn_id,
+                                &sentence,
+                            );
                         }
                     }
                     for sentence in splitter.flush() {
-                        emit_sentence(&state, sink.as_ref(), &call_id, &stream_id, &mode, &turn_id, &sentence);
+                        emit_sentence(
+                            &state,
+                            sink.as_ref(),
+                            manager_events,
+                            &call_id,
+                            &stream_id,
+                            &mode,
+                            &turn_id,
+                            &sentence,
+                        );
                     }
                     fed = false;
                     let shown = if preview_text.is_empty() { whole } else { preview_text.clone() };
-                    preview_via(&state, sink.as_ref(), &call_id, &shown, &preview_source, None, true, &clock);
+                    preview_via(
+                        &state,
+                        sink.as_ref(),
+                        manager_events,
+                        &call_id,
+                        &shown,
+                        &preview_source,
+                        None,
+                        true,
+                        &clock,
+                    );
                 }
             }
         });
@@ -2926,6 +3449,16 @@ impl ManagerService {
     /// `after_turn`: refresh a topic line if the Manager is on and the topic moved.
     pub fn after_turn(&self, session_id: &str) {
         if !self.settings().enabled {
+            return;
+        }
+        if self
+            .store
+            .db()
+            .session(session_id)
+            .ok()
+            .flatten()
+            .is_some_and(|session| session.launched_by == "automation")
+        {
             return;
         }
         self.enable_topics();
@@ -2945,19 +3478,24 @@ impl ManagerService {
         let lookup = crate::retrieval::lock(&self.provider_lookup).clone();
         let provider = Arc::new(move |reference: &str| lookup.provider_for(reference))
             as Arc<dyn Fn(&str) -> Result<(Arc<dyn nx_types::Provider>, String), String> + Send + Sync>;
-        self.topics.set_writer(crate::topics::model_writer(self.settings().model, provider));
+        self.topics.set_writer(crate::topics::model_writer(self.effective_model(), provider));
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_sentence(
     state: &Mutex<State>,
     events: &dyn EventSink,
+    manager_events: bool,
     call_id: &str,
     stream_id: &str,
     mode: &str,
     turn_id: &str,
     sentence: &str,
 ) {
+    if !manager_events {
+        return;
+    }
     let sentence = redact(sentence);
     let (updated, seq) = {
         let mut guard = crate::retrieval::lock(state);
@@ -2991,7 +3529,7 @@ fn emit_sentence(
     payload.insert("seq".into(), seq.into());
     payload.insert("text".into(), sentence.into());
     payload.insert("urgent".into(), false.into());
-    publish_via(state, events, "manager.speech", payload);
+    publish_via(state, events, manager_events, "manager.speech", payload);
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -3034,7 +3572,7 @@ fn value_string(value: &Value) -> String {
     }
 }
 
-fn error_for(error: &Value) -> (&'static str, String, &'static str) {
+pub(crate) fn error_for(error: &Value) -> (&'static str, String, &'static str) {
     let kind = error.get("kind").and_then(Value::as_str).unwrap_or("");
     let message = error
         .get("message")

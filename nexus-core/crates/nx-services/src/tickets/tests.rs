@@ -1331,3 +1331,27 @@ async fn a_failed_record_removes_a_newly_created_session() {
     assert_eq!(detail["sessions"], json!([]));
     assert_eq!(detail["log"], json!([]));
 }
+
+#[tokio::test]
+async fn chat_and_manager_sessions_never_get_ticket_links_tools_or_route_effects() {
+    let fix = Fixture::new();
+    let project = fix.project("not-ticket");
+    let id = fix.service.create(&json!({"title": "Not for chats", "project": project.id})).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for kind in ["chat", "manager"] {
+        let mut new = StoreNewSession::new("Not a ticket session", "build");
+        new.kind = kind.into();
+        let session = fix.store.db().create_session(&project, new).unwrap();
+        fix.service.link_session(&id, &session.id).unwrap();
+        assert_eq!(fix.service.ticket_for_session(&session.id), None);
+        let error = fix.service.start_ticket(&id, &json!({})).await.unwrap_err();
+        assert_eq!(error.status(), 409, "{kind}: {}", error.message());
+        assert!(error.message().contains("cannot use tickets"), "{kind}: {}", error.message());
+        assert!(fix.core.state.lock().unwrap().prompts.is_empty());
+        assert_eq!(fix.service.detail(&id).unwrap()["status"], json!("todo"));
+        let refused = tool::run(&fix.service, &session, &json!({"action": "list"})).await.unwrap_err().to_string();
+        assert!(refused.contains("root sessions"), "{kind}: {refused}");
+    }
+}

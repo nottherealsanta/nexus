@@ -535,13 +535,17 @@ fn restore_file(path: &std::path::Path, previous: Option<Vec<u8>>) {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_context_view_shows_voice_instructions_with_soul_and_memory() {
     let _guard = settings_lock().lock().await;
-    let manager = home().join("manager");
+    let manager = home().join("general").join("nex");
     std::fs::create_dir_all(&manager).unwrap();
-    let soul_path = manager.join("soul.md");
+    let soul_path = manager.join("agent.md");
     let memory_path = manager.join("memory.md");
     let old_soul = std::fs::read(&soul_path).ok();
     let old_memory = std::fs::read(&memory_path).ok();
-    std::fs::write(&soul_path, "Warm helper.").unwrap();
+    std::fs::write(
+        &soul_path,
+        "---\nname: Nex\ndescription: Coding sessions, files and everything on the computer\ntoolboxes: [sessions]\n---\nWarm helper.\n",
+    )
+    .unwrap();
     std::fs::write(&memory_path, "User likes tea.").unwrap();
 
     let wires = Arc::new(Wires::default());
@@ -560,13 +564,13 @@ async fn the_context_view_shows_voice_instructions_with_soul_and_memory() {
     let doc = body["document"].as_str().unwrap();
     assert!(doc.contains("Voice assistant"), "{doc}");
     assert!(doc.contains("You are the voice of the Manager in Nexus"), "{doc}");
-    assert!(doc.contains("<soul>\nWarm helper.\n</soul>"), "{doc}");
+    let character = format!("Warm helper.\n\n{}", nx_manager::general::SAFETY_SENTENCE);
+    assert!(doc.contains(&format!("<soul>\n{character}\n</soul>")), "{doc}");
     assert!(doc.contains("<user_memory>\nUser likes tea.\n</user_memory>"), "{doc}");
     assert!(doc.contains("Manager memory and soul"), "{doc}");
     assert!(doc.contains("Memory block (<manager_memory>):"), "{doc}");
     assert!(doc.contains("<manager_memory>\nUser likes tea.\n</manager_memory>"), "{doc}");
     assert!(doc.contains("Soul block (<soul>):"), "{doc}");
-    assert!(doc.contains("<soul>\nWarm helper.\n</soul>"), "{doc}");
     live.end().await;
     restore_file(&soul_path, old_soul);
     restore_file(&memory_path, old_memory);
@@ -576,9 +580,9 @@ async fn the_context_view_shows_voice_instructions_with_soul_and_memory() {
 async fn an_unreadable_soul_file_warns_and_the_call_still_starts() {
     let _guard = settings_lock().lock().await;
     capture_warnings();
-    let manager = home().join("manager");
+    let manager = home().join("general").join("nex");
     std::fs::create_dir_all(&manager).unwrap();
-    let soul_path = manager.join("soul.md");
+    let soul_path = manager.join("agent.md");
     let old_soul = std::fs::read(&soul_path).ok();
     let _ = std::fs::remove_file(&soul_path);
     std::fs::create_dir_all(&soul_path).unwrap();
@@ -598,7 +602,7 @@ async fn an_unreadable_soul_file_warns_and_the_call_still_starts() {
     assert_eq!(status, 200, "{opened}");
     let warnings = CAPTURED_WARNINGS.lock().unwrap().clone();
     assert!(
-        warnings.iter().any(|line| line.contains("soul.md") && line.contains("could not read the Manager soul file")),
+        warnings.iter().any(|line| line.contains("agent.md") && line.contains("could not read the Nex soul file")),
         "{warnings:?}"
     );
     let body = json_body(&get(&live.env.app, "/api/manager/context").await.1);

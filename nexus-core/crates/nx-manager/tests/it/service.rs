@@ -658,3 +658,32 @@ fn spoken_end_phrases_match_and_reject_longer_text() {
         assert!(!is_end_phrase(text), "{text:?}");
     }
 }
+
+#[tokio::test]
+async fn another_agents_service_has_its_own_prompt_paths_and_never_starts_a_voice_front() {
+    test_home();
+    let dir = tempfile::tempdir().unwrap();
+    let store = nx_store::Store::open(dir.path().join("nexus.db")).unwrap();
+    write_config(dir.path(), "duplex", "mock/manager_demo");
+    let sink = TestSink::new();
+    let runtime = FakeRuntime::new(store.clone(), sink.clone());
+    let config = nx_config::ConfigFile::new(dir.path().join("config.toml"));
+    let clock: nx_manager::retrieval::Clock = Arc::new(nx_base::time::now);
+    let shared = nx_manager::service::SharedManager::new(runtime.clone(), store, config, clock);
+    let binding = Arc::new(nx_manager::registry::AgentBinding::new(
+        nx_manager::general::builtin_agent("annie").unwrap(),
+    ));
+    let service = ManagerService::new_with(binding, shared, None).unwrap();
+    assert_eq!(service.agent_id(), "annie");
+    assert_eq!(service.agent_name(), "Annie");
+    assert!(service.prompt().starts_with("You are Annie, in Nexus: "));
+    assert!(service.memory_path().ends_with("general/annie/memory.md"));
+    assert!(service.character_path().ends_with("general/annie/agent.md"));
+    let err = service.start("stream", "tui", true).await.unwrap_err();
+    match err {
+        StartError::Conflict(Conflict { code, .. }) => assert_eq!(code, "agent_no_voice"),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert!(service.current_call().is_none());
+    assert!(service.status()["call"].is_null());
+}

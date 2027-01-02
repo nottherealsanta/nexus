@@ -2,6 +2,7 @@
 
 pub mod condition;
 pub mod files;
+pub mod routine;
 pub mod schedule;
 pub mod service;
 pub mod store;

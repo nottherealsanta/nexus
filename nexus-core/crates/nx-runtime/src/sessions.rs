@@ -220,7 +220,7 @@ impl Runtime {
     }
 
     pub(crate) fn worker_ref(&self, session: &Session) -> CoreResult<Option<String>> {
-        if session.kind == "manager" {
+        if matches!(session.kind.as_str(), "manager" | "chat") {
             return Ok(None);
         }
         let snapshot = self.snapshot_for(session)?;
@@ -282,7 +282,25 @@ impl Runtime {
         }
         let running_shells = self.running_shell_counts()?;
         let batch = Batch { children, continued, snapshots, handoffs, stopped, directories, running_shells };
-        let render = |s: &Session| self.session_json_with(s, Some(&batch));
+        let manager_sessions: Vec<Session> = sessions.iter().filter(|s| s.kind == "manager").cloned().collect();
+        let manager_rows: HashMap<String, Value> = if manager_sessions.is_empty() {
+            HashMap::new()
+        } else {
+            let services = self.services.get().ok_or_else(|| internal("the Manager is not available"))?;
+            manager_sessions
+                .iter()
+                .map(|session| session.id.clone())
+                .zip(services.manager_session_jsons(&manager_sessions)?)
+                .collect()
+        };
+        let render = |s: &Session| {
+            if s.kind == "manager"
+                && let Some(row) = manager_rows.get(&s.id)
+            {
+                return Ok(row.clone());
+            }
+            self.session_json_with(s, Some(&batch))
+        };
         let mut out = String::from("[");
         for (i, session) in sessions.iter().enumerate() {
             if i != 0 {
@@ -400,6 +418,7 @@ impl Runtime {
         put("title", json!(s.title));
         put("agent", json!(s.agent));
         put("kind", json!(s.kind));
+        put("general_agent", if s.kind == "chat" { json!("knuth") } else { Value::Null });
         put("parent_id", json!(s.parent_id));
         put("parent_call_id", json!(s.parent_call_id));
         put("launched_by", json!(s.launched_by));
@@ -443,7 +462,12 @@ impl Runtime {
         put("last_user_message_at", json!(s.last_user_message_at));
         put("run_started_at", json!(s.run_started_at));
         put("attention", json!(services.and_then(|services| services.attention_peek(&s.id))));
-        put("ticket", json!(services.and_then(|services| services.ticket_for_session(&s.id))));
+        let ticket = if s.kind == "chat" {
+            Value::Null
+        } else {
+            json!(services.and_then(|services| services.ticket_for_session(&s.id)))
+        };
+        put("ticket", ticket);
         // A child's spend, for its card in the parent; no ledger query for root sessions.
         if s.parent_id.is_some() {
             let unknown = worker.as_ref().is_some_and(|w| w.get("usage").is_none_or(Value::is_null));
@@ -1090,6 +1114,18 @@ impl Runtime {
 
     pub fn update_session(&self, session_id: &str, mut fields: SessionUpdate) -> CoreResult<Session> {
         let current = self.session(session_id)?;
+        if current.kind == "chat"
+            && (fields.model.is_some()
+                || fields.agent.is_some()
+                || fields.directory.is_some()
+                || fields.permission.is_some()
+                || fields.effort.is_some()
+                || fields.disabled_tools.is_some())
+        {
+            return Err(CoreError::conflict(
+                "A WhatsApp chat session keeps its model, agent, directory and tools; only its title can change",
+            ));
+        }
         let filled = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
         if let Some(worker) = self.worker_ref(&current)? {
             let mut locked = current.disabled();
@@ -1267,6 +1303,9 @@ impl Runtime {
     /// Make `change_session_directory` and `worktree` available; idempotent per session.
     pub fn activate_workspace_tools(&self, session_id: &str, source: &str) -> CoreResult<String> {
         let session = self.session(session_id)?;
+        if session.kind == "chat" {
+            return Err(CoreError::conflict("A WhatsApp chat session has no workspace tools"));
+        }
         let mut snapshot = self.snapshot_for(&session)?;
         let mut state = snapshot
             .get("workspace")

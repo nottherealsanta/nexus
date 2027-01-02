@@ -1,6 +1,6 @@
 # 104 — Routines: an agent tells you what you asked it to watch for
 
-State: **steps 1 to 3a built on `feat/routines` and working on the test Nexus** (2027-01-02), not on `main`. Next: the user
+State: **steps 1 to 3a on `main`** (2027-01-02), not released; tried on the test Nexus. Next: the user
 asks for the umbrella on WhatsApp and lives with it (step 4). Part of [101](101-connections.md); needs step 2
 of [103](103-named-agents.md) (Annie running).
 
@@ -102,7 +102,7 @@ meaning of "will rain" in the line or the instructions. No new tool unless that 
 - [x] 1. Core: `general_agent` in automation files; the run is Annie, can look and tell, and cannot act.
 - [x] 2. Core and bridge: outgoing messages to the user's direct WhatsApp chat; the message in Annie's conversation.
       Bridge on `nexus-whatsapp` `main` (`4051f98`).
-- [ ] 3. Core: the `routine` tool, built. Rune: the Automations list names the general agent, left. Ledger row and docs.
+- [ ] 3. Core: the `routine` tool, built. Rune: the Automations list names the general agent, left. Ledger row and docs done.
 - [x] 3a. From the review and the real runs (2027-01-02); also a changed time no longer keeps the old due time, for every
       automation, and a plain request passed on by Knuth needs no second yes: a run uses an explicit list of looking tools, no browser; an
       agent cannot add a line through another one that the user did not ask for; text told from a page marks the

@@ -15,12 +15,60 @@ pub const USER_SOURCES: [&str; 2] = ["typed", "speech"];
 pub const SOURCES: [&str; 4] = ["typed", "speech", "wake", "forwarded"];
 const MAX_CHUNK_CHARS: usize = 400;
 
+/// For whom the answer of a turn is. Every General agent turn is `owner` today; WhatsApp chat sessions are
+/// `others`, and an unknown or missing audience counts as `others`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Audience {
+    Owner,
+    #[default]
+    Others,
+}
+
+impl Audience {
+    pub fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("owner") => Self::Owner,
+            _ => Self::Others,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Others => "others",
+        }
+    }
+}
+
+/// What an asked agent is told about the ask: the asking agent and the user's own words that started it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskedBy {
+    pub agent_id: String,
+    pub agent_name: String,
+    pub request: String,
+    pub user_words: String,
+    pub user_source: String,
+    pub ask_id: String,
+}
+
 /// The Manager's current turn.
 #[derive(Clone, Debug, Default)]
 pub struct TurnState {
     pub turn_id: String,
     pub source: String,
     pub heard: String,
+    /// For whom the answer is; copied unchanged to every asked turn. Default (missing) is `others`.
+    pub audience: Audience,
+    /// Agent ids in the request path, starting with the agent this turn belongs to.
+    pub chain: Vec<String>,
+    /// Authority copied from the asking turn; else the user's own words (`USER_SOURCES`).
+    pub granted: bool,
+    /// The user's own words of the turn that started the path (verbatim, copied through asks).
+    pub user_words: String,
+    pub user_source: String,
+    /// Set when this turn was asked by another agent.
+    pub asked_by: Option<AskedBy>,
+    pub ask_reply: Option<std::sync::Arc<crate::peers::AskReply>>,
     /// Utterance counter within the call; an approval must have been shown at a lower index.
     pub index: i64,
     /// User utterance counter (typed or speech; wakes excluded) that never restarts while Core runs.
@@ -44,18 +92,36 @@ pub struct TurnState {
     pub voice_transcript: Option<String>,
     pub voice_hint: Option<String>,
     pub via: Option<String>,
+    /// The door of the user's own message that started this turn chain (`whatsapp`), copied through asks.
+    pub user_via: Option<String>,
     pub quoted: Option<crate::service::QuotedMessage>,
     pub message: Option<crate::service::MessageKey>,
+    /// The ask that started this turn came from a tainted conversation.
+    pub source_tainted: bool,
+    /// The ask was let through without a yes only because the target had no privileged toolbox then.
+    pub taint_bypass: bool,
 }
 
 impl TurnState {
     pub fn new(turn_id: impl Into<String>, source: impl Into<String>, heard: impl Into<String>, index: i64) -> Self {
-        Self { turn_id: turn_id.into(), source: source.into(), heard: heard.into(), index, ..Self::default() }
+        let source = source.into();
+        let heard = heard.into();
+        let granted = USER_SOURCES.contains(&source.as_str());
+        Self {
+            turn_id: turn_id.into(),
+            user_words: heard.clone(),
+            user_source: source.clone(),
+            source,
+            heard,
+            index,
+            granted,
+            ..Self::default()
+        }
     }
 
-    /// Whether this turn began from the user's own words.
+    /// Whether this turn began from the user's own words (or was asked by a turn that did).
     pub fn authority(&self) -> bool {
-        USER_SOURCES.contains(&self.source.as_str())
+        self.granted
     }
 }
 
@@ -65,6 +131,7 @@ fn per_turn(kind: &str) -> Option<u32> {
         "send_to_session" => Some(5),
         "interrupt_session" | "archive" => Some(3),
         "answer_question" | "decide_approval" => Some(1),
+        "ask_agent" => Some(5),
         _ => None,
     }
 }

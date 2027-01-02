@@ -136,5 +136,23 @@
   "ledger": "Rust Core and sidecar copy launch variables and add the per-tree share/shared store",
   "old": "Omit kernel_id for your private kernel. A sub agent you wait on may share yours",
   "new": "A sub agent or fork starts with a copy of its launcher's variables. share(name, value) and shared(name) (no await) pass values within the session tree; the parent sees only names in the child's report. Omit kernel_id for your private kernel. A sub agent you wait on may share yours"
+ },
+ {
+  "reason": "the Manager runs as Nex in the frozen prompt and new episode titles",
+  "ledger": "The Manager had one fixed soul and memory under",
+  "old": "You are the Manager in Nexus",
+  "new": "You are Nex, in Nexus"
+ },
+ {
+  "reason": "new manager episode title in JSON",
+  "ledger": "The Manager had one fixed soul and memory under",
+  "old": "\"title\": \"Manager\"",
+  "new": "\"title\": \"Nex\""
+ },
+ {
+  "reason": "new manager episode title in compact JSON",
+  "ledger": "The Manager had one fixed soul and memory under",
+  "old": "\"title\":\"Manager\"",
+  "new": "\"title\":\"Nex\""
  }
 ]

@@ -197,7 +197,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/draft/agent` | `?project=` | `{agent}`: the agent last selected for a root session (a session created with `agent`, an agent switch on a root session, or `POST /api/model/last`), in any project; `""` when none was or it cannot run a root session in the project. What a new-session draft starts with. |
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}`; each agent has `builtin`, `customized`, `outdated` and `custom_path` ([agents.md](agents.md#where-agents-come-from)) |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
-| (session JSON) | | | `ticket: {id, title}` or `null`: the ticket whose current session this is ([tickets.md](tickets.md#sessions)) |
+| (session JSON) | | | `ticket: {id, title}` or `null`: the ticket whose current session this is ([tickets.md](tickets.md#sessions)); Manager sessions also carry `general_agent` (the owning General agent) and `last_user_message`: the plain words of the user's own newest message that is not only yes, no or thanks, on one line and at most 80 characters, or `null` when none (only `kind: "manager"` sessions; when all are so, the newest is shown). A General-agent routine run session also carries `automation: {id, name, firing_id, limits, notify}` with `last_user_message: null` ([automations.md](automations.md#general-agent-routines)) |
 | (session JSON) | | | also optional `rate_hold: {until, model, reason}` present only while a provider rate-limit hold is active (`until` is the due epoch or `null`) ([Rate-limit holds](#provider-rate-limit-holds)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
 | POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?, session?}` or `{source, scope, …, session?}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder. `session` (optional) is the session `/learn` ran in; after a successful install Core sends that session one user-context notice naming the installed skills, through the ordinary notice path (queued while a turn runs, otherwise it starts a turn). Other sessions, children and installs without `session` get none ([tools.md](tools.md#learn-installing-skills), [daemon.md](daemon.md#turns)) |
@@ -256,6 +256,11 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/wake` | `{token, phrase: "nexus"\|"hey_nexus", score: 0..1, at: client timestamp}` | 202 `{accepted: true}` from the current holder only; publishes live-only `wake.detected`. 409 `not_holder`; 400 bad body. Logs carry phrase/score/timing only ([voice.md](voice.md#wake-word)) |
 | POST | `/api/wake/acknowledge` | `{}` or `{token}` | 200 streamed `audio/wav` (mono PCM16, unknown-length header) with the chosen phrase in `X-Nexus-Ack-Text`; empty `[wake] acknowledgements` or unavailable TTS returns 204. A supplied token must be the current holder (409 `not_holder`; malformed token 400). Local UI sound only: never added to the Manager/model context or timeline ([voice.md](voice.md#wake-word)) |
 | GET, POST | `/api/voice/playback` | GET none; POST `{client_id, stream_id, playing: bool}` | GET `{playing, client_ids}` for new connections. POST sets that stream's playing state, returns the same global state and publishes live-only `voice.playback` on change. Bound to a connected event stream; 409 on stream/client mismatch |
+| GET | `/api/general/agents` | | `{agents: [{id, name, description, model, effort, color, toolboxes, builtin, customized, path, running, session_id}], problems: [{id, path, error}], toolboxes: [{id, description}]}`; `running` is whether a turn is running for that agent, `session_id` its current conversation or null; broken/removed agents appear in `problems`; built-ins `nex`, `annie`, `knuth` ([general-agents.md](general-agents.md)) |
+| GET | `/api/general/agents/{id}` | | the agent object plus `body`; 404 when no usable agent has that id |
+| POST | `/api/general/agents/{id}/session` | `{new?: bool}` | `{new: false}` (default) returns or creates the agent's current conversation; `{new: true}` starts a fresh one, 409 `agent_busy` while a turn runs; 404 unknown agent; 409 `agent_unavailable` with the reason for a broken or removed agent ([general-agents.md](general-agents.md)) |
+| GET/PUT | `/api/general/agents/{id}/memory` | GET none; PUT `{text, revision?}` | like `/api/manager/memory` for `general/<id>/memory.md`: `{text, revision, limit, applies}`; PUT with a stale revision is 409 `{error: "conflict", text, revision}`; 404 unknown, 409 `agent_unavailable` |
+| GET/PUT | `/api/general/agents/{id}/character` | GET none; PUT `{text, revision?}` | like `/api/manager/soul` for `general/<id>/agent.md`: `{text, revision, limit, applies}`; `applies` is `next_conversation` for non-Nex and `next_voice_call` for Nex; PUT replaces only the body, keeps the frontmatter and creates a user copy from the built-in first; 409 conflict/`agent_unavailable`, 404 unknown |
 | GET | `/api/agent/{name}` | `?project=` or `?directory=` | `Agent` with `prompt` |
 | POST | `/api/agent/{name}/customize` | `?project=` or `?directory=` | 200 `Agent` (like `GET /api/agent/{name}`): copy the built-in to `<home>/agents` and record its hash; 404 no built-in, 409 already customized |
 | POST | `/api/agent/{name}/reset` | | 200 `{backup}`: move `<home>/agents/<name>.md` to `backups/agents-<time>/` and forget it; 404 no built-in or no copy |
@@ -299,7 +304,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
 | POST | `/api/project/{id}/mcp/{name}/restart` | | close and reconnect a project server; returns the row |
-| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include`; `?kind=manager` for Manager episodes | `[Session]`; defaults to user sessions |
+| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include`; `?kind=user\|manager\|chat` | `[Session]`; defaults to user sessions; `kind=chat` lists channel chats and cannot be combined with `project` or `directory` |
 | POST | `/api/session` | `{project` or `directory` or `parent, agent?, title?, model?, permission?, effort?, disabled_tools?, worktree?}` | `Session`; with `parent`, a child in the parent's directory (`launched_by: "user"`); `worktree: true` asks the agent to start in a new worktree ([below](#starting-in-a-worktree)) |
 | GET | `/api/session/{id}` | | `Session` |
 | PATCH | `/api/session/{id}` | `{agent?, title?, model?, permission?, effort?, disabled_tools?, expected_revision?}` (`""` clears model or effort; `If-Match` also accepted) | `Session`; a stale revision is 409 |
@@ -355,10 +360,10 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/question` | | pending questions for that session (empty list when none) |
 | POST | `/api/session/{id}/question/{qid}` | `{answers: [{question_id, selected?, text?}, …]}` | 204; 400 invalid answer, 404 unknown question or session, 409 already resolved |
 | POST | `/api/client/view` | `{stream_id, client_id, project?, session?, panel?}` | the stored ephemeral view; 400 invalid id, 404 unknown project or session, 409 `stream_closed` or `client_mismatch` ([Client views](#client-views-ephemeral)) |
-| GET/PUT | `/api/manager/soul` | GET `{text}`; PUT `{text}` | the assistant's soul (personality), injected into voice calls and into the Manager's user-side `<soul>` block (tone only, never the frozen prompt or its rules); PUT replaces the full `soul.md` |
-| GET/PUT | `/api/manager/memory` | GET `{text}`; PUT `{text}` | the shared user memory `memory.md`; PUT replaces the full file |
+| GET/PUT | `/api/manager/soul` | GET `{text}`; PUT `{text}` | Nex's character body from `general/nex/agent.md` plus Core's safety sentence, injected into voice calls and into the Manager's user-side `<soul>` block (tone only, never the frozen prompt or its rules); PUT replaces only the body, keeping the frontmatter, and creates a user copy from the built-in first when absent |
+| GET/PUT | `/api/manager/memory` | GET `{text}`; PUT `{text}` | Nex's shared user memory `general/nex/memory.md`; PUT replaces the full file |
 | GET | `/api/manager` | | `{enabled, mode, model, fallback: {model, usable, reason, consent}, working, consent, live_consent, call: {call_id, holder, phase, error, card, last_card, live} or null}`: restores the Manager call after a reconnect; `fallback` reports the configured fallback and whether it can run now (`reason` empty when usable; `consent` null when no fallback is configured); `call.live` is voice diagnostics or `null`; `call.last_card` is the most recently dismissed card for the modal to reopen (or `null`); `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking ([The Manager](#the-manager)) |
-| GET/POST | `/api/manager/session` | none | GET current Manager session metadata or null; POST ensures/reuses it without audio or model work. Session JSON has `kind: "manager"`, `model`, and `effort` (possibly null for older sessions). Episodes appear in lists and snapshots; `POST /api/session/{id}/prompt` sends a text-only `send` turn to that specific unarchived Manager session, even without a voice call |
+| GET/POST | `/api/manager/session` | none | GET current Manager session metadata or null; POST ensures/reuses it without audio or model work. Session JSON has `kind: "manager"`, title `Nex`, `general_agent: "nex"`, `model`, and `effort` (possibly null for older sessions); chat sessions carry `general_agent: "knuth"` and other sessions `null`. Episodes appear in lists and snapshots; `POST /api/session/{id}/prompt` sends a text-only `send` turn to that specific unarchived Manager session, even without a voice call, through the agent that owns the session's snapshot (409 `agent_unavailable` when that agent is broken or removed). Every `/api/manager/*` route means Nex unchanged |
 | POST | `/api/manager/live/stop` | `{stream_id, call_id?}` | 204; holder only, closes audio while preserving the control call and backend session. With a stale `call_id`: 200 `{ok: true, ignored: true}` and nothing changes |
 | POST | `/api/manager/start` | `{stream_id, client_id, audio?: boolean}` | start the call on this client, or move it here: `{call_id, holder, mode, model}`; 409 `manager_disabled` or `stream_closed` |
 | POST | `/api/manager/wake` | `{stream_id, client_id}` | Enable the Manager persistently if needed and start an audio call; returns the start response plus `enabled_now` |
@@ -366,8 +371,13 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/manager/live/start` | `{stream_id}` (holder) | Opens the selected voice, `duplex` (connects to `manager.duplex_url`) `live` (GPT-Live with Codex consent) or `cascade` (Core-side STT/TTS with `manager.cascade_url`): `{call_id, audio}`. A startup failure never changes backend |
 | WS | `/api/manager/live/audio?stream_id=&token=` | binary PCM16 mono 24 kHz both ways; text `mute`/`unmute` from client, `clear` from Core to discard queued speech | holder only; close codes 4401, 4403, 4404, 4409 |
 | POST | `/api/manager/say` | `{stream_id, text, source: "typed" or "speech"}` | 202 `{turn_id}`; the answer arrives as `manager.*` events |
-| POST | `/api/manager/message` | `{origin: "whatsapp", message_id, text, quoted?: {text, from_user}, forwarded?}` | 202 `{message_id, turn_id, status: "queued"}`; accepts one local-process message into the current unarchived Manager episode (creating one if needed) without a voice call or client stream. `origin` only `"whatsapp"`; `message_id` 1–200 characters; `text` non-blank and at most 4,000 characters; `quoted.text` over 4,000 characters is clipped and says so. The same `(origin, message_id)` returns the existing in-memory record with its current status and never starts a second turn, also concurrently. A normal message is source `typed` with full authority; `forwarded: true` is source `forwarded` (cannot act, confirm or clear a confirmation and does not count as a user utterance); quoted text is a neutralised data block and never part of the heard words. Invalid input and Manager disabled / missing consent use the same statuses and error shapes as `typed_session` (400 invalid; 409 `manager_disabled` or `consent_required`) |
-| GET | `/api/manager/message` | `?origin=whatsapp&message_id=&wait=0..30` | 200 `{message_id, turn_id, status, text, error}`: `status` is `queued`, `running`, `completed`, `failed` or `interrupted`; `text` is the last assistant message of that turn that has text (its text parts joined, as stored; no reasoning, tool output or earlier step), `error` is `{code, message, fix}` or null, and both are null when absent. `wait` defaults to 0 and returns as soon as the status is final or at the timeout. 404 for an unknown id: records live in memory only and keep the last 256 finished ones, bounded, never dropping an unfinished one. Invalid query is 400. Every accepted message reaches a final status; dropped, cancelled, stopped or failed turns are `failed`/`interrupted` |
+| POST | `/api/manager/message` | `{origin: "whatsapp", message_id, text, quoted?: {text, from_user}, forwarded?}` | 202 `{message_id, turn_id, status: "queued"}`; accepts one local-process message for the user's direct WhatsApp chat without a voice call or client stream. It runs in Knuth's service (his current unarchived conversation, created if needed), not Nex's; an id Nex already holds in memory stays with Nex's records. `origin` only `"whatsapp"`; `message_id` 1–200 characters; `text` non-blank and at most 4,000 characters; `quoted.text` over 4,000 characters is clipped and says so. The same `(origin, message_id)` returns the existing in-memory record with its current status and never starts a second turn, also concurrently. A normal message is source `typed` with full authority; `forwarded: true` is source `forwarded` (cannot act, confirm or clear a confirmation and does not count as a user utterance); quoted text is a neutralised data block and never part of the heard words. Invalid input and Manager disabled / missing consent use the same statuses and error shapes as `typed_session` (400 invalid; 409 `manager_disabled` or `consent_required`) |
+| GET | `/api/manager/message` | `?origin=whatsapp&message_id=&wait=0..30` | 200 `{message_id, turn_id, status, text, error}`: `status` is `queued`, `running`, `completed`, `failed` or `interrupted`; reads Knuth's in-memory record, or Nex's for an id Nex still holds. `text` is the last assistant message of that turn that has text (its text parts joined, as stored; no reasoning, tool output or earlier step; includes the `To confirm:` block when confirmations were created or delivered in the turn; a completed direct WhatsApp turn with no assistant text gets the fallback `I don't have an answer yet; I'll follow up as soon as I do.`), `error` is `{code, message, fix}` or null, and both are null when absent. `wait` defaults to 0 and returns as soon as the status is final or at the timeout. 404 for an unknown id: records live in memory only and keep the last 256 finished ones, bounded, never dropping an unfinished one. Invalid query is 400. Every accepted message reaches a final status; dropped, cancelled, stopped or failed turns are `failed`/`interrupted` |
+| POST | `/api/channel/message` | `{origin: "whatsapp", chat: {id, name, kind}, message_id, sender: {id, name, role}, text, at, answer, quoted?: {text, sender_name, from_nexus}}` | 202 `{message_id, session_id, status}` with `status` `stored` or `queued`; stores a WhatsApp group or approved direct message in the chat's `chat` session, or starts one answer turn when `answer: true` (Manager enabled and provider consent required; `other` asking for an answer is 422). Duplicates of `(origin, chat.id, message_id)` are deduped concurrently and, for stored messages, after a restart. Invalid input is 400 ([channels.md](channels.md)) |
+| GET | `/api/channel/message` | `?origin=whatsapp&chat_id=&message_id=&wait=0..30` | 200 `{message_id, session_id, status, text, error}`: `status` is `stored`, `queued`, `running`, `completed`, `failed` or `interrupted`; `text` and `error` are null when absent; `wait` defaults to 0; 404 unknown; 400 bad query |
+| GET | `/api/channel/chats` | `?origin=whatsapp` | 200 `{chats: [{chat_id, name, kind, session_id, messages, answers_today, last_at}]}` |
+| GET | `/api/channel/outbox` | `?origin=whatsapp&wait=0..30` | 200 `{messages: [{id, to, text, created}]}` waiting outgoing messages, oldest first (at most 20), optionally waiting up to 30 s; 400 bad query ([channels.md](channels.md#outgoing-messages-outbox)) |
+| POST | `/api/channel/outbox/{id}` | `{status: "sent" \| "failed", message_id?: 1..200 chars, error?: string}` | 200 `{id, to, status, state, message_id, error}`; idempotent for the same report, 409 conflicting, 404 unknown, 400 invalid body |
 | POST | `/api/manager/cancel` | `{stream_id}` | `{cancelled, muted, dropped, reason?}`: barge-in |
 | POST | `/api/manager/activity` | `{stream_id, listening, speaking}` | 204 |
 | POST | `/api/manager/card/dismiss` | `{card_id, stream_id?}` | 204; closes the card and keeps it as `last_card` for reopen; a stale card id changes nothing; `stream_id` when given must be the holder |
@@ -375,7 +385,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/manager/navigate/result` | `{stream_id, request_id, ok, reason?}` | 204; an unknown or late request id is ignored |
 | GET | `/api/manager/episode` | | the Manager's own past conversations, newest first, `[{id, created, updated, continued_from, model}]`; open one with the session routes or the inspector |
 | GET | `/api/manager/context` | | `{title, document, episode, episodes, clipped}`: the Manager's context as bounded, read-only text (the voice assistant's exact instructions for the current or last call, the Manager's own `<soul>` and `<manager_memory>` blocks, episodes, recap, state snapshots and deltas, recent log) for the header's debug modal ([manager.md](manager.md#the-context-modal-debugging)) |
-| GET | `/api/manager/audit` | `?limit=&tool=` | what the Manager did on the user's words, newest first: `[{id, time, episode_id, turn_id, tool, target, heard, ok, result}]` |
+| GET | `/api/manager/audit` | `?limit=&tool=` | what the Manager did on the user's words, newest first: `[{id, time, episode_id, turn_id, agent, chain, tool, target, heard, ok, result}]`; `agent` is the General agent that acted (old rows default to `nex`), `chain` is the `>`-joined request path for asks and asked turns (`nex>annie`) or null |
 | GET | `/api/event` | `?session=` (that session and its descendants), `?cursor=<generation>:<id>` (or `Last-Event-ID`) | server-sent events (below) |
 | GET | `/api/info` (handshake) | | `api_version` is `{major, minor}`. A client sends nothing past `/api/info` when the major differs; a newer minor only adds fields, so older clients keep working and say what they lack |
 | GET | `/inspector` | | the session inspector page ([inspector.md](inspector.md)); static, no token needed to load it |
@@ -411,6 +421,8 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
  "running_shells": 0,                               // background bash jobs running in this session and its descendants; a job follows a handoff to its continuation (0 when none)
  "created": 1793…, "updated": 1793…,
  "last_user_message_at": 1793…,                    // latest persisted user message timestamp (null when none; excludes structured notices)
+ // Manager sessions only: "general_agent": "nex" (or the owning agent id), "last_user_message": "…" or null (one line, at most 80 chars; only yes/no/thanks utterances are skipped);
+ // "automation": null, or for a General-agent routine run {id, name, firing_id, limits, notify} (with last_user_message null)
  "run_started_at": 1793…,                          // latest prompt-started turn's start (null when none; excludes notice-only turns; a steer leaves it unchanged)
  "archived": false,                                // archive is separate from busy/idle status
  "snapshot": {"version": 2, "origin": "created", "created": 1793…, "directory": "/abs/path",
@@ -1024,7 +1036,7 @@ watermark:
 ```jsonc
 {
   "watermark": {"generation": "log_…", "head": 4200, "floor": 0, "head_cursor": "log_…:4200"},
-  "projects": [Project], "sessions": [raw session rows],  // each also carries `status`, `worker`, `last_user_message_at` and `run_started_at`
+  "projects": [Project], "sessions": [raw session rows],  // each also carries `status`, `worker`, `last_user_message_at` and `run_started_at`; Manager rows also carry `general_agent`, `last_user_message` and `ticket: null`
   "running": [turn], "approvals": [pending approval], "questions": [pending question],
   "selected": {"session_id": "ses_…", "messages": [Message], "messages_limit": 200,
                "messages_more": false, "oldest_seq": 1}
@@ -1789,8 +1801,8 @@ speaks; Core does not otherwise act on the flag.
 
 ### The Manager
 
-Full description: [manager.md](manager.md). General is the list of Manager sessions that the Manager dropdown's **View all sessions** opens (it has no client
-rail entry), not a project or a directory. `GET /api/session?kind=manager` lists Manager episodes (`kind: "manager"`, `project_id: null`); the
+Full description: [manager.md](manager.md). General is the fixed first entry on Rune's project rail (also opened by the Manager dropdown's **View all
+sessions**), not a project or a directory. `GET /api/session?kind=manager` lists Manager episodes (`kind: "manager"`, `project_id: null`); the
 default session list remains user sessions. `kind=manager` cannot be combined with `project` or `directory`.
 Snapshots include the same Manager episodes with a null `project_id`, and their events and messages appear in
 normal streams and timeline endpoints. `session.created` identifies the episode as `kind: "manager"`. Manager
@@ -1822,8 +1834,14 @@ client_attached, pending, counts}`. `style` is the wire route (`codex`), `peer` 
 
 **Events** (`data` shown):
 
+Only Nex publishes `manager.*` events. The other General agents (Annie, Knuth and user-defined agents) publish no
+`manager.*` event at all; their ordinary session events remain session-scoped, and every agent publishes
+`general.agent` and `general.agents` (below).
+
 | Event | Data |
 | --- | --- |
+| `general.agent` | global, durable: `{id, running, session_id}` for one General agent. Published when a turn starts (`running: true`) and ends (`running: false`), and when the agent's conversation changes (its current conversation is created or rolled over). `running` is whether a turn is running for that agent; `session_id` is its current conversation or `null` |
+| `general.agents` | global, durable: `{}`. Published when General agents are added, changed or removed on disk (including a broken or cleared copy). Clients reload `GET /api/general/agents` |
 | `manager.session` | `{session}` current Manager session metadata after episode creation/rollover; no call id because debug navigation also works without a call. Clients reload canonical context only while explicitly viewing the debug session. |
 | `manager.preview` | `{call_id, preview: {source, lines: string[0..3], clipped, text, details_clipped, tool: {name, arguments, clipped, status: "running" or "done" or "failed"} or null}}`. Bounded, redacted current model details: `text` retains up to 12,000 trailing characters (`details_clipped` announces omission), and tool `arguments` are formatted JSON up to 4,096 characters with a `clipped` flag. The legacy three-line excerpt remains. Text updates at most once per 150 ms, tool transitions and final excerpts immediately. Also restored as `call.preview` in status and `preview` in the start response. |
 | `manager.state` | `{call_id, active, phase: "idle" or "thinking" or "replying", holder, mode, working, error: {code, message, fix} or null}`. `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking. `active: false` ends the call. `error.code` is `model_unavailable`, `model_failed` or `manager_error`; it stays until a turn succeeds |
@@ -1895,6 +1913,25 @@ user it could not confirm the move.
 **Hidden sessions.** `/api/session`, `/api/project`, `/api/snapshot` and `/api/search` never list a Manager
 episode or its project. The snapshot's raw `sessions` rows now include `kind` (`"user"`), `topic` (a one-sentence
 description once written, else `null`) and `topic_seq`.
+
+Channel chats (`kind: "chat"`) are hidden from the default `kind=user` session list, the project rail and the
+snapshot's `sessions` list. They belong to a hidden `Channels` project under the Nexus home and one is created per
+WhatsApp chat. `GET /api/session?kind=chat` lists them; `GET /api/session/{id}`, `/message`, `/event`, `/snapshot` and
+`/export` read them. The Manager's (Nex's) `find_sessions`, `read_session` and `search_conversations` never find or
+read them; Knuth reads them with his `whatsapp_chats` and `read_whatsapp` toolbox tools, and every Manager act on a
+chat session is refused (see [channels.md](channels.md)).
+
+### Channel chats
+
+Full description: [channels.md](channels.md). `POST /api/channel/message` stores every WhatsApp group or approved
+direct message as a fenced `user` message (`origin: "whatsapp"`) and can answer the user or an approved sender with
+one sequential turn per chat (at most 30 answers per chat per local day); `GET /api/channel/message` waits for one
+message's status and `GET /api/channel/chats` lists the chats with their current session and today's answer count.
+`GET /api/channel/outbox` and `POST /api/channel/outbox/{id}` are the bridge's outgoing-message queue and report.
+Messages arriving while a turn runs are stored after it in arrival order. A chat session has only `web_search` and
+`web_fetch`, freezes its prompt from `channel_prompt.txt` with Knuth's character body and the safety sentence,
+cannot be prompted from a client or changed by a client, and rolls over to a continuation session after more than
+400 messages or about 60,000 tokens.
 
 ## Performance
 
@@ -2049,19 +2086,23 @@ Scheduled, condition-gated agent runs ([automations.md](automations.md)). An aut
 | `POST /api/automation/{id}/pause`, `/resume` | — | the detail; `resume` refuses a broken file |
 | `POST /api/automation/{id}/run` | — | the finished firing (`409` while one is checking) |
 
-A summary is `{id, name, scope, project_id, path, directory, description, schedule, agent, model, run_in, enabled,
-condition: {kind, summary, mcp} | null, repeat, batch, limits, paused, active, next_due, running, error, last}`, where
-`last` is the newest firing's `{id, status, reason, started, finished, sessions, trigger}`. A broken file has `id`,
-`name`, `scope`, `project_id`, `path` and `error`. A firing is `{id, automation_id, scheduled, trigger: "schedule" |
-"manual", started, finished, status: "checking" | "started" | "skipped" | "error", reason, data, sessions}`; `data`
-holds the condition result, counts, keys and any plain-words `check` / `grouping` record (`{model, input, answer,
-usage}`).
+A summary is `{id, name, scope, project_id, path, directory, description, schedule, agent, general_agent, model,
+run_in, enabled, condition: {kind, summary, mcp} | null, repeat, batch, limits, paused, active, next_due, running,
+error, last}`, where `last` is the newest firing's `{id, status, reason, started, finished, sessions, trigger}`. A
+broken file has `id`, `name`, `scope`, `project_id`, `path` and `error`. A firing is `{id, automation_id, scheduled,
+trigger: "schedule" | "manual", started, finished, status: "checking" | "started" | "skipped" | "error", reason,
+data, sessions}`; `data` holds the condition result, counts, keys, any plain-words `check` / `grouping` record
+(`{model, input, answer, usage}`) and, for a General-agent routine, `routine: {outcome: "told" |
+"nothing_to_tell" | "could_not_check", text}`. A General-agent routine is a global file with `general_agent` instead
+of `agent` and `directory`; a firing more than three hours late is `skipped` with `reason: "more than 3 hours late"`.
 
 Events (no session): `automation.updated {ids}` when the files or a pause changed, `automation.fired {id, firing_id,
 status, reason, sessions}` when a firing ends, `automation.run_stopped {id, session, firing_id, reason}` when a run hit
 a limit, and `automation.notified {id, name, firing_id, session, source, level, title, message, created}` when a run's
-`notify` call or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
-for other sessions); its first message has `origin: "automation"`.
+`notify` call, a General-agent routine's `tell_user`, or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A project run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
+for other sessions); a General-agent routine run is a `kind: "manager"` session owned by its `general_agent`, omitted
+from that agent's episodes, with `automation: {id, name, firing_id, limits, notify}` and `last_user_message: null`.
+Its first message has `origin: "automation"`.
 
 ### Tickets
 

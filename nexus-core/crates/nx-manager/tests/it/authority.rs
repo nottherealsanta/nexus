@@ -9,7 +9,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use nx_manager::context::{TurnInput, data_block, neutralize, quoted, turn_input};
 use nx_manager::service::ExternalTools;
-use nx_manager::tools::definitions;
 use nx_manager::turn::TurnState;
 use nx_types::{CoreApi, Message, Part, Role, Session, Tool, ToolContext, ToolError, ToolOutput};
 use serde_json::{Map, Value, json};
@@ -247,6 +246,8 @@ fn the_voice_hint_is_labelled_untrusted_and_omitted_when_redundant() {
         voice_hint: hint,
         quoted: None,
         extra: &[],
+        asked_by: None,
+        results: None,
     };
     let user = "clone my repo My AI to my repos folder, open it as a project";
     let hint = "List the contents of the repos folder";
@@ -772,7 +773,11 @@ async fn clipping_is_announced_in_read_results() {
 
 #[tokio::test]
 async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletion_tools() {
-    let defs = definitions();
+    let defs = nx_manager::definitions::definitions_for_agent(
+        &Map::new(),
+        "nex",
+        &nx_manager::general::builtin_nex().toolboxes,
+    );
     let names: HashSet<String> = defs.iter().filter_map(|d| d["name"].as_str().map(str::to_owned)).collect();
     let expected: HashSet<String> = [
         "overview",
@@ -800,6 +805,7 @@ async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletio
         "open_project",
         "open_session",
         "run_confirmed",
+        "ask_agent",
         "remember",
         "forget",
         "read_soul",
@@ -817,6 +823,7 @@ async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletio
         "write",
         "code",
         "skill",
+        "routine",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -1084,5 +1091,72 @@ async fn whatsapp_yes_confirms_a_risky_call_but_forwarded_and_quoted_yes_do_not(
     let rows = audit(&rig);
     let confirmed: Vec<_> = rows.iter().filter(|row| row["tool"] == "run_confirmed").collect();
     assert_eq!(confirmed.len(), 2, "{rows:?}");
-    assert_eq!(confirmed.iter().filter(|row| row["ok"] == json!(true)).count(), 1, "{confirmed:?}");
+    assert_eq!(confirmed.iter().filter(|row| row["ok"] == json!(true)).count(), 0, "{confirmed:?}");
+    assert!(
+        confirmed.iter().any(|row| row["result"].as_str().is_some_and(|text| text.contains("stale"))),
+        "{confirmed:?}"
+    );
+}
+
+#[tokio::test]
+async fn tainted_confirmation_needs_the_next_utterance_and_starts_with_the_yes() {
+    let plan = |command: &'static str| {
+        plan_ready(move |said, step, messages| {
+            if step > 0 {
+                return vec![PlanItem::text("Okay.")];
+            }
+            if said == "hello" {
+                vec![PlanItem::text("Hi.")]
+            } else if said == "delete the folder" {
+                vec![PlanItem::call("bash", json!({"command": command}))]
+            } else if said.starts_with("yes") || said.starts_with("ja") {
+                vec![PlanItem::call("run_confirmed", json!({"id": confirmation_id(&messages)}))]
+            } else {
+                vec![PlanItem::text("Okay.")]
+            }
+        })
+    };
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    rig.use_plan(plan("rm -rf /data/tainted-next"));
+    rig.start().await.unwrap();
+    rig.say("hello").await;
+    let episode = rig.service.current_episode().unwrap();
+    nx_manager::taint::mark_episode_tainted(&rig.service, &episode.id);
+    rig.say("delete the folder").await;
+    rig.say("yes, London").await;
+    let rows = audit(&rig);
+    let last = rows
+        .iter()
+        .filter(|row| row["tool"] == "run_confirmed")
+        .max_by_key(|row| row["id"].as_i64())
+        .expect("run_confirmed row");
+    assert_eq!(last["ok"], json!(false), "{last:?}");
+    assert!(last["result"].as_str().unwrap().contains("do not clearly say yes"), "{last:?}");
+    rig.say("yes do it").await;
+    let rows = audit(&rig);
+    let last = rows
+        .iter()
+        .filter(|row| row["tool"] == "run_confirmed")
+        .max_by_key(|row| row["id"].as_i64())
+        .expect("run_confirmed row");
+    assert_eq!(last["ok"], json!(false), "{last:?}");
+    assert!(last["result"].as_str().unwrap().contains("stale"), "{last:?}");
+    assert!(rows.iter().all(|row| !(row["tool"] == "run_confirmed" && row["ok"] == json!(true))));
+
+    let rig = TestRig::new();
+    rig.service.set_external_tools(Arc::new(ConfirmTools));
+    rig.use_plan(plan("rm -rf /data/tainted-ja"));
+    rig.start().await.unwrap();
+    rig.say("hello").await;
+    let episode = rig.service.current_episode().unwrap();
+    nx_manager::taint::mark_episode_tainted(&rig.service, &episode.id);
+    rig.say("delete the folder").await;
+    rig.say("ja, mach das").await;
+    let rows = audit(&rig);
+    assert_eq!(
+        rows.iter().filter(|row| row["tool"] == "run_confirmed" && row["ok"] == json!(true)).count(),
+        1,
+        "{rows:?}"
+    );
 }

@@ -297,6 +297,11 @@ impl TicketService {
         let core = self.core();
         if let Some(session) = detail["session"].as_object() {
             let sid = session["id"].as_str().unwrap_or_default();
+            if self.linked_to_ineligible_session(sid) {
+                return Err(CoreError::conflict(format!(
+                    "ticket {id} is linked to session {sid}, which cannot use tickets"
+                )));
+            }
             if session["busy"] == true {
                 return Err(CoreError::conflict(format!("ticket {id} has a busy session {sid}")));
             }
@@ -366,6 +371,11 @@ impl TicketService {
         let core = self.core();
         if let Some(session) = detail["session"].as_object() {
             let sid = session["id"].as_str().unwrap_or_default();
+            if self.linked_to_ineligible_session(sid) {
+                return Err(CoreError::conflict(format!(
+                    "ticket {id} is linked to session {sid}, which cannot use tickets"
+                )));
+            }
             if session["archived"] != true {
                 if session["busy"] == true {
                     core.prompt(sid, &answer, prompt_options("queue"))?;
