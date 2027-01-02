@@ -85,9 +85,9 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 
 | Toolbox | Tools |
 | --- | --- |
-| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `ask_agent`, `skill`, `routine` |
+| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `ask_agent`, `skill`, `routine`, `search_conversations` |
 | `voice` (Nex only) | `report_progress` |
-| `sessions` | every session/project list, read, search, start, steer, answer, archive and approval tool (`project_brief`, `overview`, `find_sessions`, `session_status`, `read_session`, `search_conversations`, `start_session`, `send_to_session`, `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`) plus `start_recording` |
+| `sessions` | every session/project list, read, search, start, steer, answer, archive and approval tool (`project_brief`, `overview`, `find_sessions`, `session_status`, `read_session`, `start_session`, `send_to_session`, `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`) plus `start_recording` |
 | `computer` | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` |
 | `web` | `web_search`, `web_fetch` |
 | `location` (Annie only) | `weather` |
@@ -178,12 +178,22 @@ and that turn ended; a late result's question counts from the turn that delivere
 does not stop the asked turn. Audit records one `ask_agent` row with both agents and `chain`; rows of asked turns
 and confirmed calls carry the chain.
 
+### Earlier conversations
+
+`search_conversations {query?, day?, since?}` is in every General agent's basics (`nx-manager/src/history.rs`). It returns
+exchanges, the user's words with the agent's answer and their local time, from the agent's own conversations, archived ones
+and the current one included: at most 8, those with most of the query's words first, or the newest first for a day alone.
+`day` is `today`, `yesterday`, a weekday or a date. Some of the words are enough. It never reads another agent's
+conversations (memories are not shared; an agent asks with `ask_agent`), routine runs, or WhatsApp groups and friends' chats,
+and those chats do not have the tool. The result marks the conversation as holding outside text only when something it found
+stands in a conversation that does; conversations from before that mark existed are judged by the tools they used.
+
 ### Outside text and taint
 
 Core marks a General agent's conversation as tainted as soon as it receives text from outside, from what was
 delivered, never from the model: the result of any tool except the explicit non-tainting list in
 `nx-manager/src/taint.rs` (unknown tools taint, including `web_search`, `web_fetch`, `browser_exec`,
-`browser_screenshot`, `mcp_call`, `read_session`, `search_conversations`, `whatsapp_chats`, `read_whatsapp` and
+`browser_screenshot`, `mcp_call`, `read_session`, `whatsapp_chats`, `read_whatsapp` and
 other session or chat text readers), a forwarded or quoted message, a request from a tainted conversation, or an
 answer or late result from a tainted conversation. `routine` is non-tainting too: its result is Core-authored and
 echoes the user's own requests; `weather` is non-tainting (numbers and cleaned place names only). `ask_agent` alone is

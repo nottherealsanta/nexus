@@ -426,7 +426,7 @@ refused.
 
 | Group | Tools |
 | --- | --- |
-| read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `web_fetch` |
+| read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations` ([all General agents](general-agents.md#earlier-conversations)), `current_view`, `web_search`, `web_fetch` |
 | browser | `browser_exec`, `browser_screenshot` (the ordinary session tools and schemas; `browser: "user"` needs `reason` and is always allowed for the Manager without an approval prompt; screenshots return image parts to the model and are stored in the episode's messages) |
 | workspace | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` (the ordinary session tools and schemas, using the runtime's own handlers; `bash` runs in the episode's working directory and background jobs are pull-only) |
 | skills | `skill` (global skills discovered when the episode starts; loads a skill body or one bundled resource) |

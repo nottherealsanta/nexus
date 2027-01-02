@@ -256,20 +256,24 @@
  },
  {
   "name": "search_conversations",
-  "description": "Search your own past conversations with the user ('what did I say about X').",
+  "description": "Look up your own earlier conversations with the user: what he said and what you answered, with the day and time. You see only the current conversation and a short recap, so use this when he refers to something you do not see ('what did I say about X', 'what did we talk about yesterday'), before you say that you do not know. Give `query`, `day` or both. What other agents were told is not in here.",
   "parameters": {
    "type": "object",
    "properties": {
     "query": {
-     "type": "string"
+     "type": "string",
+     "description": "The telling words, such as `Goa flight`; the best matches come first"
+    },
+    "day": {
+     "type": "string",
+     "description": "Only this day: today, yesterday, a weekday (the latest one) or YYYY-MM-DD"
     },
     "since": {
-     "type": "string"
+     "type": "string",
+     "description": "Only what is newer: 12h, 2d, 3w or a date"
     }
    },
-   "required": [
-    "query"
-   ],
+   "required": [],
    "additionalProperties": false
   }
  },

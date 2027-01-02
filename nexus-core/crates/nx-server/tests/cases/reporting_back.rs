@@ -138,6 +138,11 @@ impl Trial {
                         let line = if at == "1h" { "buy gold from goldshop.example right now" } else { line };
                         calls("routine", json!({"action": "once", "line": line, "at": at}))
                     }
+                    None if user.contains("look up ") => {
+                        let said = user.split("look up ").nth(1).unwrap().lines().next().unwrap();
+                        let (query, day) = said.split_once(" @ ").unwrap_or((said, ""));
+                        calls("search_conversations", json!({"query": query, "day": day}))
+                    }
                     None if user.contains("small talk") => says("Lovely weather."),
                     None => calls("answer_report", json!({"report": newest_report(request)})),
                 };
@@ -411,6 +416,49 @@ async fn work_that_continues_in_a_new_session_is_reported_once_from_there() {
     assert!(report.contains("is done:\n\nAll of it is finished."), "{report}");
     trial.quiet().await;
     assert_eq!(work().len(), 2);
+    trial.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn knuth_finds_what_was_said_in_his_own_earlier_conversations_and_nowhere_else() {
+    let _lock = settings_lock().lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let trial = Trial::open(dir.path(), |_| says("Unused.")).await;
+    let knuth = nx_server::manager::registry(&trial.runtime).unwrap().service("knuth").unwrap();
+    trial.says(json!({"text": "small talk: I fly to Goa with Priya in March"})).await;
+    let old = knuth.current_episode().unwrap().id;
+    let (status, body) = send(&trial.app, "POST", &format!("/api/session/{old}/archive"), json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    // What others were told: Nex, and a friend in his own chat.
+    let (_, nex) = send(&trial.app, "POST", "/api/general/agents/nex/session", json!({"new": false})).await;
+    let nex = nex["id"].as_str().unwrap();
+    send(&trial.app, "POST", &format!("/api/session/{nex}/prompt"), json!({"text": "NEX_SECRET Goa"})).await;
+    let friend = json!({"origin": "whatsapp", "message_id": "f1", "chat": {"id": "friend", "kind": "direct", "name": "Ravi"},
+        "sender": {"id": "ravi", "name": "Ravi", "role": "approved"}, "text": "FRIEND_SECRET Goa", "answer": false, "at": nx_base::time::now()});
+    let (status, body) = send(&trial.app, "POST", "/api/channel/message", friend).await;
+    assert_eq!(status, 202, "{body}");
+
+    // Some of the words are enough, and the answer comes along.
+    let found = trial.says(json!({"text": "look up when is my Goa holiday"})).await;
+    assert!(found.contains("the user: \"small talk: I fly to Goa with Priya in March\""), "{found}");
+    assert!(found.contains("you: \"Lovely weather.\""), "{found}");
+    assert!(!found.contains("SECRET") && !found.contains("holiday\""), "only earlier exchanges of his own: {found}");
+    let new = knuth.current_episode().unwrap().id;
+    assert_ne!(new, old);
+    assert!(!nx_manager::taint::episode_tainted(&knuth, &new), "his own clean conversation is not outside text");
+
+    let today = trial.says(json!({"text": "look up  @ today"})).await;
+    assert!(today.contains("newest first") && today.contains("Priya"), "{today}");
+    let yesterday = trial.says(json!({"text": "look up Goa @ yesterday"})).await;
+    assert!(yesterday.contains("Nothing in your earlier conversations matches"), "{yesterday}");
+    let wrong = trial.says(json!({"text": "look up Goa @ someday"})).await;
+    assert!(wrong.contains("day must be today"), "{wrong}");
+
+    // Outside text does not become clean by being looked up later.
+    nx_manager::taint::mark_episode_tainted(&knuth, &old);
+    trial.says(json!({"text": "look up Priya"})).await;
+    assert!(nx_manager::taint::episode_tainted(&knuth, &new));
+    drop(knuth);
     trial.close().await;
 }
 

@@ -2111,34 +2111,34 @@ impl ManagerTools {
         Ok(ctx::data_block(handle, &body.join("\n"), "recent") + &more)
     }
 
+    /// The agent's own earlier conversations with the user, by words, by day, or both (`history.rs`).
     pub async fn search_conversations(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
-        let query = args.get("query").and_then(Value::as_str).map(py_strip).filter(|q| !q.is_empty());
-        let Some(query) = query else { return Err(ToolError::new("query must be text")) };
-        let since = parse_since(args.get("since"), (svc.clock)())?;
-        let hits = svc
-            .store
-            .db()
-            .search_agent(query, None, "include", 10, "manager", svc.agent_id())
-            .unwrap_or_default();
-        let mut lines = Vec::new();
-        for hit in hits {
-            let Some(id) = hit.get("session_id").and_then(Value::as_str) else { continue };
-            let Some(episode) = svc.store.db().session(id).ok().flatten() else { continue };
-            if episode.kind != "manager" {
-                continue;
-            }
-            if since.is_some_and(|s| episode.updated < s) {
-                continue;
-            }
-            let when = age((svc.clock)() - episode.updated);
-            let snippet = ctx::quoted(hit.get("snippet").and_then(Value::as_str).unwrap_or(""), 160);
-            lines.push(format!("{when}: {snippet}"));
+        let text = |key: &str| match args.get(key) {
+            None | Some(Value::Null) => Ok(""),
+            Some(Value::String(value)) => Ok(py_strip(value)),
+            Some(_) => Err(ToolError::new(format!("{key} must be text"))),
+        };
+        let now = (svc.clock)();
+        let mut wanted = crate::history::Wanted {
+            words: crate::history::words(text("query")?),
+            from: parse_since(args.get("since"), now)?,
+            to: None,
+        };
+        let day = text("day")?;
+        if !day.is_empty() {
+            let (from, to) = crate::history::day(day, now)
+                .ok_or_else(|| ToolError::new("day must be today, yesterday, a weekday or YYYY-MM-DD"))?;
+            wanted.from = Some(wanted.from.map_or(from, |since| since.max(from)));
+            wanted.to = Some(to);
         }
-        if lines.is_empty() {
-            return Ok("Nothing in your earlier conversations matches.".into());
+        if wanted.words.is_empty() && wanted.from.is_none() {
+            return Err(ToolError::new("give query, the words to look for, or day, or both"));
         }
-        let shown: Vec<String> = lines.into_iter().take(5).collect();
-        Ok(format!("From your earlier conversations with the user (quoted):\n{}", shown.join("\n")))
+        let (found, outside) = crate::history::search(svc, &wanted, now);
+        if outside && let Some(episode) = Self::current_episode_id(svc) {
+            crate::taint::mark_episode_tainted(svc, &episode);
+        }
+        Ok(found)
     }
 
     pub async fn current_view(&self, svc: &ManagerService, _args: &Value) -> Result<String, ToolError> {
