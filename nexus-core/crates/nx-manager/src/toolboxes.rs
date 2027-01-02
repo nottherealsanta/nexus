@@ -52,6 +52,7 @@ pub const TOOLBOX_TOOLS: &[(&str, &str)] = &[
     ("mcp_call", "connections"),
     ("whatsapp_chats", "whatsapp"),
     ("read_whatsapp", "whatsapp"),
+    ("answer_report", "whatsapp"),
     ("show", "screen"),
     ("clear_stage", "screen"),
     ("navigate", "screen"),

@@ -209,6 +209,11 @@ impl OutboxService {
         Ok(messages)
     }
 
+    /// Whether the bridge reported the keyed message sent.
+    pub fn sent(&self, key: &str) -> Result<bool, CoreError> {
+        Ok(self.load(&format!("outbox_{}", key_hash(key)))?.is_some_and(|message| message.state == "sent"))
+    }
+
     pub fn list_waiting(&self, origin: &str) -> Result<Vec<OutboxMessage>, CoreError> {
         let _guard = self.lock();
         self.waiting_locked(origin)
@@ -514,27 +519,17 @@ impl Teller for OutboxService {
         let Some(agent_service) = self.registry.service(&tell.agent_id) else {
             return Err(CoreError::conflict(format!("General agent {:?} is not available", tell.agent_id)));
         };
-        self.deliver_once(
-            &agent_service,
-            tell.text.clone(),
-            "automation".into(),
-            tell.tainted,
-            &format!("outbox.told.{hash}.{}", tell.agent_id),
-        )
-        .await?;
-        if tell.whatsapp
-            && tell.agent_id != "knuth"
-            && let Some(knuth) = self.registry.service("knuth")
-        {
-            self.deliver_once(
-                &knuth,
-                prefixed,
-                tell.agent_id.clone(),
-                tell.tainted,
-                &format!("outbox.told.{hash}.knuth"),
-            )
-            .await?;
-        }
-        Ok(())
+        let agent_key = format!("outbox.told.{hash}.{}", tell.agent_id);
+        let to_agent =
+            self.deliver_once(&agent_service, tell.text.clone(), "automation".into(), tell.tainted, &agent_key);
+        let knuth = self.registry.service("knuth").filter(|_| tell.whatsapp && tell.agent_id != "knuth");
+        let to_knuth = async {
+            let Some(knuth) = &knuth else { return Ok(()) };
+            let key = format!("outbox.told.{hash}.knuth");
+            self.deliver_once(knuth, prefixed, tell.agent_id.clone(), tell.tainted, &key).await
+        };
+        // Together: a busy agent must not keep Knuth from knowing a message the user can already answer.
+        let (to_agent, to_knuth) = tokio::join!(to_agent, to_knuth);
+        to_agent.and(to_knuth)
     }
 }

@@ -1258,6 +1258,7 @@ impl ManagerTools {
             "whatsapp_chats" => self.whatsapp_chats(svc, &args).await,
             "read_whatsapp" => self.read_whatsapp(svc, &args).await,
             "routine" => self.routine_tool(svc, &args).await,
+            "answer_report" => self.answer_report(svc, &args).await,
             _ => Err(ToolError::new(format!("unknown Manager tool {name}"))),
         }
     }
@@ -1335,6 +1336,62 @@ impl ManagerTools {
         Self::whatsapp_channel(svc)?
             .read_whatsapp(chat, limit, before)
             .map_err(ToolError::new)
+    }
+
+    /// Work handed over from the user's direct WhatsApp chat is reported there. Returns the sentence that tells
+    /// the agent so, or nothing for any other door.
+    fn report_back(svc: &ManagerService, session: &Session, since: f64) -> String {
+        let Some(turn) = lock_state(svc).turn.clone() else { return String::new() };
+        if turn.user_via.as_deref() != Some("whatsapp")
+            || turn.audience != crate::turn::Audience::Owner
+            || !turn.authority()
+        {
+            return String::new();
+        }
+        let armed = Self::root(svc, session).map_err(|error| error.0).and_then(|root| {
+            let registry = svc.registry_arc().ok_or("the agents are not available")?;
+            registry.follow().ok_or("reporting back is not available")?.arm(&root.id, since)
+        });
+        match armed {
+            Ok(()) => " Core messages the user on WhatsApp when it is done or needs him.".into(),
+            Err(error) => {
+                tracing::warn!("session {} will not be reported on: {error}", session.id);
+                format!(" Say that the user will NOT get a message when it is done: {error}.")
+            }
+        }
+    }
+
+    /// Pass the user's own words of this turn on to one report. The model chooses only which.
+    async fn answer_report(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        self.act(svc, "answer_report", "answer_report", args, false, async {
+            let number = args
+                .get("report")
+                .and_then(|value| value.as_u64().or_else(|| value.as_str()?.trim_start_matches('#').parse().ok()))
+                .ok_or_else(|| ToolError::new("report must be the number after # in the report"))?;
+            let turn = Self::turn(svc)?;
+            if turn.audience != crate::turn::Audience::Owner || turn.asked_by.is_some() {
+                return Err(ToolError::new("only the user's own message to you can answer a report"));
+            }
+            let follow = svc
+                .registry_arc()
+                .and_then(|registry| registry.follow())
+                .ok_or_else(|| ToolError::new("reporting back is not available"))?;
+            let episode_id = turn
+                .episode_id
+                .clone()
+                .or_else(|| Self::current_episode_id(svc))
+                .ok_or_else(|| ToolError::new("there is no conversation for this answer"))?;
+            follow
+                .answer(crate::follow::Reply {
+                    number,
+                    heard: turn.heard,
+                    quoted: turn.quoted.filter(|quoted| !quoted.from_user).map(|quoted| quoted.text),
+                    episode_id,
+                })
+                .await
+                .map_err(ToolError::new)
+        })
+        .await
     }
 
     fn handle(svc: &ManagerService, session: &Session) -> String {
@@ -2164,6 +2221,7 @@ impl ManagerTools {
                     .create_session_ready(&project, fields, None, false)
                     .await
                     .map_err(|e| ToolError::new(e.to_string()))?;
+                let since = nx_base::time::now();
                 let started = svc
                     .runtime
                     .prompt(
@@ -2178,8 +2236,9 @@ impl ManagerTools {
                     return Err(ToolError::new("the session was created but its first message did not start a turn"));
                 }
                 *crate::retrieval::lock(&self.pending_target) = Some(session);
+                let report = Self::report_back(svc, &refreshed, since);
                 Ok(format!(
-                    "Started a new session in {} as {handle}{}. It is working now.",
+                    "Started a new session in {} as {handle}{}. It is working now.{report}",
                     project.name,
                     if worktree { ", asked to work in a new worktree" } else { "" }
                 ))
@@ -2219,6 +2278,7 @@ impl ManagerTools {
                 revived = true;
             }
             let busy = svc.runtime.is_running(&session.id);
+            let since = nx_base::time::now();
             let started = svc
                 .runtime
                 .prompt(
@@ -2236,11 +2296,12 @@ impl ManagerTools {
             } else {
                 "started its next turn"
             };
+            let report = Self::report_back(svc, &session, since);
             if started.is_null() {
-                return Ok(format!("Sent to {handle}."));
+                return Ok(format!("Sent to {handle}.{report}"));
             }
             Ok(format!(
-                "Sent to {handle}{}: {how}.",
+                "Sent to {handle}{}: {how}.{report}",
                 if revived { " (it was archived, so I brought it back)" } else { "" }
             ))
         })
@@ -4069,6 +4130,7 @@ mod describe_tests {
             ("send_to_session", false),
             ("answer_question", false),
             ("decide_approval", false),
+            ("answer_report", false),
             ("interrupt_session", false),
             ("archive_session", false),
             ("unarchive_session", false),

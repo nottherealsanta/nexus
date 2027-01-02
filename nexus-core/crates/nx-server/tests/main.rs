@@ -36,6 +36,8 @@ mod manager_fallback;
 mod manager_message;
 #[path = "cases/named_agents.rs"]
 mod named_agents;
+#[path = "cases/reporting_back.rs"]
+mod reporting_back;
 #[path = "cases/routines.rs"]
 mod routines;
 #[path = "cases/ticket.rs"]

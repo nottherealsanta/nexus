@@ -38,6 +38,7 @@ pub const NON_TAINTING_TOOLS: &[&str] = &[
     "send_to_session",
     "answer_question",
     "decide_approval",
+    "answer_report",
     "interrupt_session",
     "archive_session",
     "unarchive_session",

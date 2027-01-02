@@ -56,6 +56,7 @@ pub(crate) struct ServerServices {
     autoarchive: AutoArchive,
     pub(crate) automations: AutomationService,
     pub(crate) outbox: Arc<OutboxService>,
+    follow: crate::follow::FollowService,
     pub(crate) scheduled_sends: ScheduledSendService,
     pub(crate) tickets: TicketService,
     pub(crate) views: Arc<crate::manager::SharedViews>,
@@ -73,9 +74,11 @@ impl Services for ServerServices {
         self.automations.start();
         self.scheduled_sends.start();
         self.tickets.start();
+        self.follow.start();
     }
 
     async fn stop(&self) {
+        self.follow.stop();
         self.autoarchive.stop().await;
         self.attention.close().await;
         self.automations.stop().await;
@@ -84,6 +87,8 @@ impl Services for ServerServices {
     }
 
     async fn shutdown_manager(&self) {
+        // Before the running turns are interrupted: what they were doing is reported after the restart.
+        self.follow.stop();
         for service in self.registry.services() {
             service.shutdown().await;
         }
@@ -286,6 +291,8 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let channel = nx_manager::channel::ChannelService::new(manager.clone());
     manager_registry.set_channel(channel.clone());
     let outbox = OutboxService::new(runtime.store.clone(), manager_registry.clone());
+    let follow = crate::follow::FollowService::new(runtime, outbox.clone(), tickets.clone());
+    manager_registry.set_follow(Arc::new(follow.clone()));
     let automations = AutomationService::new(
         core.clone(),
         runtime.store.clone(),
@@ -296,6 +303,7 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
         autoarchive,
         automations,
         outbox,
+        follow,
         scheduled_sends,
         tickets,
         views,

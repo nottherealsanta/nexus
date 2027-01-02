@@ -63,7 +63,7 @@ pub(crate) fn hold_json(hold: &Hold) -> Value {
 }
 
 impl Runtime {
-    pub(crate) fn is_rate_held(&self, session_id: &str) -> bool {
+    pub fn is_rate_held(&self, session_id: &str) -> bool {
         self.state().rate_holds.contains_key(session_id)
     }
 

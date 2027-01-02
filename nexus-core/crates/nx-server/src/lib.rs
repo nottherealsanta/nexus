@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod client_views;
+mod follow;
 pub mod http;
 pub mod idempotency;
 pub mod local;

@@ -849,6 +849,24 @@
   }
  },
  {
+  "name": "answer_report",
+  "description": "Pass the user's answer on to a report: a message in this conversation that starts with an agent's name and # with a number, such as `Nex: #7`. Use it when the user's message answers, approves, declines or continues what that report is about. Core sends the user's own words of this turn, so give only the number. If it is refused because the words do not say which report he means, ask him.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "report": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "The number after # in the report"
+    }
+   },
+   "required": [
+    "report"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "routine",
   "description": "Manage the user's routines: things they asked you to watch at a time of day, checked by a run that may look and tell them, nothing else. `list` shows every line with its time, day and id; `add` adds one line to the routine whose time fits (with `time` if none fits, and `routine` such as evening when naming a new one); `remove` removes one line by its id. Adding or removing needs the user's own words in this turn; a tainted conversation asks them to confirm.",
   "parameters": {
