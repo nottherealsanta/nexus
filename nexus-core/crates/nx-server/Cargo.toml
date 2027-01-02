@@ -38,5 +38,6 @@ libc.workspace = true
 reqwest.workspace = true
 
 [dev-dependencies]
+nx-testdir.workspace = true
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 tempfile.workspace = true

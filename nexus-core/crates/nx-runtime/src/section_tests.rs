@@ -13,12 +13,10 @@ use crate::Runtime;
 
 /// A runtime whose bus stores events, on a database that lives as long as the test process.
 fn new_runtime() -> Arc<Runtime> {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nexus.db");
+    let path = nx_testdir::dir().join("nexus.db");
     prepare_database(&path).unwrap();
     let store = Store::open(&path).unwrap();
     let bus = Bus::new(Some(store.clone()), 1000);
-    std::mem::forget(dir);
     Runtime::new(store, bus).unwrap()
 }
 

@@ -25,14 +25,11 @@ mod protocol;
 #[path = "cases/sdk.rs"]
 mod sdk;
 
-static HOME: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
-    let dir = tempfile::tempdir().unwrap();
-    // The credential file is only used in a private home.
-    let private = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700);
-    std::fs::set_permissions(dir.path(), private).unwrap();
+static HOME: LazyLock<std::path::PathBuf> = LazyLock::new(|| {
+    let dir = nx_testdir::dir(); // private: the credential file is only used in a private home
     // SAFETY: every test forces this before it reads the environment.
     unsafe {
-        std::env::set_var("NEXUS10_HOME", dir.path());
+        std::env::set_var("NEXUS10_HOME", &dir);
         std::env::set_var("HOME_SECRET", "not for servers");
     }
     dir
@@ -224,7 +221,7 @@ async fn oauth_signs_in_stores_tokens_privately_and_refreshes_them() {
     assert!(reqwest::get(callback).await.unwrap().text().await.unwrap().contains("Signed in"));
     assert_eq!(done.recv().await.unwrap()["status"], "signed_in");
     assert!(kinds(&events).contains(&"mcp.login".into()));
-    let auth = HOME.path().join("auth.json");
+    let auth = HOME.join("auth.json");
     assert_eq!(
         std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&auth).unwrap().permissions()) & 0o777,
         0o600

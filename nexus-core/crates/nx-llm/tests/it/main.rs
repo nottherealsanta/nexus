@@ -28,7 +28,7 @@ use tokio::net::TcpListener;
 fn scratch_home() {
     static HOME: Once = Once::new();
     HOME.call_once(|| {
-        let dir = std::env::temp_dir().join(format!("nx-llm-it-{}", std::process::id()));
+        let dir = nx_testdir::dir();
         // SAFETY: every test that reads the environment calls this first, so no reader is running yet.
         unsafe {
             std::env::set_var("NEXUS10_HOME", dir);

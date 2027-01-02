@@ -633,12 +633,10 @@ mod running_shells_tests {
     use crate::Runtime;
 
     fn runtime_with_bus() -> Arc<Runtime> {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nexus.db");
+        let path = nx_testdir::dir().join("nexus.db");
         nx_store::prepare_database(&path).unwrap();
         let store = nx_store::Store::open(&path).unwrap();
         let bus = Bus::new(Some(store.clone()), 1000);
-        std::mem::forget(dir);
         Runtime::new(store, bus).unwrap()
     }
 
@@ -998,14 +996,13 @@ mod manager_notice_tests {
     }
 
     fn setup(provider: Arc<dyn Provider>, tools: Vec<Arc<dyn Tool>>) -> (Arc<Runtime>, Session, PathBuf) {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nexus.db");
+        let dir = nx_testdir::dir();
+        let path = dir.join("nexus.db");
         prepare_database(&path).unwrap();
         let store = Store::open(&path).unwrap();
         let runtime = Runtime::new(store.clone(), Bus::new(Some(store.clone()), 1000)).unwrap();
-        let workspace = dir.path().join("workspace");
+        let workspace = dir.join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
-        std::mem::forget(dir);
         let project = runtime.store.db().project_for_path(&workspace.to_string_lossy(), None, false).unwrap().0;
         let mut new = NewSession::new("Manager", "manager");
         new.kind = "manager".into();

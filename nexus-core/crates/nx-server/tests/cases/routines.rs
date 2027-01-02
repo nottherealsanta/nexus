@@ -36,7 +36,7 @@ fn test_env_at(dir: PathBuf) -> TestEnv {
 }
 
 fn test_env() -> TestEnv {
-    let dir = tempfile::tempdir().expect("tempdir").keep();
+    let dir = nx_testdir::dir();
     test_env_at(dir)
 }
 

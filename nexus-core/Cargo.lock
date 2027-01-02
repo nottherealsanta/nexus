@@ -2058,6 +2058,7 @@ dependencies = [
  "jiff",
  "libc",
  "nx-base",
+ "nx-testdir",
  "nx-types",
  "regex",
  "reqwest",
@@ -2102,6 +2103,7 @@ dependencies = [
  "nx-llm",
  "nx-services",
  "nx-store",
+ "nx-testdir",
  "nx-tools",
  "nx-types",
  "regex",
@@ -2128,6 +2130,7 @@ dependencies = [
  "nx-base",
  "nx-config",
  "nx-llm",
+ "nx-testdir",
  "nx-types",
  "regex",
  "reqwest",
@@ -2179,6 +2182,7 @@ dependencies = [
  "nx-mcp",
  "nx-services",
  "nx-store",
+ "nx-testdir",
  "nx-tools",
  "nx-types",
  "nx-workers",
@@ -2217,6 +2221,7 @@ dependencies = [
  "nx-runtime",
  "nx-services",
  "nx-store",
+ "nx-testdir",
  "nx-tools",
  "nx-types",
  "nx-voice",
@@ -2274,6 +2279,7 @@ dependencies = [
  "flate2",
  "futures",
  "nx-base",
+ "nx-testdir",
  "nx-types",
  "parking_lot",
  "regex",
@@ -2285,6 +2291,13 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "nx-testdir"
+version = "0.26.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
