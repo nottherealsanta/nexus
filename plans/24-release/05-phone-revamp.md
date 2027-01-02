@@ -29,8 +29,9 @@ which is macOS-only. Gate that use (and anything else the iOS target trips on) w
 and get `nexus ios` building before the revamp. Commit it separately so it can merge on its own.
 
 **Fixed 2026-12-20 (nexus-rune `2ca06ce`):** `app.rs:885` gates `browser_window` behind its macOS cfg; the iOS
-simulator bundle builds and `cargo check --target aarch64-apple-ios-sim` is green. Real-device check remains open:
-no provisioning profile was available to sign/install.
+simulator bundle builds and `cargo check --target aarch64-apple-ios-sim` is green. The real-device
+check was dropped on 2027-01-02, never launched: the phone client stays the PWA
+([why](../25-release/12-carried-checks.md)).
 
 ## Do
 
