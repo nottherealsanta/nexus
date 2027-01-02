@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use nx_base::compat::{is_py_space, py_strip};
 use nx_config::{ConfigFile, config};
 use nx_store::Store;
-use nx_types::{CoreApi, EventSink, Publish, Session};
+use nx_types::{CoreApi, EventSink, Publish, RoutineRunRequest, Session};
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
@@ -2002,7 +2002,7 @@ impl ManagerService {
             .sessions(None, "include", Some("manager"))
             .unwrap_or_default()
             .into_iter()
-            .filter(|session| self.owns(session))
+            .filter(|session| self.owns(session) && session.launched_by != "automation")
             .collect()
     }
 
@@ -2144,7 +2144,7 @@ impl ManagerService {
 
     pub fn session_summary(&self, session: &Session) -> Value {
         let snapshot = self.store.db().snapshot(&session.id).ok().flatten();
-        let previews = if session.kind == "manager" {
+        let previews = if session.kind == "manager" && session.launched_by != "automation" {
             self.store.db().last_user_messages(std::slice::from_ref(&session.id)).unwrap_or_default()
         } else {
             HashMap::new()
@@ -2161,7 +2161,8 @@ impl ManagerService {
             .iter()
             .map(|session| {
                 let snapshot = snapshots.get(&session.id).map(|snapshot| snapshot.as_ref());
-                self.session_summary_from(session, snapshot, previews.get(&session.id).cloned())
+                let preview = (session.launched_by != "automation").then(|| previews.get(&session.id).cloned()).flatten();
+                self.session_summary_from(session, snapshot, preview)
             })
             .collect()
     }
@@ -2189,6 +2190,14 @@ impl ManagerService {
         } else {
             Value::Null
         };
+        let automation = if session.launched_by == "automation" {
+            snapshot
+                .map(|snapshot| snapshot["automation"].clone())
+                .filter(|value| !value.is_null())
+                .unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
         json!({
             "id": session.id, "project_id": null, "directory": session.directory,
             "title": session.title, "agent": session.agent, "kind": session.kind,
@@ -2203,8 +2212,12 @@ impl ManagerService {
             "created": session.created, "updated": session.updated,
             "last_user_message_at": session.last_user_message_at,
             "run_started_at": session.run_started_at, "children": [],
-            "ticket": null,
-            "last_user_message": if session.kind == "manager" { json!(last_user_message) } else { Value::Null },
+            "ticket": null, "automation": automation,
+            "last_user_message": if session.kind == "manager" && session.launched_by != "automation" {
+                json!(last_user_message)
+            } else {
+                Value::Null
+            },
         })
     }
 
@@ -2294,6 +2307,12 @@ impl ManagerService {
             .to_owned();
         let messages =
             self.store.db().messages(&session.id).unwrap_or_default().into_iter().map(|m| m.message).collect();
+        let max_steps = snapshot
+            .get("agent")
+            .and_then(|agent| agent.get("steps"))
+            .and_then(Value::as_u64)
+            .map(|steps| steps as usize)
+            .unwrap_or(MAX_STEPS);
         Ok(nx_types::AgentSpec {
             provider,
             model,
@@ -2302,7 +2321,7 @@ impl ManagerService {
             tools,
             instructions,
             reasoning_effort: session.effort.clone(),
-            max_steps: MAX_STEPS,
+            max_steps,
             messages,
             conversation_id: session.id.clone(),
         })
@@ -2400,6 +2419,96 @@ impl ManagerService {
         {
             tracing::warn!(%error, "manager MCP connect failed");
         }
+    }
+
+    /// The agent's `<manager_memory>` block, or empty when it has no saved memories.
+    pub fn general_memory_block(&self) -> String {
+        let path = self.memory_path();
+        match memory_mod::read_memory_checked(&path) {
+            Ok(text) if !py_strip(&text).is_empty() => {
+                format!("<manager_memory>\n{}\n</manager_memory>", crate::context::neutralize(&text))
+            }
+            Ok(_) => String::new(),
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "could not read the agent memory file for a routine run");
+                String::new()
+            }
+        }
+    }
+
+    fn routine_snapshot(&self, reference: &str, request: &RoutineRunRequest) -> Result<Value, StoreError> {
+        let mut snapshot = self.snapshot(reference)?;
+        let mut names: Vec<Value> = snapshot
+            .get("tools")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|name| name.as_str() != Some("routine"))
+            .collect();
+        let defs = snapshot.get_mut("tool_definitions").and_then(Value::as_object_mut);
+        if let Some(defs) = defs {
+            defs.remove("routine");
+        }
+        for spec in [
+            nx_services::automations::tool::tell_user_definition(),
+            nx_services::automations::tool::nothing_to_tell_definition(),
+        ] {
+            names.push(json!(spec.name));
+            let definition = json!({
+                "name": spec.name,
+                "description": spec.description,
+                "parameters": spec.parameters,
+            });
+            if let Some(defs) = snapshot.get_mut("tool_definitions").and_then(Value::as_object_mut) {
+                defs.insert(spec.name.clone(), definition);
+            }
+        }
+        snapshot["tools"] = Value::Array(names);
+        if let Some(cap) = request.limits.get("steps").and_then(Value::as_i64)
+            && let Some(agent) = snapshot.get_mut("agent").and_then(Value::as_object_mut)
+            && agent.get("steps").and_then(Value::as_i64).is_none_or(|steps| steps > cap)
+        {
+            agent.insert("steps".into(), cap.into());
+        }
+        snapshot["automation"] = json!({
+            "id": request.automation_id,
+            "name": request.automation_name,
+            "firing_id": request.firing_id,
+            "limits": request.limits,
+            "notify": request.notify,
+        });
+        snapshot["routine"] = json!({"name": request.automation_name, "automation_id": request.automation_id});
+        Ok(snapshot)
+    }
+
+    /// One General agent routine run: its own Manager-kind session, launched by the automation, not its episode.
+    pub async fn new_routine_session(&self, request: RoutineRunRequest) -> Result<Session, StoreError> {
+        self.require_available().map_err(StoreError::Message)?;
+        if request.agent_id != self.agent.id() {
+            return Err(StoreError::Message(format!(
+                "this is {}, not the routine's agent {:?}",
+                self.agent.id(),
+                request.agent_id
+            )));
+        }
+        self.connect_global_mcp().await;
+        let reference = self.effective_model();
+        let snapshot = self.routine_snapshot(&reference, &request)?;
+        let project = self.project()?;
+        let title = if request.title.is_empty() { request.automation_name.clone() } else { request.title.clone() };
+        let mut new = nx_store::NewSession::new(title, "manager");
+        new.model = reference;
+        new.permission = "allow".into();
+        new.effort = Some(self.effective_effort()).filter(|e| !e.is_empty());
+        new.kind = "manager".into();
+        new.launched_by = "automation".into();
+        new.snapshot = Some(snapshot);
+        new.directory = Some(nx_base::paths::user_home().to_string_lossy().into_owned());
+        let session = self.store.db().create_session(&project, new)?;
+        let json = self.session_summary(&session);
+        let _ = self.events.publish("session.created", json, Publish::session(session.id.clone()));
+        Ok(session)
     }
 
     pub fn new_episode(&self, reference: &str, continued_from: Option<&str>) -> Result<Session, StoreError> {
@@ -3308,6 +3417,16 @@ impl ManagerService {
     /// `after_turn`: refresh a topic line if the Manager is on and the topic moved.
     pub fn after_turn(&self, session_id: &str) {
         if !self.settings().enabled {
+            return;
+        }
+        if self
+            .store
+            .db()
+            .session(session_id)
+            .ok()
+            .flatten()
+            .is_some_and(|session| session.launched_by == "automation")
+        {
             return;
         }
         self.enable_topics();

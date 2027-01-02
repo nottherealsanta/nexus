@@ -1,8 +1,8 @@
 # Channel chats (WhatsApp)
 
 Channel chats are restricted Nexus sessions for WhatsApp group chats and approved direct chats. A separate WhatsApp
-bridge process posts messages to Core; Core does not connect to WhatsApp, does not start the bridge and never sends a
-message on its own. The direct chat with the user goes to Knuth's service through `/api/manager/message`
+bridge process posts messages to Core and fetches outgoing ones from Core's outbox; Core does not connect to WhatsApp,
+does not start the bridge and never sends over WhatsApp itself. The direct chat with the user goes to Knuth's service through `/api/manager/message`
 ([manager.md](manager.md)); the channel API serves every other chat (`plans/98-whatsapp.md` has the product design).
 
 ## Endpoints
@@ -12,6 +12,8 @@ message on its own. The direct chat with the user goes to Knuth's service throug
 | `POST /api/channel/message` | `{origin: "whatsapp", chat: {id, name, kind}, message_id, sender: {id, name, role}, text, at, answer, quoted?: {text, sender_name, from_nexus}}` | 202 `{message_id, session_id, status}`; `status` is `stored` or `queued` |
 | `GET /api/channel/message` | `?origin=whatsapp&chat_id=&message_id=&wait=0..30` | 200 `{message_id, session_id, status, text, error}`; 404 unknown; 400 bad query |
 | `GET /api/channel/chats` | `?origin=whatsapp` | 200 `{chats: [{chat_id, name, kind, session_id, messages, answers_today, last_at}]}` |
+| `GET /api/channel/outbox` | `?origin=whatsapp&wait=0..30` | 200 `{messages: [{id, to, text, created}]}`; waiting outgoing messages, oldest first, at most 20; 400 bad query |
+| `POST /api/channel/outbox/{id}` | `{status: "sent" \| "failed", message_id?: 1..200 chars, error?: string}` | 200 `{id, to, status, state, message_id, error}`; 400 bad body, 404 unknown id, 409 conflicting report |
 
 `GET /api/channel/message` waits at most `wait` seconds (default 0) for a final status. `status` is one of `stored`
 (kept without a turn), `queued`, `running`, `completed`, `failed` or `interrupted`. `text` is the last assistant
@@ -70,6 +72,33 @@ storing one twice if Core died between storing it and clearing the payload. A re
 `stored`; a recovered `answer: true` message is stored but not run, so asking again could not answer twice, and `GET`
 for it is 404. If the channel worker panics or returns early, the message ends `failed` or `interrupted`, processing
 is cleared, held messages are stored and the next message runs.
+
+
+## Outgoing messages (outbox)
+
+Outgoing WhatsApp messages wait in Core's outbox for the bridge to fetch and report; the bridge sends them, Core never
+connects to WhatsApp. The only recipient is `to: "owner"`, the user's direct chat. The outbox is a routine's WhatsApp
+door ([automations.md](automations.md#general-agent-routines)): a General agent's routine run whose request line
+carries `(WhatsApp)` adds `"<Agent Name>: <text>"` to it.
+
+`GET /api/channel/outbox` accepts `origin=whatsapp` (anything else is 400) and `wait` from 0 to 30 seconds (default 0).
+It returns waiting entries for that origin, oldest first, at most 20, with `id`, `to`, `text` and `created`; when
+there is nothing waiting it waits up to `wait` seconds and returns the first entries that appear, or an empty list.
+Entries are stored durably in the preference table (`outbox.message.<id>`), so a restart keeps waiting messages.
+A message still waiting after three hours is marked `failed` with `error: "expired after 3 hours"` and is no longer
+returned.
+
+`POST /api/channel/outbox/{id}` reports the bridge's outcome: `status` is `"sent"` or `"failed"`, `message_id` is an
+optional string of 1–200 characters for a sent message, and `error` an optional string for a failed one. The response
+is `{id, to, status, state, message_id, error}`, where `status` and `state` are the final `sent` or `failed` state.
+Repeating the same report is idempotent and returns the stored record; a different report after a final state is 409
+`conflict`; an unknown id is 404; an invalid body is 400. A waiting message is only ever delivered once, and reporting
+does not enqueue it again.
+
+When a routine tells the user through WhatsApp, Core also adds the message to the agent's current conversation and to
+Knuth's current conversation (see [automations.md](automations.md#general-agent-routines)); that delivery waits while
+the conversation is busy or between a tool call and its result, creates the conversation if needed, and is separate
+from the outbox report.
 
 ## Chat sessions
 

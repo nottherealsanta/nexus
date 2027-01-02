@@ -44,6 +44,8 @@ pub const RUST_ONLY: &[(&str, &str)] = &[
     ("GET", "/api/channel/message"),
     ("POST", "/api/channel/message"),
     ("GET", "/api/channel/chats"),
+    ("GET", "/api/channel/outbox"),
+    ("POST", "/api/channel/outbox/{id}"),
     ("GET", "/api/general/agents"),
     ("GET", "/api/general/agents/{id}"),
     ("POST", "/api/general/agents/{id}/session"),
@@ -705,6 +707,13 @@ pub fn specs() -> Vec<RouteSpec> {
         RouteSpec { methods: POST, pattern: "/api/manager/cancel", wrapped: true, handler: manager::cancel },
         RouteSpec { methods: GET_POST, pattern: "/api/channel/message", wrapped: true, handler: channel::message },
         RouteSpec { methods: GET, pattern: "/api/channel/chats", wrapped: true, handler: channel::chats },
+        RouteSpec { methods: GET, pattern: "/api/channel/outbox", wrapped: true, handler: channel::outbox },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/channel/outbox/{id}",
+            wrapped: true,
+            handler: channel::outbox_report,
+        },
         RouteSpec { methods: POST, pattern: "/api/manager/activity", wrapped: true, handler: manager::activity },
         RouteSpec {
             methods: POST,

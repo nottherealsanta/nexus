@@ -85,7 +85,7 @@ byte and in the same order), and a runtime call outside the toolboxes is refused
 
 | Toolbox | Tools |
 | --- | --- |
-| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `ask_agent`, `skill` |
+| `basics` | `remember`, `forget`, `read_soul`, `edit_soul`, `run_confirmed`, `ask_agent`, `skill`, `routine` |
 | `voice` (Nex only) | `report_progress` |
 | `sessions` | every session/project list, read, search, start, steer, answer, archive and approval tool (`project_brief`, `overview`, `find_sessions`, `session_status`, `read_session`, `search_conversations`, `start_session`, `send_to_session`, `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`) plus `start_recording` |
 | `computer` | `read`, `grep`, `glob`, `bash`, `bash_output`, `bash_kill`, `edit`, `patch`, `write`, `code` |
@@ -171,7 +171,8 @@ delivered, never from the model: the result of any tool except the explicit non-
 `nx-manager/src/taint.rs` (unknown tools taint, including `web_search`, `web_fetch`, `browser_exec`,
 `browser_screenshot`, `mcp_call`, `read_session`, `search_conversations`, `whatsapp_chats`, `read_whatsapp` and
 other session or chat text readers), a forwarded or quoted message, a request from a tainted conversation, or an
-answer or late result from a tainted conversation. `ask_agent` alone is decided by the answer's source. The mark
+answer or late result from a tainted conversation. `routine` is non-tainting too: its result is Core-authored and echoes
+the user's own requests. `ask_agent` alone is decided by the answer's source. The mark
 lasts for the life of the conversation, is stored durably in the existing preference table, and a rollover recap
 carries it to the next conversation.
 
@@ -197,6 +198,30 @@ zero-width and bidirectional characters are shown as escapes; line breaks inside
 every line is indented. The block is in the stored timeline, the next model context and the `/api/manager/message`
 text; a speech turn stores it without speaking it, and a turn with no assistant text stores the block as its own
 assistant message. The prompt tells agents Core adds it, so they ask only a short question.
+
+
+## Routines
+
+A General agent can own routine automations: global automation files with `general_agent: <id>`, normally created by
+the agent's `routine` tool under `$NEXUS10_HOME/automations/<agent>-<routine>.md`. The `routine` tool is in `basics`
+and declared up front for new conversations: `list` shows every line of that agent's routines with its time, day,
+text and id; `add` adds one one-line request (at most 300 characters) to the routine whose time fits within 30
+minutes, or creates a named/slot routine when a time is given and no existing routine fits; `remove` removes one line
+by id and deletes the file when it was the last line. The file's `cron` is a single daily time, its body keeps
+`- YYYY-MM-DD · <request>` lines, and hand-written lines and frontmatter are preserved. On the user's own request in
+an Owner conversation, `add` and `remove` run without a second approval; forwarded or quoted text, web pages and
+routine runs cannot add or remove. In a tainted conversation the change is stored as a confirmation and runs once on
+the user's clear yes through `run_confirmed`; a WhatsApp turn adds `(WhatsApp)` to the stored line so the routine
+tells the user through that door. The tool is not available in WhatsApp groups or friend chats (`kind: "chat"`
+sessions have only `web_search` and `web_fetch`).
+
+Each routine run is its own Manager-kind session (`launched_by: "automation"`) owned by the agent but not its current
+conversation or episodes. Its frozen snapshot removes `routine` and adds `tell_user` and `nothing_to_tell`, which the
+runtime binds to the automation service; the run may look and tell the user, never act, and its report is recorded
+once on the firing (`data.routine`). A run that ends without reporting is recorded as `could_not_check` and tells the
+user `<routine name>: could not check`. A message through WhatsApp goes to the outbox and into the agent's and Knuth's
+conversations; details, the late-run limit and the outbox contract are in [automations.md](automations.md#general-agent-routines)
+and [channels.md](channels.md).
 
 ## Shared and per-agent state
 

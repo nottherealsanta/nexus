@@ -24,6 +24,7 @@ fn remember_in_memory(episode_id: &str) {
 pub const NON_TAINTING_TOOLS: &[&str] = &[
     "remember",
     "forget",
+    "routine",
     "read_soul",
     "edit_soul",
     "run_confirmed",

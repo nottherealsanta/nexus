@@ -823,6 +823,7 @@ async fn the_manager_catalog_includes_workspace_tools_and_no_settings_or_deletio
         "write",
         "code",
         "skill",
+        "routine",
     ]
     .into_iter()
     .map(str::to_owned)

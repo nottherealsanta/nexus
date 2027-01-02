@@ -197,7 +197,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/draft/agent` | `?project=` | `{agent}`: the agent last selected for a root session (a session created with `agent`, an agent switch on a root session, or `POST /api/model/last`), in any project; `""` when none was or it cannot run a root session in the project. What a new-session draft starts with. |
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}`; each agent has `builtin`, `customized`, `outdated` and `custom_path` ([agents.md](agents.md#where-agents-come-from)) |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
-| (session JSON) | | | `ticket: {id, title}` or `null`: the ticket whose current session this is ([tickets.md](tickets.md#sessions)); Manager sessions also carry `general_agent` (the owning General agent) and `last_user_message`: the plain words of the user's own newest message that is not only yes, no or thanks, on one line and at most 80 characters, or `null` when none (only `kind: "manager"` sessions; when all are so, the newest is shown) |
+| (session JSON) | | | `ticket: {id, title}` or `null`: the ticket whose current session this is ([tickets.md](tickets.md#sessions)); Manager sessions also carry `general_agent` (the owning General agent) and `last_user_message`: the plain words of the user's own newest message that is not only yes, no or thanks, on one line and at most 80 characters, or `null` when none (only `kind: "manager"` sessions; when all are so, the newest is shown). A General-agent routine run session also carries `automation: {id, name, firing_id, limits, notify}` with `last_user_message: null` ([automations.md](automations.md#general-agent-routines)) |
 | (session JSON) | | | also optional `rate_hold: {until, model, reason}` present only while a provider rate-limit hold is active (`until` is the due epoch or `null`) ([Rate-limit holds](#provider-rate-limit-holds)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
 | POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?, session?}` or `{source, scope, …, session?}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder. `session` (optional) is the session `/learn` ran in; after a successful install Core sends that session one user-context notice naming the installed skills, through the ordinary notice path (queued while a turn runs, otherwise it starts a turn). Other sessions, children and installs without `session` get none ([tools.md](tools.md#learn-installing-skills), [daemon.md](daemon.md#turns)) |
@@ -375,6 +375,8 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/channel/message` | `{origin: "whatsapp", chat: {id, name, kind}, message_id, sender: {id, name, role}, text, at, answer, quoted?: {text, sender_name, from_nexus}}` | 202 `{message_id, session_id, status}` with `status` `stored` or `queued`; stores a WhatsApp group or approved direct message in the chat's `chat` session, or starts one answer turn when `answer: true` (Manager enabled and provider consent required; `other` asking for an answer is 422). Duplicates of `(origin, chat.id, message_id)` are deduped concurrently and, for stored messages, after a restart. Invalid input is 400 ([channels.md](channels.md)) |
 | GET | `/api/channel/message` | `?origin=whatsapp&chat_id=&message_id=&wait=0..30` | 200 `{message_id, session_id, status, text, error}`: `status` is `stored`, `queued`, `running`, `completed`, `failed` or `interrupted`; `text` and `error` are null when absent; `wait` defaults to 0; 404 unknown; 400 bad query |
 | GET | `/api/channel/chats` | `?origin=whatsapp` | 200 `{chats: [{chat_id, name, kind, session_id, messages, answers_today, last_at}]}` |
+| GET | `/api/channel/outbox` | `?origin=whatsapp&wait=0..30` | 200 `{messages: [{id, to, text, created}]}` waiting outgoing messages, oldest first (at most 20), optionally waiting up to 30 s; 400 bad query ([channels.md](channels.md#outgoing-messages-outbox)) |
+| POST | `/api/channel/outbox/{id}` | `{status: "sent" \| "failed", message_id?: 1..200 chars, error?: string}` | 200 `{id, to, status, state, message_id, error}`; idempotent for the same report, 409 conflicting, 404 unknown, 400 invalid body |
 | POST | `/api/manager/cancel` | `{stream_id}` | `{cancelled, muted, dropped, reason?}`: barge-in |
 | POST | `/api/manager/activity` | `{stream_id, listening, speaking}` | 204 |
 | POST | `/api/manager/card/dismiss` | `{card_id, stream_id?}` | 204; closes the card and keeps it as `last_card` for reopen; a stale card id changes nothing; `stream_id` when given must be the holder |
@@ -418,7 +420,8 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
  "running_shells": 0,                               // background bash jobs running in this session and its descendants; a job follows a handoff to its continuation (0 when none)
  "created": 1793…, "updated": 1793…,
  "last_user_message_at": 1793…,                    // latest persisted user message timestamp (null when none; excludes structured notices)
- // Manager sessions only: "general_agent": "nex" (or the owning agent id), "last_user_message": "…" or null (one line, at most 80 chars; only yes/no/thanks utterances are skipped)
+ // Manager sessions only: "general_agent": "nex" (or the owning agent id), "last_user_message": "…" or null (one line, at most 80 chars; only yes/no/thanks utterances are skipped);
+ // "automation": null, or for a General-agent routine run {id, name, firing_id, limits, notify} (with last_user_message null)
  "run_started_at": 1793…,                          // latest prompt-started turn's start (null when none; excludes notice-only turns; a steer leaves it unchanged)
  "archived": false,                                // archive is separate from busy/idle status
  "snapshot": {"version": 2, "origin": "created", "created": 1793…, "directory": "/abs/path",
@@ -1923,6 +1926,7 @@ Full description: [channels.md](channels.md). `POST /api/channel/message` stores
 direct message as a fenced `user` message (`origin: "whatsapp"`) and can answer the user or an approved sender with
 one sequential turn per chat (at most 30 answers per chat per local day); `GET /api/channel/message` waits for one
 message's status and `GET /api/channel/chats` lists the chats with their current session and today's answer count.
+`GET /api/channel/outbox` and `POST /api/channel/outbox/{id}` are the bridge's outgoing-message queue and report.
 Messages arriving while a turn runs are stored after it in arrival order. A chat session has only `web_search` and
 `web_fetch`, freezes its prompt from `channel_prompt.txt` with Knuth's character body and the safety sentence,
 cannot be prompted from a client or changed by a client, and rolls over to a continuation session after more than
@@ -2081,19 +2085,23 @@ Scheduled, condition-gated agent runs ([automations.md](automations.md)). An aut
 | `POST /api/automation/{id}/pause`, `/resume` | — | the detail; `resume` refuses a broken file |
 | `POST /api/automation/{id}/run` | — | the finished firing (`409` while one is checking) |
 
-A summary is `{id, name, scope, project_id, path, directory, description, schedule, agent, model, run_in, enabled,
-condition: {kind, summary, mcp} | null, repeat, batch, limits, paused, active, next_due, running, error, last}`, where
-`last` is the newest firing's `{id, status, reason, started, finished, sessions, trigger}`. A broken file has `id`,
-`name`, `scope`, `project_id`, `path` and `error`. A firing is `{id, automation_id, scheduled, trigger: "schedule" |
-"manual", started, finished, status: "checking" | "started" | "skipped" | "error", reason, data, sessions}`; `data`
-holds the condition result, counts, keys and any plain-words `check` / `grouping` record (`{model, input, answer,
-usage}`).
+A summary is `{id, name, scope, project_id, path, directory, description, schedule, agent, general_agent, model,
+run_in, enabled, condition: {kind, summary, mcp} | null, repeat, batch, limits, paused, active, next_due, running,
+error, last}`, where `last` is the newest firing's `{id, status, reason, started, finished, sessions, trigger}`. A
+broken file has `id`, `name`, `scope`, `project_id`, `path` and `error`. A firing is `{id, automation_id, scheduled,
+trigger: "schedule" | "manual", started, finished, status: "checking" | "started" | "skipped" | "error", reason,
+data, sessions}`; `data` holds the condition result, counts, keys, any plain-words `check` / `grouping` record
+(`{model, input, answer, usage}`) and, for a General-agent routine, `routine: {outcome: "told" |
+"nothing_to_tell" | "could_not_check", text}`. A General-agent routine is a global file with `general_agent` instead
+of `agent` and `directory`; a firing more than three hours late is `skipped` with `reason: "more than 3 hours late"`.
 
 Events (no session): `automation.updated {ids}` when the files or a pause changed, `automation.fired {id, firing_id,
 status, reason, sessions}` when a firing ends, `automation.run_stopped {id, session, firing_id, reason}` when a run hit
 a limit, and `automation.notified {id, name, firing_id, session, source, level, title, message, created}` when a run's
-`notify` call or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
-for other sessions); its first message has `origin: "automation"`.
+`notify` call, a General-agent routine's `tell_user`, or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A project run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
+for other sessions); a General-agent routine run is a `kind: "manager"` session owned by its `general_agent`, omitted
+from that agent's episodes, with `automation: {id, name, firing_id, limits, notify}` and `last_user_message: null`.
+Its first message has `origin: "automation"`.
 
 ### Tickets
 

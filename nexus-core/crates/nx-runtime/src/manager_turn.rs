@@ -34,6 +34,54 @@ pub(crate) fn build(runtime: &Runtime, session: &Session, _live: &LiveMessages) 
     agent.conversation_id = conversation_id;
     agent.retry_policy = runtime.retry_policy;
     let snapshot = runtime.snapshot_for(session)?;
+    if session.kind == "manager"
+        && session.launched_by == "automation"
+        && let Some(defs) = snapshot.get("tool_definitions").and_then(serde_json::Value::as_object)
+    {
+        for name in [
+            nx_services::automations::tool::TELL_USER,
+            nx_services::automations::tool::NOTHING_TO_TELL,
+        ] {
+            let Some(definition) = defs.get(name) else { continue };
+            let spec = nx_types::ToolSpec {
+                name: name.to_owned(),
+                description: definition.get("description").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
+                parameters: definition.get("parameters").cloned().unwrap_or_else(|| serde_json::json!({})),
+            };
+            let weak = runtime.weak();
+            let session_id = session.id.clone();
+            let tool_name = name.to_owned();
+            let run = Box::new(move |args: serde_json::Value, _ctx: nx_types::ToolContext| {
+                let weak = weak.clone();
+                let session_id = session_id.clone();
+                let tool_name = tool_name.clone();
+                Box::pin(async move {
+                    let runtime = weak
+                        .upgrade()
+                        .ok_or_else(|| nx_types::ToolError::new("Core is shutting down"))?;
+                    let services = runtime
+                        .services()
+                        .ok_or_else(|| nx_types::ToolError::new("the Manager is not available"))?;
+                    let result = if tool_name == nx_services::automations::tool::TELL_USER {
+                        services.routine_tell(&session_id, &args).await
+                    } else {
+                        services.routine_nothing(&session_id)
+                    };
+                    result.map(nx_types::ToolOutput::from)
+                })
+                    as std::pin::Pin<
+                        Box<
+                            dyn std::future::Future<
+                                    Output = Result<nx_types::ToolOutput, nx_types::ToolError>,
+                                > + Send,
+                        >,
+                    >
+            });
+            agent
+                .tools
+                .insert(name.to_owned(), std::sync::Arc::new(nx_types::FnTool { spec, run }) as std::sync::Arc<dyn nx_types::Tool>);
+        }
+    }
     let reference = agent.model_ref.clone();
     let fallbacks = runtime.fallback_models_for(&snapshot, &reference)?;
     agent.model_efforts = fallbacks

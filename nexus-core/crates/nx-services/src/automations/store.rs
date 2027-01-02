@@ -249,6 +249,37 @@ impl AutomationStore {
         })
     }
 
+    /// The outcome a routine run recorded on its firing, if any.
+    pub fn routine_outcome(&self, firing_id: &str) -> Result<Option<Value>> {
+        let stored: Option<String> =
+            self.db.with(|db| db.query_row("select data from firing where id = ?", [firing_id], |r| r.get(0)).optional())?;
+        Ok(stored
+            .and_then(|text| loads(&text).ok())
+            .and_then(|value| value.get("routine").cloned())
+            .filter(|value| !value.is_null()))
+    }
+
+    /// Claim the one report a routine run may give: `told`, `nothing_to_tell` or `could_not_check`.
+    /// False when the run already gave one.
+    pub fn claim_routine_outcome(&self, firing_id: &str, outcome: &str, text: Option<&str>) -> Result<bool> {
+        self.db.transaction(|db| {
+            let stored: Option<String> =
+                db.query_row("select data from firing where id = ?", [firing_id], |r| r.get(0)).optional()?;
+            let Some(stored) = stored else { return Ok(false) };
+            let mut data = loads(&stored).unwrap_or_else(|_| json!({}));
+            let Some(map) = data.as_object_mut() else { return Ok(false) };
+            if map.get("routine").is_some_and(|r| r.get("outcome").is_some_and(|o| !o.is_null())) {
+                return Ok(false);
+            }
+            map.insert("routine".into(), json!({"outcome": outcome, "text": text}));
+            db.execute(
+                "update firing set data = ? where id = ?",
+                params![py_dumps(&data, &Default::default()), firing_id],
+            )?;
+            Ok(true)
+        })
+    }
+
     /// Firings left `checking` by a crash become errors; nothing is retried blindly.
     pub fn recover(&self) -> Result<usize> {
         self.db.transaction(|db| {

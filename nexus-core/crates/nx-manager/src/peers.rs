@@ -525,6 +525,109 @@ pub async fn ask_agent(svc: &ManagerService, args: &Value) -> Result<String, Too
     .await
 }
 
+/// `ask_agent` in a General agent routine run: the asked turn has no authority, and only agents without
+/// `computer`, `sessions` or `connections` may be asked. Waits up to the normal ask timeout.
+pub async fn routine_ask(
+    svc: &ManagerService,
+    session_id: &str,
+    args: &Value,
+) -> Result<String, ToolError> {
+    let raw_agent = args.get("agent").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let Some(raw_agent) = raw_agent else {
+        return Err(ToolError::new("agent must be a non-empty agent id or name"));
+    };
+    let raw_request = args.get("request").and_then(Value::as_str).map(py_strip).unwrap_or_default();
+    let request: String = raw_request.to_owned();
+    let count = request.chars().count();
+    if count == 0 || count > MAX_REQUEST_CHARS {
+        return Err(ToolError::new(format!(
+            "request must be 1 to {MAX_REQUEST_CHARS} characters (got {count})"
+        )));
+    }
+    let refused_json = |target: &str, message: String| {
+        json!({"agent": target, "status": "refused", "answer": message}).to_string()
+    };
+    let Some(registry) = svc.registry_arc() else {
+        return Ok(refused_json(raw_agent, "no agent registry is available; nothing was asked".into()));
+    };
+    let Some(target) = find_target(&registry, raw_agent) else {
+        let reason = registry
+            .problem_for(raw_agent)
+            .unwrap_or_else(|| format!("no General agent is called {raw_agent:?}"));
+        return Ok(refused_json(raw_agent, reason));
+    };
+    if target.id == svc.agent_id() || taint::privileged_target(&target.toolboxes) {
+        return Ok(refused_json(
+            &target.id,
+            format!(
+                "{} has tools this routine run may not use (computer, sessions or connections); nothing was asked",
+                target.name
+            ),
+        ));
+    }
+    let Some(target_service) = registry.service(&target.id) else {
+        return Ok(refused_json(&target.id, format!("{} is not available; nothing was asked", target.name)));
+    };
+    if let Err(reason) = target_service.agent_def() {
+        return Ok(refused_json(
+            &target.id,
+            format!("{} is not available: {reason}", target.name),
+        ));
+    }
+    let req = AskRequest {
+        target_id: target.id.clone(),
+        asker_id: svc.agent_id().to_owned(),
+        asker_name: svc.agent_name(),
+        request,
+        audience: Some(Audience::Owner),
+        chain: vec![svc.agent_id().to_owned()],
+        authority: false,
+        user_words: String::new(),
+        user_source: "automation".into(),
+        asking_utterance: 0,
+    };
+    let enqueued = match enqueue_ask(&target_service, req) {
+        Ok(enqueued) => enqueued,
+        Err(message) => return Ok(refused_json(&target.id, message)),
+    };
+    let timeout = *crate::retrieval::lock(&svc.ask_timeout_seconds);
+    let reply = enqueued.reply.clone();
+    let outcome = tokio::time::timeout(Duration::from_secs_f64(timeout.max(0.0)), reply.wait()).await;
+    let value = match outcome {
+        Err(_) => json!({
+            "agent": target.id,
+            "status": "still_working",
+            "answer": format!("{} did not answer within {timeout}s; this check could not be completed", target.name),
+        }),
+        Ok(outcome) => match outcome.status {
+            AskStatus::Done => json!({"agent": target.id, "status": "done", "answer": outcome.answer}),
+            AskStatus::NeedsConfirmation => {
+                let mut answer = if outcome.answer.trim().is_empty() {
+                    format!("{} stopped for the user's confirmation", target.name)
+                } else {
+                    outcome.answer
+                };
+                if !answer.trim().is_empty() {
+                    answer.push(' ');
+                }
+                answer.push_str("This routine run may not act or confirm, so the check could not be completed.");
+                json!({"agent": target.id, "status": "failed", "answer": answer})
+            }
+            AskStatus::Failed => json!({
+                "agent": target.id,
+                "status": "failed",
+                "answer": if outcome.answer.trim().is_empty() {
+                    format!("{} could not complete the check", target.name)
+                } else {
+                    outcome.answer
+                },
+            }),
+        },
+    };
+    let _ = session_id;
+    Ok(value.to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn begin_and_wait(
     svc: &ManagerService,

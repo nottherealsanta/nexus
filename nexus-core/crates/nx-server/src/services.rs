@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use async_trait::async_trait;
 use nx_llm::provider_usage::UsageCache;
+use nx_manager::outbox::OutboxService;
 use nx_runtime::Runtime;
 use nx_runtime::services::Services;
 use nx_services::attention::Attention;
@@ -13,7 +14,7 @@ use nx_services::automations::service::{AutomationService, Options as Automation
 use nx_services::scheduled_sends::service::{Options as ScheduledOptions, ScheduledSendService};
 use nx_services::scheduled_sends::store::ScheduledSendStore;
 use nx_services::tickets::service::{Options as TicketOptions, TicketService};
-use nx_types::{CoreApi, CoreError, EventSink, Observer, Publish, Session, ToolError};
+use nx_types::{CoreApi, CoreError, EventSink, Observer, Publish, RoutineRunRequest, Session, ToolError};
 use serde_json::Value;
 
 /// Attention recomputes in a task, as Python's does. A session going busy is noted for the next
@@ -54,6 +55,7 @@ pub(crate) struct ServerServices {
     pub(crate) attention: Arc<Attention>,
     autoarchive: AutoArchive,
     pub(crate) automations: AutomationService,
+    pub(crate) outbox: Arc<OutboxService>,
     pub(crate) scheduled_sends: ScheduledSendService,
     pub(crate) tickets: TicketService,
     pub(crate) views: Arc<crate::manager::SharedViews>,
@@ -150,6 +152,7 @@ impl Services for ServerServices {
 
     fn turn_settled(&self, session_id: &str) {
         self.tickets.session_turn_ended(session_id);
+        self.automations.routine_turn_ended(session_id);
     }
 
     async fn usage_snapshot(&self, max_age: f64) -> Option<Value> {
@@ -178,6 +181,35 @@ impl Services for ServerServices {
             .validate(scope, name, content, project_id)
             .map(|_| ())
             .map_err(|error| error.message().to_owned())
+    }
+
+    async fn create_general_run_session(&self, request: RoutineRunRequest) -> Result<Session, CoreError> {
+        self.registry.refresh_async().await.map_err(CoreError::Internal)?;
+        let service = self
+            .registry
+            .service(&request.agent_id)
+            .ok_or_else(|| CoreError::Invalid(format!("no General agent {:?} is available", request.agent_id)))?;
+        service
+            .new_routine_session(request)
+            .await
+            .map_err(|error| CoreError::Internal(error.to_string()))
+    }
+
+    fn general_agent_memory(&self, agent_id: &str) -> Result<String, CoreError> {
+        Ok(self.registry.service(agent_id).map(|service| service.general_memory_block()).unwrap_or_default())
+    }
+
+    async fn routine_tell(&self, session_id: &str, args: &Value) -> Result<String, ToolError> {
+        self.automations
+            .routine_tell(session_id, args)
+            .await
+            .map_err(|error| ToolError::new(error.message().to_owned()))
+    }
+
+    fn routine_nothing(&self, session_id: &str) -> Result<String, ToolError> {
+        self.automations
+            .routine_nothing(session_id)
+            .map_err(|error| ToolError::new(error.message().to_owned()))
     }
 
     fn ticket_for_session(&self, session_id: &str) -> Option<Value> {
@@ -235,13 +267,12 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let core: Arc<dyn CoreApi> = runtime.clone();
     let events: Arc<dyn EventSink> = Arc::new(AttentionEvents { inner: Arc::new(runtime.bus.clone()) });
     let autoarchive = AutoArchive::new(core.clone());
-    let automations = AutomationService::new(core.clone(), runtime.store.clone(), AutomationOptions::default());
     let path = ScheduledSendStore::default_path()?;
     let scheduled_store = ScheduledSendStore::open(path)?;
     let scheduled_sends = ScheduledSendService::new(core.clone(), scheduled_store, ScheduledOptions::default());
     let attention = Attention::new(core.clone(), runtime.store.clone(), events)?;
     let tickets = TicketService::new(
-        core,
+        core.clone(),
         runtime.store.clone(),
         TicketOptions { attention: Some(attention.clone()), ..TicketOptions::default() },
     );
@@ -250,10 +281,17 @@ pub(crate) fn install(runtime: &Arc<Runtime>, usage: Arc<UsageCache>) -> Result<
     let manager = manager_registry.nex().map_err(CoreError::Internal)?;
     let channel = nx_manager::channel::ChannelService::new(manager.clone());
     manager_registry.set_channel(channel.clone());
+    let outbox = OutboxService::new(runtime.store.clone(), manager_registry.clone());
+    let automations = AutomationService::new(
+        core.clone(),
+        runtime.store.clone(),
+        AutomationOptions { teller: Some(outbox.clone()), ..AutomationOptions::default() },
+    );
     let installed = Arc::new(ServerServices {
         attention,
         autoarchive,
         automations,
+        outbox,
         scheduled_sends,
         tickets,
         views,

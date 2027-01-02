@@ -10,7 +10,7 @@ is a new one, start a `build` session to triage it. Plan: plan 56 (archived in g
 | Where | Scope | Id |
 | --- | --- | --- |
 | `<project>/.nexus/automations/<name>.md` | the project; runs work in the project | `<project id>:<name>` |
-| `~/.nexus/automations/<name>.md` (`$NEXUS10_HOME/automations`) | global; `directory` says where runs work | `global:<name>` |
+| `~/.nexus/automations/<name>.md` (`$NEXUS10_HOME/automations`) | global; `directory` says where runs work, or `general_agent` names a General agent routine | `global:<name>` |
 
 The file name is the automation's name: lowercase letters, digits, `-` and `_`, at most 64 characters. Files are
 trusted as found: a file that arrives by `git pull` or a hand edit is active at once (user decision, 2026-11-28). Core
@@ -46,6 +46,7 @@ Triage these tickets and post a short plan for each: {{matches}}
 | `every` / `cron` | `every`: a duration (`30m`, `6h`, `1d`; at least `1m`). `cron`: five fields (minute, hour, day of month, month, day of week with 0 or 7 for Sunday), local time, with `*`, lists, ranges and steps. When both day fields are restricted, either matching is enough, as in cron. |
 | `directory` | Global files only: an absolute path (or `~/…`). Its project is opened if Nexus does not know it yet. |
 | `agent`, `model`, `effort` | The run session's agent, model and effort, as for a new session. |
+| `general_agent` | Global files only: the id of a General agent whose routine this file is (for example `annie`). It replaces `agent`, `directory`, `model`, `effort` and `condition`; `run_in: worktree` is refused. See [General-agent routines](#general-agent-routines). |
 | `run_in` | `checkout` (default): the run works in the project's checkout. `worktree`: the session starts with the worktree switch ([api.md](api.md#starting-in-a-worktree)). |
 | `enabled` | `false` stops the file from firing. Pausing from a client is separate Core state and never rewrites the file. |
 | `condition` | See below. |
@@ -92,8 +93,9 @@ The scheduler is one loop in the daemon (`AutomationService`, every 15 seconds),
    has two checks at once.
 
 A firing ends as `started` (with its sessions), `skipped` (`the previous run is still working`, `the condition did not
-hold`, `nothing new since the last run`, `cooling down after the last run`) or `error` (an MCP failure, an unknown
-server, a check that failed on every model, or `Nexus stopped while this check ran` after a crash). An error marks
+hold`, `nothing new since the last run`, `cooling down after the last run`, or `more than 3 hours late` for a
+General-agent routine) or `error` (an MCP failure, an unknown server, a check that failed on every model, or `Nexus
+stopped while this check ran` after a crash). An error marks
 nothing seen, so the next firing tries again. Its record keeps the condition result (clipped at 16,000 characters),
 the match count, the new count, the keys, the plain-words check and grouping requests and answers. The last 500
 firings and 5,000 seen keys per automation are kept. Seen keys belong to the condition's fingerprint: editing the
@@ -114,6 +116,55 @@ tool (root sessions only).
 
 Past `minutes` or `tokens`, Nexus interrupts the run and appends `[Nexus notice: automation limit] Nexus stopped this
 run because …` to its timeline (it is in the model's context, like any notice), and publishes `automation.run_stopped`.
+
+
+## General-agent routines
+
+A general-agent routine is an ordinary global automation file whose `general_agent` names one General agent instead of
+`agent` and `directory`; the file is normally `$NEXUS10_HOME/automations/<agent>-<routine>.md` (for example
+`annie-evening.md` with `general_agent: annie` and `cron: "0 19 * * *"`). The body is one request line per entry,
+`- YYYY-MM-DD · <request>`; one run reads all the lines, so ten reminders cost one run and at most one message. A
+new request joins the routine whose time fits (within 30 minutes), or the `routine` tool asks for a time or a routine
+name. Hand-written lines and frontmatter are kept when the `routine` tool adds or removes a line; removing the last
+line deletes the file. A General agent adds or removes lines with its `routine` tool only on the user's own request
+in an Owner conversation, never from forwarded or quoted text, web pages or routine runs; a tainted conversation
+confirms it through `run_confirmed` first. It is never available in a WhatsApp group or friend chat. The `routine`
+tool is `list` (`HH:MM routine · day · text [id]`), `add` (`line`, optional `time` and `routine`; at most 300
+characters, one line) and `remove` (`id`).
+
+Each firing starts its own session for that agent: `kind: "manager"`, `launched_by: "automation"`, a frozen snapshot
+of the agent with `routine` removed and `tell_user` / `nothing_to_tell` added, and `automation: {id, name, firing_id,
+limits, notify}` plus `routine: {name, automation_id}` in the snapshot. It is not an episode or the agent's current
+conversation (the agents list and the Manager's episodes omit it), its session JSON has `last_user_message: null`,
+and `after_turn` does not run topic writing for it. The run gets the agent's character, model, effort, tools and
+saved memory, and its first prompt is `render_routine_prompt` (check every line; say what applies or that nothing
+does; it may look and tell, nothing else). Its `limits` cap steps like other automation runs.
+
+A routine run has no authority to act. `tell_user {text}` (at most 1,000 characters) and `nothing_to_tell {}` are
+the reporting tools; each firing records at most one outcome in `data.routine: {outcome, text}`, where `outcome` is
+`told`, `nothing_to_tell` or `could_not_check`. Calling `tell_user` publishes `automation.notified {source: "agent",
+level: "info", title: <routine name>, message: <text>}` and tells the user through the notification path and the
+Teller; `nothing_to_tell` is silent. A run that ends without either is recorded as `could_not_check` and Nexus sends
+`<routine name>: could not check` (`source: "nexus"`, `level: "error"`). Inside a routine run, reading and looking
+(`web_search`, `web_fetch`, `read_soul`, `read`, `grep`, `glob`, `skill`, `mcp_tool_search`, read-only `mcp_call`,
+`browser_exec`/`browser_screenshot` except the user's browser and risky actions, `whatsapp_chats`, `read_whatsapp`)
+is allowed; `ask_agent` may ask only an agent without `computer`, `sessions` or `connections`, with no authority.
+Every other tool is refused with `this routine run may look and tell the user, nothing else: ...`. `tell_user` and
+`nothing_to_tell` live in the routine snapshot and are bound by the runtime; the Manager's `prompt.txt` is unchanged.
+
+For a message through WhatsApp, the request line carries `(WhatsApp)` (the `routine` tool adds it when the turn came
+through `via: "whatsapp"`). The Teller then also puts an outgoing message in the WhatsApp outbox (`GET
+/api/channel/outbox`, `POST /api/channel/outbox/{id}` in [channels.md](channels.md)) addressed to the owner with
+text `<Agent Name>: <text>`, and appends the message to the agent's current conversation as an assistant message
+with `origin: "automation"` (raw text) and, when the WhatsApp one is also sent, to Knuth's current conversation with
+the prefixed text and `origin: "<agent id>"`. The user can answer the message in the agent's conversation; delivery
+waits while the conversation is busy or between a tool call and its result, and never touches the user's utterance
+or confirmations. Entries live in the preference table as `outbox.message.<id>`, survive a restart, are returned
+oldest first (at most 20), expire to `failed` with `error: "expired after 3 hours"` after three hours waiting, and
+accept one idempotent `sent`/`failed` report. Only the user's direct chat may receive one.
+
+A routine fired more than three hours after its scheduled time is skipped with reason `more than 3 hours late`; this
+late limit applies only to `general_agent` automations (project automations keep their existing behavior).
 
 ## Notifications
 
@@ -159,6 +210,8 @@ toggle (not approved for mobile), so finished runs are hidden there; a waiting r
   `update` it also shows the schedule, agent and notify rows and the prompt body as plain text. A
   file that does not parse is refused before anyone is asked (`automation not created: <reason>`). `list`, `get`,
   `pause` and `delete` do not ask. A `deny` rule still refuses.
+- **The user's routine request**: a General agent's `routine` tool `add` and `remove` are enough on the user's own
+  words (no second approval), as a deliberate exception to the rule above; see [General-agent routines](#general-agent-routines).
 - `write`, `edit` and `patch` into an automations folder (any project's or the global one) always ask too.
 - **Known limit:** `bash` can still write an automation file without asking. Files are trusted as found, so such a
   file is active. The tool and file rules make the ordinary paths visible; they are not a sandbox.

@@ -67,3 +67,43 @@ pub fn chats(app: Arc<App>, ctx: Ctx) -> Reply {
         ok_no_store(&channel(&app)?.chats())
     })
 }
+
+fn outbox_service(app: &App) -> Result<Arc<nx_manager::outbox::OutboxService>, CoreError> {
+    crate::services::of(&app.runtime)
+        .map(|services| services.outbox.clone())
+        .ok_or_else(|| CoreError::Internal("the outbox service is not available".into()))
+}
+
+/// `GET /api/channel/outbox`: waiting messages for the bridge, oldest first (at most 20), optionally waiting
+/// up to `wait` seconds for one to appear.
+pub fn outbox(app: Arc<App>, ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        if ctx.query_param("origin") != "whatsapp" {
+            return Err(CoreError::Invalid("origin must be 'whatsapp'".into()));
+        }
+        let wait = match ctx.query.get("wait") {
+            None => 0.0,
+            Some(raw) => {
+                let wait: f64 =
+                    raw.parse().map_err(|_| CoreError::Invalid("wait must be a number from 0 to 30".into()))?;
+                if !wait.is_finite() || !(0.0..=30.0).contains(&wait) {
+                    return Err(CoreError::Invalid("wait must be a number from 0 to 30".into()));
+                }
+                wait
+            }
+        };
+        let messages = outbox_service(&app)?.wait_messages("whatsapp", wait).await?;
+        let items: Vec<Value> = messages.iter().map(|message| message.api_json()).collect();
+        ok_no_store(&serde_json::json!({"messages": items}))
+    })
+}
+
+/// `POST /api/channel/outbox/{id}`: the bridge reports one message sent or failed. Idempotent.
+pub fn outbox_report(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let id = ctx.param("id").to_owned();
+        let body = ctx.body().await?;
+        let message = outbox_service(&app)?.report(&id, &Value::Object(body))?;
+        Ok(HttpResponse::json(200, &message.report_json()))
+    })
+}

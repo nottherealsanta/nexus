@@ -826,5 +826,42 @@
    ],
    "additionalProperties": false
   }
+ },
+ {
+  "name": "routine",
+  "description": "Manage the user's routines: things they asked you to watch at a time of day, checked by a run that may look and tell them, nothing else. `list` shows every line with its time, day and id; `add` adds one line to the routine whose time fits (with `time` if none fits, and `routine` such as evening when naming a new one); `remove` removes one line by its id. Adding or removing needs the user's own words in this turn; a tainted conversation asks them to confirm.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "list",
+      "add",
+      "remove"
+     ]
+    },
+    "line": {
+     "type": "string",
+     "description": "add: the one-line request, at most 300 characters, no control characters"
+    },
+    "time": {
+     "type": "string",
+     "description": "add: local time HH:MM, such as 19:00; required when no routine fits"
+    },
+    "routine": {
+     "type": "string",
+     "description": "A routine name such as evening or morning; for add, names the routine to join or create; for list, only that routine"
+    },
+    "id": {
+     "type": "string",
+     "description": "remove: the line id from routine list"
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false
+  }
  }
 ]

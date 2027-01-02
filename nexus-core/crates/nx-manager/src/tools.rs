@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use nx_base::compat::{is_py_space, py_repr, py_strip};
+use nx_services::automations::routine as routines;
 use nx_types::{Part, Role, Session, StoredMessage, Tool, ToolCall, ToolContext, ToolError, ToolOutput, ToolSpec};
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -270,6 +271,9 @@ impl ManagerTools {
         args: Value,
         ctx: ToolContext,
     ) -> Result<ToolOutput, ToolError> {
+        if let Some(session_id) = Self::routine_session_id(svc, &ctx) {
+            return self.routine_output(svc, name, args, ctx, &session_id).await;
+        }
         if !svc.allowed_tool(name) {
             let message = format!(
                 "{name} is not in this agent's toolboxes ({}); nothing ran",
@@ -299,6 +303,142 @@ impl ManagerTools {
             crate::taint::mark_episode_tainted(svc, &episode);
         }
         outcome
+    }
+
+    /// The routine-run session when this call belongs to one (`kind: manager`, `launched_by: automation`).
+    fn routine_session_id(svc: &ManagerService, ctx: &ToolContext) -> Option<String> {
+        let id = ctx.session_id.as_deref()?;
+        let session = svc.store.db().session(id).ok().flatten()?;
+        (session.kind == "manager" && session.launched_by == "automation").then_some(session.id)
+    }
+
+    fn routine_refuse(message: impl Into<String>) -> ToolError {
+        ToolError::new(format!(
+            "this routine run may look and tell the user, nothing else: {}",
+            message.into()
+        ))
+    }
+
+    /// A routine run may look and tell the user, nothing else. No user spoke in it, so it has no authority.
+    async fn routine_output(
+        &self,
+        svc: &ManagerService,
+        name: &str,
+        args: Value,
+        ctx: ToolContext,
+        session_id: &str,
+    ) -> Result<ToolOutput, ToolError> {
+        match name {
+            "web_search" | "web_fetch" => self.web(svc, name, args).await,
+            "read_soul" => self.read_soul(svc).await.map(ToolOutput::from),
+            "read" | "grep" | "glob" | "skill" => {
+                self.workspace_output_confirmed(svc, name, args, ctx).await
+            }
+            "mcp_tool_search" => self.routine_mcp_search(svc, session_id, &args).await,
+            "mcp_call" => {
+                let target = args.get("tool").and_then(Value::as_str).unwrap_or("");
+                if !Self::mcp_read_only(svc, target) {
+                    return Err(Self::routine_refuse("only read-only MCP calls are allowed"));
+                }
+                self.routine_mcp_call(svc, session_id, args).await
+            }
+            "browser_exec" | "browser_screenshot" => {
+                self.routine_browser(svc, session_id, name, &args, ctx.call_id.as_deref()).await
+            }
+            "whatsapp_chats" => self.whatsapp_chats(svc, &args).await.map(ToolOutput::from),
+            "read_whatsapp" => self.read_whatsapp(svc, &args).await.map(ToolOutput::from),
+            "ask_agent" => crate::peers::routine_ask(svc, session_id, &args).await.map(ToolOutput::from),
+            "tell_user" => Err(Self::routine_refuse("tell_user is bound by the runtime for running runs")),
+            "nothing_to_tell" => {
+                Err(Self::routine_refuse("nothing_to_tell is bound by the runtime for running runs"))
+            }
+            other => Err(Self::routine_refuse(format!("{other} is not allowed"))),
+        }
+    }
+
+    async fn routine_mcp_search(
+        &self,
+        svc: &ManagerService,
+        session_id: &str,
+        args: &Value,
+    ) -> Result<ToolOutput, ToolError> {
+        match svc.external_tools() {
+            Some(tools) => tools.mcp_search(session_id, args).await,
+            None => svc.runtime.mcp_search(session_id, args).await.map_err(|e| ToolError::new(e.to_string())),
+        }
+    }
+
+    async fn routine_mcp_call(
+        &self,
+        svc: &ManagerService,
+        session_id: &str,
+        args: Value,
+    ) -> Result<ToolOutput, ToolError> {
+        let target = args
+            .get("tool")
+            .and_then(Value::as_str)
+            .map(py_strip)
+            .filter(|target| !target.is_empty())
+            .ok_or_else(|| ToolError::new("tool must be server/tool, as mcp_tool_search shows it"))?
+            .to_owned();
+        if !target.contains('/') {
+            return Err(ToolError::new("tool must be server/tool, as mcp_tool_search shows it"));
+        }
+        let Some(session) = svc.store.db().session(session_id).ok().flatten() else {
+            return Err(ToolError::new("there is no session for this routine run"));
+        };
+        let server = target.split('/').next().unwrap_or("");
+        let allowed = svc.runtime.mcp_allowed(&session).unwrap_or_default();
+        if !allowed.iter().any(|a| a == server) {
+            return Err(ToolError::new(format!("server {} is not available in this session", py_repr(server))));
+        }
+        if !Self::mcp_read_only(svc, &target) {
+            return Err(Self::routine_refuse("only read-only MCP calls are allowed"));
+        }
+        match svc.external_tools() {
+            Some(tools) => tools.mcp_call(session_id, &args).await,
+            None => svc.runtime.mcp_call(session_id, &args).await.map_err(|e| ToolError::new(e.to_string())),
+        }
+    }
+
+    async fn routine_browser(
+        &self,
+        svc: &ManagerService,
+        session_id: &str,
+        tool: &str,
+        args: &Value,
+        call_id: Option<&str>,
+    ) -> Result<ToolOutput, ToolError> {
+        if args.get("browser").and_then(Value::as_str) == Some("user") {
+            return Err(Self::routine_refuse("the user's own browser is not allowed"));
+        }
+        let directory = svc
+            .store
+            .db()
+            .session(session_id)
+            .ok()
+            .flatten()
+            .map(|session| PathBuf::from(session.directory))
+            .unwrap_or_else(nx_base::paths::user_home);
+        let home = nx_base::paths::user_home();
+        if let Some(found) = risk::assess(tool, args, &RiskContext { cwd: &directory, home: &home }) {
+            return Err(Self::routine_refuse(format!(
+                "this browser action is risky ({})",
+                found.reason.trim_end_matches('.')
+            )));
+        }
+        let mut args = args.clone();
+        if tool == "browser_screenshot" && args.get("max_dim").is_none() {
+            args["max_dim"] = Value::from(1200);
+        }
+        match svc.external_tools() {
+            Some(tools) => tools.browser(session_id, tool, args, call_id).await,
+            None => svc
+                .runtime
+                .browser_call(session_id, tool, args, call_id)
+                .await
+                .map_err(|e| ToolError::new(e.to_string())),
+        }
     }
 
     // GATE: the one choke point every new workspace tool, nested code call, browser_exec and mcp_call passes
@@ -486,6 +626,37 @@ impl ManagerTools {
             "edit_soul" => format!("replace the soul with {}", text("text")),
             "mcp_call" => format!("call the MCP tool {}", Self::short(text("tool"), 120)),
             "browser_exec" => "run the browser code".into(),
+            "routine" => {
+                if let Some(plan) = args.get("_plan").and_then(Value::as_object) {
+                    let routine = plan.get("routine").and_then(Value::as_str).unwrap_or(text("routine"));
+                    if plan.get("remove").and_then(Value::as_bool) == Some(true) {
+                        let time = plan.get("time").and_then(Value::as_str).unwrap_or("");
+                        let when = if time.is_empty() { routine.to_owned() } else { format!("{routine} ({time})") };
+                        format!(
+                            "remove from the {when} routine: {} (id {})",
+                            plan.get("text").and_then(Value::as_str).unwrap_or(""),
+                            plan.get("id").and_then(Value::as_str).unwrap_or("")
+                        )
+                    } else {
+                        format!(
+                            "add to the {} routine ({}): {}",
+                            routine,
+                            plan.get("time").and_then(Value::as_str).unwrap_or(""),
+                            plan.get("line").and_then(Value::as_str).unwrap_or("")
+                        )
+                    }
+                } else if text("action") == "remove" {
+                    format!("remove routine line {}", text("id"))
+                } else {
+                    let routine = text("routine");
+                    let time = text("time");
+                    if routine.is_empty() && time.is_empty() {
+                        format!("add to a routine: {}", text("line"))
+                    } else {
+                        format!("add to the {routine} routine ({time}): {}", text("line"))
+                    }
+                }
+            }
             other => format!("run {other} with those arguments"),
         }
     }
@@ -831,7 +1002,8 @@ impl ManagerTools {
             Self::audit_if_turn(svc, name, target.as_deref(), false, &message)?;
             return Err(ToolError::new(message));
         };
-        let Some(episode_id) = self.episode_id(svc) else {
+        let routine_id = Self::routine_session_id(svc, &ctx);
+        let Some(episode_id) = routine_id.or_else(|| self.episode_id(svc)) else {
             let message = "there is no Manager episode for this call";
             Self::audit_if_turn(svc, name, target.as_deref(), false, message)?;
             return Err(ToolError::new(message));
@@ -985,6 +1157,7 @@ impl ManagerTools {
             "ask_agent" => crate::peers::ask_agent(svc, &args).await,
             "whatsapp_chats" => self.whatsapp_chats(svc, &args).await,
             "read_whatsapp" => self.read_whatsapp(svc, &args).await,
+            "routine" => self.routine_tool(svc, &args).await,
             _ => Err(ToolError::new(format!("unknown Manager tool {name}"))),
         }
     }
@@ -2680,6 +2853,206 @@ impl ManagerTools {
 
     // -- memory, soul, progress, MCP -------------------------------------------------------
 
+    /// The routine tool: `list`, `add`, `remove`. Adding or removing needs the user's own words in this turn;
+    /// a tainted conversation asks for a clear yes through the ordinary confirmation flow.
+    async fn routine_tool(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let action = args
+            .get("action")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ToolError::new("action must be list, add or remove"))?;
+        match action {
+            "list" => {
+                let routine = match args.get("routine") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(name)) if py_strip(name).is_empty() => None,
+                    Some(Value::String(name)) => {
+                        let name = py_strip(name);
+                        nx_services::automations::files::check_name(&Value::String(name.to_owned()))
+                            .map_err(ToolError::new)?;
+                        Some(name.to_owned())
+                    }
+                    Some(_) => return Err(ToolError::new("routine must be a routine name such as evening")),
+                };
+                let lines = routines::list(svc.agent_id(), routine.as_deref()).map_err(ToolError::new)?;
+                if lines.is_empty() {
+                    return Ok("No routine lines.".into());
+                }
+                Ok(lines
+                    .iter()
+                    .map(|line| {
+                        let when = if line.time.is_empty() {
+                            line.routine.clone()
+                        } else {
+                            format!("{} {}", line.time, line.routine)
+                        };
+                        let day = if line.day.is_empty() { "(no day)" } else { line.day.as_str() };
+                        format!("{when} · {day} · {} [{}]", line.text, line.id)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"))
+            }
+            "add" => {
+                let turn = Self::routine_authority(svc, "adding a routine line")?;
+                let line = args.get("line").and_then(Value::as_str).unwrap_or("");
+                let time = args.get("time").cloned().unwrap_or(Value::Null);
+                let routine = args.get("routine").cloned().unwrap_or(Value::Null);
+                let door = (turn.via.as_deref() == Some("whatsapp")).then_some("WhatsApp");
+                let plan = routines::plan_add(svc.agent_id(), line, &time, &routine, door)
+                    .map_err(ToolError::new)?;
+                let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
+                if episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id)) {
+                    let stored = Self::planned_add_args(&plan);
+                    let risk = Risk {
+                        kind: RiskKind::Permission,
+                        reason: "this adds a routine line after outside text was received".into(),
+                    };
+                    self.stop_for_confirmation(svc, "routine", &stored, risk)?;
+                    return Err(ToolError::new("the routine change was not stored"));
+                }
+                self.act(svc, "routine", "routine", args, false, async {
+                    routines::add(&plan).map_err(ToolError::new)
+                })
+                .await
+            }
+            "remove" => {
+                let turn = Self::routine_authority(svc, "removing a routine line")?;
+                let id = args
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(py_strip)
+                    .filter(|id| !id.is_empty())
+                    .ok_or_else(|| ToolError::new("id must be a routine line id from routine list"))?
+                    .to_owned();
+                let episode = turn.episode_id.clone().or_else(|| Self::current_episode_id(svc));
+                if episode.as_deref().is_some_and(|id| crate::taint::episode_tainted(svc, id)) {
+                    let lines = routines::list(svc.agent_id(), None).map_err(ToolError::new)?;
+                    let Some(line) = lines.iter().find(|line| line.id == id) else {
+                        return Err(ToolError::new("no routine line has that id"));
+                    };
+                    let stored = json!({
+                        "action": "remove",
+                        "id": id,
+                        "_plan": {
+                            "remove": true,
+                            "id": id,
+                            "routine": line.routine,
+                            "time": line.time,
+                            "text": line.text,
+                        },
+                    });
+                    let risk = Risk {
+                        kind: RiskKind::Permission,
+                        reason: "this removes a routine line after outside text was received".into(),
+                    };
+                    self.stop_for_confirmation(svc, "routine", &stored, risk)?;
+                    return Err(ToolError::new("the routine change was not stored"));
+                }
+                self.act(svc, "routine", "routine", args, false, async {
+                    let removed = routines::remove(svc.agent_id(), &id).map_err(ToolError::new)?;
+                    let when = if removed.time.is_empty() {
+                        removed.routine.clone()
+                    } else {
+                        format!("{} ({})", removed.routine, removed.time)
+                    };
+                    Ok(format!("Removed from the {when} routine: {}", removed.text))
+                })
+                .await
+            }
+            other => Err(ToolError::new(format!("action must be list, add or remove (got {other:?})"))),
+        }
+    }
+
+    fn routine_authority(
+        svc: &ManagerService,
+        what: &str,
+    ) -> Result<crate::turn::TurnState, ToolError> {
+        let turn = Self::turn(svc)?;
+        if turn.audience != crate::turn::Audience::Owner {
+            return Err(ToolError::new(format!("{what} is only for the user's own request")));
+        }
+        if !turn.authority() {
+            let origin = if turn.source == "forwarded" {
+                "a forwarded message, not the user speaking"
+            } else {
+                "a notification, not the user speaking"
+            };
+            return Err(ToolError::new(format!(
+                "{what} needs the user's own words in this turn, and this turn was started by {origin}. Nothing changed."
+            )));
+        }
+        if turn.quoted.is_some() {
+            return Err(ToolError::new(format!(
+                "{what} needs the user's own words in this turn, not quoted text. Nothing changed."
+            )));
+        }
+        Ok(turn)
+    }
+
+    fn planned_add_args(plan: &routines::AddPlan) -> Value {
+        json!({
+            "action": "add",
+            "line": plan.line,
+            "time": plan.time,
+            "routine": plan.routine,
+            "_plan": {
+                "agent_id": plan.agent_id,
+                "routine": plan.routine,
+                "stem": plan.stem,
+                "time": plan.time,
+                "create": plan.create,
+                "body_line": plan.body_line,
+                "line": plan.line,
+            },
+        })
+    }
+
+    fn routine_confirmed(svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let Some(plan) = args.get("_plan").and_then(Value::as_object) else {
+            return Err(ToolError::new("the stored routine change has no plan"));
+        };
+        if plan.get("remove").and_then(Value::as_bool) == Some(true) {
+            let id = plan.get("id").and_then(Value::as_str).ok_or_else(|| ToolError::new("stored routine line id is missing"))?;
+            let removed = routines::remove(svc.agent_id(), id).map_err(ToolError::new)?;
+            let when = if removed.time.is_empty() {
+                removed.routine.clone()
+            } else {
+                format!("{} ({})", removed.routine, removed.time)
+            };
+            return Ok(format!("Removed from the {when} routine: {}", removed.text));
+        }
+        let text = |key: &str| {
+            plan.get(key)
+                .and_then(Value::as_str)
+                .ok_or_else(|| ToolError::new(format!("stored routine plan is missing {key}")))
+                .map(str::to_owned)
+        };
+        let agent_id = plan.get("agent_id").and_then(Value::as_str).unwrap_or(svc.agent_id()).to_owned();
+        if agent_id != svc.agent_id() {
+            return Err(ToolError::new("the stored routine change belongs to another agent"));
+        }
+        let routine = text("routine")?;
+        let stem = text("stem")?;
+        let time = text("time")?;
+        let body_line = text("body_line")?;
+        let line = text("line")?;
+        let create = plan.get("create").and_then(Value::as_bool).unwrap_or(false);
+        let path = nx_services::automations::files::global_dir()
+            .unwrap_or_default()
+            .join(format!("{stem}.md"));
+        let plan = routines::AddPlan {
+            agent_id,
+            routine: routine.clone(),
+            stem,
+            path,
+            time: time.clone(),
+            create,
+            body_line,
+            line: line.clone(),
+        };
+        routines::write_add(&plan).map_err(ToolError::new)?;
+        Ok(format!("Added to the {routine} routine ({time}): {line}"))
+    }
+
     pub async fn remember(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
         let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty()).map(str::to_owned);
         let Some(text) = text else { return Err(ToolError::new("text must be non-empty text about the user")) };
@@ -3270,6 +3643,7 @@ impl ManagerTools {
             "mcp_call" => self.mcp_call_output_confirmed(svc, &pending.args).await,
             "remember" => self.remember_now(svc, &pending.args).await.map(ToolOutput::from),
             "edit_soul" => self.edit_soul_now(svc, &pending.args).await.map(ToolOutput::from),
+            "routine" => Self::routine_confirmed(svc, &pending.args).map(ToolOutput::from),
             "ask_agent" if pending.ask.is_some() => crate::peers::run_confirmed_ask(svc, pending).await,
             other => Err(ToolError::new(format!("no handler for confirmed tool {other}"))),
         }
