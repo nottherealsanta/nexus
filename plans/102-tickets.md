@@ -156,8 +156,9 @@ first; Done is latest first.
 
 ## The board (Rune, desktop and web)
 
-- A centre view, opened by a **Board** entry in the rail and the command `board.open`. A switch at the top picks this project or
-  all projects; all projects shows the project's name on each card.
+- A tab, opened by a **Board** entry in the rail and the command `board.open`, always first in every project and General until it
+  is closed (user, 2027-01-02; before, it replaced the sidebar and tabs). It shows all projects; a switch at the top narrows it to
+  this project; all projects shows the project's name on each card.
 - Card: title, id, the question when it needs the user, checklist progress, whether an agent is running, and how long it has
   waited or since its last update. Nothing else; Now is in the ticket.
 - Opening a card shows a panel at the right: question with options and an answer box, Now, Done when, Goal, Decisions, Log with

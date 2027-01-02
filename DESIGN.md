@@ -127,7 +127,8 @@ One mark per row, in this order; the first that applies wins. An idle session ha
 | red dot | Failed | `status.error` |
 | blue dot, bold title | Finished and not read yet | agent blue |
 
-A project tile on the rail shows only the diamond or the blue dot, never a count. Counts are in its hover card.
+A project tile on the rail has counts instead of a mark, one in each corner: needs you (amber) and unread (blue) above, running
+(green) and idle (grey) below. Nothing for zero, `*` for more than nine.
 
 ## Desktop
 
@@ -137,12 +138,15 @@ A project tile on the rail shows only the diamond or the blue dot, never a count
 - The sidebar button is at the far top left, right after the window buttons. Sessions, Files and Git sit at the
   sidebar's right edge; only the selected one has a fill.
 - **◆ 1 needs you** appears on the right only for sessions you are *not* looking at. Pressing it goes to the next one.
+- A project on the rail is the first letter of its name (`locus` L). Where several start with the same letter, each gets a second
+  one that tells it apart (`myfinances` MF, `myhome` MH). They are full strength while a session runs there and grey otherwise; no colours. The rail is
+  48 wide, a tile 42 × 46; 6 cells in the terminal. General is the diamond, first, without a hover card.
 - The rail's foot holds the Board, voice, usage, add project and settings icons, all quiet.
 - The Manager's dot field stays in the bar.
 
 ### Session list
 
-- Search, with a quiet grey plus beside it for a new session.
+- Search, with a quiet grey plus beside it for a new session, or in General for a conversation with an agent. No heading above it.
 - **Groups:** Needs you, Working (both with a count), then Today, Yesterday and Earlier. Empty groups are left out and
   archived sessions come last. The state groups keep the list's own order, newest message first.
 - **Line 1:** mark, title, time.
@@ -152,7 +156,8 @@ A project tile on the rail shows only the diamond or the blue dot, never a count
   - A branch is `⌥ name`; a linked worktree has the worktree icon and its name. Nothing for `main` or `master`.
   - Subagents are working of all, with the icon before the number: `2/12`. White while any works, grey otherwise.
 - Never say what the agent is doing right now ("reading 6 files") in a row. It changes too fast to help.
-- The Subagents section for the open session stays below the list.
+- The Subagents section for the open session stays below the list. A subagent's own subagents hang under it by thin tree lines
+  (`border.strong`), at every level, here and in the list behind the subagent count.
 
 ### Cards that ask
 
@@ -176,7 +181,7 @@ Your message is a flat band with a 2 px rule at its left. The agent's reply is p
 
 ## Board
 
-Work that outlives a session ([plan 102](plans/102-tickets.md)).
+Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop it is a tab, pinned first in every project.
 
 - **Three columns:** To do | Needs you, then Working | Done. The middle one is wider. There is no "In progress" heading.
 - **Weight follows urgency:** needs-you cards are filled, working cards are only outlined, to-do tickets are plain rows
