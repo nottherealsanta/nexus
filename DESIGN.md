@@ -150,11 +150,12 @@ A project tile on the rail has counts instead of a mark, one in each corner: nee
   General for a conversation with an agent. No heading above it.
 - **Groups:** Needs you, Working (both with a count), then Today, Yesterday and Earlier. Empty groups are left out and
   archived sessions come last. The state groups keep the list's own order, newest message first.
-- **Line 1:** mark, title, time.
+- **Line 1:** mark, title on one line, and the time the list is ordered by: your last message, not the last update.
 - **Every row has the same height**, room for two lines. Without a second line the title is centred; the terminal leaves the
   line blank.
-- **Line 2, only when there is something to say:** where the work is, and the subagents at the far right.
+- **Line 2, only when there is something to say:** where the work is, its ticket, and the counts (browser tabs, subagents) at the far right.
   - A branch is `⌥ name`; a linked worktree has the worktree icon and its name. Nothing for `main` or `master`.
+  - A ticket is the board icon with its number and title; only the number beside a branch. Not in the terminal, which has no tickets.
   - Subagents are working of all, with the icon before the number: `2/12`. White while any works, grey otherwise.
 - Never say what the agent is doing right now ("reading 6 files") in a row. It changes too fast to help.
 - The Subagents section for the open session stays below the list. A subagent's own subagents hang under it by thin tree lines
@@ -179,6 +180,10 @@ A project tile on the rail has counts instead of a mark, one in each corner: nee
 ### Conversation
 
 Your message is a flat band with a 2 px rule at its left. The agent's reply is plain text on the page.
+
+While a tool group runs it shows its last five members, and a thought still arriving its last five lines, under a quiet
+`… N earlier`. Pressing the header shows all of them (`⏷`); pressing it again returns to the last five (`⏵`).
+A finished group folds to its counts unless it was expanded.
 
 ## Board
 

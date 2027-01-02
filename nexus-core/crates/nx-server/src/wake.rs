@@ -72,7 +72,8 @@ fn session_info(app: &App, session_id: Option<&str>) -> Option<SessionInfo> {
         let Ok(Some(parent)) = store.peek(|db| db.session(&parent_id)) else { break };
         root = parent;
     }
-    Some(SessionInfo { id: session.id, title: session.title, root_id: root.id, root_title: root.title })
+    let general = matches!(root.kind.as_str(), "manager" | "chat");
+    Some(SessionInfo { id: session.id, title: session.title, root_id: root.id, root_title: root.title, general })
 }
 
 /// Whether the root session or one of its children is running a turn or waiting for an answer.

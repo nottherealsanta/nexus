@@ -200,7 +200,8 @@ Each notification is kept on its firing (`data.notifications`, shown under that 
 `automation.notified {id, name, firing_id, session, source: agent | nexus, level, title, message, created}`. The TUI,
 Rune and NSH on desktop and web show it as a notice and toast titled by `title`; its detail goes to the run (Enter, or
 "Go to session" in Rune/NSH). A terminal (TUI, unless Terminal notifications is off) or system (Rune/NSH) notification
-is sent unless the run is in view, with the input cue when notification sounds are on. The phone shows none yet ([plan
+is sent unless the run is in view, with the input cue when notification sounds are on. A General agent's routine run
+sends neither; its message is only kept as a notice ([voice.md](voice.md#notification-sounds)). The phone shows none yet ([plan
 57](../plans/complete/57-phone-overhaul.md)). Notifications in general are to be redesigned later; this is the first use.
 
 ## In the clients

@@ -49,6 +49,8 @@ pub struct SessionInfo {
     pub title: String,
     pub root_id: String,
     pub root_title: String,
+    /// Whether the root is a General session (`kind` manager or chat): it sends no notifications.
+    pub general: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -797,6 +799,9 @@ impl PushService {
         let sid = event["session_id"].as_str().filter(|s| !s.is_empty());
         if kind == "automation.notified" {
             let run_session = data["session"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+            if run_session.as_deref().and_then(|id| session(Some(id))).is_some_and(|info| info.general) {
+                return Ok(());
+            }
             let title = [one_line(&data["title"], MAX_TITLE), one_line(&data["name"], MAX_TITLE)]
                 .into_iter()
                 .find(|t| !t.is_empty())
@@ -813,7 +818,7 @@ impl PushService {
         }
         if kind == "permission.asked" && sid.is_some() {
             let sid = sid.unwrap_or_default();
-            if let Some(info) = session(Some(sid)) {
+            if let Some(info) = session(Some(sid)).filter(|info| !info.general) {
                 let title = one_line(&Value::String(info.title), MAX_TITLE);
                 self.submit(Notification {
                     kind: "permission".into(),
@@ -827,7 +832,7 @@ impl PushService {
         }
         if kind == "question.asked" && sid.is_some() {
             let sid = sid.unwrap_or_default();
-            if let Some(info) = session(Some(sid)) {
+            if let Some(info) = session(Some(sid)).filter(|info| !info.general) {
                 let title = one_line(&Value::String(info.title), MAX_TITLE);
                 self.submit(Notification {
                     kind: "question".into(),
@@ -840,7 +845,7 @@ impl PushService {
             return Ok(());
         }
         if kind == "session.error" && sid.is_some() {
-            if let Some(info) = session(sid) {
+            if let Some(info) = session(sid).filter(|info| !info.general) {
                 let message = one_line(&data["message"], MAX_BODY);
                 lock(&self.0.stored)
                     .turn_errors
@@ -860,7 +865,7 @@ impl PushService {
         if data["ticket_notice"].as_bool() == Some(true) {
             return Ok(());
         }
-        let Some(info) = session(sid) else { return Ok(()) };
+        let Some(info) = session(sid).filter(|info| !info.general) else { return Ok(()) };
         let root = info.root_id.clone();
         if data["status"] == "busy" {
             let mut stored = lock(&self.0.stored);
