@@ -76,7 +76,7 @@ In the terminal the diamond uses `interactive.accent`.
 |---|---|---|---|
 | `controls.contrast` | `#f4f4f4` | `#262626` | The one main button of a card: almost white, never pure white |
 | `controls.on_contrast` | `#0B0B0B` | `#FCFCFC` | Text on it |
-| `controls.live` | `#3c3c3c` | `#d2d2d2` | Send with text, Stop, and Mic while recording |
+| `controls.live` | `#3c3c3c` | `#e6e6e6` | Send with text, Stop, and Mic while recording |
 
 ### Agents
 
@@ -146,6 +146,8 @@ A project tile on the rail shows only the diamond or the blue dot, never a count
 - **Groups:** Needs you, Working (both with a count), then Today, Yesterday and Earlier. Empty groups are left out and
   archived sessions come last. The state groups keep the list's own order, newest message first.
 - **Line 1:** mark, title, time.
+- **Every row has the same height**, room for two lines. Without a second line the title is centred; the terminal leaves the
+  line blank.
 - **Line 2, only when there is something to say:** where the work is, and the subagents at the far right.
   - A branch is `⌥ name`; a linked worktree has the worktree icon and its name. Nothing for `main` or `master`.
   - Subagents are working of all, with the icon before the number: `2/12`. White while any works, grey otherwise.
