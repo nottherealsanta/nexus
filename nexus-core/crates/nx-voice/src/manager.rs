@@ -146,6 +146,21 @@ fn failure(code: &str, message: &str) -> VoiceError {
     VoiceError::new(code, message)
 }
 
+#[cfg(test)]
+pub(crate) async fn test_manager_with_engine(engine: Arc<dyn Engine>) -> VoiceManager {
+    let factory = Arc::clone(&engine);
+    let host = Host {
+        repo: Arc::new(|| store::MODEL_ID.to_owned()),
+        available: Arc::new(|_| false),
+        engine: Arc::new(move |_, _| Arc::clone(&factory)),
+        download: Arc::new(|_| Box::pin(async { Ok(()) })),
+    };
+    let manager = VoiceManager::new(host, ModelStore::new(None), Limits::default());
+    *manager.inner.engine.lock().await = Some(engine);
+    manager.inner.loaded.store(true, Ordering::SeqCst);
+    manager
+}
+
 fn closed() -> VoiceError {
     failure("voice_unavailable", "Voice input is unavailable")
 }

@@ -86,15 +86,49 @@ pub fn transcribe(app: Arc<App>, mut ctx: Ctx) -> Reply {
             Err(_) => return Ok(too_long()),
         };
         let partial = partial(&ctx.query)?;
-        if let Err(error) = parse_wav(&raw, 3600.0) {
-            let status = if error.code == "voice_too_long" { 413 } else { 400 };
-            return Ok(coded(status, error.code, error.message));
-        }
-        match app.voice().transcribe(raw, partial).await {
-            Ok(result) => Ok(HttpResponse::json(200, &json!({"text": result.text}))),
-            Err(error) => Ok(voice_error(error)),
-        }
+        let voice = app.voice().clone();
+        transcribe_raw(raw, partial, move |wav, partial| {
+            let voice = voice.clone();
+            async move { voice.transcribe(wav, partial).await }
+        })
+        .await
     })
+}
+
+async fn transcribe_raw<F, Fut>(raw: Vec<u8>, partial: bool, mut voice: F) -> Result<HttpResponse, CoreError>
+where
+    F: FnMut(Vec<u8>, bool) -> Fut,
+    Fut: std::future::Future<Output = Result<nx_voice::model::TranscribeResult, VoiceError>>,
+{
+    if raw.starts_with(b"OggS") {
+        if partial {
+            return Ok(coded(400, "voice_bad_audio", "partial is not supported for Ogg audio"));
+        }
+        let decoded = match tokio::task::spawn_blocking(move || {
+            nx_voice::ogg::parse_ogg_opus(&raw, nx_voice::ogg::MAX_OGG_SECONDS)
+        })
+        .await
+        {
+            Ok(Ok(info)) => info,
+            Ok(Err(error)) => {
+                let status = if error.code == "voice_too_long" { 413 } else { 400 };
+                return Ok(coded(status, error.code, error.message));
+            }
+            Err(_) => return Ok(coded(500, "voice_failed", "Audio decoding failed")),
+        };
+        return match nx_voice::ogg::transcribe_pieces(&decoded.pcm, |wav| voice(wav, false)).await {
+            Ok(text) => Ok(HttpResponse::json(200, &json!({"text": text}))),
+            Err(error) => Ok(voice_error(error)),
+        };
+    }
+    if let Err(error) = parse_wav(&raw, 3600.0) {
+        let status = if error.code == "voice_too_long" { 413 } else { 400 };
+        return Ok(coded(status, error.code, error.message));
+    }
+    match voice(raw, partial).await {
+        Ok(result) => Ok(HttpResponse::json(200, &json!({"text": result.text}))),
+        Err(error) => Ok(voice_error(error)),
+    }
 }
 
 fn partial(query: &crate::http::Query) -> Result<bool, CoreError> {
@@ -335,4 +369,97 @@ pub(super) async fn acknowledge(app: &App) -> Result<HttpResponse, CoreError> {
     let Ok(frames) = spoken else { return nothing() };
     let ascii = phrase.chars().map(|c| if c.is_ascii() && !c.is_ascii_control() { c } else { '?' }).collect();
     Ok(wav(frames, vec![("cache-control", "no-store".into()), ("x-nexus-ack-text", ascii)]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nx_voice::model::TranscribeResult;
+
+    fn text(response: &HttpResponse) -> Value {
+        serde_json::from_slice(response.body_bytes().expect("body")).expect("json")
+    }
+
+    #[tokio::test]
+    async fn route_accepts_ogg_voice_notes_and_leaves_wav_unchanged() {
+        let ogg = include_bytes!("../../tests/fixtures/voice_note.ogg").to_vec();
+        let calls = Arc::new(std::sync::Mutex::new(Vec::<(Vec<u8>, bool)>::new()));
+        let seen = Arc::clone(&calls);
+        let response = transcribe_raw(ogg, false, move |wav, partial| {
+            let seen = Arc::clone(&seen);
+            async move {
+                let info = parse_wav(&wav, 3600.0).map_err(|error| VoiceError::new(error.code, error.message))?;
+                assert_eq!((info.sample_rate, info.channels), (16_000, 1));
+                assert!(info.duration_s > 0.45 && info.duration_s < 0.55, "{}", info.duration_s);
+                seen.lock().expect("lock").push((wav, partial));
+                Ok(TranscribeResult {
+                    text: "hello".into(),
+                    duration_s: info.duration_s,
+                    elapsed_s: 0.0,
+                    language: String::new(),
+                })
+            }
+        })
+        .await
+        .expect("route");
+        assert_eq!(response.status, 200);
+        assert_eq!(text(&response)["text"], "hello");
+        {
+            let calls = calls.lock().expect("lock");
+            assert_eq!(calls.len(), 1);
+            assert!(!calls[0].1);
+            assert!(calls[0].0.starts_with(b"RIFF"));
+        }
+
+        let wav = nx_voice::audio::silence(0.5).expect("wav");
+        let calls = Arc::new(std::sync::Mutex::new(Vec::<(Vec<u8>, bool)>::new()));
+        let seen = Arc::clone(&calls);
+        let response = transcribe_raw(wav.clone(), true, move |received, partial| {
+            let seen = Arc::clone(&seen);
+            async move {
+                let duration_s = parse_wav(&received, 3600.0).expect("wav").duration_s;
+                seen.lock().expect("lock").push((received, partial));
+                Ok(TranscribeResult { text: "world".into(), duration_s, elapsed_s: 0.5, language: String::new() })
+            }
+        })
+        .await
+        .expect("route");
+        assert_eq!(response.status, 200);
+        assert_eq!(text(&response)["text"], "world");
+        let calls = calls.lock().expect("lock");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, wav);
+        assert!(calls[0].1);
+    }
+
+    #[tokio::test]
+    async fn route_rejects_bad_or_partial_ogg_without_calling_voice() {
+        let never = |_: Vec<u8>, _: bool| async { panic!("voice must not run") };
+        let ogg = include_bytes!("../../tests/fixtures/voice_note.ogg").to_vec();
+        let partial = transcribe_raw(ogg.clone(), true, never).await.expect("route");
+        assert_eq!(partial.status, 400);
+        assert_eq!(text(&partial)["code"], "voice_bad_audio");
+
+        let mut truncated = ogg;
+        truncated.truncate(truncated.len() - 20);
+        let bad = transcribe_raw(truncated, false, never).await.expect("route");
+        assert_eq!(bad.status, 400);
+        assert_eq!(text(&bad)["code"], "voice_bad_audio");
+
+        let garbage = transcribe_raw(b"OggS nope".to_vec(), false, never).await.expect("route");
+        assert_eq!(garbage.status, 400);
+        assert_eq!(text(&garbage)["code"], "voice_bad_audio");
+    }
+
+    #[tokio::test]
+    async fn route_voice_error_from_second_piece_fails_whole_request() {
+        let ogg = include_bytes!("../../tests/fixtures/voice_note.ogg").to_vec();
+        let response = transcribe_raw(ogg, false, |_, _| async {
+            Err(VoiceError::new("voice_failed", "Voice transcription failed"))
+        })
+        .await
+        .expect("route");
+        assert_eq!(response.status, 422);
+        assert_eq!(text(&response)["code"], "voice_failed");
+    }
 }

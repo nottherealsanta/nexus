@@ -21,6 +21,7 @@ pub mod live;
 pub mod live_sim;
 pub mod manager;
 pub mod model;
+pub mod ogg;
 pub mod speech;
 pub mod status;
 pub mod store;
