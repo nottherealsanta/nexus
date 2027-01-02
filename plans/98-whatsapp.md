@@ -1,8 +1,9 @@
 # 98 — Nexus on WhatsApp
 
-State: linked to a real account on 2027-01-01; A1 passed in real use. The user's direct chat, with Knuth, and groups
-work on the real account against a **separate test Nexus** (`~/.nexus-wa-test`, port 4757). The user
-wants it really good before it joins the Nexus they use (2027-01-01). Nexus gets its own WhatsApp account: the
+State: linked to a real account on 2027-01-01; A1 passed in real use. **WhatsApp runs in the everyday Nexus since
+2027-01-02 13:56** (user: do it now, without waiting for a clean trial day), kept running by launchd. Not yet tried
+there by the user: a message to Knuth, a photo, a voice note, and approving someone. The test Nexus
+(`~/.nexus-wa-test`) is stopped and keeps its old conversations. Nexus gets its own WhatsApp account: the
 user texts it, adds it to group chats, and it can talk with people there. The phone that Nexus operates is a separate
 plan, [100](100-phone.md). Core and Rune parts are on `main` since 2027-01-02 (user: merge now, test over the next days).
 
@@ -17,6 +18,8 @@ plan, [100](100-phone.md). Core and Rune parts are on `main` since 2027-01-02 (u
    number is in: it reads every message in an enabled group, and answers only the user and approved people. The user's
    personal WhatsApp is not linked.
 7. Nexus may message someone first when the user asks for it, after showing the user the exact message.
+8. People are approved in the user's private chat, not by typing `/approve` in a group, which looks bad there
+   (2027-01-02).
 
 Consequence of 2: the official WhatsApp Business API is out. Meta allows general-purpose AI assistants there only in
 [listed markets](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/ai-providers.md/)
@@ -85,7 +88,11 @@ user may reach it, and its answers never go to a group.
 - **Enable:** a group works only if the user turned it on: by adding the number or creating the group with it, by
   sending `/enable` in the group, or from the direct chat (`/groups`, `/enable 2`). `/disable` turns it off. Otherwise
   the bridge stays silent there and passes nothing on.
-- **Approve:** the user replies to a person's message with `/approve` or `/remove`, or uses the direct chat.
+- **Approve:** when someone who is not approved mentions Nexus or replies to it, the bridge (not the model) asks the
+  user in the private chat, and the group sees nothing. His typed yes or no, as a reply to that question, decides; a
+  plain yes counts only when it cannot be meant for Knuth or for another question. One question per person, at most 5 a
+  day. After a yes the waiting message is answered. `/approve` and `/remove` still work, in the group or the private
+  chat, and confirm in the private chat.
 - **Introduction:** when a group is turned on, the bridge itself (not the model) says that this is an AI, that it reads
   the group's messages, and who it answers.
 - **Trigger:** it answers only when the user or an approved person @mentions it or replies to its message.
@@ -125,12 +132,16 @@ user may reach it, and its answers never go to a group.
 - [ ] A3. Bridge: the user's direct chat end to end, text only. Built 2027-01-01 (`nexus-whatsapp` `0994803`, private
       GitHub repository): answers in order, retried until sent, never posted twice, and a plain sentence when something failed. Its
       ignored `real_core` test ran against a scratch Core. The user's first
-      messages were answered in 3.5 s and 7.3 s on the test Nexus. Left, on hold until [101](101-connections.md) is
-      approved: move the state to `$NEXUS10_HOME/whatsapp`, `nexus whatsapp link|status|unlink`, start with Nexus and
-      restart after a crash, and `nexus-whatsapp` as a component.
+      messages were answered in 3.5 s and 7.3 s on the test Nexus. Moved to the everyday Nexus 2027-01-02: state in
+      `~/.nexus/whatsapp` (backup in `~/.nexus/backups`), `nexus whatsapp link|start|stop|status|logs|unlink`, started
+      at login and after a crash by launchd (the running bridge was killed once and came back connected). `unlink` was
+      never run against WhatsApp. Left: `nexus-whatsapp` as a component. Its repository is private and Nexus is
+      public, so a submodule would break CI and fresh clones; the user decides whether to publish it. Until then it is
+      a checkout next to this one.
 - [x] A4. Groups and approved people, as above. Built 2027-01-02: Core on `feat/named-agents` (contains the former
       `feat/whatsapp-groups`), bridge on `nexus-whatsapp` `main` (`bd20d90`). Used in a real group with an approved friend.
-      Reviewed for ways out of the restricted session: none found. On `main` since 2027-01-02.
+      Reviewed for ways out of the restricted session: none found. On `main` since 2027-01-02. Approving in the
+      private chat built 2027-01-02 (`nexus-whatsapp` `b4b5772`), covered by tests, not yet tried with a real person.
 - [ ] A5. Message someone first: the user sees the exact recipient and text, and approves that one message.
 - [ ] A6. Images and voice notes in; Rune settings and `via WhatsApp` label; ledger row and docs.
       Photos and voice notes done 2027-01-02, with docs and ledger rows. **Both work in the user's direct chat**; in

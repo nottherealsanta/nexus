@@ -125,7 +125,8 @@ call to the orchestrator). Tickets on the Board in brackets.
 - [ ] 3. **The trial**, one day on the test Nexus (below). It replaces the umbrella week.
 - [ ] 4. WhatsApp joins the Nexus the user uses every day (NEX-3): after one clean trial day, with automatic start, restart
       after a crash and an off switch, and after asking the user. The test Nexus cannot see his everyday sessions, so
-      reports become really useful only then.
+      reports become really useful only then. Moved 2027-01-02 at the user's request, before the trial day; trials of
+      step 2 therefore run on the everyday Nexus now. Off switch: `nexus whatsapp stop`. The user still has to try it.
 - [ ] 5. Annie, read-only (NEX-7): meetings (no account needed), calendar, order emails, then location. Before calendar and
       email, each connection is limited to chosen agents; today the `connections` toolbox gives an agent all of them.
       Google can grant read-only access, so sending and deleting are impossible at the source. Needs the user's sign-in.
