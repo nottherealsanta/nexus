@@ -43,6 +43,17 @@ pub const LIMIT_NOTICE: &str = "[Nexus notice: automation limit]";
 /// General agent routine runs may start at most this long after their scheduled time.
 pub const LATE_LIMIT_SECONDS: f64 = 3.0 * 3600.0;
 
+/// A keyed message to the user and the conversations it reaches.
+#[derive(Clone, Debug)]
+pub struct Tell {
+    pub key: String,
+    pub agent_id: String,
+    pub text: String,
+    pub whatsapp: bool,
+    pub tainted: bool,
+    pub expire_seconds: f64,
+}
+
 /// Where a routine's message to the user goes beyond the notification path: the outbox plus the agent's and
 /// Knuth's conversations. Implemented by the server's outbox adapter.
 #[async_trait]
@@ -55,6 +66,8 @@ pub trait Teller: Send + Sync {
         whatsapp: bool,
         tainted: bool,
     ) -> std::result::Result<(), CoreError>;
+
+    async fn tell_once(&self, tell: Tell) -> std::result::Result<(), CoreError>;
 }
 
 type Result<T> = std::result::Result<T, CoreError>;

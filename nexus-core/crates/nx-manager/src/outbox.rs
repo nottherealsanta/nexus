@@ -5,16 +5,17 @@
 //! The bridge fetches waiting entries oldest first, sends them and reports the outcome; a report is
 //! idempotent and a message waiting more than three hours is marked failed.
 
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use nx_base::compat::py_strip;
-use nx_services::automations::service::Teller;
+use nx_services::automations::service::{Tell, Teller};
 use nx_store::Store;
 use nx_types::{CoreError, Message, Part, Role, Session, Text};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
 use crate::registry::Registry;
@@ -23,6 +24,10 @@ use crate::service::ManagerService;
 pub const PREFIX: &str = "outbox.message.";
 pub const EXPIRE_SECONDS: f64 = 3.0 * 3600.0;
 pub const MAX_WAITING: usize = 20;
+
+fn key_hash(key: &str) -> String {
+    Sha256::digest(key.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
 
 /// Who an outbox message goes to. Only the user's own direct chat is allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +64,8 @@ pub struct OutboxMessage {
     pub created: f64,
     pub message_id: Option<String>,
     pub error: Option<String>,
+    /// How long a waiting message lasts; absent means `EXPIRE_SECONDS`.
+    pub expire_seconds: Option<f64>,
 }
 
 impl OutboxMessage {
@@ -73,6 +80,7 @@ impl OutboxMessage {
             "created": self.created,
             "message_id": self.message_id,
             "error": self.error,
+            "expire_seconds": self.expire_seconds,
         })
     }
 
@@ -89,6 +97,7 @@ impl OutboxMessage {
             created: value.get("created").and_then(Value::as_f64).unwrap_or(0.0),
             message_id: value.get("message_id").and_then(Value::as_str).map(str::to_owned),
             error: value.get("error").and_then(Value::as_str).map(str::to_owned),
+            expire_seconds: value.get("expire_seconds").and_then(Value::as_f64),
         })
     }
 
@@ -113,16 +122,34 @@ pub struct OutboxService {
     store: Store,
     registry: Arc<Registry>,
     lock: Mutex<()>,
+    key_locks: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     notify: Notify,
 }
 
 impl OutboxService {
     pub fn new(store: Store, registry: Arc<Registry>) -> Arc<Self> {
-        Arc::new(Self { store, registry, lock: Mutex::new(()), notify: Notify::new() })
+        Arc::new(Self {
+            store,
+            registry,
+            lock: Mutex::new(()),
+            key_locks: Mutex::new(HashMap::new()),
+            notify: Notify::new(),
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
         self.lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn key_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.key_locks.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(lock) = locks.get(key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, weak| weak.strong_count() > 0);
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(key.to_owned(), Arc::downgrade(&lock));
+        lock
     }
 
     fn load(&self, id: &str) -> Result<Option<OutboxMessage>, CoreError> {
@@ -154,13 +181,16 @@ impl OutboxService {
             .collect())
     }
 
-    /// Mark waiting messages older than three hours failed.
+    /// Mark waiting messages older than their record's expiry failed.
     fn expire_locked(&self) -> Result<(), CoreError> {
         let now = nx_base::time::now();
         for mut message in self.all()? {
-            if message.state == "waiting" && now - message.created > EXPIRE_SECONDS {
+            let expire_seconds = message.expire_seconds.unwrap_or(EXPIRE_SECONDS);
+            if message.state == "waiting" && now - message.created > expire_seconds {
+                let hours = expire_seconds / 3600.0;
+                let named = if hours.fract() == 0.0 { format!("{}", hours as i64) } else { format!("{hours}") };
                 message.state = "failed".into();
-                message.error = Some("expired after 3 hours".into());
+                message.error = Some(format!("expired after {named} hours"));
                 self.save(&message)?;
             }
         }
@@ -280,10 +310,40 @@ impl OutboxService {
             created: now,
             message_id: None,
             error: None,
+            expire_seconds: None,
         };
         self.save(&message)?;
         self.notify.notify_one();
         Ok(message)
+    }
+
+    fn enqueue_once(
+        &self,
+        id: &str,
+        agent_id: &str,
+        text: &str,
+        origin: &str,
+        expire_seconds: f64,
+    ) -> Result<(), CoreError> {
+        let _guard = self.lock();
+        if self.load(id)?.is_some() {
+            return Ok(());
+        }
+        let message = OutboxMessage {
+            id: id.to_owned(),
+            to: OutboxRecipient::Owner,
+            agent: agent_id.to_owned(),
+            text: text.to_owned(),
+            origin: origin.to_owned(),
+            state: "waiting".into(),
+            created: nx_base::time::now(),
+            message_id: None,
+            error: None,
+            expire_seconds: Some(expire_seconds),
+        };
+        self.save(&message)?;
+        self.notify.notify_one();
+        Ok(())
     }
 
     fn dangling_tool_call(session: &Session, store: &Store) -> bool {
@@ -340,6 +400,79 @@ impl OutboxService {
             return Ok(());
         }
     }
+
+    fn session_holding_message(&self, message_id: &str) -> Option<String> {
+        for session in self.store.db().sessions(None, "include", Some("manager")).ok().unwrap_or_default() {
+            let Ok(messages) = self.store.db().messages(&session.id) else { continue };
+            if messages.iter().any(|stored| stored.id == message_id) {
+                return Some(session.id);
+            }
+        }
+        None
+    }
+
+    fn mark_holding_tainted(&self, svc: &ManagerService, key: &str) {
+        let Ok(Some(message_id)) = self.store.db().preference(key) else { return };
+        if let Some(session_id) = self.session_holding_message(&message_id) {
+            crate::taint::mark_episode_tainted(svc, &session_id);
+        }
+    }
+
+    /// Append an assistant message once per key, waiting for the conversation like `deliver`.
+    async fn deliver_once(
+        &self,
+        svc: &Arc<ManagerService>,
+        text: String,
+        origin: String,
+        tainted: bool,
+        key: &str,
+    ) -> Result<(), CoreError> {
+        if self.store.db().preference(key).map_err(|e| CoreError::Internal(e.to_string()))?.is_some() {
+            if tainted {
+                self.mark_holding_tainted(svc, key);
+            }
+            return Ok(());
+        }
+        loop {
+            svc.require_available().map_err(CoreError::conflict)?;
+            if svc.current_episode().filter(|session| session.archived == 0).is_none() {
+                let session = svc.ensure_conversation().await.map_err(|e| CoreError::Internal(e.to_string()))?;
+                if self.conversation_busy(svc, &session) {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            }
+            let _admission = svc.lock.lock().await;
+            let Some(session) = svc.current_episode().filter(|session| session.archived == 0) else {
+                continue;
+            };
+            if self.conversation_busy(svc, &session) {
+                drop(_admission);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
+            let message = Message::new(Role::Assistant, vec![Part::Text(Text::new(text.clone()))]);
+            let stored = svc
+                .store
+                .db()
+                .append_message_once(&session.id, &message, Some(&origin), key)
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            match stored {
+                Some(stored) => {
+                    let _ = svc.runtime.publish_message(&session.id, &stored);
+                    if tainted {
+                        crate::taint::mark_episode_tainted(svc, &session.id);
+                    }
+                }
+                None => {
+                    if tainted {
+                        self.mark_holding_tainted(svc, key);
+                    }
+                }
+            }
+            return Ok(());
+        }
+    }
 }
 
 #[async_trait]
@@ -365,6 +498,42 @@ impl Teller for OutboxService {
             && let Some(knuth) = self.registry.service("knuth")
         {
             self.deliver(&knuth, prefixed, agent_id.to_owned(), tainted).await?;
+        }
+        Ok(())
+    }
+
+    async fn tell_once(&self, tell: Tell) -> Result<(), CoreError> {
+        let hash = key_hash(&tell.key);
+        let lock = self.key_lock(&tell.key);
+        let _guard = lock.lock().await;
+        let agent_name = self.agent_name(&tell.agent_id);
+        let prefixed = format!("{agent_name}: {}", py_strip(&tell.text));
+        if tell.whatsapp {
+            self.enqueue_once(&format!("outbox_{hash}"), &tell.agent_id, &prefixed, "whatsapp", tell.expire_seconds)?;
+        }
+        let Some(agent_service) = self.registry.service(&tell.agent_id) else {
+            return Err(CoreError::conflict(format!("General agent {:?} is not available", tell.agent_id)));
+        };
+        self.deliver_once(
+            &agent_service,
+            tell.text.clone(),
+            "automation".into(),
+            tell.tainted,
+            &format!("outbox.told.{hash}.{}", tell.agent_id),
+        )
+        .await?;
+        if tell.whatsapp
+            && tell.agent_id != "knuth"
+            && let Some(knuth) = self.registry.service("knuth")
+        {
+            self.deliver_once(
+                &knuth,
+                prefixed,
+                tell.agent_id.clone(),
+                tell.tainted,
+                &format!("outbox.told.{hash}.knuth"),
+            )
+            .await?;
         }
         Ok(())
     }

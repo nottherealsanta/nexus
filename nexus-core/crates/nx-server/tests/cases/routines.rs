@@ -9,7 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use nx_manager::outbox::{OutboxService, PREFIX as OUTBOX_PREFIX};
 use nx_manager::service::ExternalTools;
-use nx_services::automations::service::{AutomationService, Options as AutomationOptions, Teller};
+use nx_services::automations::service::{AutomationService, Options as AutomationOptions, Tell, Teller};
 use nx_services::automations::store::AutomationStore;
 use nx_store::Store;
 use nx_store::bus::Bus;
@@ -1580,6 +1580,269 @@ async fn outbox_waiting_order_report_idempotence_restart_and_expiry() {
     env = test_env_at(dir);
     let (_, body) = get_json(&env.app, "/api/channel/outbox?origin=whatsapp").await;
     assert_eq!(body["messages"], json!([]));
+    let _ = env.app.shutdown().await;
+}
+
+fn outbox_key_hash(key: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(key.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn outbox_tell(
+    key: &str,
+    agent_id: &str,
+    text: &str,
+    whatsapp: bool,
+    tainted: bool,
+    expire_seconds: f64,
+) -> Tell {
+    Tell {
+        key: key.to_owned(),
+        agent_id: agent_id.to_owned(),
+        text: text.to_owned(),
+        whatsapp,
+        tainted,
+        expire_seconds,
+    }
+}
+
+fn outbox_for(env: &TestEnv) -> Arc<OutboxService> {
+    let registry = nx_server::manager::registry(&env.runtime).expect("registry");
+    OutboxService::new(env.store.clone(), registry)
+}
+
+#[tokio::test]
+async fn outbox_tell_once_same_key_writes_one_record_and_one_message_each() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie = ensure_session(&env.app, "annie").await;
+    let knuth = ensure_session(&env.app, "knuth").await;
+    let outbox = outbox_for(&env);
+    let tell = outbox_tell("same-key", "annie", "It will rain.", true, false, 3.0 * 3600.0);
+    outbox.tell_once(tell.clone()).await.expect("first tell_once");
+    outbox.tell_once(tell).await.expect("second tell_once");
+    let records = env.store.db().preferences_with_prefix(OUTBOX_PREFIX).unwrap();
+    assert_eq!(records.len(), 1, "{records:?}");
+    let record: Value = serde_json::from_str(&records[0].1).unwrap();
+    assert_eq!(record["id"], json!(format!("outbox_{}", outbox_key_hash("same-key"))));
+    assert_eq!(record["state"], json!("waiting"));
+    assert_eq!(record["text"], json!("Annie: It will rain."));
+    let annie_messages = env.store.db().messages(&annie).unwrap();
+    assert_eq!(annie_messages.len(), 1, "{annie_messages:?}");
+    assert_eq!(annie_messages[0].origin.as_deref(), Some("automation"));
+    assert_eq!(message_text(&annie_messages[0].message), "It will rain.");
+    let knuth_messages = env.store.db().messages(&knuth).unwrap();
+    assert_eq!(knuth_messages.len(), 1, "{knuth_messages:?}");
+    assert_eq!(knuth_messages[0].origin.as_deref(), Some("annie"));
+    assert_eq!(message_text(&knuth_messages[0].message), "Annie: It will rain.");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_tell_once_retry_finishes_appends_after_record_only_crash() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let mut env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie = ensure_session(&env.app, "annie").await;
+    let knuth = ensure_session(&env.app, "knuth").await;
+    let key = "retry-key";
+    let id = format!("outbox_{}", outbox_key_hash(key));
+    let record = json!({
+        "id": id, "to": "owner", "agent": "annie", "text": "Annie: Retry.", "origin": "whatsapp",
+        "state": "waiting", "created": nx_base::time::now(), "message_id": null, "error": null
+    });
+    env.store.db().set_preference(&format!("{OUTBOX_PREFIX}{id}"), Some(&record.to_string())).unwrap();
+    let dir = env.dir.clone();
+    drop(env.app);
+    drop(env.runtime);
+    drop(env.store);
+    env = test_env_at(dir);
+    let outbox = outbox_for(&env);
+    let tell = outbox_tell(key, "annie", "Retry.", true, false, 3.0 * 3600.0);
+    outbox.tell_once(tell.clone()).await.expect("retry tell_once");
+    outbox.tell_once(tell).await.expect("second retry tell_once");
+    let records = env.store.db().preferences_with_prefix(OUTBOX_PREFIX).unwrap();
+    assert_eq!(records.len(), 1, "{records:?}");
+    let stored: Value = serde_json::from_str(&records[0].1).unwrap();
+    assert_eq!(stored["state"], json!("waiting"));
+    let annie_messages = env.store.db().messages(&annie).unwrap();
+    assert_eq!(annie_messages.len(), 1, "{annie_messages:?}");
+    assert_eq!(message_text(&annie_messages[0].message), "Retry.");
+    let knuth_messages = env.store.db().messages(&knuth).unwrap();
+    assert_eq!(knuth_messages.len(), 1, "{knuth_messages:?}");
+    assert_eq!(message_text(&knuth_messages[0].message), "Annie: Retry.");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_tell_once_does_not_requeue_a_record_already_reported_sent() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie = ensure_session(&env.app, "annie").await;
+    let knuth = ensure_session(&env.app, "knuth").await;
+    let outbox = outbox_for(&env);
+    let key = "sent-key";
+    let id = format!("outbox_{}", outbox_key_hash(key));
+    let tell = outbox_tell(key, "annie", "Already sent.", true, false, 3.0 * 3600.0);
+    outbox.tell_once(tell.clone()).await.expect("tell_once");
+    let sent = outbox.report(&id, &json!({"status": "sent", "message_id": "wa_1"})).expect("report sent");
+    assert_eq!(sent.state, "sent");
+    outbox.tell_once(tell).await.expect("retry after sent");
+    let records = env.store.db().preferences_with_prefix(OUTBOX_PREFIX).unwrap();
+    assert_eq!(records.len(), 1, "{records:?}");
+    let stored: Value = serde_json::from_str(&records[0].1).unwrap();
+    assert_eq!(stored["state"], json!("sent"));
+    assert_eq!(stored["message_id"], json!("wa_1"));
+    let (_, waiting) = get_json(&env.app, "/api/channel/outbox?origin=whatsapp").await;
+    assert_eq!(waiting["messages"], json!([]), "{waiting}");
+    assert_eq!(env.store.db().messages(&annie).unwrap().len(), 1);
+    assert_eq!(env.store.db().messages(&knuth).unwrap().len(), 1);
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_tell_once_two_concurrent_calls_with_one_key_write_once() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie = ensure_session(&env.app, "annie").await;
+    let knuth = ensure_session(&env.app, "knuth").await;
+    let outbox = outbox_for(&env);
+    let tell = outbox_tell("concurrent-key", "annie", "Concurrent.", true, false, 3.0 * 3600.0);
+    let (first, second) = tokio::join!(outbox.tell_once(tell.clone()), outbox.tell_once(tell));
+    first.expect("first concurrent tell_once");
+    second.expect("second concurrent tell_once");
+    let records = env.store.db().preferences_with_prefix(OUTBOX_PREFIX).unwrap();
+    assert_eq!(records.len(), 1, "{records:?}");
+    let annie_messages = env.store.db().messages(&annie).unwrap();
+    assert_eq!(annie_messages.len(), 1, "{annie_messages:?}");
+    let knuth_messages = env.store.db().messages(&knuth).unwrap();
+    assert_eq!(knuth_messages.len(), 1, "{knuth_messages:?}");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_tell_once_key_locks_do_not_block_other_keys() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let _annie = ensure_session(&env.app, "annie").await;
+    let _knuth = ensure_session(&env.app, "knuth").await;
+    let registry = nx_server::manager::registry(&env.runtime).expect("registry");
+    let outbox = OutboxService::new(env.store.clone(), registry.clone());
+    let annie_service = registry.service("annie").expect("annie service");
+    let guard = annie_service.lock.lock().await;
+    let slow = {
+        let outbox = outbox.clone();
+        let tell = outbox_tell("slow-key", "annie", "Slow.", false, false, 3.0 * 3600.0);
+        tokio::spawn(async move { outbox.tell_once(tell).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!slow.is_finished(), "the slow key waits for Annie's conversation");
+    let fast = tokio::time::timeout(
+        Duration::from_secs(2),
+        outbox.tell_once(outbox_tell("fast-key", "knuth", "Fast.", false, false, 3.0 * 3600.0)),
+    )
+    .await
+    .expect("another key is not blocked by the slow key's conversation");
+    fast.expect("fast tell_once");
+    drop(guard);
+    tokio::time::timeout(Duration::from_secs(2), slow)
+        .await
+        .expect("slow tell_once resumes")
+        .unwrap()
+        .expect("slow tell_once");
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_expire_seconds_override_waits_past_three_hours_and_names_its_hours() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let now = nx_base::time::now();
+    let seed = |id: &str, created: f64, expire_seconds: Option<f64>| {
+        let mut value = json!({
+            "id": id, "to": "owner", "agent": "annie", "text": format!("Annie: {id}"), "origin": "whatsapp",
+            "state": "waiting", "created": created, "message_id": null, "error": null
+        });
+        if let Some(seconds) = expire_seconds {
+            value["expire_seconds"] = json!(seconds);
+        }
+        env.store.db().set_preference(&format!("{OUTBOX_PREFIX}{id}"), Some(&value.to_string())).unwrap();
+    };
+    seed("outbox_ordinary", now - 3.0 * 3600.0 - 60.0, None);
+    seed("outbox_24h_waiting", now - 4.0 * 3600.0, Some(24.0 * 3600.0));
+    seed("outbox_24h_expired", now - 25.0 * 3600.0, Some(24.0 * 3600.0));
+    let (status, body) = get_json(&env.app, "/api/channel/outbox?origin=whatsapp").await;
+    assert_eq!(status, 200, "{body}");
+    let messages = body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1, "{body}");
+    assert_eq!(messages[0]["id"], json!("outbox_24h_waiting"));
+    let stored = |id: &str| -> Value {
+        serde_json::from_str(&env.store.db().preference(&format!("{OUTBOX_PREFIX}{id}")).unwrap().unwrap())
+            .unwrap()
+    };
+    assert_eq!(stored("outbox_ordinary")["state"], json!("failed"));
+    assert_eq!(stored("outbox_ordinary")["error"], json!("expired after 3 hours"));
+    assert_eq!(stored("outbox_24h_waiting")["state"], json!("waiting"));
+    assert_eq!(stored("outbox_24h_waiting")["expire_seconds"], json!(24.0 * 3600.0));
+    assert_eq!(stored("outbox_24h_expired")["state"], json!("failed"));
+    assert_eq!(stored("outbox_24h_expired")["error"], json!("expired after 24 hours"));
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_tell_once_for_knuth_appends_once() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let knuth = ensure_session(&env.app, "knuth").await;
+    let outbox = outbox_for(&env);
+    let tell = outbox_tell("knuth-key", "knuth", "It will rain.", true, false, 3.0 * 3600.0);
+    outbox.tell_once(tell.clone()).await.expect("tell_once");
+    outbox.tell_once(tell).await.expect("retry tell_once");
+    let knuth_messages = env.store.db().messages(&knuth).unwrap();
+    assert_eq!(knuth_messages.len(), 1, "{knuth_messages:?}");
+    assert_eq!(knuth_messages[0].origin.as_deref(), Some("automation"));
+    assert_eq!(message_text(&knuth_messages[0].message), "It will rain.");
+    let records = env.store.db().preferences_with_prefix(OUTBOX_PREFIX).unwrap();
+    assert_eq!(records.len(), 1, "{records:?}");
+    let record: Value = serde_json::from_str(&records[0].1).unwrap();
+    assert_eq!(record["text"], json!("Knuth: It will rain."));
+    let _ = env.app.shutdown().await;
+}
+
+#[tokio::test]
+async fn outbox_tell_once_retry_marks_the_conversations_holding_the_messages() {
+    let _lock = settings_lock().lock().await;
+    clean_routines();
+    let env = test_env();
+    configure_agents(&env.app, "codex/manager_demo").await;
+    let annie = ensure_session(&env.app, "annie").await;
+    let knuth = ensure_session(&env.app, "knuth").await;
+    let outbox = outbox_for(&env);
+    let tell = outbox_tell("taint-retry", "annie", "Tainted.", true, false, 3.0 * 3600.0);
+    outbox.tell_once(tell).await.expect("initial tell_once without taint");
+    // Simulates a crash after the appends but before the taint marks: the retry with tainted text
+    // must mark the conversations that already hold the appended messages.
+    let retry = outbox_tell("taint-retry", "annie", "Tainted.", true, true, 3.0 * 3600.0);
+    outbox.tell_once(retry).await.expect("tainted retry");
+    let tainted =
+        |id: &str| env.store.db().preference(&format!("manager.tainted.{id}")).unwrap().as_deref() == Some("1");
+    assert!(tainted(&annie), "the agent conversation holding the message is marked tainted");
+    assert!(tainted(&knuth), "Knuth's conversation holding the message is marked tainted");
+    assert_eq!(env.store.db().messages(&annie).unwrap().len(), 1);
+    assert_eq!(env.store.db().messages(&knuth).unwrap().len(), 1);
     let _ = env.app.shutdown().await;
 }
 

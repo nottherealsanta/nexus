@@ -5,6 +5,22 @@ use serde_json::json;
 use crate::common::{env, text};
 
 #[test]
+fn append_message_once_inserts_and_records_the_key_once() {
+    let env = env();
+    let db = env.store.db();
+    let message = text(Role::Assistant, "once");
+    let stored = db.append_message_once(&env.session, &message, Some("automation"), "key.one").unwrap().unwrap();
+    assert_eq!(stored.origin.as_deref(), Some("automation"));
+    assert_eq!(db.preference("key.one").unwrap().as_deref(), Some(stored.id.as_str()));
+    assert_eq!(db.append_message_once(&env.session, &message, Some("automation"), "key.one").unwrap(), None);
+    assert_eq!(db.messages(&env.session).unwrap().len(), 1);
+    let other = db.append_message_once(&env.session, &message, None, "key.two").unwrap().unwrap();
+    assert_ne!(other.id, stored.id);
+    assert_eq!(db.preference("key.two").unwrap().as_deref(), Some(other.id.as_str()));
+    assert_eq!(db.messages(&env.session).unwrap().len(), 2);
+}
+
+#[test]
 fn context_keeps_message_order_and_rejects_invalid_parts() {
     let env = env();
     let db = env.store.db();

@@ -613,6 +613,24 @@ impl Db {
         self.transaction(|| self.insert_message(session_id, message, now(), origin, notices))
     }
 
+    /// Append a message unless `key` was already recorded; the preference holds the stored message's id.
+    pub fn append_message_once(
+        &self,
+        session_id: &str,
+        message: &Message,
+        origin: Option<&str>,
+        key: &str,
+    ) -> Result<Option<StoredMessage>> {
+        self.transaction(|| {
+            if self.exists("select 1 from preference where name = ?", [key])? {
+                return Ok(None);
+            }
+            let stored = self.insert_message(session_id, message, now(), origin, &[])?;
+            self.set_preference(key, Some(&stored.id))?;
+            Ok(Some(stored))
+        })
+    }
+
     /// Add one part at the end of an already stored message and return the updated row.
     pub fn append_message_part(&self, message_id: &str, part: &Part) -> Result<StoredMessage> {
         self.transaction(|| {

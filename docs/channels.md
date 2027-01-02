@@ -100,6 +100,11 @@ Knuth's current conversation (see [automations.md](automations.md#general-agent-
 the conversation is busy or between a tool call and its result, creates the conversation if needed, and is separate
 from the outbox report.
 
+Core can also send a message exactly once under a caller's key: the outbox record id and the conversation append
+preferences are derived from that key, so retrying the same key after a partial failure finishes only the missing
+steps and concurrent calls do not duplicate it. Such records can carry their own `expire_seconds` (a record without
+one expires after three hours, as above), and expiry names that record's own hours.
+
 ## Chat sessions
 
 Channel messages for a chat share one current session per `(origin, chat.id)`, stored as a `chat` session and mapped
