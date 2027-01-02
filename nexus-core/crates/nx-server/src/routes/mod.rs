@@ -62,6 +62,7 @@ pub const RUST_ONLY: &[(&str, &str)] = &[
     ("POST", "/api/ticket/{id}/comment"),
     ("POST", "/api/ticket/{id}/start"),
     ("POST", "/api/ticket/{id}/answer"),
+    ("POST", "/api/ticket/{id}/undo"),
     ("GET", "/api/ticket/{id}/file/{name}"),
 ];
 
@@ -844,6 +845,12 @@ pub fn specs() -> Vec<RouteSpec> {
             pattern: "/api/ticket/{id}/answer",
             wrapped: true,
             handler: tickets::ticket_answer,
+        },
+        RouteSpec {
+            methods: POST,
+            pattern: "/api/ticket/{id}/undo",
+            wrapped: true,
+            handler: tickets::ticket_undo,
         },
         RouteSpec {
             methods: GET,

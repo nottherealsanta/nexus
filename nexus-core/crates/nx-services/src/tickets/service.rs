@@ -36,11 +36,21 @@ struct KeyEntry {
 struct Index {
     projects: BTreeMap<String, KeyEntry>,
     global: KeyEntry,
+    /// The To do tickets in the order the user dragged them into; others stand above, newest first.
+    order: Vec<String>,
+}
+
+/// What one change by the user replaced, so that it can be taken back while nothing else has changed the ticket.
+struct Undo {
+    revision: String,
+    text: String,
+    order: Vec<String>,
+    order_after: Vec<String>,
 }
 
 impl Default for Index {
     fn default() -> Self {
-        Self { projects: BTreeMap::new(), global: KeyEntry { key: "GEN".into(), next: 1 } }
+        Self { projects: BTreeMap::new(), global: KeyEntry { key: "GEN".into(), next: 1 }, order: Vec::new() }
     }
 }
 
@@ -59,6 +69,8 @@ struct Inner {
     attention: Option<Arc<Attention>>,
     discovery: Mutex<Discovery>,
     write: Mutex<()>,
+    /// The last change by the user of each ticket, until Core restarts.
+    undo: Mutex<HashMap<String, Undo>>,
     ticket_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     session_state: Mutex<HashMap<String, Value>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -169,6 +181,17 @@ fn load(root: &Path, known: &HashMap<String, (String, String)>) -> files::Found 
     found
 }
 
+/// The goal's first paragraph on one line, for a card.
+fn about(goal: &str) -> String {
+    let first = goal.trim_start().split("\n\n").next().unwrap_or_default();
+    let line = first.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > 400 { line.chars().take(399).chain(['…']).collect() } else { line }
+}
+
+fn user_entry(now: f64, text: &str) -> LogEntry {
+    LogEntry { time: local_strftime("%Y-%m-%d %H:%M", now), by: "user".into(), text: text.into(), images: Vec::new() }
+}
+
 fn atomic_write(path: &Path, text: &str) -> Result<()> {
     let io = |e: std::io::Error| CoreError::Internal(format!("{e}: {}", path.display()));
     if let Some(parent) = path.parent() {
@@ -211,6 +234,7 @@ impl TicketService {
             attention: options.attention,
             discovery: Mutex::default(),
             write: Mutex::default(),
+            undo: Mutex::default(),
             ticket_locks: Mutex::default(),
             session_state: Mutex::default(),
             task: Mutex::default(),
@@ -529,6 +553,7 @@ impl TicketService {
             "status": ticket.status,
             "needs_you": needs,
             "now": ticket.now,
+            "about": about(&ticket.goal),
             "checks": {"done": ticket.done_when.iter().filter(|c| c.done).count(), "total": ticket.done_when.len()},
             "session": session,
             "worktree": ticket.worktree,
@@ -541,6 +566,8 @@ impl TicketService {
             "created": ticket.created,
             "updated": ticket.updated,
             "done_at": ticket.done_at,
+            "archived": ticket.archived,
+            "position": null,
             "revision": ticket.revision,
             "error": null,
         })
@@ -556,6 +583,7 @@ impl TicketService {
             "status": problem.status,
             "needs_you": null,
             "now": "",
+            "about": "",
             "checks": {"done": 0, "total": 0},
             "session": null,
             "worktree": null,
@@ -568,6 +596,8 @@ impl TicketService {
             "created": 0.0,
             "updated": 0.0,
             "done_at": null,
+            "archived": null,
+            "position": null,
             "revision": problem.revision,
             "error": problem.error,
         })
@@ -584,6 +614,9 @@ impl TicketService {
         list.sort_by(|a, b| {
             status_rank(a).cmp(&status_rank(b)).then_with(|| {
                 let rank = status_rank(a);
+                if let (Some(x), Some(y)) = (a["position"].as_u64(), b["position"].as_u64()) {
+                    return x.cmp(&y);
+                }
                 if rank == 1 {
                     let an = !a["needs_you"].is_null();
                     let bn = !b["needs_you"].is_null();
@@ -615,6 +648,7 @@ impl TicketService {
     pub fn listing(&self, project: Option<&str>) -> Result<Vec<Value>> {
         self.reload(false)?;
         let found = self.found();
+        let order = Self::todo_order(&found, &Self::load_index(&self.root()?).order);
         let mut out = Vec::new();
         for ticket in found.tickets.values() {
             let keep = match project {
@@ -623,7 +657,9 @@ impl TicketService {
                 Some(id) => ticket.project.as_deref() == Some(id),
             };
             if keep {
-                out.push(self.summary_value(ticket));
+                let mut value = self.summary_value(ticket);
+                value["position"] = json!(order.iter().position(|id| *id == ticket.id));
+                out.push(value);
             }
         }
         for problem in found.problems.values() {
@@ -648,6 +684,8 @@ impl TicketService {
         drop(discovery);
         if let Some(ticket) = ticket {
             let mut out = self.summary_value(&ticket);
+            let order = Self::todo_order(&self.found(), &Self::load_index(&self.root()?).order);
+            out["position"] = json!(order.iter().position(|id| *id == ticket.id));
             let map = out.as_object_mut().expect("summary object");
             map.insert("goal".into(), json!(ticket.goal));
             map.insert(
@@ -726,8 +764,12 @@ impl TicketService {
             && let (Some(gkey), Some(gnext)) =
                 (global.get("key").and_then(Value::as_str), global.get("next").and_then(Value::as_u64))
         {
-            let mut index =
-                Index { projects: BTreeMap::new(), global: KeyEntry { key: gkey.to_owned(), next: gnext.max(1) } };
+            let order = map.get("order").and_then(Value::as_array).into_iter().flatten();
+            let mut index = Index {
+                projects: BTreeMap::new(),
+                global: KeyEntry { key: gkey.to_owned(), next: gnext.max(1) },
+                order: order.filter_map(|id| id.as_str().map(str::to_owned)).collect(),
+            };
             for (pid, entry) in projects {
                 if let Value::Object(entry) = entry
                     && let (Some(key), Some(next)) =
@@ -789,6 +831,7 @@ impl TicketService {
         let value = json!({
             "projects": Value::Object(projects),
             "global": {"key": index.global.key, "next": index.global.next},
+            "order": index.order,
         });
         let text =
             format!("{}\n", serde_json::to_string_pretty(&value).map_err(|e| CoreError::Internal(e.to_string()))?);
@@ -831,11 +874,81 @@ impl TicketService {
         atomic_write(&root.join(format!("{}.md", ticket.id)), &text)
     }
 
+    /// Every To do ticket, top first: those the user never placed (newest first), then the placed ones in order.
+    fn todo_order(found: &files::Found, placed: &[String]) -> Vec<String> {
+        let mut todo: Vec<&Ticket> =
+            found.tickets.values().filter(|t| t.status == "todo" && t.archived.is_none()).collect();
+        let place = |t: &Ticket| placed.iter().position(|id| *id == t.id);
+        todo.sort_by(|a, b| match (place(a), place(b)) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (None, None) => b.created.total_cmp(&a.created).then_with(|| a.id.cmp(&b.id)),
+        });
+        todo.into_iter().map(|t| t.id.clone()).collect()
+    }
+
+    /// Put a To do ticket right before or after another one.
+    fn place_locked(&self, root: &Path, id: &str, other: &str, after: bool) -> Result<()> {
+        let mut index = Self::load_index(root);
+        let mut order = Self::todo_order(&self.found(), &index.order);
+        if !order.iter().any(|x| x == id) {
+            return Err(CoreError::Invalid("only a To do ticket has a place in the list".into()));
+        }
+        if id == other {
+            return Ok(());
+        }
+        order.retain(|x| x != id);
+        let at = order
+            .iter()
+            .position(|x| x == other)
+            .ok_or_else(|| CoreError::conflict(format!("ticket {other} is no longer in To do")))?;
+        order.insert(at + usize::from(after), id.to_owned());
+        index.order = order;
+        Self::save_index(root, &index)
+    }
+
+    /// Take back the user's last move, archive or reorder of a ticket, as long as nothing has changed it since.
+    pub fn undo(&self, id: &str, revision: &str) -> Result<Value> {
+        files::check_id(id).map_err(CoreError::Invalid)?;
+        {
+            let _guard = lock(&self.0.write);
+            let root = self.root()?;
+            let gone = || CoreError::conflict(format!("ticket {id} changed; this can no longer be undone"));
+            let current = Self::read_fresh(&root, id)?;
+            let mut kept = lock(&self.0.undo);
+            let entry = kept.get(id).ok_or_else(gone)?;
+            if entry.revision != revision || current.revision != revision {
+                return Err(gone());
+            }
+            if files::revision_of(&entry.text) != revision {
+                atomic_write(&root.join(format!("{id}.md")), &entry.text)?;
+            }
+            let mut index = Self::load_index(&root);
+            if index.order == entry.order_after && index.order != entry.order {
+                index.order = entry.order.clone();
+                Self::save_index(&root, &index)?;
+            }
+            kept.remove(id);
+            drop(kept);
+            self.reload(true)?;
+        }
+        self.publish_ids(vec![id.to_owned()]);
+        self.detail(id)
+    }
+
     fn update_ticket<F>(&self, id: &str, f: F) -> Result<()>
     where
         F: FnOnce(&mut Ticket, &Self, f64) -> Result<()>,
     {
         let _guard = lock(&self.0.write);
+        self.update_ticket_locked(id, f)
+    }
+
+    fn update_ticket_locked<F>(&self, id: &str, f: F) -> Result<()>
+    where
+        F: FnOnce(&mut Ticket, &Self, f64) -> Result<()>,
+    {
         let root = self.root()?;
         let path = root.join(format!("{id}.md"));
         let mut ticket = Self::read_fresh(&root, id)?;
@@ -1014,6 +1127,7 @@ impl TicketService {
             created: now,
             updated: now,
             done_at: None,
+            archived: None,
             goal,
             done_when,
             now: String::new(),
@@ -1036,7 +1150,39 @@ impl TicketService {
     pub fn patch(&self, id: &str, body: &Value) -> Result<Value> {
         let map = body.as_object().ok_or_else(|| CoreError::Invalid("body must be a JSON object".into()))?;
         let revision = map.get("revision").and_then(Value::as_str).map(str::to_owned);
-        self.update_ticket(id, |ticket, _service, now| {
+        let neighbour = |key: &str| match map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(other)) => Ok(Some(other.clone())),
+            Some(_) => Err(CoreError::Invalid(format!("{key} must be a ticket id"))),
+        };
+        let place = match (neighbour("before")?, neighbour("after")?) {
+            (Some(_), Some(_)) => return Err(CoreError::Invalid("give before or after, not both".into())),
+            (Some(other), None) => Some((other, false)),
+            (None, Some(other)) => Some((other, true)),
+            (None, None) => None,
+        };
+        let _guard = lock(&self.0.write);
+        let root = self.root()?;
+        let old = Self::read_fresh(&root, id)?;
+        let old_text = std::fs::read_to_string(root.join(format!("{id}.md")))
+            .map_err(|e| CoreError::Internal(format!("{e}: {id}.md")))?;
+        let old_order = Self::load_index(&root).order;
+        if let Some((other, _)) = &place {
+            // Checked before anything is written, so that a refused place does not leave half a move.
+            let status = map.get("status").and_then(Value::as_str).unwrap_or(&old.status);
+            if status != "todo" {
+                return Err(CoreError::Invalid("only a To do ticket has a place in the list".into()));
+            }
+            if other != id && !Self::todo_order(&self.found(), &old_order).contains(other) {
+                return Err(CoreError::conflict(format!("ticket {other} is no longer in To do")));
+            }
+        }
+        // A new place alone leaves the ticket's file as it is.
+        let edits = map.keys().any(|key| !matches!(key.as_str(), "before" | "after" | "revision"));
+        if !edits && revision.as_ref().is_some_and(|revision| *revision != old.revision) {
+            return Err(CoreError::conflict(format!("ticket {id} changed")));
+        }
+        let change = |ticket: &mut Ticket, _service: &Self, now: f64| {
             if let Some(revision) = &revision
                 && ticket.revision != *revision
             {
@@ -1132,8 +1278,55 @@ impl TicketService {
                     .ok_or_else(|| CoreError::Invalid("run_in must be checkout or worktree".into()))?;
                 ticket.run_in = run_in.to_owned();
             }
+            match map.get("archived") {
+                None => {
+                    // A ticket moved to a column is back on the board.
+                    if map.contains_key("status") {
+                        ticket.archived = None;
+                    }
+                }
+                Some(Value::Bool(true)) => {
+                    if let Some(session) = ticket.current_session()
+                        && self.0.core.is_running(session)
+                    {
+                        return Err(CoreError::conflict(format!("ticket {id} has a busy session")));
+                    }
+                    if ticket.archived.is_none() {
+                        ticket.archived = Some(now);
+                        ticket.log.push(user_entry(now, "Archived"));
+                    }
+                }
+                Some(Value::Bool(false)) => {
+                    // A done ticket is also archived by its age, so it gets a new day on the board.
+                    if ticket.status == "done" {
+                        ticket.done_at = Some(now);
+                    }
+                    ticket.archived = None;
+                    ticket.log.push(user_entry(now, "Restored"));
+                }
+                Some(_) => return Err(CoreError::Invalid("archived must be true or false".into())),
+            }
             Ok(())
-        })?;
+        };
+        if edits {
+            self.update_ticket_locked(id, change)?;
+        }
+        if let Some((other, after)) = &place {
+            self.place_locked(&root, id, other, *after)?;
+        }
+        if place.is_some() || map.contains_key("status") || map.contains_key("archived") {
+            let entry = Undo {
+                revision: Self::read_fresh(&root, id)?.revision,
+                text: old_text,
+                order: old_order,
+                order_after: Self::load_index(&root).order,
+            };
+            lock(&self.0.undo).insert(id.to_owned(), entry);
+        }
+        drop(_guard);
+        if place.is_some() {
+            self.publish_ids(vec![id.to_owned()]);
+        }
         self.detail(id)
     }
 
@@ -1248,6 +1441,7 @@ impl TicketService {
         let images = images.to_vec();
         self.update_ticket(id, |ticket, _service, now| {
             ticket.needs_you = Some(kind.clone());
+            ticket.archived = None;
             ticket.asked = Some(now);
             ticket.question = question.clone();
             ticket.options = options.clone();
@@ -1369,6 +1563,7 @@ impl TicketService {
             }
             ticket.status = "in_progress".into();
             ticket.done_at = None;
+            ticket.archived = None;
             let clear = match clear_question {
                 QuestionClear::Never => false,
                 QuestionClear::Always => true,
@@ -1436,12 +1631,16 @@ impl TicketService {
                     "session {session_id} already has ticket {other} in progress"
                 )));
             }
-            if ticket.current_session() != Some(session_id) || ticket.status != "in_progress" {
+            if ticket.current_session() != Some(session_id)
+                || ticket.status != "in_progress"
+                || ticket.archived.is_some()
+            {
                 let now = self.now();
                 ticket.sessions.retain(|s| s != session_id);
                 ticket.sessions.push(session_id.to_owned());
                 ticket.status = "in_progress".into();
                 ticket.done_at = None;
+                ticket.archived = None;
                 ticket.log.push(LogEntry {
                     time: local_strftime("%Y-%m-%d %H:%M", now),
                     by: "nexus".into(),

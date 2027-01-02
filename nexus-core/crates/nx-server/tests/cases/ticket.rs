@@ -290,6 +290,17 @@ async fn ticket_routes_create_list_patch_comment_hand_edit_picture_and_delete() 
     assert_eq!(commented["log"].as_array().unwrap().last().unwrap()["by"], "user");
     assert_eq!(commented["log"].as_array().unwrap().last().unwrap()["text"], "Looks good");
 
+    // Archived and taken back through the routes.
+    let (status, archived) = send(app, "PATCH", &format!("/api/ticket/{id}"), json!({"archived": true})).await;
+    assert_eq!(status, 200, "{archived}");
+    assert!(archived["archived"].is_number() && archived["position"].is_null());
+    let undo = json!({"revision": archived["revision"]});
+    let (status, back) = send(app, "POST", &format!("/api/ticket/{id}/undo"), undo.clone()).await;
+    assert_eq!(status, 200, "{back}");
+    assert!(back["archived"].is_null() && back["position"].is_number());
+    let (status, again) = send(app, "POST", &format!("/api/ticket/{id}/undo"), undo).await;
+    assert_eq!(status, 409, "{again}");
+
     // A hand edit is noticed on the next listing without a restart.
     let path = home().join("tickets").join(format!("{id}.md"));
     let text = std::fs::read_to_string(&path).unwrap();

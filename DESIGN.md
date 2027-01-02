@@ -184,19 +184,22 @@ Your message is a flat band with a 2 px rule at its left. The agent's reply is p
 
 Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop it is a tab, pinned first in every project.
 
-- **Three columns:** To do | Needs you, Working, Paused | Done. The middle one is wider. Paused is begun work that no agent
-  and no shell is at. There is no "In progress" heading.
-- **Weight follows urgency:** needs-you cards are filled, the other cards are only outlined, to-do tickets are plain rows
-  with thin lines and titles of up to two lines, done tickets are dimmed rows with "NEX-14 · Today", the date under the number when the board is narrow.
-- **Done is the last day.** Older tickets are under "Archived 47", a closed row below Done that opens in place.
-- **Needs-you card:** diamond, title, waiting time; the question; "Decision · NEX-14" and the ticks `1/2`.
-- **Working or paused card:** dots while an agent works, title, time; two lines of where it stands (Now); id, branch or
-  worktree if not main, ticks, shells, browser tabs, subagents. The dots move while its agent or any subagent works; with only
-  a shell left running it has the session row's shell mark, and counts as working. The project is named only where tickets of several projects are shown.
-- **Ticket**, a modal over the board, 940 × 740 at most. Under the title, one line says its state in words. At the left is
-  what goes on: the question and its answer, Now, Done when, What happened. At the right is its background: Sessions, Goal,
-  Decisions, Workspace. In a narrow window the background follows below. The next step (Start, Continue, Open session) is
-  fixed at the bottom with its message box. Options are bordered rows with a radio mark, and "Recommended" in grey.
+- **Three columns:** To do | In progress | Done, of equal width and at least 262. In progress has what needs you on top,
+  longest waiting first, then what is being worked on, then what is paused, without headings between them.
+- **Column:** a tray a step off the page (`surface.sidebar` dark, `surface.panel` light), corner 10, with a mark, its name and its
+  count. It is as high as its cards and scrolls on its own; an empty one is a single quiet line.
+- **One card for every state**, so that the board reads evenly: 148 high, corner 8, the same fill and brightness whether to do,
+  in progress or done. Title of up to two lines, then what matters now: the question, where it stands (Now), or what it is for.
+  The foot has the state's mark and words with their time ("Decision · 40m", "Working · 2m", "Done · 2h"), then what runs (subagents, shells, browser
+  tabs), the id and the ticks `✓ 1/3`. Only the mark is coloured: the amber diamond, and the dots while an agent works.
+- **Done is the last day.** Older and put away tickets are under "Archived 47", a closed row below Done that opens in place.
+- **Changing a ticket:** drag its card, or use its `⋯` or right-click menu. A line shows the place in To do; another column lights up
+  as a whole. Every move can be undone from a message at the bottom; only Delete asks first.
+- **Ticket**, a modal over the board, 960 × 760 at most, corner 10, a step under its cards. Its bar has the id, the previous and next ticket and the menu; its
+  state under the title opens the same menu. At the left is what goes on: the question, Now, Goal, What happened. At the right,
+  290 wide, its background: Done when, which can be ticked, Details, Decisions. In a window under 760 the background follows below.
+  There is one text box: in the question's card while it waits for you, otherwise fixed at the bottom beside Comment and the next
+  step (Start, Continue, Open session). Options are bordered rows with their number key, and "Recommended" in grey.
   Where the next step starts a session, its agent, model and effort stand before the button, drawn as in the composer.
 - **New ticket**: type straight onto the panel, without boxes or labels. The project is in the header; Create and Create
   and start are the same size, with Mic before them. Speech appears in the goal as it is spoken. Agent, model and effort are
@@ -212,7 +215,7 @@ Work that outlives a session ([plan 102](plans/102-tickets.md)). On the desktop 
 - **New session, New ticket, pickers and menus** are sheets from the bottom: drag down or tap above to close.
 - **Conversation:** tool calls that finished are one sentence; the running one is a line of its own. Files are in the
   `⋯` menu.
-- **Board** is one list: Needs you, Working, To do, Done. A ticket is a page with its answer fixed at the bottom.
+- **Board** is one list of the same cards: In progress, To do, Done. A card is moved from its `⋯` menu. A ticket is a page with its answer fixed at the bottom.
 - **Manager:** a small dot field, 72 × 18, in the title bar, still unless it is listening or speaking. On the desktop it
   stays as it was.
 

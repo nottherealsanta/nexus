@@ -1383,3 +1383,106 @@ async fn chat_and_manager_sessions_never_get_ticket_links_tools_or_route_effects
         assert!(refused.contains("root sessions"), "{kind}: {refused}");
     }
 }
+
+fn listed(fix: &Fixture, status: &str) -> Vec<String> {
+    let rows = fix.service.listing(None).unwrap();
+    rows.iter()
+        .filter(|r| r["status"] == status && r["archived"].is_null())
+        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn to_do_keeps_the_order_it_is_dragged_into_and_new_tickets_come_first() {
+    let fix = Fixture::new();
+    for title in ["one", "two", "three"] {
+        fix.create(title);
+        fix.clock.advance(10.0);
+    }
+    assert_eq!(listed(&fix, "todo"), ["GEN-3", "GEN-2", "GEN-1"]);
+    let file = |id: &str| std::fs::read_to_string(fix.root().join(format!("{id}.md"))).unwrap();
+    let before = file("GEN-1");
+    fix.service.patch("GEN-2", &json!({"goal": "First\nparagraph.\n\nSecond."})).unwrap();
+    let detail = fix.service.patch("GEN-1", &json!({"before": "GEN-2"})).unwrap();
+    assert_eq!(fix.service.detail("GEN-2").unwrap()["about"], "First paragraph.");
+    assert_eq!(detail["position"], 1);
+    assert_eq!(listed(&fix, "todo"), ["GEN-3", "GEN-1", "GEN-2"]);
+    assert_eq!(file("GEN-1"), before, "a new place does not touch the ticket");
+    fix.service.patch("GEN-3", &json!({"after": "GEN-2"})).unwrap();
+    assert_eq!(listed(&fix, "todo"), ["GEN-1", "GEN-2", "GEN-3"]);
+    fix.clock.advance(10.0);
+    fix.create("four");
+    assert_eq!(listed(&fix, "todo"), ["GEN-4", "GEN-1", "GEN-2", "GEN-3"], "the order survives a new ticket");
+
+    // A move takes its place in the same request; a place that is gone changes nothing.
+    fix.service.patch("GEN-2", &json!({"status": "done"})).unwrap();
+    assert_err_contains(fix.service.patch("GEN-1", &json!({"title": "No", "before": "GEN-2"})), "no longer in To do");
+    assert_eq!(fix.service.detail("GEN-1").unwrap()["title"], "one");
+    assert_err_contains(fix.service.patch("GEN-1", &json!({"status": "done", "before": "GEN-3"})), "only a To do");
+    let back = fix.service.patch("GEN-2", &json!({"status": "todo", "before": "GEN-4"})).unwrap();
+    assert_eq!(back["position"], 0);
+    assert_eq!(listed(&fix, "todo")[0], "GEN-2");
+}
+
+#[test]
+fn archiving_hides_a_ticket_until_it_is_restored_moved_or_asks() {
+    let fix = Fixture::new();
+    let project = fix.project("archive");
+    let session = fix.session(&project, "Worker");
+    let id = fix.create("Put away");
+    let detail = fix.service.patch(&id, &json!({"archived": true})).unwrap();
+    assert!(detail["archived"].is_number() && detail["position"].is_null() && detail["status"] == "todo");
+    assert!(std::fs::read_to_string(fix.root().join(format!("{id}.md"))).unwrap().contains("\narchived: "));
+    fix.service.patch(&id, &json!({"now": "Edited while away."})).unwrap();
+    assert!(!fix.service.detail(&id).unwrap()["archived"].is_null(), "an edit does not bring it back");
+
+    let restored = fix.service.patch(&id, &json!({"archived": false})).unwrap();
+    assert!(restored["archived"].is_null() && restored["position"] == 0);
+    fix.service.patch(&id, &json!({"archived": true})).unwrap();
+    assert!(fix.service.patch(&id, &json!({"status": "in_progress"})).unwrap()["archived"].is_null());
+    fix.service.patch(&id, &json!({"archived": true})).unwrap();
+    assert!(fix.service.set_question(&id, "decision", "Now?", &[], None, &[]).unwrap()["archived"].is_null());
+    fix.service.patch(&id, &json!({"archived": true})).unwrap();
+    assert!(fix.service.take(&id, &session).unwrap()["archived"].is_null());
+
+    fix.core.state.lock().unwrap().running.insert(session.clone());
+    assert_err_contains(fix.service.patch(&id, &json!({"archived": true})), "busy session");
+    fix.core.state.lock().unwrap().running.remove(&session);
+
+    // A done ticket is also put away by its age, so restoring gives it a new day.
+    fix.service.patch(&id, &json!({"status": "done"})).unwrap();
+    let done = fix.service.detail(&id).unwrap()["done_at"].as_f64().unwrap();
+    fix.clock.advance(200_000.0);
+    assert!(fix.service.patch(&id, &json!({"archived": false})).unwrap()["done_at"].as_f64().unwrap() > done);
+}
+
+#[test]
+fn undo_puts_back_the_file_the_question_and_the_place_but_never_a_later_change() {
+    let fix = Fixture::new();
+    for title in ["one", "two", "three"] {
+        fix.create(title);
+        fix.clock.advance(10.0);
+    }
+    let file = |id: &str| std::fs::read_to_string(fix.root().join(format!("{id}.md"))).unwrap();
+    fix.service.patch("GEN-1", &json!({"status": "in_progress"})).unwrap();
+    fix.service.set_question("GEN-1", "review", "Good?", &["Yes".into(), "No".into()], Some(1), &[]).unwrap();
+    let asked = file("GEN-1");
+    fix.clock.advance(5.0);
+    let accepted = fix.service.patch("GEN-1", &json!({"status": "done"})).unwrap();
+    assert!(accepted["needs_you"].is_null());
+    let revision = accepted["revision"].as_str().unwrap().to_owned();
+    let back = fix.service.undo("GEN-1", &revision).unwrap();
+    assert_eq!(back["needs_you"]["question"], "Good?");
+    assert_eq!(file("GEN-1"), asked, "the file is exactly as before");
+    assert_err_contains(fix.service.undo("GEN-1", &revision), "no longer be undone");
+
+    let moved = fix.service.patch("GEN-3", &json!({"after": "GEN-2"})).unwrap();
+    assert_eq!(listed(&fix, "todo"), ["GEN-2", "GEN-3"]);
+    fix.service.undo("GEN-3", moved["revision"].as_str().unwrap()).unwrap();
+    assert_eq!(listed(&fix, "todo"), ["GEN-3", "GEN-2"]);
+
+    let archived = fix.service.patch("GEN-2", &json!({"archived": true})).unwrap();
+    fix.service.comment("GEN-2", "Said afterwards").unwrap();
+    assert_err_contains(fix.service.undo("GEN-2", archived["revision"].as_str().unwrap()), "no longer be undone");
+    assert!(file("GEN-2").contains("Said afterwards"));
+}

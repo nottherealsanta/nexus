@@ -106,6 +106,22 @@ pub fn ticket_answer(app: Arc<App>, mut ctx: Ctx) -> Reply {
     })
 }
 
+pub fn ticket_undo(app: Arc<App>, mut ctx: Ctx) -> Reply {
+    Box::pin(async move {
+        let server = services(&app)?;
+        let id = ctx.param("id").to_owned();
+        let body = ctx.body().await?;
+        let revision = body
+            .get("revision")
+            .and_then(Value::as_str)
+            .ok_or_else(|| CoreError::Invalid("revision is required".into()))?
+            .to_owned();
+        let service = server.tickets.clone();
+        let detail = blocking(move || service.undo(&id, &revision)).await?;
+        Ok(HttpResponse::json(200, &detail))
+    })
+}
+
 pub fn ticket_file(app: Arc<App>, ctx: Ctx) -> Reply {
     Box::pin(async move {
         let server = services(&app)?;

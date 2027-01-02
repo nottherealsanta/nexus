@@ -2115,7 +2115,8 @@ the file, ids, pictures and limits. A ticket id is `<KEY>-<n>` (`GEN-<n>` withou
 | `GET /api/ticket?project=<id>\|global` | — | `{tickets: [summary]}`; without `project`, every ticket; `project=global` only tickets without a project |
 | `POST /api/ticket` | `{title, goal?, project?, done_when?, agent?, model?, effort?, run_in?}` | `201` with the detail; `400` for a limit or invalid field |
 | `GET /api/ticket/{id}` | — | the detail; a broken file carries `error` |
-| `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in`; `revision?` | the detail; `409` when `revision` is stale; `400` for a limit or a broken file |
+| `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in, archived: true\|false, before\|after: "<id>"`; `revision?` | the detail; `409` when `revision` is stale; `400` for a limit or a broken file. `archived: true` puts the ticket away whatever its status (`409` while its current session is busy); `before` and `after` place a To do ticket next to another one |
+| `POST /api/ticket/{id}/undo` | `{revision}`: the revision the change returned | the detail, as before the last `PATCH`; `409` once anything else changed the ticket, or after Core restarted |
 | `DELETE /api/ticket/{id}` | — | `{deleted}`; sessions and worktrees stay; `409` while its current session is busy |
 | `POST /api/ticket/{id}/comment` | `{text}` | the detail; the log gets a `user` entry |
 | `POST /api/ticket/{id}/start` | `{agent?, model?, effort?, run_in?, directory?, text?}` | `{ticket, session, created}`; sends to the idle current session or creates a new one; `409` while its current session is busy; a global ticket that was never started needs `directory` for a new session, otherwise the latest earlier session's project and directory are used |
@@ -2123,7 +2124,9 @@ the file, ids, pictures and limits. A ticket id is `<KEY>-<n>` (`GEN-<n>` withou
 | `GET /api/ticket/{id}/file/{name}` | — | the picture in `tickets/files/<ID>/`; only a plain file name inside that folder is served |
 
 A summary is `{id, title, project_id, project_name, status, needs_you, now, checks: {done, total}, session: {id, title,
-busy, archived} | null, worktree, branch, plan, agent, model, effort, run_in, created, updated, done_at, revision, error}`.
+busy, archived} | null, worktree, branch, plan, agent, model, effort, run_in, created, updated, done_at, about, archived, position, revision, error}`.
+`about` is the goal's first paragraph, cut to 400 characters. `archived` is when the user put the ticket away, or `null`;
+`position` is its place in To do from 0, or `null` elsewhere.
 `needs_you` is `{kind, question, options, recommended, images, asked}` or `null`; `kind` is `decision`, `review`,
 `blocked`, or the derived `session` while the current session waits on a question or approval. A broken file is listed
 with its `id`, `error`, project from its readable `project:` line or its file-name key through `index.json` (`null`
@@ -2134,7 +2137,8 @@ The detail adds `goal`, `done_when: [{text, done}]`, `decisions: [{date, text}]`
 (oldest first), `sessions: [{id, title, busy, archived, created}]`, `path` and `other` (unknown sections as Markdown).
 `start` and `answer` return the ticket detail, its current session summary and whether a new session was created.
 Limits are refused with a message naming the limit. Order within a column: In progress has Needs you first (longest
-waiting on top), then busy, then latest update; To do is newest first; Done is latest first.
+waiting on top), then busy, then latest update; To do is by `position` (tickets the user never
+placed first, newest on top); Done is latest first.
 
 Event (no session): `ticket.updated {ids}` after any change, including a hand edit, a deletion and a change of the
 linked current session's state. After a turn it is published only once the turn is over and the session is idle.

@@ -8,7 +8,8 @@ repositories, in `~/.nexus/tickets/` (`$NEXUS10_HOME/tickets/`), so worktrees do
 
 `tickets/<ID>.md` is flat. The id is `<KEY>-<n>`: `KEY` is the first three letters of the project's name, upper case,
 with a digit when another project has the same key; `GEN` is for tickets of no project. `tickets/index.json` keeps each
-project's key and next number so a deleted id is not reused; a missing index is rebuilt from the files. Pictures are
+project's key and next number so a deleted id is not reused, and the order the user gave the To do tickets; a missing
+index is rebuilt from the files, without that order. Pictures are
 copied to `tickets/files/<ID>/`.
 
 ```markdown
@@ -27,6 +28,7 @@ branch: session-search
 sessions: [ses_…, ses_…]     # oldest first; the last one is current
 created: …
 updated: …
+archived: …                  # when the user put it away; absent otherwise. Its status stays
 ---
 ## Goal
 What the user asked for, in their words.
@@ -65,6 +67,15 @@ noticed by file size and mtime, so they appear in the listing and publish `ticke
 that does not parse is listed with its `error`, its project from a readable `project:` line or else the key in its
 name through `index.json` (null only for `GEN` or an unknown key), its title and status from before it broke (else its
 id and `todo`), and is never overwritten.
+
+## Archive, order and undo
+
+The user can put a ticket of any status away and restore it; the `ticket` tool's `list` leaves it out, and the
+forgotten-update notice skips it. Starting, continuing or answering it, a status change, or its agent's next update
+brings it back. Core logs Archived and Restored. An agent at work blocks archiving and deleting.
+
+To do keeps the user's order; new tickets come on top. The last move, order, archive or restore of each ticket can be undone until
+something else changes that ticket or Core restarts; Undo also removes its log entry.
 
 ## The `ticket` tool
 

@@ -234,6 +234,7 @@ impl Services for ServerServices {
             "status": detail["status"],
             "needs_you": detail["needs_you"],
             "updated": detail["updated"],
+            "archived": detail["archived"],
         }))
     }
 

@@ -95,7 +95,8 @@ pub fn render_brief_with_note(detail: &Value, note: Option<&str>) -> String {
     if let Some(error) = detail["error"].as_str().filter(|e| !e.is_empty()) {
         out.push_str(&format!("Error: {error}\n"));
     }
-    out.push_str(&format!("Status: {}\n", text(&detail["status"])));
+    let archived = if detail["archived"].is_null() { "" } else { " (archived by the user)" };
+    out.push_str(&format!("Status: {}{archived}\n", text(&detail["status"])));
     if let Some(project) = detail["project_name"].as_str().filter(|p| !p.is_empty()) {
         out.push_str(&format!("Project: {project}\n"));
     }
@@ -269,6 +270,8 @@ fn list_sync(service: &TicketService, session: &Session, args: &Value) -> Result
         _ => None,
     };
     let mut rows = service.listing(project)?;
+    // The user put these away.
+    rows.retain(|row| row["archived"].is_null());
     if status.is_some() {
         rows.retain(|row| row["status"].as_str() == status.as_deref());
     }
@@ -398,6 +401,7 @@ fn update_sync(service: &TicketService, session: &Session, args: &Value) -> Resu
         if let Some(status) = status {
             ticket.status = status;
             ticket.done_at = None;
+            ticket.archived = None;
         }
         if log.is_some() || !names.is_empty() {
             let text = log.unwrap_or_default();
@@ -464,6 +468,7 @@ fn ask_sync(service: &TicketService, session: &Session, args: &Value) -> Result<
         ticket.status = "in_progress".into();
         ticket.done_at = None;
         ticket.needs_you = Some(kind);
+        ticket.archived = None;
         ticket.asked = Some(now_at);
         ticket.question = question;
         ticket.options = options;

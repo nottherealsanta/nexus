@@ -127,7 +127,8 @@ A fork keeps the definition, because its request must repeat its parent's prefix
 | `GET /api/ticket?project=<id>\|global` | — | `{tickets: [summary]}`; every ticket without `project` |
 | `POST /api/ticket` | `{title, goal?, project?, done_when?, agent?, model?, effort?, run_in?}` | `201`, detail |
 | `GET /api/ticket/{id}` | — | detail |
-| `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in`; `revision?` | detail; `409` when `revision` is stale |
+| `PATCH /api/ticket/{id}` | any of `title, goal, now, done_when: [{text, done}], status, project, agent, model, effort, run_in, archived: true\|false, before\|after: "<id>"`; `revision?` | detail; `409` when `revision` is stale |
+| `POST /api/ticket/{id}/undo` | `{revision}` | detail; takes back the last `PATCH` while nothing else changed the ticket, else `409` |
 | `DELETE /api/ticket/{id}` | — | `{deleted}`; sessions and worktrees stay; `409` while its session is busy |
 | `POST /api/ticket/{id}/comment` | `{text}` | detail; the log gets a `user` entry |
 | `POST /api/ticket/{id}/start` | `{agent?, model?, effort?, run_in?, directory?, text?}` | `{ticket, session, created}` |
@@ -144,7 +145,7 @@ after any change, including a hand edit, a deletion and a change of the current 
  "now": "…", "checks": {"done": 1, "total": 2},
  "session": {"id": "ses_…", "title": "…", "busy": false, "archived": false},
  "worktree": "/…", "branch": "session-search", "plan": null, "agent": null, "model": null, "effort": null, "run_in": "checkout",
- "created": 1798790000.0, "updated": 1798792380.0, "done_at": null, "revision": "…", "error": null}
+ "created": 1798790000.0, "updated": 1798792380.0, "done_at": null, "about": "…", "archived": null, "position": null, "revision": "…", "error": null}
 ```
 
 Detail is the summary plus `goal`, `done_when: [{text, done}]`, `decisions: [{date, text}]`,
@@ -152,37 +153,35 @@ Detail is the summary plus `goal`, `done_when: [{text, done}]`, `decisions: [{da
 (unknown sections as Markdown). `revision` changes with the file.
 
 Order within a column: In progress has Needs you first (longest waiting on top), then busy, then latest update; To do is newest
-first; Done is latest first.
+first, then the order the user gave it (`position`); Done is latest first.
 
 ## The board (Rune, desktop and web)
 
 - A tab, opened by a **Board** entry in the rail and the command `board.open`, always first in every project and General until it
   is closed (user, 2027-01-02; before, it replaced the sidebar and tabs). It shows all projects; a switch at the top narrows it to
   this project; all projects shows the project's name on each card.
-- Card: title, id, the question when it needs the user, checklist progress, whether its agent or any subagent is running, its
-  running shells and open browser tabs (user, 2027-01-02), and how long it has waited or since its last update. Working and Paused cards also show two lines of Now (user, 2027-01-02: it was hard to see
-  what goes on).
+- Card (the same for every state; see Look): title, id, the question when it needs the user, checklist progress, whether its agent or any subagent is running, its
+  running shells and open browser tabs (user, 2027-01-02), and how long it has waited or since its last update. Begun tickets show Now, the others what they are for.
 - Opening a card shows the ticket in a modal over the board (user, 2027-01-02; before, a panel at the right that squeezed the
-  columns). Under the title: its state in words. Left: question with options and an answer box, Now, Done when, and the log
-  as **What happened** with pictures. Right: sessions (open on click), Goal, Decisions, worktree, branch and plan. Fixed below:
+  columns). Redesigned on 2027-01-02 (user): under the title its state, which opens the ticket's menu. Left: the question with numbered options and its answer box, Now, Goal, and the log
+  as **What happened** with pictures. Right: Done when, which the user can tick, Details (sessions, worktree, branch, plan) and Decisions. One text box, used for a comment or a message, with
   **Start**, **Continue** or **Open session**. A review has **Accept** and **Send back**; once an option is picked, **Send answer**.
   Beside Start, and beside a Continue that needs a new session, are the agent, model and reasoning effort it will use; each opens
   the composer's list (user, 2027-01-02).
 - **New ticket** asks for a title, a goal, the project and "Work in a new worktree" (off), with **Create** and **Create and start**. Mic dictates live into the goal (user, 2027-01-02). Without a title, the goal's first
   sentence is used, cut at a word within 80 characters. With a project it also has the agent, model and effort, kept on the ticket when picked.
 - Done holds the last 24 hours; older ones are under **Archived**, a closed row with a count below it (user, 2027-01-02).
-  Archived is only a place on the board: the file keeps `status: done`, and the ticket opens and continues as before.
+  The user can also put any ticket there (`archived` in the file) and restore it. Its status stays, and it opens and continues as before.
+- The user moves, orders, archives and deletes tickets by dragging or from the card's menu (user, 2027-01-02). Moves, orders and archiving
+  can be undone; Delete asks first. Archive and Delete wait until the agent stops. Moving a ticket to In progress does not start an agent: the
+  message offers **Start agent**. Moving a review to Done accepts it.
 
 ### Look
 
-One look at the board must answer "what needs me?". Weight follows that order; most of the page stays quiet.
+Settled with the user on 2027-01-02 in a mock-up; before, weight followed urgency (filled, outlined and plain).
 
-- **Filled means it needs you.** Only Needs-you cards have the panel fill. Other cards are outlined with the theme's quiet border.
-  Done is a plain list: title, id and date (id: user, 2027-01-02), no Now, no checklist.
-- Three columns: **To do** | **Needs you**, **Working**, **Paused** | **Done**. Paused is begun, but nobody works on it now. The middle one is widest and has no "In progress"
-  heading; an empty group is not shown. Group titles carry their count (user, 2027-01-02).
-- To do is plain rows, title and id. A Working or Paused card says where it stands, id, branch or worktree if not main, ticks, shells,
-  browser tabs and subagents.
+- **Every ticket is the same card**, to do, in progress or done: same height, fill and brightness, with enough in it to recognise the work.
+- Three columns: **To do** | **In progress** | **Done**. In progress has what needs the user on top, then working, then paused.
 - Colour, marks, corners and type follow [DESIGN.md](../DESIGN.md).
 - An empty board says in one sentence what a ticket is for and offers **New ticket**.
 
@@ -191,12 +190,12 @@ One look at the board must answer "what needs me?". Weight follows that order; m
 A fourth tab: Sessions, **Board**, Manager, Settings, with a mark when a ticket needs the user, as Sessions has. It follows
 `nexus-rune/docs/phone-design.md`.
 
-- One list with sections, not columns: Needs you, Working, To do, Done (the last day), **Archived** (closed). The title is the project
+- One list with sections, not columns: In progress (needs you on top), To do, Done (the last day), **Archived** (closed). The title is the project
   switcher, as in Sessions, with All projects.
 - A ticket opens as a full page with the same content and order as the panel, with Back and the left-edge swipe. The answer box sits
   at the bottom like the composer; options are full-width rows under the question, so that none is hidden. Pictures open full screen.
 - The user can answer, accept, send back, start, continue, comment, open the session, and write a new ticket (a button above the tab bar).
-  Move and Delete are in the page's menu.
+  Moving, archiving and deleting are in the card's and the page's menu; the phone has no dragging.
 - Worktree and file paths are text only.
 
 ## Steps
@@ -210,5 +209,6 @@ A fourth tab: Sessions, **Board**, Manager, Settings, with a mark when a ticket 
 
   Not verified: how well real models keep a ticket short and current; whether a real agent enters the new worktree when
   asked; a real iPhone; the native macOS window.
+- [x] 5b. The redesign of 2027-01-02: one card, three columns, dragging, order, archive, undo, and the new ticket window.
 - [ ] 6. After a week of use (≥ 2027-01-08): keep or stop. Keep it if waiting items are answered sooner and new agents continue
   without explanation. Then: automatic starts and the Manager.

@@ -155,6 +155,7 @@ fn new_session_brief_detail(detail: &Value) -> Value {
     if let Some(map) = brief.as_object_mut() {
         map.insert("status".into(), json!("in_progress"));
         map.insert("done_at".into(), Value::Null);
+        map.insert("archived".into(), Value::Null);
     }
     brief
 }

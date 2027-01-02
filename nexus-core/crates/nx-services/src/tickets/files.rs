@@ -52,6 +52,7 @@ fn is_known_key(key: &str) -> bool {
             | "created"
             | "updated"
             | "done_at"
+            | "archived"
     )
 }
 
@@ -105,6 +106,8 @@ pub struct Ticket {
     pub created: f64,
     pub updated: f64,
     pub done_at: Option<f64>,
+    /// When the user archived it; the status stays as it was.
+    pub archived: Option<f64>,
     pub goal: String,
     pub done_when: Vec<Check>,
     pub now: String,
@@ -575,6 +578,7 @@ pub fn parse_text(text: &str, id: &str, path: &str) -> Result<Ticket, String> {
     let created = timestamp(meta.get("created"), "created")?.unwrap_or(0.0);
     let updated = timestamp(meta.get("updated"), "updated")?.unwrap_or(0.0);
     let done_at = timestamp(meta.get("done_at"), "done_at")?;
+    let archived = timestamp(meta.get("archived"), "archived")?;
 
     let mut ticket = Ticket {
         id: id.to_owned(),
@@ -598,6 +602,7 @@ pub fn parse_text(text: &str, id: &str, path: &str) -> Result<Ticket, String> {
         created,
         updated,
         done_at,
+        archived,
         goal: String::new(),
         done_when: Vec::new(),
         now: String::new(),
@@ -779,6 +784,9 @@ pub fn render(ticket: &Ticket) -> String {
     push(&mut meta, "updated", iso_or_null(ticket.updated));
     if let Some(done_at) = ticket.done_at {
         push(&mut meta, "done_at", iso_or_null(done_at));
+    }
+    if let Some(archived) = ticket.archived {
+        push(&mut meta, "archived", iso_or_null(archived));
     }
     for (key, value) in &ticket.meta {
         if !is_known_key(key) {

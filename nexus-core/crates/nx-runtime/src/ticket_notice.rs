@@ -53,6 +53,7 @@ pub(crate) fn due(runtime: &Runtime, session_id: &str) -> CoreResult<Option<Tick
     if facts["id"].as_str() != Some(ticket_id.as_str())
         || facts["status"].as_str() != Some("in_progress")
         || !facts["needs_you"].is_null()
+        || !facts["archived"].is_null()
     {
         return Ok(None);
     }
