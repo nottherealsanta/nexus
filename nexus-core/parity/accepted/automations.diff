@@ -1,27 +1,41 @@
 --- golden+texts
 +++ rust
-@@ -648,0 +649 @@
+@@ -32,0 +33 @@
++    "general_agent": null,
+@@ -70,0 +72 @@
++      "general_agent": null,
+@@ -106,0 +109 @@
++    "general_agent": null,
+@@ -142,0 +146 @@
++    "general_agent": null,
+@@ -178,0 +183 @@
++    "general_agent": null,
+@@ -214,0 +220 @@
++    "general_agent": null,
+@@ -272,0 +279 @@
++    "general_agent": null,
+@@ -648,0 +656 @@
 +       "general_agent": null,
-@@ -842,0 +844 @@
+@@ -842,0 +851 @@
 +       "general_agent": null,
-@@ -1024,0 +1027 @@
+@@ -1024,0 +1034 @@
 +       "general_agent": null,
-@@ -2872,0 +2876 @@
+@@ -2872,0 +2883 @@
 +       "general_agent": null,
-@@ -3049,0 +3054 @@
+@@ -3049,0 +3061 @@
 +       "general_agent": null,
-@@ -3243,0 +3249 @@
+@@ -3243,0 +3256 @@
 +       "general_agent": null,
-@@ -5009 +5015 @@
+@@ -5009 +5022 @@
 -     "35128"
 +     "36256"
-@@ -5245 +5251 @@
+@@ -5245 +5258 @@
 -     "36143"
 +     "37271"
-@@ -5859 +5865 @@
+@@ -5859 +5872 @@
 -    ⏎   episode_id text,\n  turn_id text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
 +    ⏎   episode_id text,\n  turn_id text,\n  agent text,\n  chain text,\n  tool text not null,\n  target text,\n  heard text,\n  ok integer not null,\n  result text\n)"
-@@ -6240,16 +6246,16 @@
+@@ -6240,16 +6253,16 @@
 -     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"nightly\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launc
 -    ⏎ hed_by\":\"automation\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provide
 -    ⏎ r\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"brows
@@ -54,7 +68,7 @@
 +    ⏎ ession\",\"inspect_session\"]},\"skills\":[],\"mcp\":[],\"workspace\":{\"entry\":false,\"active\":true},\"starting_directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":fals
 +    ⏎ e,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"s
 +    ⏎ tate\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}",
-@@ -6285,17 +6291,17 @@
+@@ -6285,17 +6298,17 @@
 -     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"nightly\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launc
 -    ⏎ hed_by\":\"automation\",\"automation\":{\"id\":\"<prj:1>:nightly\",\"name\":\"nightly\",\"firing_id\":\"<fir:1>\",\"stopped\":null},\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"open
 -    ⏎ ai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"writ
@@ -89,7 +103,7 @@
 +    ⏎ _directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":fals
 +    ⏎ e,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epo
 +    ⏎ ch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
-@@ -6316,17 +6322,17 @@
+@@ -6316,17 +6329,17 @@
 -     "data": "{\"id\":\"<ses:1>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"nightly\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"launc
 -    ⏎ hed_by\":\"automation\",\"automation\":{\"id\":\"<prj:1>:nightly\",\"name\":\"nightly\",\"firing_id\":\"<fir:1>\",\"stopped\":null},\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"open
 -    ⏎ ai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"provider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"writ
@@ -124,7 +138,7 @@
 +    ⏎ _directory\":\"<TMP>/work\",\"worktree_request\":null,\"directory_changed\":false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"busy\",\"running_shells\":0,\"handing_off\":fals
 +    ⏎ e,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epo
 +    ⏎ ch>,\"last_user_message_at\":null,\"run_started_at\":<epoch>,\"attention\":null}",
-@@ -6690,16 +6696,17 @@
+@@ -6690,16 +6703,17 @@
 -     "data": "{\"id\":\"<ses:2>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"New session\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\"l
 -    ⏎ aunched_by\":\"scheduled\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"prov
 -    ⏎ ider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"br
@@ -158,7 +172,7 @@
 +    ⏎ alse,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":1,
 +    ⏎ \"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":null}
 +    ⏎ ",
-@@ -6720,16 +6727,17 @@
+@@ -6720,16 +6734,17 @@
 -     "data": "{\"id\":\"<ses:2>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"send me later\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\
 -    ⏎ "launched_by\":\"scheduled\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"pr
 -    ⏎ ovider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"
@@ -192,7 +206,7 @@
 +    ⏎ :false,\"directory_change\":null,\"permission\":\"allow\",\"status\":\"idle\",\"running_shells\":0,\"handing_off\":false,\"handoff\":null,\"stopped_handoffs\":[],\"archived\":false,\"revision\":
 +    ⏎ 2,\"state\":null,\"continued_from\":null,\"continued_to\":null,\"carried_to\":null,\"created\":<epoch>,\"updated\":<epoch>,\"last_user_message_at\":null,\"run_started_at\":null,\"attention\":nul
 +    ⏎ l}",
-@@ -6765,16 +6773,17 @@
+@@ -6765,16 +6780,17 @@
 -     "data": "{\"id\":\"<ses:2>\",\"project_id\":\"<prj:1>\",\"directory\":\"<TMP>/work\",\"title\":\"send me later\",\"agent\":\"build\",\"kind\":\"user\",\"parent_id\":null,\"parent_call_id\":null,\
 -    ⏎ "launched_by\":\"scheduled\",\"automation\":null,\"fork\":null,\"worker\":null,\"children\":[],\"model\":\"openai/gpt-6-test\",\"model_source\":\"session\",\"effort\":null,\"effort_source\":\"pr
 -    ⏎ ovider\",\"tools\":[\"read\",\"grep\",\"glob\",\"bash\",\"bash_output\",\"bash_kill\",\"edit\",\"patch\",\"write\",\"web_search\",\"web_fetch\",\"firecrawl\",\"ask\",\"code\",\"browser_exec\",\"
